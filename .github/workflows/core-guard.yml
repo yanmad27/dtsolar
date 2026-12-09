@@ -24,7 +24,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
         run: |
-          core='^(apps/api/src/core/|apps/api/src/common/|apps/api/src/database/migrations/helpers/|apps/web/src/core/|packages/shared/)'
+          core='^(apps/api/src/core/|apps/api/src/common/|apps/api/src/database/migrations/helpers/|apps/web/src/core/|packages/shared/src/core/)'
           changed=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' | grep -E "$core" || true)
           if [ -z "$changed" ]; then echo "No core paths changed."; exit 0; fi
           echo "Core paths changed:"; echo "$changed"

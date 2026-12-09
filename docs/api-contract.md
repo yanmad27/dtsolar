@@ -55,3 +55,6 @@ Schema conventions: tables snake_case, entities PascalCase, props camelCase; PK 
 - Migration `OrgIsDemo` promotes any existing `DTSOLAR`/`DEMO2` org to `is_demo=1` by code. On any database that was exposed to the pre-fix signup (which allowed those codes), verify by hand who owns those orgs BEFORE migrating.
 - `SIGNUP_RESERVED_CODES` replaces (does not extend) the default reserved-code list; include `DTSOLAR` and `DEMO2` when overriding it.
 - Customer codes are unique per org including soft-deleted rows (a deleted customer's code cannot be reused); customers have no restore endpoint yet.
+
+## List endpoints & errors (core, see `docs/backend-core.md`)
+All list endpoints accept `q, page (1..100000), pageSize (1..100), sort, order` (+ feature filters; `sort` is whitelisted, unknown keys fall back to the default) and return `{items, total, page, pageSize, summary?}`. Errors stay `{statusCode, error, message, details?}` with Vietnamese messages from the central catalogue (`core/errors.ts`).

@@ -1,5 +1,5 @@
 import { Column, CreateDateColumn, DeleteDateColumn, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
-import { Organization } from './organization.entity';
+import { Organization } from '../database/entities/organization.entity';
 
 /** Base for every business table: tenant column + audit + soft delete. */
 export abstract class TenantEntity {

@@ -2,12 +2,12 @@ import { Inject, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { OnGatewayInit, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import type { Namespace, Socket } from 'socket.io';
-import type { PermissionCode, RoleCode } from '@dt/shared';
+import type { RoleCode } from '@dt/shared';
 
 export const REALTIME_NAMESPACE = '/realtime';
 export const orgRoom = (organizationId: string): string => `org:${organizationId}`;
 
-interface TokenPayload { sub: string; org: string; exp: number; role: RoleCode; perms: PermissionCode[] }
+interface TokenPayload { sub: string; org: string; exp: number; role: RoleCode; perms: string[] }
 
 /** socket.io namespace /realtime. Handshake auth: `io(url + '/realtime', { auth: { token: <access JWT> } })`. */
 @WebSocketGateway({ namespace: REALTIME_NAMESPACE })

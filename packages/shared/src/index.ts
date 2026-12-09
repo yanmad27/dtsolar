@@ -1,4 +1,2 @@
-export * from './domain';
-export * from './auth';
-export * from './labels';
-export * from './customers';
+export * from './core';
+export * from './features';

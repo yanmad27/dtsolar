@@ -3,4 +3,4 @@
 /apps/api/src/common/                       @yanmad27
 /apps/api/src/database/migrations/helpers/  @yanmad27
 /apps/web/src/core/                         @yanmad27
-/packages/shared/                           @yanmad27
+/packages/shared/src/core/             @yanmad27

@@ -1,6 +1,6 @@
 import { Column, Entity, Index } from 'typeorm';
 import type { CustomerStatus, CustomerType } from '@dt/shared';
-import { TenantEntity } from './tenant.entity';
+import { TenantEntity } from '../../core/tenant.entity';
 
 @Entity('customers')
 @Index('uq_customers_org_code', ['organizationId', 'code'], { unique: true })

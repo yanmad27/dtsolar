@@ -1,14 +1,14 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, type SelectQueryBuilder } from 'typeorm';
+import { Repository } from 'typeorm';
 import type { CustomerDto, CustomerListResponse } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
+import { envelope, likeContains } from '../../core/pagination';
+import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Customer } from '../../database/entities/customer.entity';
 import type { CreateCustomerDto, ListCustomersQuery, UpdateCustomerDto } from './customers.dto';
 
 const DUP = 'Mã khách hàng đã tồn tại';
-const notFound = () => new NotFoundException('Không tìm thấy khách hàng');
-const escLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 export const toCustomerDto = (c: Customer): CustomerDto => ({
   id: c.id, code: c.code, name: c.name, type: c.type, status: c.status,
@@ -18,31 +18,25 @@ export const toCustomerDto = (c: Customer): CustomerDto => ({
   createdAt: c.createdAt.toISOString(), updatedAt: c.updatedAt.toISOString(),
 });
 
-const isDupKey = (e: unknown) => (e as { code?: string })?.code === 'ER_DUP_ENTRY';
-
 @Injectable()
-export class CustomersService {
-  constructor(@InjectRepository(Customer) private readonly repo: Repository<Customer>) {}
+export class CustomersService extends TenantCrudService<Customer> {
+  protected readonly notFoundMessage = 'Không tìm thấy khách hàng';
+  protected readonly duplicateMessage = DUP;
+  protected readonly alias = 'c';
 
-  /** Every query is scoped by the JWT org; soft-deleted rows are excluded by TypeORM. */
-  private scoped(u: AuthUser): SelectQueryBuilder<Customer> {
-    return this.repo.createQueryBuilder('c').where('c.organization_id = :org', { org: u.organizationId });
-  }
+  constructor(@InjectRepository(Customer) repo: Repository<Customer>) { super(repo); }
 
   async list(u: AuthUser, q: ListCustomersQuery): Promise<CustomerListResponse> {
-    const page = q.page ?? 1;
-    const pageSize = q.pageSize ?? 10;
     const qb = this.scoped(u);
     if (q.q) {
-      qb.andWhere('(c.name LIKE :like OR c.code LIKE :like OR c.phone LIKE :like)', { like: `%${escLike(q.q)}%` });
+      qb.andWhere('(c.name LIKE :like OR c.code LIKE :like OR c.phone LIKE :like)', { like: likeContains(q.q) });
     }
     if (q.status) qb.andWhere('c.status = :status', { status: q.status });
     if (q.type) qb.andWhere('c.type = :type', { type: q.type });
     if (q.province) qb.andWhere('c.province = :province', { province: q.province });
-    const [rows, total] = await qb.orderBy('c.name', 'ASC').addOrderBy('c.id', 'ASC').skip((page - 1) * pageSize).take(pageSize).getManyAndCount();
-    return { items: rows.map(toCustomerDto), total, page, pageSize, summary: await this.summary(u) };
+    const { rows, total, page, pageSize } = await this.page(qb, q, { sortable: { name: 'c.name' }, defaultSort: 'name' });
+    return { ...envelope(rows.map(toCustomerDto), total, page, pageSize), summary: await this.summary(u) };
   }
-
   async summary(u: AuthUser): Promise<CustomerListResponse['summary']> {
     const since = new Date(Date.now() - 7 * 86_400_000);
     const r = await this.scoped(u)
@@ -62,15 +56,8 @@ export class CustomersService {
     return this.repo.count({ where: { organizationId } });
   }
 
-  private async find(u: AuthUser, id: string): Promise<Customer> {
-    if (!/^\d{1,20}$/.test(id)) throw notFound();
-    const c = await this.repo.findOne({ where: { id, organizationId: u.organizationId } });
-    if (!c) throw notFound();
-    return c;
-  }
-
   async get(u: AuthUser, id: string): Promise<CustomerDto> {
-    return toCustomerDto(await this.find(u, id));
+    return toCustomerDto(await this.findOwned(u, id));
   }
 
   /** KH-0001, KH-0002, … (includes soft-deleted rows so a code is never reused). */
@@ -80,37 +67,28 @@ export class CustomersService {
   }
 
   async create(u: AuthUser, dto: CreateCustomerDto): Promise<CustomerDto> {
-    const base = { ...dto, organizationId: u.organizationId, createdBy: u.userId, updatedBy: u.userId };
     for (let attempt = 0; ; attempt++) {
       const code = dto.code ?? (await this.nextCode(u.organizationId)) + (attempt ? `-${attempt}` : '');
       try {
-        return toCustomerDto(await this.repo.save(this.repo.create({ ...base, code })));
+        return toCustomerDto(await this.createOwned(u, { ...dto, code }));
       } catch (e) {
-        if (!isDupKey(e)) throw e;
-        if (dto.code || attempt >= 5) throw new ConflictException(DUP);
+        if (!(e instanceof ConflictException) || dto.code || attempt >= 5) throw e; // generated code collided: retry
       }
     }
   }
 
   async update(u: AuthUser, id: string, dto: UpdateCustomerDto): Promise<CustomerDto> {
-    const c = await this.find(u, id);
+    const c = await this.findOwned(u, id);
     const { code, name, type, status, ...optional } = dto; // required columns: null/undefined means "unchanged"
-    Object.assign(c, optional, { updatedBy: u.userId });
+    Object.assign(c, optional);
     if (code) c.code = code;
     if (name) c.name = name;
     if (type) c.type = type;
     if (status) c.status = status;
-    try {
-      return toCustomerDto(await this.repo.save(c));
-    } catch (e) {
-      if (isDupKey(e)) throw new ConflictException(DUP);
-      throw e;
-    }
+    return toCustomerDto(await this.saveOwned(u, c));
   }
 
   async remove(u: AuthUser, id: string): Promise<void> {
-    const c = await this.find(u, id);
-    await this.repo.update(c.id, { updatedBy: u.userId });
-    await this.repo.softDelete({ id: c.id, organizationId: u.organizationId });
+    await this.softDeleteOwned(u, id);
   }
 }

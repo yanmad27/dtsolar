@@ -1,5 +1,5 @@
 import { Column, Entity, Index } from 'typeorm';
-import { TenantEntity } from './tenant.entity';
+import { TenantEntity } from '../../core/tenant.entity';
 
 @Entity('files')
 @Index('idx_files_org_entity', ['organizationId', 'module', 'entityType', 'entityId'])
