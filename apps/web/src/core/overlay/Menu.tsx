@@ -34,7 +34,7 @@ export function Menu({ items, label = 'Thao tác', align = 'end', trigger, class
     else if (e.key === 'ArrowUp') go(i < 0 ? -1 : i - 1);
     else if (e.key === 'Home') go(0);
     else if (e.key === 'End') go(-1);
-    else if (e.key === 'Tab') close();
+    else if (e.key === 'Tab') { close(); return true; }
     else if (e.key.length === 1 && /\S/.test(e.key)) {
       const k = e.key.toLowerCase();
       const hit = [...list.slice(i + 1), ...list.slice(0, i + 1)].find((n) => n.textContent?.trim().toLowerCase().startsWith(k));
@@ -42,7 +42,7 @@ export function Menu({ items, label = 'Thao tác', align = 'end', trigger, class
     }
   };
   return (
-    <Popover role="menu" label={label} align={align} className={className} trigger={trigger ?? defaultTrigger}
+    <Popover role="menu" label={label} initialFocus="none" align={align} className={className} trigger={trigger ?? defaultTrigger}
       onOpened={(p) => { panelRef.current = p; (itemsOf(p)[0] ?? p).focus(); }} onPanelKeyDown={move}>
       {(close) => (
         <div className="py-1">

@@ -21,7 +21,7 @@ export { EmptyState, ErrorState, LoadingSkeleton } from './feedback/states';
 export { ToastProvider, ToastList, useToast, type ToastItem, type ToastInput, type ToastTone } from './feedback/Toast';
 export { Modal, Drawer, dialogKey, lockScroll, tabbables, type OverlayProps } from './overlay/dialog';
 export { SidePanel, DetailRow } from './overlay/SidePanel';
-export { Popover, type PopoverProps, type PopoverTriggerProps } from './overlay/Popover';
+export { Popover, computePlacement, type PopoverProps, type PopoverTriggerProps, type Placement } from './overlay/Popover';
 export { Menu, SplitButton, type MenuItem, type MenuProps, type SplitButtonProps } from './overlay/Menu';
 export { FormField, type ControlProps } from './ui/FormField';
 export { StatCard, formatSigned, type StatCardProps, type StatTone } from './data/StatCard';
