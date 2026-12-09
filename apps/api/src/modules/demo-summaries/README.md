@@ -9,3 +9,5 @@ Authored figures (R2) that domain data cannot express, stored in `demo_screen_su
 
 First user: customers KPI `active.previous` (`customers` / `kpi.active.previous` / `org` / `W7`, value `{"previous":107}`).
 F5 (dashboard) and F7 (monitoring) reuse this module (import `DemoSummariesModule`); do not add parallel tables.
+
+F7 monitoring: `('monitoring', <metric key>, <site id>, 'D<dd>')`, only for the org-now day of an org with `demo_now` (see `MonitoringService.authored`, docs/api-contract.md).

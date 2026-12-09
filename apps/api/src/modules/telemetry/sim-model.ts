@@ -191,3 +191,10 @@ export function createSimulator(site: SimSite) {
   };
 }
 export type Simulator = ReturnType<typeof createSimulator>;
+
+const WIND_LABELS = ['B', 'ĐB', 'Đ', 'ĐN', 'N', 'TN', 'T', 'TB'] as const;
+/** Simulated wind direction (compass label): deterministic per site, VN day and 2-hour block, so it is stable across reads. */
+export function windDirectionAt(siteId: string, at: Date): string {
+  const local = new Date(at.getTime() + 7 * 3_600_000).toISOString();
+  return WIND_LABELS[Math.min(WIND_LABELS.length - 1, Math.floor(hash01(`wd|${siteId}|${local.slice(0, 10)}|${Number(local.slice(11, 13)) >> 1}`) * WIND_LABELS.length))];
+}
