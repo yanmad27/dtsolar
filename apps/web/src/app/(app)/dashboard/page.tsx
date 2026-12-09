@@ -30,11 +30,11 @@ export default function DashboardPage() {
       {empty && <EmptyState title="Chưa có dữ liệu" description="Hãy thêm khách hàng và công trình." />}
       <div className={isPlaceholderData ? 'pointer-events-none space-y-4 opacity-50' : 'space-y-4'}>
       <KpiRow data={data} simulated={simulated} label={label} />
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-[665fr_465fr] gap-4">
         <ProductionCard data={data} simulated={simulated} label={label} />
         <StatusCard data={data} simulated={simulated} />
       </div>
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-[681fr_446fr] gap-4">
         <RecentAlerts data={data} simulated={simulated} />
         <AiSuggestion data={data} analysis={analysis} />
       </div>

@@ -64,7 +64,7 @@ export default function CustomersPage() {
 
   const nw = 'whitespace-nowrap';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-36', cell: (c) => <span className="flex items-center gap-1"><CustomerIcon c={c} /><b className="text-[11.5px] font-semibold">{c.name}</b></span> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-[175px]', cell: (c) => <span className="flex items-center gap-1.5"><CustomerIcon c={c} /><b className="text-[12.5px] font-bold">{c.name}</b></span> },
     { key: 'type', header: 'Loại', sortable: true, className: nw, cell: (c) => <TypeBadge t={c.type} /> },
     { key: 'province', header: 'Khu vực', sortable: true, className: nw, cell: (c) => c.province ?? '—' },
     { key: 'siteCount', header: 'Số công trình', align: 'right', className: nw, cell: (c) => formatNumber(c.siteCount || 0) },
@@ -76,9 +76,9 @@ export default function CustomersPage() {
     <div className="space-y-4">
       <h1 className="text-3xl font-bold text-ink">Khách hàng</h1>
       <div className="grid grid-cols-3 gap-4">
-        <KpiCard label="Tổng khách hàng" period kpi={kpis?.total} icon={<Users size={26} />} tone="bg-brand-100 text-brand-700" />
-        <KpiCard label="Khách hàng doanh nghiệp" kpi={kpis?.enterprise} icon={<Building2 size={26} />} tone="bg-sev-low-bg text-sev-low" />
-        <KpiCard label="Đang hoạt động" kpi={kpis?.active} icon={<Zap size={26} />} tone="bg-brand-100 text-brand-700" />
+        <KpiCard label="Tổng khách hàng" period kpi={kpis?.total} icon={<Users size={30} fill="currentColor" />} tone="bg-brand-100 text-brand-700" />
+        <KpiCard label="Khách hàng doanh nghiệp" kpi={kpis?.enterprise} icon={<Building2 size={30} strokeWidth={2.25} />} tone="bg-sev-low-bg text-sev-low" />
+        <KpiCard label="Đang hoạt động" kpi={kpis?.active} icon={<Zap size={30} fill="currentColor" />} tone="bg-brand-100 text-brand-700" />
       </div>
       <div className="[&>div]:border-0 [&>div]:p-0">
         <FilterBar onReset={filtered ? reset : undefined}>
@@ -89,7 +89,7 @@ export default function CustomersPage() {
             options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
           <Select id="cust-type" label="Loại khách hàng" inlineLabel placeholder="Tất cả" value={type} onChange={(e) => { setType(e.target.value as CustomerType | ''); setPage(1); }}
             options={CUSTOMER_TYPES.map((t) => ({ value: t, label: CUSTOMER_TYPE_LABELS[t] }))} />
-          {canWrite && <Button onClick={() => setForm({})}><Plus size={16} /> Thêm khách hàng</Button>}
+          {canWrite && <Button className="h-11 !text-base" onClick={() => setForm({})}><Plus size={22} /> Thêm khách hàng</Button>}
         </FilterBar>
       </div>
       {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} /> : (

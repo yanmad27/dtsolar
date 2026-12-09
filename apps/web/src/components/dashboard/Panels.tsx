@@ -1,7 +1,8 @@
 'use client';
+import Link from 'next/link';
 import { BarChart3, PieChart, AlertTriangle, Sparkles, TrendingDown, Wrench } from 'lucide-react';
 import type { DashboardData } from '@dt/shared';
-import { Badge, Button, Card, ComboChart, DataTable, DonutChart, EmptyState, LinkButton, StatusBadge, Text, colors, formatNumber, formatSigned, type Column } from '@/core';
+import { Badge, Button, SolarPanelIcon, Card, ComboChart, DataTable, DonutChart, EmptyState, LinkButton, StatusBadge, Text, colors, formatNumber, formatSigned, type Column } from '@/core';
 import type { useAnalysis } from '@/lib/api/hooks';
 import { cn } from '@/core';
 
@@ -25,9 +26,9 @@ export function ProductionCard({ data, simulated, label }: { data: DashboardData
     </div>
   );
   return (
-    <Card className="col-span-2" icon={<BarChart3 size={20} />} title={`Sản lượng điện ${rows.length || 7} ngày`} badge={sim(simulated)}>
+    <Card icon={<BarChart3 size={22} />} title={`Sản lượng điện ${rows.length || 7} ngày`} badge={sim(simulated)} actions={noData || rows.length === 0 ? undefined : header}>
       {noData || rows.length === 0 ? <EmptyState title="Chưa có dữ liệu sản lượng." description="Dữ liệu sẽ xuất hiện khi công trình có thiết bị và dữ liệu vận hành." /> : (
-        <ComboChart data={rows} xKey="date" xType="date" shortDate title="Sản lượng và PR" height={250} header={header}
+        <ComboChart data={rows} xKey="date" xType="date" shortDate title="" height={250}
           barUnit="MWh" lineUnit="%" barAxisTitle="Sản lượng (MWh)" lineAxisTitle="Hiệu suất (PR)" barLabels lineMarkers
           barDomain={[0, Math.max(70, Math.ceil(maxE / 10) * 10)]} lineDomain={[Math.min(70, Math.floor(minPr / 5) * 5), 100]} lineTickCount={7}
           bars={[{ key: 'energyMwh', label: 'Sản lượng (MWh)' }]} lines={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} />
@@ -48,9 +49,9 @@ export function StatusCard({ data, simulated }: { data: DashboardData; simulated
   ];
   const total = pie.reduce((a, b) => a + b.value, 0);
   return (
-    <Card icon={<PieChart size={20} />} title="Trạng thái công trình" badge={sim(simulated)}>
+    <Card icon={<PieChart size={22} />} title="Trạng thái công trình" badge={sim(simulated)}>
       {total === 0 ? <EmptyState title="Chưa có công trình." /> : (
-        <DonutChart title="Tỷ lệ theo trạng thái" data={pie} height={220} center={{ value: formatNumber(total), caption: 'công trình' }} segmentLabels legend="right" ring="wide"
+        <DonutChart title="" data={pie} height={220} center={{ value: formatNumber(total), caption: 'công trình' }} segmentLabels legend="right" ring="wide"
           percents={L && data.authored?.plantStatusLabels ? [num(L.hoat_dong), num(L.giam_hieu_suat), num(L.su_co)] : undefined} />
       )}
     </Card>
@@ -64,16 +65,16 @@ const when = (iso: string) => {
   return <span className="block leading-snug">{f({ day: '2-digit', month: '2-digit', year: 'numeric' })}<br />{f({ hour: '2-digit', minute: '2-digit' })}</span>;
 };
 const columns: Column<Alert>[] = [
-  { key: 'plantName', header: 'Công trình', cell: (a) => <LinkButton href={`/alerts-analysis?alert=${encodeURIComponent(a.id)}`} variant="ghost" size="sm">{a.plantName ?? a.plantId}</LinkButton> },
-  { key: 'severity', header: 'Mức độ', cell: (a) => <StatusBadge kind="severity" value={a.severity} /> },
+  { key: 'plantName', header: 'Công trình', className: 'w-[176px] whitespace-nowrap', cell: (a) => <Link href={`/alerts-analysis?alert=${encodeURIComponent(a.id)}`} className="flex items-center gap-2 font-bold text-ink hover:underline"><span className="shrink-0 text-muted" aria-hidden="true"><SolarPanelIcon size={20} /></span>{a.plantName ?? a.plantId}</Link> },
+  { key: 'severity', header: 'Mức độ', className: 'w-[100px]', cell: (a) => <StatusBadge kind="severity" value={a.severity} size="chip" /> },
   { key: 'description', header: 'Mô tả' },
   { key: 'occurredAt', header: 'Thời gian', cell: (a) => when(a.occurredAt) },
 ];
 
 export function RecentAlerts({ data, simulated }: { data: DashboardData; simulated: boolean }) {
   return (
-    <Card className="col-span-2" icon={<AlertTriangle size={20} />} title="Cảnh báo gần đây" badge={sim(simulated)}
-      actions={<LinkButton href="/alerts-analysis" variant="ghost" size="sm">Xem tất cả →</LinkButton>}>
+    <Card icon={<AlertTriangle size={22} />} title="Cảnh báo gần đây" badge={sim(simulated)}
+      actions={<LinkButton href="/alerts-analysis" variant="ghost" size="sm" className="!text-[15px] !text-ink">Xem tất cả →</LinkButton>}>
       <DataTable caption="Cảnh báo gần đây" columns={columns} rows={data.recentAlerts.slice(0, 4)} rowKey={(a) => a.id} emptyTitle="Chưa có cảnh báo." />
     </Card>
   );
@@ -81,13 +82,13 @@ export function RecentAlerts({ data, simulated }: { data: DashboardData; simulat
 
 export function AiSuggestion({ data, analysis }: { data: DashboardData; analysis: ReturnType<typeof useAnalysis> }) {
   const ai = data.aiSuggestion;
-  const head = { tone: 'highlight' as const, icon: <Sparkles size={20} />, title: 'Gợi ý phân tích', badge: <Badge tone="success">AI</Badge> };
+  const head = { tone: 'highlight' as const, icon: <Sparkles size={24} fill="currentColor" />, title: 'Gợi ý phân tích', badge: <Badge tone="success">AI</Badge> };
   if (!ai) return <Card {...head}><EmptyState title="Chưa có gợi ý" description="AI sẽ phân tích khi công trình có dữ liệu vận hành." /></Card>;
   return (
     <Card {...head}>
-      <p className="flex gap-2 font-semibold text-ink"><TrendingDown size={18} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" />{ai.headline}</p>
-      <Text className="mt-2">{ai.detail}</Text>
-      <div className="mt-3 flex gap-2 rounded-lg bg-brand-100/60 p-3 text-sm"><Wrench size={16} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" /><Text lead="Khuyến nghị:">{ai.recommendation}</Text></div>
+      <p className="flex gap-2 text-base font-bold text-ink"><TrendingDown size={20} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" />{ai.headline}</p>
+      <Text className="mt-3 !text-[15px] leading-relaxed">{ai.detail}</Text>
+      <div className="mt-3 flex gap-2 rounded-lg bg-brand-100 p-3.5 text-[15px]"><Wrench size={20} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" /><Text lead="Khuyến nghị:" className="!text-[15px]">{ai.recommendation}</Text></div>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" loading={analysis.isPending} onClick={() => analysis.mutate(ai.alertId)}>Phân tích nguyên nhân</Button>
         <LinkButton size="sm" variant="ghost" href={`/alerts-analysis?alert=${encodeURIComponent(ai.alertId)}`}>Xem phân tích chi tiết →</LinkButton>
