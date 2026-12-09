@@ -33,8 +33,8 @@ export interface KanbanProps<T> {
   /** Id of the card whose detail is open. */
   selectedId?: string | null;
   onSelect?: (item: T, columnId: string) => void;
-  /** Called by the "Tải thêm" button and when a column list is scrolled near its end (once per page). */
-  onLoadMore?: (columnId: string) => void;
+  /** Called by the "Tải thêm" button and when a column list is scrolled near its end (once per page). Return the fetch promise to release the guard when it settles (also on failure). */
+  onLoadMore?: (columnId: string) => void | Promise<unknown>;
   /** Accessible name of a card's activation button, e.g. `Mở phiếu BT-0001`. */
   cardLabel: (item: T) => string;
   emptyText?: string;
@@ -59,21 +59,31 @@ const NEAR_END = 48;
  * so nested clicks/keys never select the card. The current card has `aria-current="true"`.
  */
 export function Kanban<T>({ columns, cardKey, renderCard, renderActions, selectedId, onSelect, onLoadMore, cardLabel, emptyText = 'Không có mục nào', listMaxHeight = '36rem', className }: KanbanProps<T>) {
-  // Columns with a load-more in flight: blocks repeated scroll events before the parent re-renders.
-  // Cleared when the column's item count changes or its loadingMore flag drops.
-  const inflight = useRef(new Map<string, { len: number; sawLoading: boolean }>());
+  // Columns with a load-more in flight (blocks repeated scroll events before the parent re-renders).
+  // Promise-returning onLoadMore: released when it settles. Void: released when the item count changes or
+  // `loadingMore` drops. Entries of columns that are no longer present are dropped.
+  const inflight = useRef(new Map<string, { token: symbol; len: number; sawLoading: boolean; async: boolean }>());
   useEffect(() => {
+    const present = new Set(columns.map((c) => c.id));
+    for (const id of [...inflight.current.keys()]) if (!present.has(id)) inflight.current.delete(id);
     for (const col of columns) {
       const f = inflight.current.get(col.id);
-      if (!f) continue;
+      if (!f || f.async) continue;
       if (col.loadingMore) f.sawLoading = true;
       if (col.items.length !== f.len || (f.sawLoading && !col.loadingMore)) inflight.current.delete(col.id);
     }
   }, [columns]);
   const loadMore = (col: KanbanColumn<T>) => {
     if (!onLoadMore || col.loadingMore || inflight.current.has(col.id)) return;
-    inflight.current.set(col.id, { len: col.items.length, sawLoading: false });
-    onLoadMore(col.id);
+    const token = Symbol(col.id);
+    const entry = { token, len: col.items.length, sawLoading: false, async: false };
+    inflight.current.set(col.id, entry);
+    const result = onLoadMore(col.id);
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      entry.async = true;
+      const release = () => { if (inflight.current.get(col.id)?.token === token) inflight.current.delete(col.id); };
+      (result as Promise<unknown>).then(release, release);
+    }
   };
 
   return (

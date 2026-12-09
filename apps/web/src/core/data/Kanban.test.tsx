@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPortal } from 'react-dom';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Kanban, type KanbanColumn } from '@/core';
 
 afterEach(cleanup);
@@ -36,11 +37,19 @@ describe('Kanban', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mở Phiếu 1' }));
     expect(onSelect).toHaveBeenCalledWith(it1('1'), 'a');
   });
-  it('activation is a native button (Enter/Space produce clicks)', () => {
-    render(<Kanban columns={cols()} {...base} />);
-    expect(screen.getByRole('button', { name: 'Mở Phiếu 1' }).tagName).toBe('BUTTON');
+  it('Enter and Space on the focused activation button select the card (real keyboard)', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<Kanban columns={cols()} {...base} onSelect={onSelect} />);
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Mở Phiếu 1' }));
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(onSelect).toHaveBeenCalledTimes(2);
+    expect(onSelect).toHaveBeenCalledWith(it1('1'), 'a');
   });
-  it('nested action controls never select the card (click, keyboard-generated click, portal)', () => {
+  it('nested action controls never select the card (click, Enter, Space, portal)', async () => {
+    const user = userEvent.setup();
     const onSelect = vi.fn();
     const onMenu = vi.fn();
     render(<Kanban columns={cols()} {...base} onSelect={onSelect}
@@ -50,11 +59,12 @@ describe('Kanban', () => {
           {createPortal(<button onClick={onMenu}>portal {i.id}</button>, document.body)}
         </>
       )} />);
-    fireEvent.click(screen.getByText('menu 1'));
-    fireEvent.keyDown(screen.getByText('menu 1'), { key: 'Enter' });
-    fireEvent.keyDown(screen.getByText('menu 1'), { key: ' ' });
-    fireEvent.click(screen.getByText('portal 1'));
-    expect(onMenu).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByText('menu 1'));
+    screen.getByText('menu 1').focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    await user.click(screen.getByText('portal 1'));
+    expect(onMenu).toHaveBeenCalledTimes(4);
     expect(onSelect).not.toHaveBeenCalled();
   });
   it('calls onLoadMore per column via the button, only when hasMore', () => {
@@ -96,5 +106,35 @@ describe('Kanban', () => {
     Object.defineProperties(list, { scrollHeight: { value: 500 }, clientHeight: { value: 300 }, scrollTop: { value: 200 } });
     fireEvent.scroll(list);
     expect(onLoadMore).not.toHaveBeenCalled();
+  });
+  it('releases the guard when the returned promise settles, including a failure (retry)', async () => {
+    const onLoadMore = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined);
+    render(<Kanban columns={cols()} {...base} onLoadMore={onLoadMore} />);
+    const btn = () => screen.getByRole('button', { name: 'Tải thêm' });
+    fireEvent.click(btn());
+    fireEvent.click(btn()); // still in flight
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    fireEvent.click(btn()); // retry after the failure, items unchanged
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
+  });
+  it('releases via the loading flag with unchanged items (void return)', () => {
+    const onLoadMore = vi.fn();
+    const mk = (loadingMore: boolean) => [{ ...cols()[0], loadingMore }];
+    const { rerender } = render(<Kanban columns={mk(false)} {...base} onLoadMore={onLoadMore} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
+    rerender(<Kanban columns={mk(true)} {...base} onLoadMore={onLoadMore} />);
+    rerender(<Kanban columns={mk(false)} {...base} onLoadMore={onLoadMore} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
+  });
+  it('clears the guard of a column that is removed and added back', () => {
+    const onLoadMore = vi.fn();
+    const { rerender } = render(<Kanban columns={cols()} {...base} onLoadMore={onLoadMore} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
+    rerender(<Kanban columns={cols().slice(1)} {...base} onLoadMore={onLoadMore} />);
+    rerender(<Kanban columns={cols()} {...base} onLoadMore={onLoadMore} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
   });
 });
