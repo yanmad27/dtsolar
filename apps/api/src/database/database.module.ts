@@ -3,11 +3,12 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { buildDataSourceOptions } from './data-source';
 import { File } from './entities/file.entity';
 import { Organization } from './entities/organization.entity';
+import { RefreshTokenFamily } from './entities/refresh-token-family.entity';
 import { RefreshToken } from './entities/refresh-token.entity';
 import { Role } from './entities/role.entity';
 import { User } from './entities/user.entity';
 
-const ENTITIES = [Organization, User, Role, RefreshToken, File];
+const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File];
 
 @Global()
 @Module({

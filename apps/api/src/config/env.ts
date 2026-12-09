@@ -21,6 +21,7 @@ export interface AppEnv {
   jwtSecret: string;
   accessTtlSeconds: number;
   refreshTtlDays: number;
+  throttleLimit: number;
   corsOrigin: string[];
   cookieSecure: boolean;
 }
@@ -33,7 +34,9 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
   };
   const nodeEnv = e.NODE_ENV ?? 'development';
   const jwtSecret = need('JWT_SECRET');
-  if (nodeEnv === 'production' && jwtSecret.startsWith('dev-only')) throw new Error('JWT_SECRET must be changed in production');
+  if (nodeEnv === 'production' && (jwtSecret.length < 32 || /dev|change|secret|placeholder|example|password|test/i.test(jwtSecret))) {
+    throw new Error('JWT_SECRET must be a random value of at least 32 chars in production');
+  }
   return {
     nodeEnv,
     port: Number(e.PORT ?? 3001),
@@ -45,6 +48,7 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     jwtSecret,
     accessTtlSeconds: Number(e.JWT_EXPIRES_IN_SECONDS ?? 900),
     refreshTtlDays: Number(e.REFRESH_TTL_DAYS ?? 7),
+    throttleLimit: Number(e.AUTH_THROTTLE_LIMIT ?? 10),
     corsOrigin: (e.CORS_ORIGIN ?? 'http://localhost:3000').split(',').map((s) => s.trim()),
     cookieSecure: (e.COOKIE_SECURE ?? String(nodeEnv === 'production')) === 'true',
   };

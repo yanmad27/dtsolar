@@ -1,13 +1,16 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import type { AuthResponse, UserDto } from '@dt/shared';
 import { CurrentUser, Public, type AuthUser } from '../common/decorators';
 import { APP_ENV } from '../config/config.module';
-import type { AppEnv } from '../config/env';
+import { readEnv, type AppEnv } from '../config/env';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './auth.dto';
 import { AuthService } from './auth.service';
 
+// Per-IP limit per minute on login/refresh (env AUTH_THROTTLE_LIMIT, default 10). Read at load.
+const AUTH_LIMIT = () => readEnv().throttleLimit;
 export const REFRESH_COOKIE = 'dt_refresh';
 
 @Controller('auth')
@@ -22,6 +25,7 @@ export class AuthController {
     return { httpOnly: true, sameSite: 'lax' as const, secure: this.env.cookieSecure, path: '/api/v1/auth' };
   }
 
+  @UseGuards(ThrottlerGuard) @Throttle({ default: { limit: AUTH_LIMIT, ttl: 60_000 } })
   @Public() @Post('login') @HttpCode(200)
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response): Promise<AuthResponse> {
     const r = await this.auth.login(dto.organizationCode, dto.email, dto.password);
@@ -29,6 +33,7 @@ export class AuthController {
     return r.body;
   }
 
+  @UseGuards(ThrottlerGuard) @Throttle({ default: { limit: AUTH_LIMIT, ttl: 60_000 } })
   @Public() @Post('refresh') @HttpCode(200)
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AuthResponse> {
     try {

@@ -25,3 +25,9 @@ AI: POST /api/v1/alerts/:id/analysis (Bearer) -> RootCauseAnalysis (ported stub;
 Files: GET /api/v1/files/:id/download (Bearer; permission + org check) — web downloads via authenticated fetch -> blob, never a plain link.
 
 Schema conventions: tables snake_case, entities PascalCase, props camelCase; PK BIGINT UNSIGNED AUTO_INCREMENT; TenantEntity base (organizationId, createdBy, updatedBy, createdAt, updatedAt, deletedAt soft delete) for business tables; `organizations` is NOT a TenantEntity (id, code unique, name, timestamps, deletedAt). Tenant indexes start with organization_id; users unique (organization_id, email). synchronize:false; migrations are the only schema truth; seeds idempotent.
+
+## Known limits (accepted for now)
+- Concurrent refresh from two tabs presenting the same refresh token is treated as replay: the whole family is revoked (the user is logged out). Web must keep refresh single-flight.
+- `refresh_tokens` / `refresh_token_families` rows are not purged yet (a worker job will do it later).
+- The transitional demo controller (customers, plants, tickets, ...) has no DTO validation; it goes away when those areas move into MySQL.
+- Login/refresh are rate-limited per IP (`AUTH_THROTTLE_LIMIT`, default 10/min); behind Nginx the real client IP needs `trust proxy` configured at deploy time.

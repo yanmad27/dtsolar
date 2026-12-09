@@ -27,7 +27,8 @@ export class UsersService {
   async list(organizationId: string): Promise<UserDto[]> {
     const org = await this.orgs.findOneByOrFail({ id: organizationId });
     const rows = await this.users.find({ where: { organizationId }, relations: { role: true }, order: { id: 'ASC' } });
-    return rows.map((u) => toUserDto(u, org));
+    // Users whose role was soft-deleted have no effective role: omitted rather than crashing.
+    return rows.filter((u) => u.role).map((u) => toUserDto(u, org));
   }
 
   /** Always filtered by organization_id; cross-tenant ids look like missing rows (404). */
@@ -35,7 +36,7 @@ export class UsersService {
     if (!/^\d+$/.test(id)) throw new NotFoundException('Không tìm thấy người dùng');
     const u = await this.users.findOne({ where: { organizationId, id }, relations: { role: true } });
     const org = u && (await this.orgs.findOne({ where: { id: organizationId } }));
-    if (!u || !org) throw new NotFoundException('Không tìm thấy người dùng');
+    if (!u || !u.role || !org) throw new NotFoundException('Không tìm thấy người dùng');
     return toUserDto(u, org);
   }
 }

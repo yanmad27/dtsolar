@@ -6,7 +6,11 @@ import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
+import * as bcrypt from 'bcryptjs';
 import { runSeed } from '../src/database/seeds/seed';
+import { Organization } from '../src/database/entities/organization.entity';
+import { Role } from '../src/database/entities/role.entity';
+import { User } from '../src/database/entities/user.entity';
 
 /** Runs against the docker MySQL/Redis (`npm run db:up && npm run db:migrate`). */
 loadEnv();
@@ -145,5 +149,66 @@ describe('health, dashboard, AI', () => {
     expect(r.body).toMatchObject({ alertId: 'alert-la1-output-drop', confidencePct: 82, generatedBy: 'stub-v1' });
     expect(r.body.recommendedActions.length).toBeGreaterThan(0);
     await http.post('/api/v1/alerts/unknown/analysis').set(auth(t)).expect(404);
+  });
+});
+
+describe('refresh family race safety', () => {
+  const orphans = () => app.get(DataSource).query(
+    `SELECT COUNT(*) AS n FROM refresh_tokens t JOIN refresh_token_families f ON f.id = t.family_id
+     WHERE f.revoked_at IS NOT NULL AND t.revoked_at IS NULL`,
+  ).then((r: { n: string }[]) => Number(r[0].n));
+
+  it('concurrent rotation vs logout/replay never leaves a live token in a revoked family', async () => {
+    for (let i = 0; i < 12; i++) {
+      const c = cookieOf(await login('DTSOLAR', 'admin@dtsolar.vn').expect(200));
+      const calls = [
+        http.post('/api/v1/auth/refresh').set('Cookie', c),
+        http.post('/api/v1/auth/logout').set('Cookie', c),
+        http.post('/api/v1/auth/refresh').set('Cookie', c),
+        http.post('/api/v1/auth/logout').set('Cookie', c),
+      ];
+      const res = await Promise.all(calls.map((r) => r.then((x) => x)));
+      // a logout always ends the session: whatever refresh won, its new token must be dead
+      const fresh = res.filter((r) => r.status === 200).map(cookieOf);
+      for (const f of fresh) await http.post('/api/v1/auth/refresh').set('Cookie', f).expect(401);
+      expect(await orphans()).toBe(0);
+    }
+  });
+
+  it('two concurrent refreshes with the same token: at most one wins, family ends revoked', async () => {
+    for (let i = 0; i < 8; i++) {
+      const c = cookieOf(await login('DTSOLAR', 'admin@dtsolar.vn').expect(200));
+      const res = await Promise.all([1, 2].map(() => http.post('/api/v1/auth/refresh').set('Cookie', c).then((x) => x)));
+      expect(res.filter((r) => r.status === 200).length).toBeLessThanOrEqual(1);
+      expect(await orphans()).toBe(0);
+    }
+  });
+});
+
+describe('user without an active role', () => {
+  it('login/refresh -> 401 and users list does not crash', async () => {
+    const ds = app.get(DataSource);
+    const org = await ds.getRepository(Organization).findOneByOrFail({ code: 'DEMO2' });
+    await ds.getRepository(User).delete({ organizationId: org.id, email: 'norole@demo2.vn' });
+    await ds.getRepository(Role).delete({ organizationId: org.id, code: 'TMP' });
+    const role = await ds.getRepository(Role).save(ds.getRepository(Role).create({ organizationId: org.id, code: 'TMP', name: 'Tạm', permissions: [] }));
+    await ds.getRepository(User).save(ds.getRepository(User).create({
+      organizationId: org.id, email: 'norole@demo2.vn', fullName: 'Không vai trò', roleId: role.id,
+      passwordHash: await bcrypt.hash('demo123', 4), isActive: true,
+    }));
+    try {
+      const cookie = cookieOf(await login('DEMO2', 'norole@demo2.vn').expect(200));
+      await ds.getRepository(Role).softDelete({ id: role.id });
+      await login('DEMO2', 'norole@demo2.vn').expect(401);
+      await http.post('/api/v1/auth/refresh').set('Cookie', cookie).expect(401);
+      const t = await tokenOf('DEMO2', 'admin@demo2.vn');
+      const list = await http.get('/api/v1/users').set(auth(t)).expect(200);
+      expect(list.body.map((u: { email: string }) => u.email)).toEqual(['admin@demo2.vn']);
+    } finally {
+      await ds.query('DELETE t FROM refresh_tokens t JOIN users u ON u.id = t.user_id WHERE u.email = ?', ['norole@demo2.vn']);
+      await ds.query('DELETE f FROM refresh_token_families f JOIN users u ON u.id = f.user_id WHERE u.email = ?', ['norole@demo2.vn']);
+      await ds.getRepository(User).delete({ organizationId: org.id, email: 'norole@demo2.vn' });
+      await ds.getRepository(Role).delete({ id: role.id });
+    }
   });
 });

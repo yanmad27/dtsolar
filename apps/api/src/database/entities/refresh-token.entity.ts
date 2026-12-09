@@ -1,4 +1,5 @@
-import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { RefreshTokenFamily } from './refresh-token-family.entity';
 
 @Entity('refresh_tokens')
 @Index('idx_refresh_family', ['familyId'])
@@ -7,7 +8,10 @@ export class RefreshToken {
   @PrimaryGeneratedColumn({ type: 'bigint', unsigned: true }) id: string;
   @Column({ type: 'bigint', unsigned: true }) organizationId: string;
   @Column({ type: 'bigint', unsigned: true }) userId: string;
-  @Column({ type: 'varchar', length: 36 }) familyId: string;
+  @Column({ type: 'bigint', unsigned: true }) familyId: string;
+  @ManyToOne(() => RefreshTokenFamily, { nullable: false, onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'family_id', foreignKeyConstraintName: 'fk_refresh_family' })
+  family?: RefreshTokenFamily;
   @Column({ type: 'char', length: 64, unique: true }) tokenHash: string;
   @Column({ type: 'datetime', precision: 3 }) expiresAt: Date;
   @Column({ type: 'datetime', precision: 3, nullable: true }) revokedAt: Date | null;
