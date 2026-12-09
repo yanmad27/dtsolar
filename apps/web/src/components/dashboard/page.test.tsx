@@ -5,8 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { DashboardData } from '@dt/shared';
 
 const h = vi.hoisted(() => ({ orgNow: vi.fn(), dashboard: vi.fn(), analysis: vi.fn(() => ({ isPending: false, mutate: vi.fn() })) }));
-vi.mock('@/lib/api/hooks', () => ({ useOrgNow: h.orgNow, useDashboard: h.dashboard, useAnalysis: h.analysis }));
-vi.mock('@/components/monitoring/demo', () => ({ useIsDemoOrg: () => true }));
+vi.mock('@/lib/api/hooks', () => ({ useOrgNow: h.orgNow, useDashboard: h.dashboard, useAnalysis: h.analysis, useIsDemoOrg: () => true }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 
 import DashboardPage from '@/app/(app)/dashboard/page';

@@ -58,7 +58,7 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
   return (
     <Card
       title={<>Đường cong sản lượng trong ngày <Info size={16} className="text-muted" aria-label="Công suất theo giờ của công trình" /></>}
-      icon={<BarChart3 size={20} />} badge={demo ? undefined : <Badge tone="warning">mô phỏng</Badge>}
+      headerDivider icon={<BarChart3 size={20} />} badge={demo ? undefined : <Badge tone="warning">mô phỏng</Badge>}
       actions={(
         <div className="text-right text-sm">
           <div>Tổng: <b className="text-base">{fmtMwh(c.totalKwh)}</b></div>
@@ -68,7 +68,7 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
     >
       {rows.length === 0 ? <EmptyState title="Chưa có dữ liệu" description="Ngày này chưa có dữ liệu vận hành." /> : (
         <div role="group" aria-label="Đường cong công suất trong ngày">
-          <AreaChart title="" data={rows} xKey="label" series={{ key: 'powerMw', label: 'Công suất' }} yAxisTitle="Công suất (MWp)" valueUnit="MWp" markers height={222}
+          <AreaChart title="" data={rows} xKey="label" series={{ key: 'powerMw', label: 'Công suất' }} yAxisTitle="Công suất (MWp)" valueUnit="MWp" markers height={222} yTickStep={10} tooltipAbove
             tooltipExtra={[{ key: 'pr', label: 'PR', unit: '%' }]} />
           <p className="mt-1 flex items-center justify-center gap-2 text-sm text-brand-700"><span aria-hidden className="inline-flex items-center"><span className="h-0.5 w-4 bg-brand-600" /><span className="-mx-1 size-2.5 rounded-full border-2 border-brand-600 bg-white" /><span className="h-0.5 w-4 bg-brand-600" /></span>Công suất (MWp)</p>
         </div>
@@ -79,7 +79,7 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
 
 export function WeatherCard({ w, demo }: { w: SiteDaySummaryDto['weather']; demo: boolean }) {
   return (
-    <Card title="Thời tiết tại công trình" icon={<CloudSun size={22} />} badge={demo ? undefined : <Badge tone="warning">mô phỏng</Badge>}>
+    <Card headerDivider title="Thời tiết tại công trình" icon={<CloudSun size={22} />} badge={demo ? undefined : <Badge tone="warning">mô phỏng</Badge>}>
       {!w ? <EmptyState title="Chưa có dữ liệu thời tiết" /> : (
         <div className="flex items-center gap-4">
           <div className="flex shrink-0 items-center gap-2">
@@ -102,9 +102,9 @@ const Row = ({ icon, label, value }: { icon: React.ReactNode; label: string; val
 
 export function EventsCard({ siteId, events, date, loading, error, onRetry }: { siteId: string; events: SiteEventDto[]; date: string; loading?: boolean; error?: boolean; onRetry?: () => void }) {
   return (
-    <Card title="Sự kiện gần đây" icon={<Clock size={22} />}
+    <Card headerDivider title="Sự kiện gần đây" icon={<Clock size={22} />}
       actions={<Link href={`/sites/${siteId}/monitoring/events${date ? `?date=${date}` : ''}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Xem tất cả <ArrowRight size={14} aria-hidden /></Link>}>
-      {loading ? <LoadingSkeleton lines={4} /> : error ? <ErrorState message="Không tải được sự kiện." onRetry={onRetry} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <Timeline items={eventItems(events)} />}
+      {loading ? <LoadingSkeleton lines={4} /> : error ? <ErrorState message="Không tải được sự kiện." onRetry={onRetry} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <Timeline ringDots items={eventItems(events)} />}
     </Card>
   );
 }
@@ -125,7 +125,7 @@ export const deviceColumns: Column<SiteDeviceDto>[] = [
 
 export function DevicesCard({ siteId, devices, total, loading, error, onRetry }: { siteId: string; devices: SiteDeviceDto[]; total: number; loading: boolean; error?: boolean; onRetry?: () => void }) {
   return (
-    <Card title={`Danh sách inverter (${formatNumber(devices.length)} thiết bị tiêu biểu)`} icon={<Layers size={22} />}
+    <Card headerDivider title={`Danh sách inverter (${formatNumber(devices.length)} thiết bị tiêu biểu)`} icon={<Layers size={22} />}
       actions={<Link href={`/sites/${siteId}/monitoring/devices`} aria-label={`Xem chi tiết ${total} thiết bị`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Xem chi tiết <ArrowRight size={14} aria-hidden /></Link>}>
       <DataTable caption="Danh sách inverter" columns={deviceColumns} rows={devices} rowKey={(i) => i.id} loading={loading} error={error ? 'Không tải được danh sách inverter.' : undefined} onRetry={onRetry} emptyTitle="Chưa có inverter." />
     </Card>
