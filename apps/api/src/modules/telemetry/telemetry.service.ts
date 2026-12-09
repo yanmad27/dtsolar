@@ -10,7 +10,7 @@ import { SiteSimulation } from '../../database/entities/site-simulation.entity';
 import { Site } from '../../database/entities/site.entity';
 import { lockOwned } from '../../database/lock-owned';
 import { DEFAULT_DROP_PERCENT } from './sim-model';
-import { Clock } from '../../core/clock';
+import { Clock, orgClock } from '../../core/clock';
 import { ensureSimulation, estimateSampleRows, generateSite, historyFloor, SAMPLE_DAYS } from './telemetry.generator';
 import { TelemetryQueue } from './telemetry.queue';
 import { addDays, isValidDate, localDateOf } from './time';
@@ -35,7 +35,8 @@ export class TelemetryService extends TenantCrudService<Site> {
    */
   async simulate(u: AuthUser, siteId: string, body: { profile?: SimulationProfile; anchorDate?: string }): Promise<SimulateTelemetryResult> {
     await this.findOwned(u, siteId); // 404 for missing / other tenant / malformed id
-    const now = await this.clock.now(u.organizationId);
+    const orgNow = orgClock(this.clock, u.organizationId); // demo_now looked up once for this request
+    const now = await orgNow();
     const today = localDateOf(now);
     if (body.anchorDate !== undefined && (!isValidDate(body.anchorDate) || body.anchorDate > today || body.anchorDate < addDays(today, -(SAMPLE_DAYS - 1)))) {
       throw appError('VALIDATION', `Ngày mốc phải nằm trong ${SAMPLE_DAYS} ngày gần nhất (đến hôm nay)`);
@@ -63,7 +64,7 @@ export class TelemetryService extends TenantCrudService<Site> {
     });
     const base = { siteId, profile: prepared.profile, anchorDate: prepared.anchorDate, dropPercent: prepared.dropPercent, from: prepared.fromDate, to: today, simulated: true as const };
     if (prepared.sync) {
-      const res = await generateSite(this.ds, u.organizationId, siteId, { clock: () => this.clock.now(u.organizationId), fromDate: prepared.fromDate });
+      const res = await generateSite(this.ds, u.organizationId, siteId, { clock: orgNow, fromDate: prepared.fromDate });
       if (!res) throw appError('NOT_FOUND', this.notFoundMessage); // deleted between the update and the generation
       return { ...base, status: 'completed', samples: res.samples };
     }

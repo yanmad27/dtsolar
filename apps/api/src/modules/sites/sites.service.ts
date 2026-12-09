@@ -109,7 +109,7 @@ export class SitesService extends TenantCrudService<Site> {
               ratedKw: d.ratedKw === undefined || d.ratedKw === null ? null : String(d.ratedKw), status: d.status ?? 'online',
             }));
           }
-          await ensureSimulation(m, u.organizationId, site.id, await this.clock.now(u.organizationId), { profile: dto.simulationProfile }); // scenario row; default output_drop
+          await ensureSimulation(m, u.organizationId, site.id, await this.clock.now(u.organizationId, m), { profile: dto.simulationProfile }); // scenario row; default output_drop
           return site.id;
         });
         await this.enqueueTelemetry(u, id);

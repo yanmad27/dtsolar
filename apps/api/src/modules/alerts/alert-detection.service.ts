@@ -35,6 +35,8 @@ const COOLDOWN_MAX_SITES = 5000;
 export class AlertDetectionService {
   /** Mutable only so tests can switch the cooldown off; production uses DETECT_COOLDOWN_MS. */
   cooldownMs = DETECT_COOLDOWN_MS;
+  /** Wall clock for throttling only (cooldown never uses org time: a frozen demo_now would never expire it). Tests may replace it. */
+  wall: () => number = () => Date.now();
   private readonly lastRun = new Map<string, { at: number; revision: number; evaluatedAt: string; skipped: DetectSkip[] }>();
   /** Concurrent detections of one (org, site) share ONE evaluation. */
   private readonly inflight = new Map<string, Promise<DetectResult>>();
@@ -61,7 +63,7 @@ export class AlertDetectionService {
     const before = await this.state(this.ds.manager, org, siteId);
     const prev = this.lastRun.get(`${org}:${siteId}`);
     // a re-arm (new revision) never serves the cached result
-    if (prev && before.ready && prev.revision === before.revision && now.getTime() - prev.at >= 0 && now.getTime() - prev.at < this.cooldownMs) {
+    if (prev && before.ready && prev.revision === before.revision && this.wall() - prev.at >= 0 && this.wall() - prev.at < this.cooldownMs) {
       const open = await this.ds.getRepository(Alert).find({ where: { organizationId: org, siteId, status: 'mo' }, order: { id: 'ASC' } });
       return { siteId, evaluatedAt: prev.evaluatedAt, thresholdPercent: threshold, created: [], updated: [], unchanged: await hydrateAlerts(this.ds, org, open), skipped: prev.skipped, cooldown: true, simulated: true };
     }
@@ -96,8 +98,8 @@ export class AlertDetectionService {
     const written = await this.ds.transaction((m) => this.persist(m, actor, siteId, candidates, threshold, now, before.revision));
     const rejected = written.stale || skipped.some((x) => x.reason === 'state_changed' || x.reason === 'regenerating');
     if (!rejected) {
-      if (this.lastRun.size >= COOLDOWN_MAX_SITES) for (const [k, v] of this.lastRun) if (now.getTime() - v.at >= this.cooldownMs || this.lastRun.size >= COOLDOWN_MAX_SITES) this.lastRun.delete(k);
-      this.lastRun.set(`${org}:${siteId}`, { at: now.getTime(), revision: before.revision, evaluatedAt: now.toISOString(), skipped });
+      if (this.lastRun.size >= COOLDOWN_MAX_SITES) for (const [k, v] of this.lastRun) if (this.wall() - v.at >= this.cooldownMs || this.lastRun.size >= COOLDOWN_MAX_SITES) this.lastRun.delete(k);
+      this.lastRun.set(`${org}:${siteId}`, { at: this.wall(), revision: before.revision, evaluatedAt: now.toISOString(), skipped });
     }
     const [created, updated, unchanged] = await Promise.all([written.created, written.updated, written.unchanged].map((rows) => hydrateAlerts(this.ds, org, rows)));
     return { siteId, evaluatedAt: now.toISOString(), thresholdPercent: threshold, created, updated, unchanged, skipped, simulated: true };

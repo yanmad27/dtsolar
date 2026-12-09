@@ -127,7 +127,7 @@ export class TicketsService extends TenantCrudService<Ticket> {
         const fresh = await m.getRepository(Alert).findOneByOrFail({ id: alert.id, organizationId: u.organizationId });
         if (fresh.status !== 'mo') throw appError('CONFLICT', 'Cảnh báo này đã được xử lý');
       }
-      const now = await this.clock.now(u.organizationId);
+      const now = await this.clock.now(u.organizationId, m);
       const code = await this.nextCode(m, u.organizationId, localDateOf(now));
       const row = await m.getRepository(Ticket).save(m.getRepository(Ticket).create({
         organizationId: u.organizationId, code, siteId: site.id, alertId: alert?.id ?? null, openAlertId: alert?.id ?? null, analysisId,

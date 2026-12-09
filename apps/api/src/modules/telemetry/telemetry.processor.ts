@@ -5,7 +5,7 @@ import { AppConfig } from '../../config/config.module';
 import { QueueProcessor, type JobHandler, type JobSchedule } from '../../core/queue';
 import { isDecimalId } from '../../core/validators';
 import { Site } from '../../database/entities/site.entity';
-import { Clock } from '../../core/clock';
+import { Clock, orgClock, type OrgClock } from '../../core/clock';
 import { generateSite } from './telemetry.generator';
 import { JOB_GENERATE_SITE, JOB_REFRESH_ALL, TELEMETRY_QUEUE, type GenerateSiteData } from './telemetry.constants';
 import { addDays, isValidDate, localDateOf } from './time';
@@ -20,7 +20,7 @@ export class TelemetryProcessor extends QueueProcessor {
       const org = requireOrganizationId(); // from the enqueuing verified user / seed context, never from client data
       if (!isDecimalId(data.siteId)) throw new UnrecoverableError('telemetry.generate-site: invalid siteId');
       const fromDate = data.fromDate && isValidDate(data.fromDate) ? data.fromDate : undefined;
-      const res = await generateSite(this.ds, org, data.siteId, { clock: () => this.clock.now(org), fromDate }); // takes the site lock per chunk
+      const res = await generateSite(this.ds, org, data.siteId, { clock: orgClock(this.clock, org), fromDate }); // takes the site lock per chunk
       return res ?? { skipped: 'site not found for this organization' }; // deleted/foreign site: nothing to do, no retry
     }) as JobHandler<GenerateSiteData>,
     [JOB_REFRESH_ALL]: async () => this.refreshAll(),
@@ -39,6 +39,7 @@ export class TelemetryProcessor extends QueueProcessor {
   async refreshAll(nowOverride?: Date, onlyOrgs?: string[]): Promise<{ sites: number; samples: number; full: number }> {
     let sites = 0; let samples = 0; let full = 0;
     const failed: string[] = [];
+    const clocks = new Map<string, OrgClock>(); // demo_now read once per org for the whole run
     let lastId = '0';
     for (;;) {
       const qb = this.ds.getRepository(Site).createQueryBuilder('s').select(['s.id', 's.organizationId']).where('s.id > :lastId', { lastId });
@@ -47,7 +48,9 @@ export class TelemetryProcessor extends QueueProcessor {
       if (!batch.length) break;
       for (const s of batch) {
         try {
-          const now = nowOverride ?? (await this.clock.now(s.organizationId)); // per org: demo_now when set
+          let oc = clocks.get(s.organizationId);
+          if (!oc) { oc = orgClock(this.clock, s.organizationId); clocks.set(s.organizationId, oc); }
+          const now = nowOverride ?? (await oc()); // per org: demo_now when set, else fresh real time
           const yesterday = addDays(localDateOf(now), -1);
           const needsFull = await this.needsFullHistory(s.organizationId, s.id);
           const pendingFrom = needsFull ? null : await this.pendingFrom(s.id, yesterday); // interrupted/failed re-arm: resume from the earliest pending date

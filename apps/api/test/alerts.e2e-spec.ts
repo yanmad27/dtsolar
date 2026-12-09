@@ -472,24 +472,26 @@ describe('repairs (review round 1)', () => {
     expect(r.unchanged[0]).toMatchObject({ id: al.id, latestAnalysisId: an.id, latestAnalysisVersion: 1 });
   });
 
-  it('6: detect cooldown (30 s, injected clock): no recompute, no write; after the window it evaluates again', async () => {
+  it('6: detect cooldown (30 s, wall clock): no recompute, no write; after the window it evaluates again', async () => {
     const t = await signup();
     const s = await mkSite(t);
     detection.cooldownMs = 30_000;
+    let wall = Date.now();
+    detection.wall = () => wall;
     try {
       const first = await detectOk(t, s.id);
       expect(first.created).toHaveLength(1);
       await ds.query('UPDATE alerts SET drop_pct = 1, updated_at = updated_at WHERE site_id = ?', [s.id]); // would be "updated" by a real evaluation
-      NOW = new Date(FIXED.getTime() + 10_000);
+      wall += 10_000; // business time is NOT advanced: only the wall clock throttles
       const cd = await detectOk(t, s.id);
       expect(cd).toMatchObject({ cooldown: true, created: [], updated: [], evaluatedAt: first.evaluatedAt });
       expect(cd.unchanged.map((a) => a.id)).toEqual([first.created[0].id]);
       expect(Number((await ds.query('SELECT drop_pct FROM alerts WHERE site_id = ?', [s.id]))[0].drop_pct)).toBe(1); // untouched
-      NOW = new Date(FIXED.getTime() + 31_000);
+      wall += 21_000;
       const after = await detectOk(t, s.id);
       expect(after.cooldown).toBeUndefined();
       expect(after.updated).toHaveLength(1);
-    } finally { detection.cooldownMs = 0; NOW = FIXED; }
+    } finally { detection.cooldownMs = 0; detection.wall = () => Date.now(); NOW = FIXED; }
   });
 });
 
@@ -514,6 +516,7 @@ describe('repairs (review round 2)', () => {
     await ds.query('UPDATE alerts SET sim_revision = ? WHERE id = ?', [rev0 + 5, first.id]);
     NOW = later;
     detection.cooldownMs = 30_000;
+    detection.wall = () => Date.now() + 60_000; // past the cooldown recorded by (a): the evaluation itself must be rejected
     try {
       const b = await detectOk(t, s.id);
       expect([b.created, b.updated]).toEqual([[], []]);
@@ -521,7 +524,7 @@ describe('repairs (review round 2)', () => {
       row = (await ds.query('SELECT sim_revision r, last_detected_at l FROM alerts WHERE id = ?', [first.id]))[0];
       expect([row.r, new Date(row.l).toISOString()]).toEqual([rev0 + 5, FIXED.toISOString()]);
       expect((await detectOk(t, s.id)).cooldown).toBeUndefined(); // the rejected evaluation did not start a cooldown
-    } finally { detection.cooldownMs = 0; NOW = FIXED; }
+    } finally { detection.cooldownMs = 0; detection.wall = () => Date.now(); NOW = FIXED; }
   });
 
   it('3: a re-arm (new revision) inside the cooldown window is evaluated, not served from cache', async () => {

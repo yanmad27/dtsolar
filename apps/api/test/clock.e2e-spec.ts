@@ -8,6 +8,7 @@ import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import { AppConfig } from '../src/config/config.module';
 import { Clock } from '../src/core/clock';
+import { AlertDetectionService } from '../src/modules/alerts/alert-detection.service';
 import { TelemetryProcessor } from '../src/modules/telemetry/telemetry.processor';
 import { bearer } from './helpers';
 
@@ -104,10 +105,54 @@ describe('per-org clock through the API', () => {
     expect((await http.get('/api/v1/dashboard').set(bearer(anchored.token)).expect(200)).body.tickets.open).toBe(1);
   });
 
-  it('the refresh job resolves each site\'s org clock: no sample is generated after demo_now', async () => {
-    await new TelemetryProcessor(app.get(AppConfig), ds, app.get(Clock)).refreshAll(undefined, [anchored.org]);
-    const [r] = await ds.query('SELECT DATE_FORMAT(MAX(recorded_at), \'%Y-%m-%dT%H:%i:%s.000Z\') m FROM telemetry_samples WHERE organization_id = ?', [anchored.org]);
-    expect(r.m).not.toBeNull();
-    expect(Date.parse(r.m)).toBeLessThanOrEqual(Date.parse(DEMO_NOW));
+  it('the refresh job resolves each site\'s org clock: anchored org stops at demo_now, a real-time org in the same run does not', async () => {
+    await new TelemetryProcessor(app.get(AppConfig), ds, app.get(Clock)).refreshAll(undefined, [anchored.org, plain.org]);
+    const max = async (org: string) => Date.parse((await ds.query('SELECT DATE_FORMAT(MAX(recorded_at), \'%Y-%m-%dT%H:%i:%s.000Z\') m FROM telemetry_samples WHERE organization_id = ?', [org]))[0].m);
+    expect(await max(anchored.org)).toBeLessThanOrEqual(Date.parse(DEMO_NOW));
+    expect(await max(anchored.org)).toBeGreaterThan(Date.parse(DEMO_NOW) - 3_600_000);
+    expect(await max(plain.org)).toBeGreaterThan(Date.parse(DEMO_NOW) + 86_400_000); // real time (daylight samples only, so no tighter bound)
+    expect(await max(plain.org)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('detection cooldown is a wall-clock throttle: it expires for a frozen org although org time never moves', async () => {
+    const det = app.get(AlertDetectionService);
+    let wall = Date.now();
+    det.cooldownMs = 30_000; det.wall = () => wall;
+    try {
+      await ds.query('DELETE FROM alerts WHERE organization_id = ?', [anchored.org]);
+      const first = (await http.post(`/api/v1/sites/${anchored.site}/detect`).set(bearer(anchored.token)).expect(200)).body;
+      expect(first.evaluatedAt).toBe(DEMO_NOW);
+      wall += 10_000;
+      expect((await http.post(`/api/v1/sites/${anchored.site}/detect`).set(bearer(anchored.token)).expect(200)).body.cooldown).toBe(true);
+      wall += 21_000;
+      const after = (await http.post(`/api/v1/sites/${anchored.site}/detect`).set(bearer(anchored.token)).expect(200)).body;
+      expect(after.cooldown).toBeUndefined();
+      expect(after.evaluatedAt).toBe(DEMO_NOW); // evaluation timestamp is still org time
+    } finally { det.cooldownMs = 30_000; det.wall = () => Date.now(); }
+  });
+
+  it('customers "last 7 days" uses the org day window [14/01 00:00, 21/01 00:00) UTC+7', async () => {
+    const mkc = async (iso: string) => {
+      const id = (await http.post('/api/v1/customers').set(bearer(anchored.token)).send({ name: `KH ${iso}`, contactName: 'Ba', phone: '0901234567' }).expect(201)).body.id as string;
+      await ds.query('UPDATE customers SET created_at = ? WHERE id = ?', [iso.slice(0, 19).replace('T', ' '), id]);
+    };
+    await mkc('2025-01-13T16:59:59Z'); // 23:59:59 on 13/01 VN: out
+    await mkc('2025-01-13T17:00:00Z'); // 00:00 on 14/01 VN: in
+    await mkc('2025-01-20T16:59:59Z'); // 23:59:59 on 20/01 VN: in
+    await mkc('2025-01-20T17:00:00Z'); // 00:00 on 21/01 VN: out (exclusive upper bound)
+    const r = (await http.get('/api/v1/customers').set(bearer(anchored.token)).expect(200)).body;
+    expect(r.summary.newLast7Days.total).toBe(2); // the real-time customer made at signup is after the anchored window
+  });
+
+  it('ticket KPIs follow the org day: overdue is due < 20/01, completedThisWeek starts Monday 20/01 00:00 UTC+7', async () => {
+    const mk1 = async (extra: object) => (await http.post('/api/v1/tickets').set(bearer(anchored.token)).send({ siteId: anchored.site, title: 'KPI', ...extra }).expect(201)).body.id as string;
+    await mk1({ dueDate: '2025-01-19' }); // overdue
+    await mk1({ dueDate: '2025-01-20' }); // due today: not overdue
+    const before = (await http.get('/api/v1/dashboard').set(bearer(anchored.token)).expect(200)).body.tickets;
+    expect(before.overdue).toBe(1);
+    const done = async (at: string) => { const id = await mk1({}); await ds.query("UPDATE tickets SET status = 'hoan_thanh', completed_at = ? WHERE id = ?", [at, id]); };
+    await done('2025-01-19 16:59:59'); // Sunday 23:59:59 VN: last week
+    await done('2025-01-19 17:00:00'); // Monday 00:00 VN: this week
+    expect((await http.get('/api/v1/dashboard').set(bearer(anchored.token)).expect(200)).body.tickets.completedThisWeek).toBe(1);
   });
 });

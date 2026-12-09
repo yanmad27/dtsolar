@@ -178,11 +178,12 @@ export const useMarkAlertSeen = () => {
 
 /**
  * The organization's "now" from `GET /auth/me` (`orgNow`): the fixed demo instant when the org has `demo_now`, else server
- * real time. Screens use this (with the helpers in `core/date`) instead of `new Date()`. Falls back to the browser clock
- * only until the first response (`ready` = false). Real-time orgs refetch each minute.
+ * real time. Screens use this (with the helpers in `core/date`) instead of `new Date()`. There is NO device-clock fallback:
+ * `now` is null until `/auth/me` loads (`ready` = false), so consumers MUST gate on `ready` (skeleton, or disable the query).
+ * Real-time orgs refetch each minute.
  */
-export function useOrgNow(): { now: Date; ready: boolean } {
+export function useOrgNow(): { now: Date | null; ready: boolean } {
   const q = useQuery({ queryKey: ['me'], queryFn: () => api<MeDto>('/auth/me'), staleTime: 60_000, refetchInterval: 60_000 });
   const org = q.data?.orgNow ? new Date(q.data.orgNow) : null;
-  return { now: org ?? new Date(), ready: !!org };
+  return { now: org, ready: !!org };
 }
