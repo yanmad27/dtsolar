@@ -141,5 +141,5 @@ describe('F4b seed: DTSOLAR customers and sites', () => {
     await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', [before.demoNow, org]);
     await runSeed(ds);
     expect((await snapshot()).demoNow).toEqual(before.demoNow);
-  });
+  }, 120_000); // two full seed runs that re-anchor the F4c telemetry; slow CI runners exceed the 30 s default
 });
