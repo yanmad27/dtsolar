@@ -27,7 +27,6 @@ export { FormField, type ControlProps } from './ui/FormField';
 export { StatCard, formatSigned, type StatCardProps, type StatTone } from './data/StatCard';
 export { DataTable, FilterBar, type Column, type DataTableProps } from './data/DataTable';
 export { sortRows, paginate, pageCount, nextSort, compareValues, type SortState, type SortDir } from './data/tableLogic';
-export { LineChart, BarChart, ComboChart, comboTooltipFormatter, DonutChart, chartFormat, type Series, type XYChartProps, type ComboChartProps, type DonutDatum } from './charts/charts';
 export { Timeline, type TimelineItem } from './ui/Timeline';
 export { Stepper, type Step, type StepState } from './ui/Stepper';
 
@@ -35,3 +34,4 @@ export { Stepper, type Step, type StepState } from './ui/Stepper';
 // Demo clock / Vietnam-day utilities (#55)
 export * from './date';
 export { Kanban, type KanbanProps, type KanbanColumn, type KanbanTone } from './data/Kanban';
+export { LineChart, BarChart, ComboChart, comboTooltipFormatter, comboBarLabel, DonutChart, donutPercent, donutLegendText, AreaChart, areaTooltipRows, xyTable, chartFormat, type Series, type XYChartProps, type ComboChartProps, type DonutDatum, type DonutChartProps, type AreaChartProps, type ChartTable } from './charts/charts';
