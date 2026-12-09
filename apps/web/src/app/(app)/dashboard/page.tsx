@@ -1,15 +1,16 @@
+'use client';
 import { Bar, CartesianGrid, ComposedChart, Line, Pie, PieChart, Cell, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts';
-import { Link } from 'react-router-dom';
+import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
-import { useAnalysis, useDashboard } from '../../api/hooks';
-import { Card } from '../../components/Card';
+import { useAnalysis, useDashboard } from '@/lib/api/hooks';
+import { Card } from '@/components/Card';
 
 const sevLabel = { cao: 'Cao', trung_binh: 'Trung bình', thap: 'Thấp' } as const;
 const sevColor = { cao: 'bg-red-100 text-red-700', trung_binh: 'bg-amber-100 text-amber-700', thap: 'bg-sky-100 text-sky-700' } as const;
 const fmt = (n: number) => n.toLocaleString('vi-VN');
 const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
-export function DashboardPage() {
+export default function DashboardPage() {
   const { data, isLoading, error } = useDashboard();
   const analysis = useAnalysis();
   if (isLoading) return <p>Đang tải...</p>;
@@ -28,7 +29,7 @@ export function DashboardPage() {
   ];
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Tổng quan doanh nghiệp</h1>
+      <h1 className="flex items-center gap-3 text-2xl font-bold">Tổng quan doanh nghiệp {data.simulated && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">mô phỏng</span>}</h1>
       <div className="grid grid-cols-4 gap-4">
         {kpiCards.map(([label, value]) => (
           <Card key={label}><p className="text-sm text-slate-500">{label}</p><p className="text-3xl font-bold">{value}</p></Card>
@@ -90,7 +91,7 @@ export function DashboardPage() {
               <ul className="list-disc pl-5">{analysis.data.recommendedActions.map((r) => <li key={r}>{r}</li>)}</ul>
             </div>
           )}
-          <Link className="mt-2 block text-sm text-sky-700" to={`/sites/${data.aiSuggestion.plantSlug}/monitoring`}>Xem công trình →</Link>
+          <Link className="mt-2 block text-sm text-sky-700" href={`/sites/${data.aiSuggestion.plantSlug}/monitoring`}>Xem công trình →</Link>
         </Card>
       </div>
     </div>

@@ -1,0 +1,81 @@
+import type { ApiError, AuthResponse } from '../contract';
+
+const BASE = '/api/v1';
+
+// Access token lives in module memory only (never localStorage / cookies readable by JS).
+let accessToken: string | null = null;
+let onSession: ((r: AuthResponse | null) => void) | null = null;
+let refreshing: Promise<AuthResponse | null> | null = null;
+
+export const getAccessToken = () => accessToken;
+export const setAccessToken = (t: string | null) => { accessToken = t; };
+/** AuthProvider registers here to learn about refreshed / lost sessions. */
+export const subscribeSession = (fn: typeof onSession) => { onSession = fn; };
+
+export class HttpError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+async function toError(res: Response): Promise<HttpError> {
+  const body = (await res.json().catch(() => ({}))) as Partial<ApiError>;
+  const msg = Array.isArray(body.message) ? body.message.join(', ') : body.message;
+  return new HttpError(res.status, msg ?? res.statusText);
+}
+
+/** Bump on login/logout: refresh results from an older generation are discarded. */
+let generation = 0;
+export function bumpGeneration() {
+  generation++;
+  refreshing = null; // never join a refresh started under an older session
+}
+
+/** Single-flight refresh: concurrent callers share one request (refresh token rotates). */
+export function refreshSession(): Promise<AuthResponse | null> {
+  if (refreshing) return refreshing;
+  const gen = generation;
+  const self: { p?: Promise<AuthResponse | null> } = {};
+  const p = (async () => {
+    try {
+      const res = await fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include' });
+      if (!res.ok) throw new HttpError(res.status, res.statusText);
+      const data = (await res.json()) as AuthResponse;
+      if (gen !== generation) return null; // stale: a login/logout happened meanwhile
+      accessToken = data.accessToken;
+      onSession?.(data);
+      return data;
+    } catch {
+      if (gen !== generation) return null;
+      accessToken = null;
+      onSession?.(null);
+      return null;
+    } finally {
+      if (refreshing === self.p) refreshing = null;
+    }
+  })();
+  self.p = p;
+  refreshing = p;
+  return p;
+}
+
+function send(path: string, init: RequestInit): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (init.body) headers.set('Content-Type', 'application/json');
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+  return fetch(`${BASE}${path}`, { ...init, headers, credentials: 'include' });
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const gen = generation;
+  let res = await send(path, init);
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    if (await refreshSession()) {
+      res = await send(path, init); // retry exactly once
+      if (res.status === 401 && gen === generation) { // terminal: session is unusable, no further refresh
+        accessToken = null;
+        onSession?.(null);
+      }
+    }
+  }
+  if (!res.ok) throw await toError(res);
+  return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+}
