@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react';
 import { cn } from '../cn';
 
-export type CardTone = 'default' | 'highlight';
+export type CardTone = 'default' | 'highlight' | 'green' | 'blue';
+
+const toneBox: Record<CardTone, string> = {
+  default: 'border-line bg-surface',
+  highlight: 'border-brand-100 bg-brand-50',
+  green: 'border-brand-100 bg-brand-50',
+  blue: 'border-sev-low-bg bg-blue-50',
+};
+const toneIcon: Record<CardTone, string> = { default: 'text-brand-600', highlight: 'text-brand-600', green: 'text-brand-600', blue: 'text-sev-low' };
 
 export interface CardProps {
   title?: ReactNode;
@@ -10,7 +18,7 @@ export interface CardProps {
   /** Badge shown right after the title (e.g. an "AI" chip). */
   badge?: ReactNode;
   actions?: ReactNode;
-  /** `highlight` = green tint, for AI suggestions. */
+  /** `green`/`highlight` = green tint (AI suggestions); `blue` = info tint. */
   tone?: CardTone;
   children: ReactNode;
   className?: string;
@@ -18,12 +26,12 @@ export interface CardProps {
 
 export function Card({ title, icon, badge, actions, tone = 'default', children, className }: CardProps) {
   return (
-    <section className={cn('rounded-card border p-4 shadow-card', tone === 'highlight' ? 'border-brand-100 bg-brand-50' : 'border-line bg-surface', className)}>
+    <section className={cn('rounded-card border p-5 shadow-card', toneBox[tone], className)}>
       {(title || actions) && (
         <div className="mb-3 flex items-center justify-between gap-2">
           {title && (
-            <h2 className="flex items-center gap-2 text-base font-semibold">
-              {icon && <span className="text-brand-600" aria-hidden="true">{icon}</span>}
+            <h2 className="flex items-center gap-2 text-lg font-bold">
+              {icon && <span className={toneIcon[tone]} aria-hidden="true">{icon}</span>}
               {title}
               {badge}
             </h2>

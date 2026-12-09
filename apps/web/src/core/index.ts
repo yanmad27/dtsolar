@@ -22,7 +22,9 @@ export { ToastProvider, ToastList, useToast, type ToastItem, type ToastInput, ty
 export { Modal, Drawer, dialogKey, lockScroll, tabbables, type OverlayProps } from './overlay/dialog';
 export { SidePanel, DetailRow } from './overlay/SidePanel';
 export { FormField, type ControlProps } from './ui/FormField';
-export { StatCard, type StatCardProps } from './data/StatCard';
+export { StatCard, formatSigned, type StatCardProps, type StatTone } from './data/StatCard';
 export { DataTable, FilterBar, type Column, type DataTableProps } from './data/DataTable';
 export { sortRows, paginate, pageCount, nextSort, compareValues, type SortState, type SortDir } from './data/tableLogic';
 export { LineChart, BarChart, ComboChart, comboTooltipFormatter, DonutChart, chartFormat, type Series, type XYChartProps, type ComboChartProps, type DonutDatum } from './charts/charts';
+export { Timeline, type TimelineItem } from './ui/Timeline';
+export { Stepper, type Step, type StepState } from './ui/Stepper';
