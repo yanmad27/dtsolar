@@ -44,6 +44,16 @@ Demo login: organization `DTSOLAR`, `admin@dtsolar.vn` / `demo123` (demo values,
 - Ticket statuses (id → label): `moi_tao` Mới tạo, `dang_xu_ly` Đang xử lý, `cho_khach_xac_nhan` Chờ khách xác nhận, `hoan_thanh` Hoàn thành.
 - Visual language: dark-green sidebar (`docs/design/07-dashboard.png`), green primary (~`#16a34a`), white cards, severity chips Cao (red) / Trung bình (orange) / Thấp (blue).
 
+## Issue workflow (all work, agents included)
+1. Pick an issue: `gh issue list --milestone "TECHFEST demo"`, `gh issue view <n>`. Add label `status:in-progress`.
+2. One issue → one branch `issue-<n>-<slug>` from latest `main`. No direct pushes to `main`.
+3. Commit (English, conventional), push the branch, open a PR from `.github/pull_request_template.md` with `Closes #<n>`.
+4. CI green (`gh pr checks <pr> --watch`) and review done → `gh pr merge <pr> --squash --delete-branch`.
+5. Progress, decisions and known limits go in issue/PR comments. Longer version: `docs/CONTRIBUTING.md`.
+
+### Core vs features
+Core paths: `apps/api/src/core/**`, `apps/api/src/common/**`, `apps/api/src/database/migrations/helpers/**`, `apps/web/src/core/**`, `packages/shared/**` (CODEOWNERS-protected). Feature issues use core, never modify it. If core lacks something, open a separate issue labelled `core` and land it first. CI `core-guard` fails a PR touching core without the `core` label. Core APIs: `docs/backend-core.md`, `docs/ui-core.md` (written by core issues).
+
 ## Product positioning (rules for building screens)
 Tagline: "Một nền tảng – Quản lý toàn bộ vòng đời công trình điện mặt trời." Brand: "Khởi nguồn từ thực tiễn – Đổi mới bằng công nghệ – Phát triển vì tương lai xanh." Detail: `docs/product-spec.md`.
 - Three pillars to keep visible: (1) end-to-end project data across the lifecycle (tư vấn→khảo sát→báo giá→lắp đặt→vận hành→bảo trì; keep room for a lifecycle stage on site/project), (2) multi-vendor inverter integration behind a connector interface (never Huawei-only; vendor shown in UI), (3) AI moving O&M from reactive to proactive, with explainable root cause: evidence + confidence, not a label.

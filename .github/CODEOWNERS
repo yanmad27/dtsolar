@@ -1,0 +1,6 @@
+# Core layer: feature work uses it, never modifies it (see CLAUDE.md "Core vs features")
+/apps/api/src/core/                         @yanmad27
+/apps/api/src/common/                       @yanmad27
+/apps/api/src/database/migrations/helpers/  @yanmad27
+/apps/web/src/core/                         @yanmad27
+/packages/shared/                           @yanmad27

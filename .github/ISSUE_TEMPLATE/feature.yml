@@ -1,0 +1,56 @@
+name: Feature / slice
+description: A vertical slice of product work
+title: "[feat] "
+labels: ["type:feature"]
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Problem / outcome
+      description: What is wrong or missing, and what observable result do we want?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checklist; each item verifiable.
+      value: |
+        - [ ] 
+        - [ ] 
+    validations:
+      required: true
+  - type: dropdown
+    id: demo_step
+    attributes:
+      label: Demo step it serves
+      description: "Step of the demo flow in docs/design/03-demo-script.jpg (CLAUDE.md)."
+      options:
+        - none
+        - "1"
+        - "2"
+        - "3"
+        - "4"
+        - "5"
+        - "6"
+        - "7"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - api
+        - web
+        - infra
+        - docs
+        - core
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope
+      description: What this issue deliberately does not cover.

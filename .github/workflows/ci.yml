@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  verify:
+    # label changes only re-run core-guard
+    if: github.event.action != 'labeled' && github.event.action != 'unlabeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: dev_root_pw
+          MYSQL_DATABASE: helio
+          MYSQL_USER: helio
+          MYSQL_PASSWORD: helio_dev_pw
+          TZ: UTC
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -u root -pdev_root_pw --silent"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      # Non-secret dev placeholders (mirrors .env.example)
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      DB_NAME: helio
+      DB_USER: helio
+      DB_PASSWORD: helio_dev_pw
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: "6379"
+      JWT_SECRET: dev-only-change-me-please-use-32+chars
+      JWT_EXPIRES_IN_SECONDS: "900"
+      REFRESH_TTL_DAYS: "7"
+      CORS_ORIGIN: http://localhost:3000
+      COOKIE_SECURE: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run db:migrate
+      - run: npm test
+      - run: npm run build
+
+  core-guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if core paths change without the `core` label
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          core='^(apps/api/src/core/|apps/api/src/common/|apps/api/src/database/migrations/helpers/|apps/web/src/core/|packages/shared/)'
+          changed=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' | grep -E "$core" || true)
+          if [ -z "$changed" ]; then echo "No core paths changed."; exit 0; fi
+          echo "Core paths changed:"; echo "$changed"
+          if echo "$LABELS" | jq -e 'index("core")' >/dev/null; then echo "PR carries the core label."; exit 0; fi
+          echo "::error::This PR changes core paths; add the 'core' label and link a core issue, or move the change out of core."
+          exit 1
