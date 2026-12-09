@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { createHash } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
@@ -18,6 +19,7 @@ const cookieOf = (res: request.Response): string => {
 
 async function boot(grace: string) {
   process.env.AUTH_REFRESH_GRACE_SECONDS = grace;
+  process.env.AUTH_REFRESH_THROTTLE_LIMIT = '100000';
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app: INestApplication = mod.createNestApplication();
   setupApp(app);
@@ -26,8 +28,9 @@ async function boot(grace: string) {
   const http = request(app.getHttpServer());
   const login = async () =>
     cookieOf(await http.post('/api/v1/auth/login').send({ organizationCode: 'DTSOLAR', email: 'admin@dtsolar.vn', password: 'demo123' }).expect(200));
+  const ds = app.get(DataSource);
   const refresh = (c: string) => http.post('/api/v1/auth/refresh').set('Cookie', c);
-  return { app, http, login, refresh };
+  return { app, http, login, refresh, ds };
 }
 
 describe('AUTH_REFRESH_GRACE_SECONDS env', () => {
@@ -103,6 +106,76 @@ describe('refresh grace window (1 s)', () => {
     const r = await t.refresh(a).expect(401);
     expect(([] as string[]).concat(r.headers['set-cookie'] ?? []).some((c) => /^dt_refresh=[^;]+/.test(c) && !/Max-Age=0|Expires=Thu, 01 Jan 1970/i.test(c))).toBe(false);
     expect(r.body.accessToken).toBeUndefined();
+  });
+});
+
+describe('refresh grace: concurrency and edges (default window)', () => {
+  let t: Awaited<ReturnType<typeof boot>>;
+  beforeAll(async () => { t = await boot('15'); });
+  afterAll(async () => { await t.app.close(); });
+
+  const live = async (cookie: string): Promise<number> => {
+    const hash = createHash('sha256').update(cookie.slice('dt_refresh='.length)).digest('hex');
+    const r = await t.ds.query(
+      'SELECT COUNT(*) AS n FROM refresh_tokens WHERE revoked_at IS NULL AND family_id = (SELECT family_id FROM refresh_tokens WHERE token_hash = ?)', [hash]);
+    return Number(r[0].n);
+  };
+  const dtsolarLive = async (): Promise<number> => Number((await t.ds.query(
+    `SELECT COUNT(*) AS n FROM refresh_tokens t JOIN refresh_token_families f ON f.id = t.family_id
+     WHERE f.revoked_at IS NOT NULL AND t.revoked_at IS NULL`))[0].n);
+
+  it('sequential rotations leave exactly one unrevoked token (c)', async () => {
+    let c = await t.login();
+    for (let i = 0; i < 4; i++) c = cookieOf(await t.refresh(c).expect(200));
+    expect(await live(c)).toBe(1);
+  });
+
+  it('concurrent same-token refreshes: at least one 200, at most one unrevoked token afterwards (a)', async () => {
+    for (let i = 0; i < 8; i++) {
+      const a = await t.login();
+      await t.refresh(a).expect(200); // a is now the previous token
+      const res = await Promise.all([1, 2, 3].map(() => t.refresh(a).then((x) => x)));
+      const ok = res.filter((r) => r.status === 200);
+      expect(ok.length).toBeGreaterThanOrEqual(1);
+      expect(await live(a)).toBeLessThanOrEqual(1);
+      expect(await dtsolarLive()).toBe(0);
+    }
+  });
+
+  it('concurrent refresh + logout: nothing survives the logout (b)', async () => {
+    for (let i = 0; i < 8; i++) {
+      const a = await t.login();
+      const b = cookieOf(await t.refresh(a).expect(200));
+      const res = await Promise.all([
+        t.refresh(a).then((x) => x), t.http.post('/api/v1/auth/logout').set('Cookie', b).then((x) => x),
+        t.refresh(b).then((x) => x), t.http.post('/api/v1/auth/logout').set('Cookie', a).then((x) => x),
+      ]);
+      expect(await live(a)).toBe(0);
+      expect(await dtsolarLive()).toBe(0);
+      for (const f of res.filter((r) => r.status === 200 && r.headers['set-cookie']).map(cookieOf)) await t.refresh(f).expect(401);
+    }
+  });
+
+  it('user deactivated, previous token inside the window -> 401 and family revoked', async () => {
+    const a = await t.login();
+    const b = cookieOf(await t.refresh(a).expect(200));
+    await t.ds.query("UPDATE users SET is_active = 0 WHERE email = 'admin@dtsolar.vn'");
+    try {
+      await t.refresh(a).expect(401);
+    } finally {
+      await t.ds.query("UPDATE users SET is_active = 1 WHERE email = 'admin@dtsolar.vn'");
+    }
+    await t.refresh(b).expect(401);
+    expect(await live(a)).toBe(0);
+  });
+
+  it('previous token past its expiresAt -> 401', async () => {
+    const a = await t.login();
+    const b = cookieOf(await t.refresh(a).expect(200));
+    const hash = createHash('sha256').update(a.slice('dt_refresh='.length)).digest('hex');
+    await t.ds.query('UPDATE refresh_tokens SET expires_at = ? WHERE token_hash = ?', [new Date(Date.now() - 1000), hash]);
+    await t.refresh(a).expect(401);
+    await t.refresh(b).expect(401);
   });
 });
 

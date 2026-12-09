@@ -117,7 +117,7 @@ export class AuthService {
       if (graceHit) {
         // The live successor was never delivered to the browser: retire it and rotate forward.
         await m.update(RefreshToken, { familyId: family.id, revokedAt: IsNull() }, { revokedAt: new Date() });
-        this.log.log(JSON.stringify({ event: 'auth.refresh.grace', familyId: family.id, userId: user.id }));
+        this.log.log({ event: 'auth.refresh.grace', familyId: family.id, userId: user.id });
       } else {
         await m.update(RefreshToken, { id: row.id }, { revokedAt: new Date() });
       }
