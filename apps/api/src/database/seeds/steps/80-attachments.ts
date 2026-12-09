@@ -1,12 +1,12 @@
 import { mkdir, stat, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import type { SeedStep } from '../seed-step';
 import { readEnv } from '../../../config/env';
 import { vn } from '../dtsolar-fixture';
 import { DRAWER_ATTACHMENTS, DRAWER_TICKET } from '../dtsolar-tickets';
 
-// A valid 1x1 JPEG, stands in for the on-site photo.
-const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
+// A valid 8x8 JPEG (SOI..EOI), stands in for the on-site photo.
+const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAACKADAAQAAAABAAAACAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgACAAIAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAf/aAAwDAQACEQMRAD8A87ooor8rP4DP/9k=', 'base64');
 const LOG = Buffer.from([
   '[2025-01-16 09:31:12] INV-02 communication timeout (SmartLogger -> inverter), retry 3/3',
   '[2025-01-16 09:31:42] INV-02 status: offline; DC input present, AC output 0 kW',
@@ -30,15 +30,20 @@ const step: SeedStep = {
     for (const [i, att] of DRAWER_ATTACHMENTS.entries()) {
       const ext = att.name.slice(att.name.lastIndexOf('.'));
       const storedName = `seed-${DRAWER_TICKET.toLowerCase()}-${i + 1}${ext}`;
-      const relativePath = ['organizations', org, 'tickets', '2025', '01', storedName].join('/');
-      const abs = resolve(root, relativePath);
       const bytes = CONTENT[i];
+      const [row] = (await ds.query('SELECT id, relative_path, mime_type, file_size FROM `files` WHERE `organization_id` = ? AND `entity_type` = ? AND `entity_id` = ? AND `original_name` = ? AND `deleted_at` IS NULL', [org, 'ticket', ticket.id, att.name])) as { id: string; relative_path: string; mime_type: string; file_size: string }[];
+      // An existing row is reconciled in place: its own path gets the bytes back, its metadata is corrected.
+      const relativePath = row?.relative_path ?? ['organizations', org, 'tickets', '2025', '01', storedName].join('/');
+      const abs = resolve(root, relativePath);
+      if (relative(root, abs).startsWith('..') || isAbsolute(relativePath)) continue;
       if (!(await stat(abs).then((s) => s.isFile() && s.size === bytes.length, () => false))) {
         await mkdir(dirname(abs), { recursive: true });
         await writeFile(abs, bytes);
       }
-      const [row] = (await ds.query('SELECT id FROM `files` WHERE `organization_id` = ? AND `entity_type` = ? AND `entity_id` = ? AND `original_name` = ? AND `deleted_at` IS NULL', [org, 'ticket', ticket.id, att.name])) as { id: string }[];
-      if (row) continue;
+      if (row) {
+        if (row.mime_type !== att.mime || Number(row.file_size) !== bytes.length) await ds.query('UPDATE `files` SET `mime_type` = ?, `file_size` = ?, `updated_at` = `created_at` WHERE `id` = ?', [att.mime, bytes.length, row.id]);
+        continue;
+      }
       await ds.query('INSERT INTO `files` (`organization_id`, `module`, `entity_type`, `entity_id`, `original_name`, `stored_name`, `mime_type`, `file_size`, `relative_path`, `uploaded_by`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [org, 'tickets', 'ticket', ticket.id, att.name, storedName, att.mime, bytes.length, relativePath, ticket.assignee_id, AT[i], AT[i]]);
     }

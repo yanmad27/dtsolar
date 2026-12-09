@@ -8,8 +8,7 @@ const COLS = ['site_id', 'device_id', 'type', 'severity', 'status', 'title', 'de
  * DTSOLAR's 12 AUTHORED alerts (spec 6; the detector is not run, severities and figures are fixture values), upserted on the
  * unique `(organization_id, fixture_key)`: a re-run rewrites identical values (MySQL reports no change, `updated_at` included) and an
  * old dev DB converges in place (same alert ids, so analyses and tickets keep pointing at them; an unkeyed row with the same dedup
- * key is adopted). Soft-deleted alerts are not resurrected. Unkeyed DTSOLAR alerts dated after demo_now (interim detector output
- * of the real-time seed) are soft-deleted so nothing lies in the future. Also sets the "Cập nhật" time (`last_detection_at`).
+ * key is adopted). Soft-deleted alerts are not resurrected. Only the old interim detector's artifacts (unkeyed, simulated, output_drop with the detector title, dated after demo_now) are soft-deleted; any other unkeyed alert is left alone. Also sets the "Cập nhật" time (`last_detection_at`).
  */
 const step: SeedStep = {
   name: 'alerts',
@@ -29,7 +28,8 @@ const step: SeedStep = {
         ON DUPLICATE KEY UPDATE ${COLS.map((c) => `\`${c}\` = VALUES(\`${c}\`)`).join(', ')}`, [organizationId, ...vals]);
     }
     await ds.query(`UPDATE \`alerts\` a JOIN \`organizations\` o ON o.id = a.organization_id AND o.demo_now IS NOT NULL
-      SET a.deleted_at = NOW(6) WHERE a.organization_id = ? AND a.fixture_key IS NULL AND a.deleted_at IS NULL AND a.detected_at > o.demo_now`, [organizationId]);
+      SET a.deleted_at = NOW(6) WHERE a.organization_id = ? AND a.fixture_key IS NULL AND a.deleted_at IS NULL AND a.detected_at > o.demo_now
+        AND a.simulated = 1 AND a.type = 'output_drop' AND a.title = 'Sản lượng giảm bất thường'`, [organizationId]);
     await ds.query('UPDATE `organizations` SET `last_detection_at` = ? WHERE `id` = ? AND (`last_detection_at` IS NULL OR `last_detection_at` <> ?)', [LAST_DETECTION_AT, organizationId, LAST_DETECTION_AT]);
   },
 };

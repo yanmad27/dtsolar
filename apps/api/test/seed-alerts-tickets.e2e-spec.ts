@@ -98,7 +98,7 @@ describe('F4d seed: authored alerts, analyses and bell', () => {
       window: { date: '2025-01-20', start: '2025-01-19T02:24:00.000Z', end: '2025-01-20T02:24:00.000Z' },
     });
     expect(a1.recommendations.map((r: { step: number }) => r.step)).toEqual([1, 2, 3]);
-    expect(a1.evidence.map((e: { key: string }) => e.key)).toEqual(['inverter_energy', 'peer_energy', 'irradiation', 'inverter_temperature']);
+    expect(a1.evidence.map((e: { key: string }) => e.key)).toEqual(['peer_energy', 'irradiation', 'inverter_temperature']);
   });
 
   it('the bell shows exactly 3 unseen open alerts (#1-#3) to every DTSOLAR user', async () => {
@@ -216,7 +216,7 @@ describe('F4d seed: invariants', () => {
     await ds.query("UPDATE tickets SET status = 'moi_tao', priority = 'thap', open_alert_id = NULL WHERE id = ?", [tk.id]);
     await ds.query("DELETE FROM ticket_events WHERE ticket_id = ? AND type = 'status_changed'", [tk.id]);
     const staleDay = new Date(Date.now() - Math.floor(Math.random() * 3000) * 86_400_000).toISOString().slice(0, 10); // soft-deleted rows keep their dedup key: a fresh day per run
-    await ds.query("INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, sim_revision, simulated) SELECT organization_id, site_id, device_id, 'output_drop', 'cao', 'mo', 't', 'd', ?, NOW(), NOW(), NOW(), 20, 1, 1, 'kWh', 15, 1, 1, 7, 0, 1 FROM alerts WHERE id = ?", [staleDay, la1.id]);
+    await ds.query("INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, sim_revision, simulated) SELECT organization_id, site_id, device_id, 'output_drop', 'cao', 'mo', 'Sản lượng giảm bất thường', 'd', ?, NOW(), NOW(), NOW(), 20, 1, 1, 'kWh', 15, 1, 1, 7, 0, 1 FROM alerts WHERE id = ?", [staleDay, la1.id]);
     await runSeed(ds);
     const [fixed] = (await ds.query('SELECT severity, status, detected_at, detail FROM alerts WHERE id = ?', [la1.id])) as Record<string, string>[];
     expect(fixed).toMatchObject({ severity: 'cao', status: 'mo' });
@@ -227,5 +227,35 @@ describe('F4d seed: invariants', () => {
     expect(await ds.query('SELECT type FROM ticket_events WHERE ticket_id = ? ORDER BY id', [tk.id])).toEqual([{ type: 'created' }, { type: 'assigned' }, { type: 'status_changed' }]);
     expect((await get('/alerts?pageSize=1')).total).toBe(12);
     expect((await get(`/tickets?${W7}&pageSize=1`)).summary).toMatchObject({ open: 24, inProgress: 12, overdue: 4, completed: 38 });
+  });
+});
+
+describe('F4d seed: reseed repairs fixture-owned state only', () => {
+  it('re-analysing alert #1 (v2) and marking it seen are undone by a reseed; a live unkeyed non-simulated alert after demo_now survives', async () => {
+    const la1 = (await get('/alerts?pageSize=20')).items.find((a: { fixtureKey: string }) => a.fixtureKey === 'alert-la1-output-drop');
+    // (the API refuses a re-run on a fixture alert with 409 once the sim revision differs; an old DB can still hold a v2 from the rule-based analyzer)
+    await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) SELECT organization_id, alert_id, 2, 'undetermined', 'v2 stub', 0.5, evidence, 'v2', recommendations, `window`, coverage, 'rules-v1', 'x', 1 FROM alert_analyses WHERE alert_id = ? AND version = 1", [la1.id]);
+    await http.post(`/api/v1/alerts/${la1.id}/seen`).set(bearer(admin)).expect(200);
+    expect((await get('/notifications')).unseenCount).toBe(2);
+    const [{ site_id }] = await ds.query('SELECT site_id FROM alerts WHERE id = ?', [la1.id]);
+    const day = new Date(Date.now() - (4000 + Math.floor(Math.random() * 3000)) * 86_400_000).toISOString().slice(0, 10);
+    await ds.query("INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, sim_revision, simulated) VALUES (?, ?, NULL, 'output_drop', 'cao', 'da_xu_ly', 'live', 'live', ?, NOW(), NOW(), NOW(), 20, 1, 1, 'kWh', 15, 1, 1, 7, 0, 0)", [org, site_id, day]);
+    await runSeed(ds);
+    const an = (await get(`/alerts/${la1.id}/analyses`)).items;
+    expect(an.map((x: { version: number }) => x.version)).toEqual([1]);
+    expect(an[0]).toMatchObject({ causeCode: 'soiling', confidence: 0.86, analyzerVersion: 'fixture-v1' });
+    expect((await get('/notifications')).unseenCount).toBe(3);
+    expect(Number((await rows("SELECT COUNT(*) n FROM alerts WHERE organization_id = ? AND title = 'live' AND deleted_at IS NULL"))[0].n)).toBe(1);
+    await ds.query("DELETE FROM alerts WHERE organization_id = ? AND title = 'live'", [org]);
+  });
+
+  it('attachments: a row with another path and missing bytes is repaired in place; the photo is a decodable JPEG (SOI..EOI)', async () => {
+    const [f] = await rows("SELECT id, relative_path FROM files WHERE organization_id = ? AND original_name = 'BT-250116-0043-anh-hien-truong.jpg'");
+    await ds.query("UPDATE files SET relative_path = 'organizations/x/tickets/legacy/other.jpg', mime_type = 'application/octet-stream' WHERE id = ?", [f.id]);
+    await runSeed(ds);
+    const dl = await http.get(`/api/v1/files/${f.id}/download`).set(bearer(admin)).buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (x: Buffer) => c.push(x)); res.on('end', () => cb(null, Buffer.concat(c))); }).expect(200);
+    const b = dl.body as Buffer;
+    expect([b.subarray(0, 2).toString('hex'), b.subarray(-2).toString('hex')]).toEqual(['ffd8', 'ffd9']);
+    expect((await rows('SELECT mime_type FROM files WHERE organization_id = ? AND id = ?', [f.id]))[0].mime_type).toBe('image/jpeg');
   });
 });

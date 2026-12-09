@@ -70,7 +70,6 @@ const A1: Omit<AnalysisFx, 'alertKey' | 'createdAt' | 'window' | 'coverage'> = {
     { step: 3, text: 'Theo dõi sản lượng sau vệ sinh trong 24–48 giờ để xác nhận hiệu quả (phục hồi ≥ 90% mức bình thường).' },
   ],
   evidence: [
-    { key: 'inverter_energy', metric: 'Sản lượng INV-02 so với trung bình 7 ngày', baseline: 100, current: 81.3, unit: 'kWh', changePercent: -18.7, window: A1_WINDOW, coveragePct: 100 },
     { key: 'peer_energy', metric: 'Sản lượng chuỗi S3–S4 so với các chuỗi còn lại (24 giờ qua)', baseline: 100, current: 78, unit: '%', changePercent: -22, window: A1_WINDOW, coveragePct: 100, samples: 2 },
     { key: 'irradiation', metric: 'Bức xạ mặt trời tại công trình (trong mức bình thường)', baseline: 5.1, current: 5, unit: 'kWh/m²', changePercent: -2, window: A1_WINDOW, coveragePct: 100 },
     { key: 'inverter_temperature', metric: 'Nhiệt độ inverter (không ghi nhận lỗi hay cảnh báo)', baseline: 62, current: 63, unit: '°C', changePercent: 1.6, window: A1_WINDOW, coveragePct: 100 },

@@ -3,13 +3,15 @@ import { buildAlerts } from '../dtsolar-alerts';
 
 /**
  * Per-user "seen" marks (the bell, F3) for the authored alerts that spec 6 gives a `seen_at`, for EVERY DTSOLAR user: only alerts #1-#3 stay
- * unseen, so each user sees `unseenCount = 3`. Insert-only (a mark a user later removed or added by hand is not touched); `created_at` = the seen time.
+ * unseen, so each user sees `unseenCount = 3`. Fixture-owned: marks on the unseen alerts (#1-#3) are removed so a reseed restores the bell to 3; marks on the others are insert-only; `created_at` = the seen time.
  */
 const step: SeedStep = {
   name: 'alert-seen',
   async run({ ds, organizationId: org }) {
     const users = (await ds.query('SELECT id FROM `users` WHERE `organization_id` = ? AND `deleted_at` IS NULL', [org])) as { id: string }[];
     const alerts = new Map(((await ds.query('SELECT fixture_key k, id FROM `alerts` WHERE `organization_id` = ? AND `deleted_at` IS NULL AND `fixture_key` IS NOT NULL', [org])) as { k: string; id: string }[]).map((a) => [a.k, a.id]));
+    const unseen = buildAlerts().filter((a) => !a.seenAt).map((a) => alerts.get(a.key)).filter((x): x is string => !!x);
+    if (unseen.length) await ds.query('DELETE FROM `alert_seen_states` WHERE `organization_id` = ? AND `alert_id` IN (?)', [org, unseen]); // bell = 3 again after a reseed
     const rows: unknown[][] = [];
     for (const a of buildAlerts()) {
       const alertId = alerts.get(a.key);
