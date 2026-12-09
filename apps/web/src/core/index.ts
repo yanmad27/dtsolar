@@ -13,6 +13,9 @@ export { Tabs, type TabItem } from './ui/Tabs';
 export { Card, Text, type CardProps, type CardTone, type TextVariant } from './layout/Card';
 export { PageHeader } from './layout/PageHeader';
 export { AppShell, type AppShellProps, type NavItem } from './layout/AppShell';
+export { useShellSearch, DEFAULT_SEARCH_PLACEHOLDER, type ShellSearchConfig } from './layout/ShellSearch';
+export { SolarPanelIcon } from './layout/icons';
+export type { BellSlot, TopBarProps } from './layout/TopBar';
 
 // Composites (#4)
 export * from './format';
