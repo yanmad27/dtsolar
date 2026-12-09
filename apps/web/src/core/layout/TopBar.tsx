@@ -32,7 +32,7 @@ export function TopBar({ organizationName, organizationCode, userName, onLogout,
   const bellButton = (p: object = {}) => (
     <button type="button" {...p} aria-label={count > 0 ? `${bellLabel} (${count} chưa đọc)` : bellLabel} className={cn('relative rounded-control p-2 text-ink', focusRing)}>
       <Bell size={24} strokeWidth={1.75} aria-hidden="true" />
-      {count > 0 && <span data-testid="bell-badge" className="absolute right-0 top-0 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-sev-high px-1 text-[11px] font-bold leading-none text-white">{count > 9 ? '9+' : count}</span>}
+      {count > 0 && <span data-testid="bell-badge" className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-sev-high px-1 text-xs font-bold leading-none text-white">{count > 9 ? '9+' : count}</span>}
     </button>
   );
   return (

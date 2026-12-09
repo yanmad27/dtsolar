@@ -105,8 +105,12 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
           onBlur={() => setLocalError(resolveDateText(draft).error)}
           {...rest}
         />
-        <button type="button" aria-label="Mở lịch" className={cn(triggerInField ? 'absolute inset-y-0 right-2 flex items-center px-1 text-muted' : 'rounded-control border border-line px-2 text-muted hover:bg-slate-50', focusRing)} disabled={disabled || readOnly} onClick={() => nativeRef.current?.showPicker?.()}>
-          📅
+        <button type="button" aria-label="Mở lịch" className={cn(triggerInField ? 'absolute inset-y-0 right-0 w-10 rounded-control' : 'rounded-control border border-line px-2 text-muted hover:bg-slate-50', focusRing)} disabled={disabled || readOnly} onClick={() => {
+            if (!triggerInField) { nativeRef.current?.showPicker?.(); return; } // default path: unchanged
+            // in-field trigger: showPicker when available; otherwise (missing/throws) keep focus on the visible text input
+            try { nativeRef.current?.showPicker(); } catch { textRef.current?.focus(); }
+          }}>
+          {!triggerInField && '📅'}
         </button>
         <input
           ref={nativeRef}
@@ -114,7 +118,8 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
           tabIndex={-1}
           disabled={disabled || readOnly}
           aria-hidden="true"
-          className="sr-only"
+          className={cn('sr-only', triggerInField && '[&::-webkit-calendar-picker-indicator]:hidden')}
+          data-native-date=""
           value={value}
           onChange={(e) => {
             setDraft(formatDateVi(e.target.value));

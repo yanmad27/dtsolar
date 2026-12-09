@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderToStaticMarkup as html } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, render } from '@testing-library/react';
 import { Checklist, DataTable, Kanban, PageHeader, StatCard } from '@/core';
 
@@ -12,6 +14,8 @@ const table = (extra: object) => html(<DataTable caption="t" columns={cols} rows
 describe('parity scale #134', () => {
   it('page title token is the design 32px (measured 04/05/07)', () => {
     expect(html(<PageHeader title="X" />)).toContain('var(--text-page-title)');
+    const css = readFileSync(join(process.cwd(), 'src/core/tokens.css'), 'utf8');
+    expect(css).toMatch(/--text-page-title:\s*2rem\s*;/); // 2rem = 32px at the 16px root
   });
   it('DataTable compact: px-1.5 py-[9px] cells, nowrap custom actions header; default unchanged', () => {
     const c = table({ density: 'compact', rowActionsHeader: 'Hành động' });
@@ -39,10 +43,19 @@ describe('parity scale #134', () => {
     expect(b.getByText('Xong').className).not.toContain('line-through');
   });
   it('Kanban compact tightens gap and list padding; default unchanged', () => {
-    const k = (density?: 'compact') => html(<Kanban density={density} columns={[{ id: 'c', title: 'C', count: 1, items: [{ id: 'x' }] }]} cardKey={(i) => i.id} renderCard={() => <b />} cardLabel={() => 'm'} />);
-    expect(k('compact')).toContain('gap-2');
-    expect(k('compact')).toContain('px-1.5');
-    expect(k()).toContain('gap-3');
-    expect(k()).toContain('px-2 ');
+    const mount = (density?: 'compact') => {
+      const { container } = render(<Kanban density={density} columns={[{ id: 'c', title: 'C', count: 1, items: [{ id: 'x' }] }]} cardKey={(i) => i.id} renderCard={() => <b />} cardLabel={() => 'm'} />);
+      const root = container.firstElementChild as HTMLElement;
+      const tokens = (el: Element | null) => (el?.getAttribute('class') ?? '').split(/\s+/);
+      const out = { root: tokens(root), list: tokens(container.querySelector('ul')) };
+      cleanup();
+      return out;
+    };
+    const c = mount('compact');
+    expect(c.root).toContain('gap-2'); expect(c.root).not.toContain('gap-3');
+    expect(c.list).toContain('px-1.5'); expect(c.list).not.toContain('px-2');
+    const d = mount();
+    expect(d.root).toContain('gap-3'); expect(d.root).not.toContain('gap-2');
+    expect(d.list).toContain('px-2'); expect(d.list).not.toContain('px-1.5');
   });
 });
