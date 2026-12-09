@@ -8,5 +8,5 @@ export class DashboardController {
   constructor(private readonly dashboard: DashboardService) {}
 
   @Get('dashboard') @RequirePermissions(P.DASHBOARD_READ)
-  get(@CurrentUser() u: AuthUser): DashboardData { return this.dashboard.get(u); }
+  get(@CurrentUser() u: AuthUser): Promise<DashboardData> { return this.dashboard.get(u); }
 }

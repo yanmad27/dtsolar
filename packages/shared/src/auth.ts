@@ -16,6 +16,8 @@ export enum PermissionCode {
   USERS_WRITE = 'users:write',
   FILES_READ = 'files:read',
   FILES_WRITE = 'files:write',
+  CUSTOMERS_READ = 'customers:read',
+  CUSTOMERS_WRITE = 'customers:write',
   /** Enqueue maintenance/background jobs (OWNER only). */
   SYSTEM_JOBS = 'system:jobs',
 }
@@ -25,10 +27,11 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
   [RoleCode.MANAGER]: Object.values(PermissionCode).filter((p) => p !== PermissionCode.USERS_WRITE && p !== PermissionCode.SYSTEM_JOBS),
   [RoleCode.TECHNICIAN]: [
     PermissionCode.DASHBOARD_READ, PermissionCode.ALERTS_READ, PermissionCode.TICKETS_READ,
-    PermissionCode.TICKETS_WRITE, PermissionCode.FILES_READ, PermissionCode.FILES_WRITE,
+    PermissionCode.TICKETS_WRITE, PermissionCode.FILES_READ, PermissionCode.FILES_WRITE, PermissionCode.CUSTOMERS_READ,
   ],
   [RoleCode.VIEWER]: [
     PermissionCode.DASHBOARD_READ, PermissionCode.ALERTS_READ, PermissionCode.TICKETS_READ, PermissionCode.FILES_READ,
+    PermissionCode.CUSTOMERS_READ,
   ],
 };
 

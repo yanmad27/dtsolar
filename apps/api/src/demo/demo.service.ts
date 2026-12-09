@@ -58,7 +58,6 @@ export class DemoService {
     };
   }
 
-  customers(u: AuthUser) { return this.d(u).customers; }
   plants(u: AuthUser) { return this.d(u).plants; }
   technicians(u: AuthUser) { return this.d(u).technicians; }
   alerts(u: AuthUser) { const d = this.d(u); return d.alerts.map((a) => this.withPlant(d, a)); }

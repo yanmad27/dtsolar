@@ -57,7 +57,8 @@ describe('signup', () => {
     expect(d.aiSuggestion).toBeNull();
     // cannot see DTSOLAR demo data
     expect(JSON.stringify(d)).not.toContain('Long An');
-    await http.get('/api/v1/customers').set(auth(t)).expect(404);
+    const cs = (await http.get('/api/v1/customers').set(auth(t)).expect(200)).body;
+    expect(cs).toMatchObject({ items: [], total: 0, summary: { total: 0, enterprise: 0, active: 0 } });
   });
 
   it('seeds all four default roles for the new org', async () => {
