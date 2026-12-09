@@ -2,7 +2,7 @@
 import { Suspense, use, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
-import { Card, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, Timeline, formatVnDate } from '@/core';
+import { Card, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, Timeline, formatVnInstant } from '@/core';
 import { useSiteEvents } from '@/lib/api/hooks';
 import { eventItems } from '@/components/monitoring/DayView';
 
@@ -16,7 +16,7 @@ function Events({ siteId }: { siteId: string }) {
   if (q.error || !q.data) return <ErrorState message="Không tải được danh sách sự kiện." onRetry={() => void q.refetch()} />;
   const pages = Math.max(1, Math.ceil(q.data.total / PAGE_SIZE));
   return (
-    <Card title={`Sự kiện${q.data.summary ? ` ngày ${formatVnDate(date || q.data.summary.from.slice(0, 10))}` : ''}`}>
+    <Card title={`Sự kiện${q.data.summary ? ` ngày ${formatVnInstant(new Date(q.data.summary.from))}` : ''}`}>
       {q.data.items.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <Timeline items={eventItems(q.data.items)} />}
       {pages > 1 && (
         <div className="mt-2 flex items-center justify-end gap-2 text-sm">

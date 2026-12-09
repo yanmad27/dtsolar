@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import type { SiteDaySummaryDto, SiteEventDto } from '@dt/shared';
 import { DayNavigator } from '@/core';
-import { DayKpis, EventsCard, energyDelta, powerDelta, prDelta } from './DayView';
+import { SiteHeaderCard } from './SiteHeaderCard';
+import { DayKpis, DevicesCard, EventsCard, energyDelta, powerDelta, prDelta } from './DayView';
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(cleanup);
 const d = {
   power: { value: 61200, previous: 58400, delta: 2800, deltaPct: 4.8, authored: true },
@@ -45,5 +47,31 @@ describe('site monitoring day view', () => {
     render(<EventsCard siteId="1" events={ev} date="2025-01-19" />);
     expect(screen.getByText('Xem tất cả').closest('a')?.getAttribute('href')).toBe('/sites/1/monitoring/events?date=2025-01-19');
     expect(screen.getByText('12:36')).toBeTruthy();
+  });
+});
+
+describe('error states and connection chip', () => {
+  it('events card shows error with retry instead of an empty list', () => {
+    const retry = vi.fn();
+    render(<EventsCard siteId="1" events={[]} date="" error onRetry={retry} />);
+    expect(screen.queryByText('Chưa có sự kiện')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Thử lại/ }));
+    expect(retry).toHaveBeenCalled();
+  });
+  it('devices card shows error with retry instead of "Chưa có inverter"', () => {
+    const retry = vi.fn();
+    render(<DevicesCard siteId="1" devices={[]} total={0} loading={false} error onRetry={retry} />);
+    expect(screen.queryByText('Chưa có inverter.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Thử lại/ }));
+    expect(retry).toHaveBeenCalled();
+  });
+  const site = { id: '1', name: 'A', province: null, connectorVendor: null };
+  it('renders the explicit connection status, and omits the chip without one', () => {
+    const { rerender } = render(<SiteHeaderCard site={site} capacityKwp={1000} connection="mat_ket_noi" />);
+    expect(screen.getByText('Mất kết nối')).toBeTruthy();
+    rerender(<SiteHeaderCard site={site} capacityKwp={1000} connection="da_ket_noi" />);
+    expect(screen.getByText('Đang kết nối')).toBeTruthy();
+    rerender(<SiteHeaderCard site={site} capacityKwp={1000} />);
+    expect(screen.queryByText(/kết nối/)).toBeNull();
   });
 });

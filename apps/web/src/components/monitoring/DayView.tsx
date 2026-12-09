@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { AlertTriangle, ArrowRight, BarChart3, CheckCircle2, Clock, CloudSun, Droplets, Info, Layers, Thermometer, Wind, XCircle, Sun, Zap } from 'lucide-react';
 import type { SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, MonitoringEventSeverity, DeviceHealth } from '@dt/shared';
-import { AreaChart, Badge, Card, DataTable, EmptyState, Timeline, formatNumber, type Column, type TimelineItem } from '@/core';
+import { AreaChart, Badge, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, Timeline, formatNumber, type Column, type TimelineItem } from '@/core';
 import { KpiCard, type KpiDelta } from './KpiCard';
 import { DASH, eventDate, eventTime, fmtMwh, fmtMwp, fmtPct, shortDay, signed, splitLabel, tempNote, trendOf } from './format';
 
@@ -100,11 +100,11 @@ const Row = ({ icon, label, value }: { icon: React.ReactNode; label: string; val
   <div className="flex items-center justify-between gap-2"><dt className="flex items-center gap-2 text-ink"><span className="text-muted" aria-hidden>{icon}</span>{label}</dt><dd className="m-0 font-medium">{value}</dd></div>
 );
 
-export function EventsCard({ siteId, events, date }: { siteId: string; events: SiteEventDto[]; date: string }) {
+export function EventsCard({ siteId, events, date, loading, error, onRetry }: { siteId: string; events: SiteEventDto[]; date: string; loading?: boolean; error?: boolean; onRetry?: () => void }) {
   return (
     <Card title="Sự kiện gần đây" icon={<Clock size={22} />}
       actions={<Link href={`/sites/${siteId}/monitoring/events${date ? `?date=${date}` : ''}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Xem tất cả <ArrowRight size={14} aria-hidden /></Link>}>
-      {events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <Timeline items={eventItems(events)} />}
+      {loading ? <LoadingSkeleton lines={4} /> : error ? <ErrorState message="Không tải được sự kiện." onRetry={onRetry} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <Timeline items={eventItems(events)} />}
     </Card>
   );
 }
@@ -123,11 +123,11 @@ export const deviceColumns: Column<SiteDeviceDto>[] = [
   { key: 'temperatureC', header: 'Nhiệt độ (°C)', align: 'right', cell: (i) => num(i.temperatureC) },
 ];
 
-export function DevicesCard({ siteId, devices, total, loading }: { siteId: string; devices: SiteDeviceDto[]; total: number; loading: boolean }) {
+export function DevicesCard({ siteId, devices, total, loading, error, onRetry }: { siteId: string; devices: SiteDeviceDto[]; total: number; loading: boolean; error?: boolean; onRetry?: () => void }) {
   return (
     <Card title={`Danh sách inverter (${formatNumber(devices.length)} thiết bị tiêu biểu)`} icon={<Layers size={22} />}
       actions={<Link href={`/sites/${siteId}/monitoring/devices`} aria-label={`Xem chi tiết ${total} thiết bị`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Xem chi tiết <ArrowRight size={14} aria-hidden /></Link>}>
-      <DataTable caption="Danh sách inverter" columns={deviceColumns} rows={devices} rowKey={(i) => i.id} loading={loading} emptyTitle="Chưa có inverter." />
+      <DataTable caption="Danh sách inverter" columns={deviceColumns} rows={devices} rowKey={(i) => i.id} loading={loading} error={error ? 'Không tải được danh sách inverter.' : undefined} onRetry={onRetry} emptyTitle="Chưa có inverter." />
     </Card>
   );
 }

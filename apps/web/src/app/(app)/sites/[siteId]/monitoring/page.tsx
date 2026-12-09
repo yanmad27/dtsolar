@@ -3,7 +3,7 @@ import { use, useState } from 'react';
 import { MONITORING_RANGES, type MonitoringRange } from '@dt/shared';
 import { DayNavigator, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, SegmentedControl } from '@/core';
 import { HttpError } from '@/lib/api/client';
-import { useSiteDaySummary, useSiteDevices, useSiteEvents } from '@/lib/api/hooks';
+import { useSiteDaySummary, useSiteDetail, useSiteDevices, useSiteEvents } from '@/lib/api/hooks';
 import { DayCurveCard, DayKpis, DevicesCard, EventsCard, WeatherCard } from '@/components/monitoring/DayView';
 import { PeriodView } from '@/components/monitoring/PeriodView';
 import { SiteHeaderCard } from '@/components/monitoring/SiteHeaderCard';
@@ -20,6 +20,7 @@ export default function SiteMonitoringPage({ params }: { params: Promise<{ siteI
   const [date, setDate] = useState('');
   const demo = useIsDemoOrg();
   const summary = useSiteDaySummary(siteId, range === 'day' ? date : '');
+  const detail = useSiteDetail(siteId);
   const devices = useSiteDevices(siteId, 1, FEATURED_DEVICES);
   const events = useSiteEvents(siteId, range === 'day' ? date : '', 1, FEATURED_EVENTS);
 
@@ -44,18 +45,18 @@ export default function SiteMonitoringPage({ params }: { params: Promise<{ siteI
           </>
         )}
       />
-      <SiteHeaderCard site={d.site} capacityKwp={d.capacityKwp.value} connected={d.hasData || range !== 'day'} />
+      <SiteHeaderCard site={d.site} capacityKwp={d.capacityKwp.value} connection={detail.data?.connectionStatus} />
       {range === 'day' ? (
         <>
           <DayKpis d={d} demo={demo} />
           <div className="grid grid-cols-[708fr_422fr] gap-4">
             <div className="min-w-0 space-y-4">
               <DayCurveCard d={d} demo={demo} />
-              <DevicesCard siteId={siteId} devices={devices.data?.items ?? []} total={devices.data?.total ?? 0} loading={devices.isPending} />
+              <DevicesCard siteId={siteId} devices={devices.data?.items ?? []} total={devices.data?.total ?? 0} loading={devices.isPending} error={devices.isError} onRetry={() => void devices.refetch()} />
             </div>
             <div className="space-y-4">
               <WeatherCard w={d.weather} demo={demo} />
-              <EventsCard siteId={siteId} events={events.data?.items ?? []} date={date} />
+              <EventsCard siteId={siteId} events={events.data?.items ?? []} date={date} loading={events.isPending} error={events.isError} onRetry={() => void events.refetch()} />
             </div>
           </div>
         </>

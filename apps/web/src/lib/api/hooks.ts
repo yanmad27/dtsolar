@@ -240,6 +240,8 @@ export const useSiteDaySummary = (siteId: string, date: string) =>
     retry: (n, e) => !isTerminal(e) && n < 2,
     queryFn: () => api<SiteDaySummaryDto>(`/sites/${siteId}/monitoring/summary${date ? `?date=${date}` : ''}`),
   });
+export const useSiteDetail = (siteId: string) =>
+  useQuery({ queryKey: ['sites', 'detail', siteId], retry: (n, e) => !isTerminal(e) && n < 2, queryFn: () => api<SiteDetailDto>(`/sites/${siteId}`) });
 export const useSiteDevices = (siteId: string, page: number, pageSize: number) =>
   useQuery({
     queryKey: ['monitoring', siteId, 'devices', page, pageSize],
