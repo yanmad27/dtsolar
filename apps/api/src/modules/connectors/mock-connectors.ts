@@ -12,11 +12,13 @@ class MockConnector implements InverterConnector {
   constructor(
     readonly vendor: ConnectorVendor,
     private readonly label: string,
+    private readonly optionLabel: string,
+    private readonly infoText: string,
     private readonly fields: ConnectorInfo['configFields'],
   ) {}
 
   describe(): ConnectorInfo {
-    return { vendor: this.vendor, label: this.label, configFields: this.fields, capabilities: { testConnection: true, fetchTelemetry: false } };
+    return { vendor: this.vendor, label: this.label, optionLabel: this.optionLabel, infoText: this.infoText, configFields: this.fields, capabilities: { testConnection: true, fetchTelemetry: false } };
   }
 
   async testConnection(config: ConnectorConfig): Promise<ConnectorTestResult> {
@@ -30,16 +32,20 @@ class MockConnector implements InverterConnector {
 }
 
 export const MOCK_CONNECTORS: InverterConnector[] = [
-  new MockConnector('huawei_fusionsolar', 'Huawei FusionSolar', [
+  new MockConnector('huawei_fusionsolar', 'Huawei FusionSolar', 'Huawei (FusionSolar)',
+    'Kết nối trực tiếp với nền tảng FusionSolar của Huawei để tự động thu thập dữ liệu sản lượng, hiệu suất và trạng thái thiết bị.', [
     { key: 'stationCode', label: 'Mã trạm', required: true }, { key: 'region', label: 'Khu vực máy chủ', required: false },
   ]),
-  new MockConnector('growatt', 'Growatt', [
+  new MockConnector('growatt', 'Growatt', 'Growatt (ShinePhone)',
+    'Kết nối với nền tảng Growatt để tự động thu thập dữ liệu sản lượng và trạng thái thiết bị.', [
     { key: 'plantId', label: 'Mã nhà máy', required: true }, { key: 'server', label: 'Máy chủ', required: false },
   ]),
-  new MockConnector('deye', 'Deye', [
+  new MockConnector('deye', 'Deye', 'Deye (Deye Cloud)',
+    'Kết nối với Deye Cloud để tự động thu thập dữ liệu sản lượng và trạng thái inverter.', [
     { key: 'stationId', label: 'Mã trạm', required: true }, { key: 'server', label: 'Máy chủ', required: false },
   ]),
-  new MockConnector('sungrow', 'Sungrow iSolarCloud', [
+  new MockConnector('sungrow', 'Sungrow iSolarCloud', 'Sungrow (iSolarCloud)',
+    'Kết nối với nền tảng iSolarCloud của Sungrow để tự động thu thập dữ liệu sản lượng, hiệu suất và trạng thái thiết bị.', [
     { key: 'psId', label: 'Mã hệ thống', required: true }, { key: 'region', label: 'Khu vực máy chủ', required: false },
   ]),
 ];

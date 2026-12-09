@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import type { SiteDetailDto, SiteDto, SiteListResponse, SiteStatus, SiteSummary } from '@dt/shared';
+import { SITE_PUBLISH_REQUIRED, type SiteDetailDto, type SiteDto, type SiteListResponse, type SiteStatus, type SiteSummary } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError, isDupKey } from '../../core/errors';
 import { envelope, likeContains } from '../../core/pagination';
@@ -18,6 +18,9 @@ import { DevicesService, toDeviceDto } from '../devices/devices.service';
 import type { CreateSiteDto, ListSitesQuery, UpdateSiteDto } from './sites.dto';
 
 const NO_CUSTOMER = 'Không tìm thấy khách hàng';
+const PUBLISH_LABELS: Record<(typeof SITE_PUBLISH_REQUIRED)[number], string> = {
+  address: 'Địa chỉ', systemType: 'Loại hệ thống', capacityKwp: 'Công suất', inverterCount: 'Số lượng inverter', connectorVendor: 'Hãng inverter',
+};
 const num = (v: string | null): number | null => (v === null ? null : Number(v));
 
 export const toSiteDto = (s: Site, customerName: string | null, deviceCount: number): SiteDto => ({
@@ -25,6 +28,7 @@ export const toSiteDto = (s: Site, customerName: string | null, deviceCount: num
   latitude: num(s.latitude), longitude: num(s.longitude), capacityKwp: Number(s.capacityKwp),
   commissioningDate: s.commissioningDate, lifecycleStage: s.lifecycleStage, status: s.status,
   connectorVendor: s.connectorVendor, connectorConfig: s.connectorConfig, deviceCount,
+  systemType: s.systemType, inverterCount: s.inverterCount, connectionStatus: s.connectionStatus, notes: s.notes, isDraft: s.status === 'ban_nhap',
   createdAt: s.createdAt.toISOString(), updatedAt: s.updatedAt.toISOString(),
 });
 
@@ -56,12 +60,12 @@ export class SitesService extends TenantCrudService<Site> {
   }
 
   async summary(u: AuthUser): Promise<SiteSummary> {
-    const rows = await this.queryOwned(u, (qb) => qb.select('s.status', 'status').addSelect('COUNT(*)', 'n').groupBy('s.status'))
+    const rows = await this.queryOwned(u, (qb) => qb.andWhere("s.status <> 'ban_nhap'").select('s.status', 'status').addSelect('COUNT(*)', 'n').groupBy('s.status'))
       .getRawMany<{ status: SiteStatus; n: string }>();
     // Capacity is summed and rounded by MySQL (exact DECIMAL arithmetic), never by adding JS floats.
-    const tot = await this.queryOwned(u, (qb) => qb.select('COUNT(*)', 'n').addSelect('ROUND(COALESCE(SUM(s.capacity_kwp), 0) / 1000, 2)', 'mwp'))
+    const tot = await this.queryOwned(u, (qb) => qb.andWhere("s.status <> 'ban_nhap'").select('COUNT(*)', 'n').addSelect('ROUND(COALESCE(SUM(s.capacity_kwp), 0) / 1000, 2)', 'mwp'))
       .getRawOne<{ n: string; mwp: string }>();
-    const byStatus: Record<SiteStatus, number> = { dang_hoat_dong: 0, giam_hieu_suat: 0, su_co: 0, ngung_hoat_dong: 0 };
+    const byStatus: Record<SiteStatus, number> = { dang_hoat_dong: 0, giam_hieu_suat: 0, su_co: 0, ngung_hoat_dong: 0, ban_nhap: 0 };
     for (const r of rows) byStatus[r.status] = Number(r.n);
     const dev = await this.repo.manager.getRepository(Device).count({ where: { organizationId: u.organizationId } });
     return { total: Number(tot?.n ?? 0), capacityMwp: Number(tot?.mwp ?? 0), deviceCount: dev, byStatus };
@@ -88,6 +92,7 @@ export class SitesService extends TenantCrudService<Site> {
     this.connectors.assertConfig(dto.connectorVendor ?? null, dto.connectorConfig ?? null);
     const serials = (dto.devices ?? []).map((d) => d.serial);
     if (new Set(serials).size !== serials.length) throw appError('CONFLICT', 'Số serial thiết bị bị trùng trong yêu cầu');
+    const draft = dto.status === 'ban_nhap';
     const explicitSlug = dto.slug;
     for (let attempt = 0; ; attempt++) {
       const slug = explicitSlug ?? slugify(dto.name) + (attempt ? `-${attempt + 1}` : '');
@@ -99,9 +104,10 @@ export class SitesService extends TenantCrudService<Site> {
             ...audit, customerId: customer.id, name: dto.name, slug, code: dto.code ?? null, address: dto.address ?? null, province: dto.province ?? null,
             latitude: dto.latitude === undefined || dto.latitude === null ? null : String(dto.latitude),
             longitude: dto.longitude === undefined || dto.longitude === null ? null : String(dto.longitude),
-            capacityKwp: String(dto.capacityKwp), commissioningDate: dto.commissioningDate ?? null,
+            capacityKwp: String(dto.capacityKwp ?? 0), commissioningDate: dto.commissioningDate ?? null,
             lifecycleStage: dto.lifecycleStage ?? 'van_hanh', status: dto.status ?? 'dang_hoat_dong',
             connectorVendor: dto.connectorVendor ?? null, connectorConfig: dto.connectorConfig ?? null,
+            systemType: dto.systemType ?? null, inverterCount: dto.inverterCount ?? null, connectionStatus: dto.connectionStatus ?? 'chua_ket_noi', notes: dto.notes ?? null,
           }));
           for (const d of dto.devices ?? []) {
             await m.save(m.create(Device, {
@@ -109,10 +115,10 @@ export class SitesService extends TenantCrudService<Site> {
               ratedKw: d.ratedKw === undefined || d.ratedKw === null ? null : String(d.ratedKw), status: d.status ?? 'online',
             }));
           }
-          await ensureSimulation(m, u.organizationId, site.id, await this.clock.now(u.organizationId, m), { profile: dto.simulationProfile }); // scenario row; default output_drop
+          if (!draft) await ensureSimulation(m, u.organizationId, site.id, await this.clock.now(u.organizationId, m), { profile: dto.simulationProfile }); // scenario row; default output_drop (drafts get it on publish)
           return site.id;
         });
-        await this.enqueueTelemetry(u, id);
+        if (!draft) await this.enqueueTelemetry(u, id);
         return await this.get(u, id);
       } catch (e) {
         if (!isDupKey(e)) throw e;
@@ -144,11 +150,32 @@ export class SitesService extends TenantCrudService<Site> {
         if (status) patch.status = status;
         if (latitude !== undefined) patch.latitude = latitude === null ? null : String(latitude);
         if (longitude !== undefined) patch.longitude = longitude === null ? null : String(longitude);
+        if (status && row.status === 'ban_nhap' && status !== 'ban_nhap') throw appError('VALIDATION', 'Dùng thao tác xuất bản để đưa bản nháp vào vận hành');
+        if (status === 'ban_nhap' && row.status !== 'ban_nhap') throw appError('VALIDATION', 'Công trình đã xuất bản không thể chuyển về bản nháp');
         Object.assign(row, patch, { updatedBy: u.userId });
         this.connectors.assertConfig(row.connectorVendor, row.connectorConfig); // effective vendor + config
         await m.save(row);
       });
     } catch (e) { throw this.mapDup(e); }
+    return this.get(u, id);
+  }
+
+  /** Draft -> `dang_hoat_dong`: every `SITE_PUBLISH_REQUIRED` field must be filled (400 listing the Vietnamese gaps), then the simulation scenario starts. */
+  async publish(u: AuthUser, id: string): Promise<SiteDetailDto> {
+    await this.repo.manager.transaction(async (m) => {
+      const row = await lockOwned(m, Site, id, u.organizationId, this.notFoundMessage);
+      if (row.status !== 'ban_nhap') throw appError('CONFLICT', 'Công trình đã được xuất bản');
+      const missing = SITE_PUBLISH_REQUIRED.filter((k) => {
+        if (k === 'capacityKwp') return !(Number(row.capacityKwp) > 0);
+        if (k === 'inverterCount') return !row.inverterCount || row.inverterCount < 1;
+        return row[k] === null || row[k] === undefined || row[k] === '';
+      });
+      if (missing.length) throw appError('VALIDATION', `Thiếu thông tin bắt buộc: ${missing.map((k) => PUBLISH_LABELS[k]).join(', ')}`);
+      Object.assign(row, { status: 'dang_hoat_dong', updatedBy: u.userId });
+      await m.save(row);
+      await ensureSimulation(m, u.organizationId, row.id, await this.clock.now(u.organizationId, m), {});
+    });
+    await this.enqueueTelemetry(u, id);
     return this.get(u, id);
   }
 
