@@ -42,4 +42,7 @@ export class ListCustomersQuery extends PageQuery {
   @IsOptional() @IsIn(CUSTOMER_STATUSES as unknown as string[], { message: statusMsg }) status?: CustomerStatus;
   @IsOptional() @IsIn(CUSTOMER_TYPES as unknown as string[], { message: typeMsg }) type?: CustomerType;
   @IsOptional() @trim() @IsString() @MaxLength(100) province?: string;
+  /** KPI window, VN dates `YYYY-MM-DD`: `from` inclusive, `to` exclusive. Both or neither; default = the 7 VN days ending today. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Ngày bắt đầu không hợp lệ' }) from?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Ngày kết thúc không hợp lệ' }) to?: string;
 }

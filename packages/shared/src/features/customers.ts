@@ -57,7 +57,14 @@ export interface CustomerInput {
 }
 
 /** One KPI card: `delta = current - previous`, `deltaPct = delta / previous * 100` rounded to 1 decimal (null when previous is 0). */
-export interface CustomerKpi { current: number; previous: number; delta: number; deltaPct: number | null }
+export interface CustomerKpi {
+  current: number;
+  previous: number;
+  delta: number;
+  deltaPct: number | null;
+  /** true when `previous` is an authored demo figure (R2) instead of computed from domain data. */
+  authored?: boolean;
+}
 
 export interface CustomerSummary {
   total: number;

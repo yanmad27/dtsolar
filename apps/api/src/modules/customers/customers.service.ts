@@ -4,8 +4,9 @@ import { Not, Repository, type SelectQueryBuilder } from 'typeorm';
 import { CUSTOMER_SORT_KEYS, type CustomerDetailDto, type CustomerDto, type CustomerKpi, type CustomerListResponse, type CustomerSortKey, type CustomerSummary } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { Clock } from '../../core/clock';
+import { DemoSummariesService } from '../demo-summaries/demo-summaries.service';
 import { appError } from '../../core/errors';
-import { addDays, localDateOf, localDayStart } from '../telemetry/time';
+import { addDays, isValidDate, localDateOf, localDayStart } from '../telemetry/time';
 import { envelope, likeContains, resolvePage } from '../../core/pagination';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Customer } from '../../database/entities/customer.entity';
@@ -43,7 +44,7 @@ export class CustomersService extends TenantCrudService<Customer> {
   protected readonly duplicateMessage = DUP;
   protected readonly alias = 'c';
 
-  constructor(@InjectRepository(Customer) repo: Repository<Customer>, private readonly clock: Clock) { super(repo); }
+  constructor(@InjectRepository(Customer) repo: Repository<Customer>, private readonly clock: Clock, private readonly demo: DemoSummariesService) { super(repo); }
 
   async list(u: AuthUser, q: ListCustomersQuery): Promise<CustomerListResponse> {
     const { key, dir } = parseSort(q);
@@ -71,7 +72,7 @@ export class CustomersService extends TenantCrudService<Customer> {
     const found = order.length ? await this.queryOwned(u, (qb) => qb.andWhere('c.id IN (:...ids)', { ids: order })).getMany() : [];
     const byId = new Map(found.map((c) => [c.id, c]));
     const rows = order.map((i) => byId.get(i)).filter((c): c is Customer => !!c);
-    return { ...envelope(await this.withStats(u, rows), total, page, pageSize), summary: await this.summary(u) };
+    return { ...envelope(await this.withStats(u, rows), total, page, pageSize), summary: await this.summary(u, q) };
   }
 
   /** Real site count / capacity (MWp) per customer, from non-deleted `sites` of the caller's org only. */
@@ -98,11 +99,19 @@ export class CustomersService extends TenantCrudService<Customer> {
    * at the start of the 7 VN-day window ending today (created before it, not yet deleted). No status history exists, so
    * previous "active" approximates with the CURRENT status of those customers (later status changes are not reversed).
    */
-  async summary(u: AuthUser): Promise<CustomerSummary> {
+  async summary(u: AuthUser, w: { from?: string; to?: string } = {}): Promise<CustomerSummary> {
     const now = await this.clock.now(u.organizationId);
+    if (!!w.from !== !!w.to) throw appError('VALIDATION', 'Cần cung cấp cả ngày bắt đầu và ngày kết thúc');
     const today = localDateOf(now);
-    const since = localDayStart(addDays(today, -6));
-    const until = localDayStart(addDays(today, 1));
+    let since = localDayStart(addDays(today, -6));
+    let until = localDayStart(addDays(today, 1));
+    if (w.from && w.to) {
+      if (!isValidDate(w.from) || !isValidDate(w.to) || w.to <= w.from) throw appError('VALIDATION', 'Khoảng thời gian không hợp lệ');
+      since = localDayStart(w.from); until = localDayStart(w.to);
+    }
+    // R2: the authored "previous active" applies to the org's default W7 window only
+    const authoredPrev = (await this.demo.isDefaultW7Window(u.organizationId, since, until))
+      ? await this.demo.find<{ previous?: number }>(u.organizationId, 'customers', 'kpi.active.previous', 'org', 'W7') : null;
     const cur = 'c.deleted_at IS NULL AND c.created_at <= :now';
     const prev = 'c.created_at < :since AND (c.deleted_at IS NULL OR c.deleted_at >= :since)';
     const isDn = "c.type = 'doanh_nghiep'";
@@ -115,14 +124,15 @@ export class CustomersService extends TenantCrudService<Customer> {
       .addSelect(`SUM(c.deleted_at IS NULL AND c.created_at >= :since AND c.created_at < :until AND ${isAct})`, 'nActive')
       .setParameters({ now, since, until })).getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(r?.[k] ?? 0);
-    const kpi = (c: string, p: string): CustomerKpi => {
-      const current = n(c); const previous = n(p); const delta = current - previous;
-      return { current, previous, delta, deltaPct: previous > 0 ? Math.round((delta / previous) * 1000) / 10 : null };
+    const kpi = (c: string, p: string, authored?: number): CustomerKpi => {
+      const current = n(c); const previous = authored ?? n(p); const delta = current - previous;
+      return { current, previous, delta, deltaPct: previous > 0 ? Math.round((delta / previous) * 1000) / 10 : null, authored: authored !== undefined };
     };
+    const prevActive = typeof authoredPrev?.previous === 'number' ? authoredPrev.previous : undefined;
     return {
       total: n('total'), enterprise: n('enterprise'), active: n('active'),
       newLast7Days: { total: n('nTotal'), enterprise: n('nEnterprise'), active: n('nActive') },
-      kpis: { total: kpi('total', 'pTotal'), enterprise: kpi('enterprise', 'pEnterprise'), active: kpi('active', 'pActive') },
+      kpis: { total: kpi('total', 'pTotal'), enterprise: kpi('enterprise', 'pEnterprise'), active: kpi('active', 'pActive', prevActive) },
     };
   }
 

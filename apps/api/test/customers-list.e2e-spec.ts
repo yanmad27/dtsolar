@@ -35,6 +35,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const code of orgCodes) {
     const w = '(SELECT id FROM organizations WHERE code = ?)';
+    await ds.query(`DELETE FROM demo_screen_summaries WHERE organization_id = ${w}`, [code]).catch(() => undefined);
     await ds.query(`DELETE FROM sites WHERE organization_id = ${w}`, [code]).catch(() => undefined);
     await ds.query(`DELETE FROM customers WHERE organization_id = ${w}`, [code]).catch(() => undefined);
     await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
@@ -147,14 +148,29 @@ describe('customers summary KPIs', () => {
     await ds.query('UPDATE customers SET deleted_at = ? WHERE id = ?', ['2025-01-16 00:00:00', gone]); // deleted inside the window
 
     const s = (await list(a.token).expect(200)).body.summary;
-    expect(s.kpis.total).toEqual({ current: 6, previous: 5, delta: 1 + 0 + 0, deltaPct: 20 }); // prev: 3 old + edge-before + deleted-then-alive
-    expect(s.kpis.enterprise).toEqual({ current: 4, previous: 4, delta: 0, deltaPct: 0 });
-    expect(s.kpis.active).toEqual({ current: 4, previous: 4, delta: 0, deltaPct: 0 });
+    expect(s.kpis.total).toEqual({ current: 6, previous: 5, delta: 1 + 0 + 0, deltaPct: 20, authored: false }); // prev: 3 old + edge-before + deleted-then-alive
+    expect(s.kpis.enterprise).toEqual({ current: 4, previous: 4, delta: 0, deltaPct: 0, authored: false });
+    expect(s.kpis.active).toEqual({ current: 4, previous: 4, delta: 0, deltaPct: 0, authored: false });
     expect(s.newLast7Days).toEqual({ total: 2, enterprise: 1, active: 1 });
     expect(s).toMatchObject({ total: 6, enterprise: 4, active: 4 });
 
+    // R2: an authored S5 row is used only for the org's default window, flagged authored; other KPIs stay domain
+    const put = (org: string) => ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'customers', 'kpi.active.previous', 'org', 'W7', ?)", [org, JSON.stringify({ previous: 2 })]);
+    await put(a.org);
+    const authored = (await list(a.token).expect(200)).body.summary.kpis;
+    expect(authored.active).toEqual({ current: 4, previous: 2, delta: 2, deltaPct: 100, authored: true });
+    expect(authored.total.authored).toBe(false);
+    const other = (await list(a.token, '?from=2025-01-13&to=2025-01-20').expect(200)).body.summary.kpis.active; // non-default window
+    expect(other.authored).toBe(false);
+    expect(other.previous).not.toBe(2);
+    await list(a.token, '?from=2025-01-13').expect(400);
     const b = await signup();
-    expect((await list(b.token).expect(200)).body.summary.kpis.total).toEqual({ current: 0, previous: 0, delta: 0, deltaPct: null });
+    await put(b.org); // org B has the row but no demo_now: ignored
+    expect((await list(b.token).expect(200)).body.summary.kpis.active).toMatchObject({ authored: false, previous: 0 });
+    const c = await signup(); // org A's row is never used for another org
+    await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', ['2025-01-20 05:45:00', c.org]);
+    expect((await list(c.token).expect(200)).body.summary.kpis.active.authored).toBe(false);
+    expect((await list(b.token).expect(200)).body.summary.kpis.total).toEqual({ current: 0, previous: 0, delta: 0, deltaPct: null, authored: false });
   });
 });
 
