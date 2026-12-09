@@ -15,7 +15,7 @@ const summary = {
 
 let search = '';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams(search) }));
-const fetchNext = vi.fn((_status: string) => Promise.resolve());
+const fetchNext = vi.fn<(status: string) => Promise<void>>(() => Promise.resolve());
 const columnCalls: Array<[string, unknown]> = [];
 const listCalls: unknown[] = [];
 const summaryCalls: unknown[] = [];
