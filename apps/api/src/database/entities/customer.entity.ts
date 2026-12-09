@@ -15,6 +15,7 @@ export class Customer extends TenantEntity {
   @Column({ type: 'varchar', length: 20, default: 'active' }) status: CustomerStatus;
   @Column({ type: 'varchar', length: 20, nullable: true }) taxCode: string | null;
   @Column({ type: 'varchar', length: 120, nullable: true }) contactName: string | null;
+  @Column({ type: 'varchar', length: 30, nullable: true }) contactSalutation: string | null;
   @Column({ type: 'varchar', length: 120, nullable: true }) contactTitle: string | null;
   @Column({ type: 'varchar', length: 30, nullable: true }) phone: string | null;
   @Column({ type: 'varchar', length: 200, nullable: true }) email: string | null;

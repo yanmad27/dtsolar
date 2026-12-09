@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
-import { TICKET_PRIORITIES, TICKET_STATUSES, type Severity, type TicketStatus } from '@dt/shared';
+import { TICKET_NOTES_MAX, TICKET_PRIORITIES, TICKET_STATUSES, type Severity, type TicketStatus } from '@dt/shared';
 import { PageQuery } from '../../core/pagination';
 import { blankToNull, IsDecimalId, notNull, trim } from '../../core/validators';
 
@@ -21,7 +21,7 @@ export class CreateTicketDto {
   @IsOptional() @IsIn(TICKET_PRIORITIES as unknown as string[], { message: PRIORITY_MSG }) priority?: Severity;
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsDecimalId('Mã kỹ thuật viên không hợp lệ') assigneeId?: string | null;
   @IsOptional() @blankToNull() @ValidateIf((_o, v) => v !== null) @Matches(DATE_RE, { message: 'Hạn xử lý phải có dạng yyyy-MM-dd' }) dueDate?: string | null;
-  @IsOptional() @blankToNull() @ValidateIf((_o, v) => v !== null) @IsString({ message: 'Ghi chú không hợp lệ' }) @MaxLength(5000, { message: 'Ghi chú tối đa 5000 ký tự' }) notes?: string | null;
+  @IsOptional() @blankToNull() @ValidateIf((_o, v) => v !== null) @IsString({ message: 'Ghi chú không hợp lệ' }) @MaxLength(TICKET_NOTES_MAX, { message: `Ghi chú tối đa ${TICKET_NOTES_MAX} ký tự` }) notes?: string | null;
   @IsOptional() @IsArray({ message: 'Danh mục kiểm tra không hợp lệ' }) @ArrayMaxSize(50, { message: 'Tối đa 50 mục kiểm tra' }) @ValidateNested({ each: true }) @Type(() => ChecklistItemDto) checklist?: ChecklistItemDto[];
 }
 
@@ -32,7 +32,7 @@ export class UpdateTicketDto {
   @notNull() @IsIn(TICKET_PRIORITIES as unknown as string[], { message: PRIORITY_MSG }) priority?: Severity;
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsDecimalId('Mã kỹ thuật viên không hợp lệ') assigneeId?: string | null;
   @IsOptional() @blankToNull() @ValidateIf((_o, v) => v !== null) @Matches(DATE_RE, { message: 'Hạn xử lý phải có dạng yyyy-MM-dd' }) dueDate?: string | null;
-  @IsOptional() @blankToNull() @ValidateIf((_o, v) => v !== null) @IsString({ message: 'Ghi chú không hợp lệ' }) @MaxLength(5000, { message: 'Ghi chú tối đa 5000 ký tự' }) notes?: string | null;
+  @IsOptional() @blankToNull() @ValidateIf((_o, v) => v !== null) @IsString({ message: 'Ghi chú không hợp lệ' }) @MaxLength(TICKET_NOTES_MAX, { message: `Ghi chú tối đa ${TICKET_NOTES_MAX} ký tự` }) notes?: string | null;
   @notNull() @IsArray({ message: 'Danh mục kiểm tra không hợp lệ' }) @ArrayMaxSize(50, { message: 'Tối đa 50 mục kiểm tra' }) @ValidateNested({ each: true }) @Type(() => ChecklistItemDto) checklist?: ChecklistItemDto[];
 }
 
@@ -41,7 +41,11 @@ export class ChangeStatusDto {
   @IsOptional() @trim() @IsString({ message: 'Ghi chú không hợp lệ' }) @MaxLength(500, { message: 'Ghi chú tối đa 500 ký tự' }) note?: string;
 }
 
+/** `yyyy-MM-dd` (VN midnight of that day) or an ISO instant. `from` inclusive, `to` exclusive. */
+const RANGE_RE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2}))?$/;
 export class ListTicketsQuery extends PageQuery {
+  @IsOptional() @Matches(RANGE_RE, { message: 'Ngày bắt đầu không hợp lệ' }) from?: string;
+  @IsOptional() @Matches(RANGE_RE, { message: 'Ngày kết thúc không hợp lệ' }) to?: string;
   @IsOptional() @IsIn(TICKET_STATUSES as unknown as string[], { message: 'Trạng thái không hợp lệ' }) status?: TicketStatus;
   @IsOptional() @IsIn(TICKET_PRIORITIES as unknown as string[], { message: PRIORITY_MSG }) priority?: Severity;
   @IsOptional() @IsDecimalId('Mã công trình không hợp lệ') siteId?: string;
