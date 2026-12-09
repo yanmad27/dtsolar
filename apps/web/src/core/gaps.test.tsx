@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { CustomerPermission } from '@dt/shared';
-import { Badge, Can, Card, ComboChart, DataTable, LinkButton, Select, StatCard, StatusBadge, Text, chartFormat, hasPermission, usePermission } from '@/core';
+import { Badge, Can, Card, ComboChart, DataTable, LinkButton, Select, StatCard, StatusBadge, Text, chartFormat, comboTooltipFormatter, hasPermission, usePermission } from '@/core';
 
 let perms: string[] = [CustomerPermission.WRITE];
 vi.mock('@/lib/api/auth', () => ({ useAuth: () => ({ user: { permissions: perms } }) }));
@@ -73,5 +73,37 @@ describe('UI core gaps (#27)', () => {
     render(<><Text variant="headline">Tiêu đề</Text><Text lead="Khuyến nghị:">Kiểm tra</Text></>);
     expect(screen.getByText('Tiêu đề').className).toContain('font-semibold');
     expect(screen.getByText('Khuyến nghị:').tagName).toBe('B');
+  });
+
+  it('1b: misspelled permission codes do not compile', () => {
+    // @ts-expect-error typo in a plain string must not satisfy the registered type
+    hasPermission([], 'customers:wriet');
+    // @ts-expect-error plain string literal is not a registered permission
+    hasPermission([], 'customers:write');
+    expect(hasPermission(['customers:write'], CustomerPermission.WRITE)).toBe(true);
+  });
+
+  it('6b: placeholder={false} never silently selects the first option', () => {
+    const onChange = vi.fn();
+    const opts = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }];
+    for (const value of ['', 'zzz']) {
+      render(<Select id="s" label="Loại" placeholder={false} options={opts} value={value} onChange={onChange} />);
+      const sel = screen.getByLabelText('Loại') as HTMLSelectElement;
+      expect(sel.value).toBe(value);
+      expect(sel.selectedOptions[0].disabled).toBe(true);
+      cleanup();
+    }
+    expect(onChange).not.toHaveBeenCalled();
+    render(<Select id="s" label="Loại" placeholder={false} options={opts} value="b" onChange={onChange} />);
+    expect(screen.getAllByRole('option', { hidden: true })).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText('Loại'), { target: { value: 'a' } });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('3b: ComboChart labels axes and formats tooltip per series unit', () => {
+    const f = comboTooltipFormatter([{ key: 'e', label: 'E' }], [{ key: 'p', label: 'PR' }], 'MWh', '%');
+    expect(f(12.5, 'E', { dataKey: 'e' })).toBe('12,50 MWh');
+    expect(f(80, 'PR', { dataKey: 'p' })).toBe('80 %');
+    expect(f(1, 'x', { dataKey: 'other' })).toBe('1');
   });
 });

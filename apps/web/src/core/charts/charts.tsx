@@ -57,7 +57,7 @@ export function LineChart({ data, xKey, series, xType = 'category', shortDate, t
           <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType, shortDate)} tick={{ fontSize: 12, fill: colors.muted }} />
           <YAxis tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
           <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={(v) => chartFormat.value(v)} />
-          {series.length > 1 && <Legend />}
+          {series.length > 1 && <Legend wrapperStyle={{ fontSize: 14 }} />}
           {series.map((s, i) => <Line key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={seriesColor(s, i)} strokeWidth={2} dot={false} isAnimationActive={false} />)}
         </RLineChart>
       </ResponsiveContainer>
@@ -74,7 +74,7 @@ export function BarChart({ data, xKey, series, xType = 'category', shortDate, ti
           <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType, shortDate)} tick={{ fontSize: 12, fill: colors.muted }} />
           <YAxis tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
           <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={(v) => chartFormat.value(v)} />
-          {series.length > 1 && <Legend />}
+          {series.length > 1 && <Legend wrapperStyle={{ fontSize: 14 }} />}
           {series.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.label} fill={seriesColor(s, i)} radius={[3, 3, 0, 0]} isAnimationActive={false} />)}
         </RBarChart>
       </ResponsiveContainer>
@@ -92,7 +92,7 @@ export function DonutChart({ data, title, unit, simulated, height }: { data: Don
             {data.map((d, i) => <Cell key={d.name} fill={d.color ?? palette[i % palette.length]} />)}
           </Pie>
           <Tooltip formatter={(v) => chartFormat.value(v)} />
-          <Legend />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
         </PieChart>
       </ResponsiveContainer>
     </Frame>
@@ -109,6 +109,15 @@ export interface ComboChartProps extends Omit<XYChartProps, 'series' | 'unit'> {
 }
 
 /** Bars (left axis) + lines (right axis), e.g. energy (MWh) with PR (%). */
+/** Tooltip formatter for ComboChart: appends the unit of the series' axis, looked up by dataKey. */
+export function comboTooltipFormatter(bars: Series[], lines: Series[], barUnit?: string, lineUnit?: string) {
+  return (v: unknown, _name: unknown, item?: { dataKey?: unknown }) => {
+    const key = String(item?.dataKey ?? '');
+    const unit = bars.some((s) => s.key === key) ? barUnit : lines.some((s) => s.key === key) ? lineUnit : undefined;
+    return `${chartFormat.value(v)}${unit ? ` ${unit}` : ''}`;
+  };
+}
+
 export function ComboChart({ data, xKey, bars, lines, xType = 'category', shortDate, title, barUnit, lineUnit, simulated, height }: ComboChartProps) {
   const unit = [barUnit, lineUnit].filter(Boolean).join(' / ') || undefined;
   return (
@@ -117,10 +126,10 @@ export function ComboChart({ data, xKey, bars, lines, xType = 'category', shortD
         <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
           <CartesianGrid stroke={colors.line} strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType, shortDate)} tick={{ fontSize: 12, fill: colors.muted }} />
-          <YAxis yAxisId="left" tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
-          <YAxis yAxisId="right" orientation="right" tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={48} />
-          <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={(v) => chartFormat.value(v)} />
-          <Legend />
+          <YAxis yAxisId="left" label={barUnit ? { value: barUnit, angle: -90, position: 'insideLeft', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
+          <YAxis yAxisId="right" orientation="right" label={lineUnit ? { value: lineUnit, angle: 90, position: 'insideRight', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={48} />
+          <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={comboTooltipFormatter(bars, lines, barUnit, lineUnit)} />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
           {bars.map((s) => <Bar key={s.key} yAxisId="left" dataKey={s.key} name={s.label} fill={s.color ?? colors.brand} fillOpacity={0.45} radius={[3, 3, 0, 0]} isAnimationActive={false} />)}
           {lines.map((s, i) => <Line key={s.key} yAxisId="right" type="monotone" dataKey={s.key} name={s.label} stroke={seriesColor(s, i + 1)} strokeWidth={2} dot={false} isAnimationActive={false} />)}
         </ComposedChart>

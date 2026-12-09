@@ -44,11 +44,11 @@ export default function DashboardPage() {
       <div className="grid grid-cols-3 gap-4">
         <Card className="col-span-2" title={`Sản lượng điện 7 ngày — tổng ${formatNumber(data.totalEnergyMwh)} MWh`}>
           {production.length === 0 ? <EmptyState title="Chưa có dữ liệu sản lượng." /> : (
-            <ComboChart data={production} xKey="date" xType="date" shortDate title="Sản lượng và hiệu suất PR 7 ngày" barUnit="MWh" lineUnit="%" height={280}
+            <ComboChart data={production} xKey="date" xType="date" shortDate title="Sản lượng và PR" barUnit="MWh" lineUnit="%" height={280}
               bars={[{ key: 'energyMwh', label: 'Sản lượng (MWh)', color: '#86efac' }]} lines={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} />
           )}
         </Card>
-        <Card><DonutChart title="Trạng thái công trình" data={pie} height={220} /></Card>
+        <Card title="Trạng thái công trình"><DonutChart title="Tỷ lệ theo trạng thái" data={pie} height={220} /></Card>
       </div>
       <div className="grid grid-cols-3 gap-4">
         <div className="col-span-2">

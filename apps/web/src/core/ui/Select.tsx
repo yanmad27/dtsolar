@@ -18,10 +18,13 @@ export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement
 }
 
 export function Select({ id, label, options, placeholder = 'Chọn...', error, hint, required, className, ...rest }: SelectProps) {
+  const current = rest.value ?? rest.defaultValue;
+  const unmatched = placeholder === false && current !== undefined && !options.some((o) => o.value === String(current));
   return (
     <Field id={id} label={label} required={required} error={error} hint={hint}>
       <select id={id} required={required} aria-invalid={error ? true : undefined} aria-describedby={error || hint ? `${id}-msg` : undefined} className={cn(controlBase, className)} {...rest}>
         {placeholder !== false && <option value="">{placeholder}</option>}
+        {unmatched && <option value={String(current)} disabled hidden>Chọn...</option>}
         {options.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
