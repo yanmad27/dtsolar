@@ -13,7 +13,7 @@ import {
 import { useAlert, useAlertAnalyses, useAlerts, useDetectSite, useMarkAlertSeen, useRunAlertAnalysis, useSites } from '@/lib/api/hooks';
 import {
   analysisFailure, detectNotice, formatChange, formatConfidence, formatCoverage, formatDateTime, formatMeasure, formatWindow, isUnchangedRun,
-  ticketHref, type AnalysisFailure,
+  ticketHref, vnRangeToInstants, type AnalysisFailure,
 } from './alertsLogic';
 
 const PAGE_SIZES = [8, 20, 50];
@@ -82,7 +82,7 @@ function AlertsAnalysis() {
   const [unchangedFor, setUnchangedFor] = useState('');
 
   const sites = useSites({ page: 1, pageSize: 100 });
-  const list = useAlerts({ siteId, type, severity, status, from: fromDate || undefined, to: toDate || undefined, sort: 'detectedAt', page, pageSize });
+  const list = useAlerts({ siteId, type, severity, status, ...vnRangeToInstants(fromDate, toDate), sort: 'detectedAt', page, pageSize });
   const inList = list.data?.items.find((a) => a.id === alertId);
   const direct = useAlert(inList ? '' : alertId);
   const selected: AlertDto | undefined = inList ?? direct.data;
@@ -197,7 +197,7 @@ function AlertsAnalysis() {
 
                 <div className="flex flex-wrap gap-2">
                   <Can permission={AlertPermission.ANALYZE}>
-                    <Button loading={run.isPending} onClick={() => doAnalyze(selected)}>{shown ? 'Phân tích lại' : 'Phân tích'}</Button>
+                    <Button loading={run.isPending} disabled={!analyses.isSuccess} onClick={() => doAnalyze(selected)}>{shown ? 'Phân tích lại' : 'Phân tích'}</Button>
                   </Can>
                   <span title="Có trong bước bảo trì (D6)" data-href={ticketHref(selected, shown?.id)}>
                     <Button variant="secondary" disabled>Tạo phiếu bảo trì</Button>

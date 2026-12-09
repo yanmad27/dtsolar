@@ -13,18 +13,19 @@ const analysis = {
 } as unknown as AlertAnalysisDto;
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams('alert=7') }));
+let historyPending = false;
 const q = <T,>(data: T) => ({ data, isPending: false, isError: false, refetch: vi.fn() });
 const mut = () => ({ mutate: vi.fn(), isPending: false });
 vi.mock('@/lib/api/hooks', () => ({
   useSites: () => q({ items: [] }),
   useAlerts: () => q({ items: [alert], total: 1 }),
   useAlert: () => q(undefined),
-  useAlertAnalyses: () => q({ items: [analysis], total: 1 }),
+  useAlertAnalyses: () => (historyPending ? { data: undefined, isPending: true, isError: false, isSuccess: false, refetch: vi.fn() } : { ...q({ items: [analysis], total: 1 }), isSuccess: true }),
   useRunAlertAnalysis: mut, useDetectSite: mut, useMarkAlertSeen: mut,
 }));
 vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), useToast: () => ({ toast: vi.fn() }), Can: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); historyPending = false; });
 describe('alerts-analysis page', () => {
   it('renders user-controlled text literally (escaped), never as HTML', async () => {
     const { default: Page } = await import('./page');
@@ -38,5 +39,11 @@ describe('alerts-analysis page', () => {
     const { container } = render(<Page />);
     expect((screen.getByRole('button', { name: 'Tạo phiếu bảo trì' }) as HTMLButtonElement).disabled).toBe(true);
     expect(container.querySelector('[data-href="/maintenance?alertId=7&analysisId=9"]')).not.toBeNull();
+  });
+  it('keeps "Phân tích" disabled until the history has loaded', async () => {
+    historyPending = true;
+    const { default: Page } = await import('./page');
+    render(<Page />);
+    expect((screen.getByRole('button', { name: 'Phân tích' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

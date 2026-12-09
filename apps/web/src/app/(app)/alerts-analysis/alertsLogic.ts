@@ -43,3 +43,16 @@ export function detectNotice(r: DetectResult): DetectNotice {
   if (r.cooldown) return { tone: 'info', title: 'Vừa phát hiện gần đây', description: 'Công trình được đánh giá dưới 30 giây trước, chưa tính lại. Thử lại sau ít phút.' };
   return { tone: 'success', title: 'Đã chạy phát hiện', description: `Tạo mới ${r.created.length} · cập nhật ${r.updated.length} · không đổi ${r.unchanged.length}` };
 }
+
+const dayShift = (iso: string, days: number): number => Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000;
+/**
+ * Date-picker days (yyyy-MM-dd, Vietnam calendar) → API instants: `from` = 00:00 UTC+7 of the start day,
+ * `to` (exclusive) = 00:00 UTC+7 of the day after the end day. Empty/invalid input → undefined.
+ */
+export function vnRangeToInstants(from: string, to: string): { from?: string; to?: string } {
+  const ok = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+  return {
+    from: ok(from) ? new Date(dayShift(from, 0) - UTC7_MS).toISOString() : undefined,
+    to: ok(to) ? new Date(dayShift(to, 1) - UTC7_MS).toISOString() : undefined,
+  };
+}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AlertAnalysisDto, AlertDto, DetectResult } from '@dt/shared';
 import { HttpError } from '@/lib/api/client';
 import {
-  analysisFailure, detectNotice, formatChange, formatConfidence, formatCoverage, formatDateTime, formatWindow, isUnchangedRun, ticketHref,
+  analysisFailure, detectNotice, formatChange, formatConfidence, formatCoverage, formatDateTime, formatWindow, isUnchangedRun, ticketHref, vnRangeToInstants,
 } from './alertsLogic';
 
 describe('formatters', () => {
@@ -45,5 +45,23 @@ describe('analysis / detect handling', () => {
     const ok = detectNotice(base);
     expect(ok.tone).toBe('success');
     expect(ok.description).toBe('Tạo mới 1 · cập nhật 0 · không đổi 2');
+  });
+});
+
+describe('vnRangeToInstants', () => {
+  it('same-day range spans the whole Vietnam day (to exclusive)', () => {
+    expect(vnRangeToInstants('2026-03-09', '2026-03-09')).toEqual({ from: '2026-03-08T17:00:00.000Z', to: '2026-03-09T17:00:00.000Z' });
+  });
+  it('crosses month boundaries', () => {
+    expect(vnRangeToInstants('2026-01-31', '2026-01-31').to).toBe('2026-01-31T17:00:00.000Z');
+    expect(vnRangeToInstants('2026-02-28', '2026-02-28').to).toBe('2026-02-28T17:00:00.000Z');
+    expect(vnRangeToInstants('2026-02-27', '2026-03-01')).toEqual({ from: '2026-02-26T17:00:00.000Z', to: '2026-03-01T17:00:00.000Z' });
+  });
+  it('includes the 00:00-07:00 VN window (previous UTC day)', () => {
+    const { from } = vnRangeToInstants('2026-03-09', '');
+    expect(Date.parse('2026-03-08T18:30:00Z')).toBeGreaterThanOrEqual(Date.parse(from!)); // 01:30 VN on 09/03
+  });
+  it('ignores empty or invalid days', () => {
+    expect(vnRangeToInstants('', 'x')).toEqual({ from: undefined, to: undefined });
   });
 });
