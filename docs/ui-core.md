@@ -30,7 +30,7 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
   filters={<FilterBar onReset={reset}><Input id="q" label="Tìm kiếm" /></FilterBar>}
   rowActions={(r) => <Can permission={PermissionCode.CUSTOMERS_WRITE}><Button size="sm">Sửa</Button></Can>} />
 ```
-- `SidePanel({title, subtitle?, actions?, onClose?})` + `DetailRow({label})` — non-modal detail panel beside a list.
+- `SidePanel({title, subtitle?, chips?, actions?, footer?, onClose?})` + `DetailRow({label})` — non-modal detail panel beside a list; `chips` sit under the title, `footer` is sticky outside the scrolling body.
 
 ## Overlays
 `Modal` and `Drawer` (`{open, onClose, title, footer?}`): portal, `role=dialog aria-modal aria-labelledby`, initial focus, Tab trap, Escape / backdrop click closes, focus restored, body scroll locked via a shared ref-counted lock (`lockScroll`); the trap only considers visible, enabled, tabbable elements (`tabbables`) and pulls stray focus back in. Key policy is the pure `dialogKey` (tested).
@@ -72,3 +72,9 @@ Screens never call `new Date()` for business time. `useOrgNow()` (`lib/api/hooks
 - `vnDateOf(instant)`, `vnDayStart(date)` (UTC instant of VN midnight), `addVnDays`, `isVnDate`, `formatVnDate`, `formatVnInstant` (dd/MM/yyyy).
 - `toApiRange({from, to})`: UI range with INCLUSIVE end day → `{from, to}` ISO instants, `from` inclusive, `to` EXCLUSIVE (next VN midnight). A same-day range is exactly that day.
 - `resolvePreset('7d'|'30d'|'90d', now)` → the N VN days ending today; `presetLabel` → `7 ngày qua (14/01/2025 – 20/01/2025)`; `formatRange`; `RANGE_PRESETS`.
+
+### Popover, Menu, SplitButton (`core/overlay`)
+- `Popover({trigger, children, open?/defaultOpen?/onOpenChange?, align?: 'start'|'end', role?, label?, initialFocus?: 'first'|'panel'|'none', panelClassName?})` — anchored non-modal panel rendered in a **portal on `document.body`** with `position: fixed`; it flips above the anchor when there is more room there, shifts to stay inside the viewport, and repositions on scroll/resize (`computePlacement` is the pure, exported rule). `trigger` is a render prop: spread its props (`ref`, `id`, `onClick`, `aria-*`) on a `<button>`. `children` may be `(close) => node`. Focus moves to the first tabbable (or the panel) on open (`initialFocus` overrides); `role="dialog"` is named by `label`, else by its trigger. Escape / outside press close it and focus returns to the trigger. Key events inside the panel do not reach an enclosing Modal/Drawer focus trap, so a popover or menu opened from a drawer footer stays operable.
+- `Menu({items: {label, onSelect, icon?, danger?, disabled?}[], label?, align?, trigger?})` — WAI-ARIA menu button; default trigger is a kebab (⋮). Opens focused on the first enabled item; ArrowUp/Down (wrap), Home/End, typeahead, Enter/Space select, Escape/Tab close. Use `trigger` for a dropdown with a custom button (bell, tenant switcher).
+- `SplitButton({label, onClick, items, disabled?, menuLabel?})` — primary action plus chevron opening a Menu.
+- `Modal`/`Drawer` accept `headerActions` and `chips` (beside close / under title); `footer` was already sticky outside the scroll body.

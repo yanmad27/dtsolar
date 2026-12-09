@@ -47,9 +47,9 @@ export function dialogKey<T>(e: KeyLike, focusables: T[], active: T | null, onCl
   return undefined;
 }
 
-interface DialogProps { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; panelClass: string; wrapClass: string }
+interface DialogProps { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; headerActions?: ReactNode; chips?: ReactNode; panelClass: string; wrapClass: string }
 
-function Dialog({ open, onClose, title, children, footer, panelClass, wrapClass }: DialogProps) {
+function Dialog({ open, onClose, title, children, footer, headerActions, chips, panelClass, wrapClass }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [mounted, setMounted] = useState(false);
@@ -72,10 +72,16 @@ function Dialog({ open, onClose, title, children, footer, panelClass, wrapClass 
     <div className={cn('fixed inset-0 z-50 flex bg-slate-900/40', wrapClass)} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown} className={cn('flex max-h-full flex-col bg-surface shadow-pop outline-none', panelClass)}>
         <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <h2 id={titleId} className="text-base font-semibold">{title}</h2>
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-base font-semibold">{title}</h2>
+            {chips && <div className="mt-1 flex flex-wrap items-center gap-1.5">{chips}</div>}
+          </div>
+          <div className="flex items-center gap-1">
+          {headerActions}
           <button type="button" aria-label="Đóng" onClick={onClose} className="rounded p-1 text-muted hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
+          </div>
         </div>
         <div className="flex-1 overflow-y-auto p-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-line px-4 py-3">{footer}</div>}
@@ -85,7 +91,7 @@ function Dialog({ open, onClose, title, children, footer, panelClass, wrapClass 
   );
 }
 
-export interface OverlayProps { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode }
+export interface OverlayProps { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; /** Buttons/menus beside the close button. */ headerActions?: ReactNode; /** Chips under the title. */ chips?: ReactNode }
 
 /** Centered modal: role=dialog, aria-modal, focus trap, Escape / backdrop click closes, focus restored on close. */
 export function Modal(p: OverlayProps) {
