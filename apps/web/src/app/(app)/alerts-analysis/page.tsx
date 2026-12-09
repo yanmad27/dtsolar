@@ -186,8 +186,9 @@ function AlertsAnalysis({ now }: { now: Date }) {
 }
 
 function Gate() {
-  const { now, ready } = useOrgNow();
-  return ready && now ? <AlertsAnalysis now={now} /> : <LoadingSkeleton lines={6} />;
+  const { now, ready, error, refetch } = useOrgNow();
+  if (ready && now) return <AlertsAnalysis now={now} />;
+  return error ? <ErrorState message="Không tải được thông tin tổ chức." onRetry={refetch} /> : <LoadingSkeleton lines={6} />;
 }
 
 export default function Page() {

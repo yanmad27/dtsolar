@@ -9,7 +9,7 @@ import { formatChange, formatConfidence, formatCoverage, formatDateTime, formatM
 export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <Card title="Phân tích nguyên nhân gốc (AI)" icon={<Network size={20} aria-hidden="true" />} tone="green">
         <div className="flex items-start justify-between gap-3">
           <div className="rounded-control border border-brand-200 bg-white px-3 py-2"><Text><b>Nguyên nhân chính:</b> {a.cause}</Text></div>
@@ -89,7 +89,7 @@ export interface AnalysisPanelProps {
 }
 export function AnalysisPanel({ alert, notices, body, actions, simulatedBadge }: AnalysisPanelProps) {
   return (
-    <section aria-label="Phân tích sự cố" className="space-y-4 rounded-card border border-line bg-surface p-5 shadow-card">
+    <section aria-label="Phân tích sự cố" className="space-y-3 rounded-card border border-line bg-surface p-4 shadow-card">
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-3 text-2xl font-bold text-ink"><Sparkles size={26} className="text-brand-600" aria-hidden="true" />Phân tích sự cố</h2>
         <div className="flex items-center gap-2">

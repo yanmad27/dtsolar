@@ -16,6 +16,9 @@ const mkAnalysis = (alertId: string) => ({
 }) as unknown as AlertAnalysisDto;
 
 let search = '';
+const refetchNow = vi.fn();
+const okNow = { now: new Date('2025-01-20T05:45:00Z'), ready: true, error: false, refetch: refetchNow };
+let orgNow: { now: Date | null; ready: boolean; error: boolean; refetch: () => void } = okNow;
 const push = vi.fn();
 const replace = vi.fn();
 const lastFilters = vi.fn();
@@ -32,11 +35,11 @@ vi.mock('@/lib/api/hooks', () => ({
   useRunAlertAnalysis: mut, useDetectSite: mut, useMarkAlertSeen: mut,
   useCreateTicketFromAlert: () => ({ mutate: ticketMutate, isPending: false }),
   useIsDemoOrg: () => true,
-  useOrgNow: () => ({ now: new Date('2025-01-20T05:45:00Z'), ready: true, error: false, refetch: vi.fn() }),
+  useOrgNow: () => orgNow,
 }));
 vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), useToast: () => ({ toast: vi.fn() }), Can: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
-beforeEach(() => { search = ''; alerts = [mkAlert('7'), mkAlert('8')]; });
+beforeEach(() => { orgNow = okNow; search = ''; alerts = [mkAlert('7'), mkAlert('8')]; });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('alerts-analysis page', () => {
   it('auto-selects the first row, shows the always-visible panel and queries the default 7-day range', async () => {
@@ -51,6 +54,15 @@ describe('alerts-analysis page', () => {
     expect(screen.getByText('Danh sách cảnh báo (2)')).toBeTruthy();
     expect(screen.getByText('Cập nhật: 20/01/2025 10:30')).toBeTruthy();
     expect(lastFilters).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2025-01-13T17:00:00.000Z', to: '2025-01-20T17:00:00.000Z', sort: 'detectedAt', page: 1, pageSize: 8 }));
+  });
+  it('shows an error with "Thử lại" when the org clock fails to load', async () => {
+    orgNow = { now: null, ready: false, error: true, refetch: refetchNow };
+    const { default: Page } = await import('./page');
+    render(<Page />);
+    expect(screen.getByText('Không tải được thông tin tổ chức.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Thử lại/ }));
+    expect(refetchNow).toHaveBeenCalled();
+    expect(screen.queryByText('Phân tích sự cố')).toBeNull();
   });
   it('hides the evidence table behind "Xem bằng chứng"', async () => {
     const { default: Page } = await import('./page');
