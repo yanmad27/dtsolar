@@ -19,7 +19,13 @@ import type {
 import type { ListResponse, SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, SiteEventsSummary } from '@dt/shared';
 import { api, HttpError } from './client';
 
-export const useDashboard = () => useQuery({ queryKey: ['dashboard'], queryFn: () => api<DashboardData>('/dashboard') });
+/** `range` = `toApiRange()` of the selected window (`from` inclusive, `to` exclusive); none = the API's default 7 VN days. */
+export const useDashboard = (range?: { from: string; to: string }) =>
+  useQuery({
+    queryKey: ['dashboard', range?.from ?? null, range?.to ?? null],
+    placeholderData: keepPreviousData,
+    queryFn: () => api<DashboardData>(range ? `/dashboard?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : '/dashboard'),
+  });
 export const useAnalysis = () =>
   useMutation({ mutationFn: (alertId: string) => api<RootCauseAnalysis>(`/alerts/${alertId}/analysis`, { method: 'POST' }) });
 
