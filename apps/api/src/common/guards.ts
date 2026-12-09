@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/commo
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
-import { IS_PUBLIC, PERMISSIONS_KEY, type AuthUser } from './decorators';
+import { AUTH_ONLY, IS_PUBLIC, PERMISSIONS_KEY, type AuthUser } from './decorators';
 import { appError } from '../core/errors';
 
 export interface AuthedRequest extends Request {
@@ -42,12 +42,22 @@ export class TenantGuard implements CanActivate {
   }
 }
 
+/**
+ * Default-deny: an HTTP route needs @Public(), @AuthOnly() or @RequirePermissions(...). Class- and handler-level
+ * permissions are merged (ALL are required), so a handler can never weaken a stricter class-level requirement.
+ */
 @Injectable()
 export class PermissionsGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
   canActivate(ctx: ExecutionContext): boolean {
-    const need = this.reflector.getAllAndOverride<string[]>(PERMISSIONS_KEY, [ctx.getHandler(), ctx.getClass()]);
-    if (!need?.length) return true;
+    if (ctx.getType() !== 'http') return true; // sockets authenticate in their own handshake
+    const targets = [ctx.getHandler(), ctx.getClass()];
+    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
+    const need = this.reflector.getAllAndMerge<string[]>(PERMISSIONS_KEY, targets) ?? [];
+    if (!need.length) {
+      if (this.reflector.getAllAndOverride<boolean>(AUTH_ONLY, targets)) return true;
+      throw appError('FORBIDDEN');
+    }
     const req = ctx.switchToHttp().getRequest<AuthedRequest>();
     if (!need.every((p) => req.user?.permissions?.includes(p))) throw appError('FORBIDDEN');
     return true;

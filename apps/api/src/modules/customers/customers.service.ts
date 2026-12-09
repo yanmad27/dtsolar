@@ -27,27 +27,25 @@ export class CustomersService extends TenantCrudService<Customer> {
   constructor(@InjectRepository(Customer) repo: Repository<Customer>) { super(repo); }
 
   async list(u: AuthUser, q: ListCustomersQuery): Promise<CustomerListResponse> {
-    const qb = this.scoped(u);
-    if (q.q) {
-      qb.andWhere('(c.name LIKE :like OR c.code LIKE :like OR c.phone LIKE :like)', { like: likeContains(q.q) });
-    }
-    if (q.status) qb.andWhere('c.status = :status', { status: q.status });
-    if (q.type) qb.andWhere('c.type = :type', { type: q.type });
-    if (q.province) qb.andWhere('c.province = :province', { province: q.province });
-    const { rows, total, page, pageSize } = await this.page(qb, q, { sortable: { name: 'c.name' }, defaultSort: 'name' });
+    const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
+      if (q.q) qb.andWhere('(c.name LIKE :like OR c.code LIKE :like OR c.phone LIKE :like)', { like: likeContains(q.q) });
+      if (q.status) qb.andWhere('c.status = :status', { status: q.status });
+      if (q.type) qb.andWhere('c.type = :type', { type: q.type });
+      if (q.province) qb.andWhere('c.province = :province', { province: q.province });
+    }).getPage(q, { sortable: { name: 'c.name' }, defaultSort: 'name' });
     return { ...envelope(rows.map(toCustomerDto), total, page, pageSize), summary: await this.summary(u) };
   }
+
   async summary(u: AuthUser): Promise<CustomerListResponse['summary']> {
     const since = new Date(Date.now() - 7 * 86_400_000);
-    const r = await this.scoped(u)
+    const r = await this.queryOwned(u, (qb) => qb
       .select('COUNT(*)', 'total')
       .addSelect("SUM(c.type = 'doanh_nghiep')", 'enterprise')
       .addSelect("SUM(c.status = 'active')", 'active')
       .addSelect('SUM(c.created_at >= :since)', 'nTotal')
       .addSelect("SUM(c.created_at >= :since AND c.type = 'doanh_nghiep')", 'nEnterprise')
       .addSelect("SUM(c.created_at >= :since AND c.status = 'active')", 'nActive')
-      .setParameter('since', since)
-      .getRawOne<Record<string, string | null>>();
+      .setParameter('since', since)).getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(r?.[k] ?? 0);
     return { total: n('total'), enterprise: n('enterprise'), active: n('active'), newLast7Days: { total: n('nTotal'), enterprise: n('nEnterprise'), active: n('nActive') } };
   }

@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UseGuards } fr
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import type { AuthResponse, UserDto } from '@dt/shared';
-import { CurrentUser, Public, type AuthUser } from '../common/decorators';
+import { AuthOnly, CurrentUser, Public, type AuthUser } from '../common/decorators';
 import { APP_ENV } from '../config/config.module';
 import { readEnv, type AppEnv } from '../config/env';
 import { UsersService } from '../users/users.service';
@@ -60,6 +60,7 @@ export class AuthController {
     res.clearCookie(REFRESH_COOKIE, this.cookieOpts());
   }
 
+  @AuthOnly()
   @Get('me')
   me(@CurrentUser() u: AuthUser): Promise<UserDto> {
     return this.users.me(u);

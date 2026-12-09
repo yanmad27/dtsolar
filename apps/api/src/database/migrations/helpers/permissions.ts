@@ -22,9 +22,9 @@ export async function grantPermissions(q: QueryRunner, grants: PermissionGrantMa
 export async function revokePermissions(q: QueryRunner, grants: PermissionGrantMap): Promise<void> {
   for (const [role, perms] of Object.entries(grants)) {
     const drop = new Set(perms);
-    const rows: { id: string; permissions: string | string[] }[] = await q.query('SELECT `id`, `permissions` FROM `roles` WHERE `code` = ?', [role]);
+    const rows: { id: string; permissions: string | string[] | null }[] = await q.query('SELECT `id`, `permissions` FROM `roles` WHERE `code` = ?', [role]);
     for (const r of rows) {
-      const cur: string[] = typeof r.permissions === 'string' ? JSON.parse(r.permissions) : r.permissions;
+      const cur: string[] = (typeof r.permissions === 'string' ? JSON.parse(r.permissions) : r.permissions) ?? [];
       const next = cur.filter((p) => !drop.has(p));
       if (next.length !== cur.length) await q.query('UPDATE `roles` SET `permissions` = ? WHERE `id` = ?', [JSON.stringify(next), r.id]);
     }

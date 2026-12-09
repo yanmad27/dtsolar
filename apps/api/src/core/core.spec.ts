@@ -6,7 +6,9 @@ import { appError, isDupKey } from './errors';
 import { PageQuery, escapeLike, likeContains, paginate, resolvePage } from './pagination';
 import { TenantCrudService, assertOwned } from './tenant-crud.service';
 import { isDecimalId } from './validators';
-import { RequirePermissions } from '../common/decorators';
+import { AuthOnly, Public, RequirePermissions } from '../common/decorators';
+import { PermissionsGuard } from '../common/guards';
+import { Reflector } from '@nestjs/core';
 import { grantPermissions, revokePermissions } from '../database/migrations/helpers/permissions';
 
 describe('LIKE escape', () => {
@@ -59,16 +61,10 @@ describe('tenant scoping', () => {
   class Svc extends TenantCrudService<never> {
     protected readonly notFoundMessage = 'Không tìm thấy X';
     constructor(r: unknown) { super(r as never); }
-    s = (org: string) => this.scoped({ organizationId: org });
     f = (org: string, id: string) => this.findOwned({ organizationId: org }, id);
     a = (org: string, id: unknown) => this.assertOwned(class {} as never, id, { organizationId: org });
   }
 
-  it('scoped() always filters by the caller org', () => {
-    const { repo, where } = makeRepo(null);
-    new Svc(repo).s('7');
-    expect(where).toEqual([['e.organization_id = :org', { org: '7' }]]);
-  });
   it('findOwned queries with the caller org and 404s when missing or malformed', async () => {
     const { repo, findOne } = makeRepo(null);
     const svc = new Svc(repo);
@@ -84,6 +80,14 @@ describe('tenant scoping', () => {
     const none = makeRepo(null);
     await expect(assertOwned(none.repo.manager as never, class {} as never, '9', '8')).rejects.toBeInstanceOf(NotFoundException);
     await expect(new Svc(none.repo).a('7', undefined)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('revokePermissions NULL', () => {
+  it('treats NULL permissions as empty', async () => {
+    const q = { query: jest.fn().mockResolvedValueOnce([{ id: '1', permissions: null }]) };
+    await expect(revokePermissions(q as never, { VIEWER: ['a:b'] })).resolves.toBeUndefined();
+    expect(q.query).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -144,28 +148,47 @@ describe('grant/revoke migration helpers', () => {
   });
 });
 
-describe('scoped() cannot be widened', () => {
-  it('where/orWhere throw, andWhere stays available', () => {
-    const seen: unknown[] = [];
-    const qb: Record<string, unknown> = { where: () => qb, andWhere: (w: unknown) => { seen.push(w); return qb; } };
-    class S extends TenantCrudService<never> {
-      protected readonly notFoundMessage = 'x';
-      constructor() { super({ createQueryBuilder: () => qb } as never); }
-      s = () => this.scoped({ organizationId: '1' }) as never as { where: () => void; orWhere: () => void; andWhere: () => unknown };
-    }
-    const q = new S().s();
-    expect(() => q.orWhere()).toThrow(/andWhere/);
-    expect(() => q.where()).toThrow(/andWhere/);
-    expect(() => q.andWhere()).not.toThrow();
-    (q.andWhere as unknown as (w: string) => void)('1=1 OR 2=2');
-    expect(seen).toContain('(1=1 OR 2=2)');
-  });
-});
-
 describe('RequirePermissions validation', () => {
   it('rejects empty and unregistered codes, accepts registered ones', () => {
     expect(() => RequirePermissions()).toThrow(/Public/);
     expect(() => RequirePermissions('nope:read')).toThrow(/unregistered/);
     expect(() => RequirePermissions('customers:read')).not.toThrow();
+  });
+});
+
+describe('default-deny PermissionsGuard', () => {
+  @RequirePermissions('customers:write')
+  class Strict {
+    @RequirePermissions('customers:read') both() { return 1; }
+    @AuthOnly() authOnly() { return 1; }
+    @Public() open() { return 1; }
+  }
+  class Bare {
+    unannotated() { return 1; }
+    @AuthOnly() me() { return 1; }
+    @RequirePermissions('customers:read') read() { return 1; }
+    @Public() open() { return 1; }
+  }
+  const guard = new PermissionsGuard(new Reflector());
+  const run = (cls: new () => object, h: string, perms: string[]) => guard.canActivate({
+    getType: () => 'http', getClass: () => cls, getHandler: () => (cls.prototype as Record<string, never>)[h],
+    switchToHttp: () => ({ getRequest: () => ({ user: { permissions: perms } }) }),
+  } as never);
+  it('denies un-annotated handlers, allows @AuthOnly / @Public / satisfied permissions', () => {
+    expect(() => run(Bare, 'unannotated', ['customers:read'])).toThrow(/quyền/);
+    expect(run(Bare, 'me', [])).toBe(true);
+    expect(run(Bare, 'open', [])).toBe(true);
+    expect(run(Bare, 'read', ['customers:read'])).toBe(true);
+    expect(() => run(Bare, 'read', [])).toThrow();
+  });
+  it('handler-level permissions never weaken a class-level requirement (both required)', () => {
+    expect(() => run(Strict, 'both', ['customers:read'])).toThrow();
+    expect(run(Strict, 'both', ['customers:read', 'customers:write'])).toBe(true);
+  });
+  it('class-level requirement still applies to @AuthOnly handlers (non-empty need wins)', () => {
+    expect(() => run(Strict, 'authOnly', [])).toThrow();
+  });
+  it('skips non-http contexts', () => {
+    expect(guard.canActivate({ getType: () => 'ws' } as never)).toBe(true);
   });
 });

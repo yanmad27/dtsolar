@@ -1,9 +1,9 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import type { DeepPartial, EntityManager, EntityTarget, ObjectLiteral, Repository, SelectQueryBuilder } from 'typeorm';
+import type { DeepPartial, EntityManager, EntityTarget, Repository, SelectQueryBuilder } from 'typeorm';
 import type { AuthUser } from '../common/decorators';
 import { appError, isDupKey } from './errors';
 import { isDecimalId } from './validators';
-import { paginate, type PageOptions, type PageQuery } from './pagination';
+import { OwnedQuery } from './owned-query';
 import type { TenantEntity } from './tenant.entity';
 
 /**
@@ -39,19 +39,13 @@ export abstract class TenantCrudService<E extends TenantEntity> {
   protected constructor(protected readonly repo: Repository<E>) {}
 
   /**
-   * Query builder pre-filtered to the caller's org (soft-deleted rows excluded by TypeORM).
-   * The org predicate cannot be widened: `.where()` / `.orWhere()` throw on the returned builder — add conditions with
-   * `.andWhere()` only; string conditions are auto-parenthesised, so an OR inside one stays within the org filter.
+   * Tenant-bound read query: add conditions/joins/order inside `build` (any where form is fine); core then wraps them
+   * and ANDs the caller's org filter at execution time (see OwnedQuery). Never hand the builder out of `build`.
    */
-  protected scoped(u: Pick<AuthUser, 'organizationId'>): SelectQueryBuilder<E> {
-    const qb = this.repo.createQueryBuilder(this.alias).where(`${this.alias}.organization_id = :org`, { org: u.organizationId });
-    const forbid = (name: string) => () => { throw new Error(`scoped() query: ${name}() would replace/widen the tenant filter; use andWhere()`); };
-    qb.where = forbid('where') as never;
-    qb.orWhere = forbid('orWhere') as never;
-    // Raw strings are parenthesised so a top-level OR inside them cannot escape the org predicate.
-    const and = qb.andWhere.bind(qb);
-    qb.andWhere = ((w: unknown, p?: ObjectLiteral) => and(typeof w === 'string' ? `(${w})` : (w as never), p)) as never;
-    return qb;
+  protected queryOwned(u: Pick<AuthUser, 'organizationId'>, build?: (qb: SelectQueryBuilder<E>) => void): OwnedQuery<E> {
+    const qb = this.repo.createQueryBuilder(this.alias);
+    build?.(qb);
+    return new OwnedQuery(qb, this.alias, u.organizationId);
   }
 
   /** One row of the caller's org, or 404 (also for malformed ids and other tenants' rows). */
@@ -66,9 +60,6 @@ export abstract class TenantCrudService<E extends TenantEntity> {
   protected assertOwned<T extends TenantEntity>(entity: EntityTarget<T>, id: unknown, u: Pick<AuthUser, 'organizationId'>, message?: string): Promise<T> {
     return assertOwned(this.repo.manager, entity, id, u.organizationId, message);
   }
-
-  /** Paginated, whitelisted-sort list over a scoped query builder. */
-  protected page(qb: SelectQueryBuilder<E>, q: PageQuery, opts: PageOptions) { return paginate(qb, q, opts); }
 
   /**
    * Insert-only. Server-controlled columns (id, organizationId, tenant relation, audit, timestamps) are stripped from

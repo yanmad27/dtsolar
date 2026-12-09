@@ -14,6 +14,10 @@ export interface AuthUser {
 export const IS_PUBLIC = 'isPublic';
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
+/** Explicitly allow any authenticated user (no permission needed). Without it, a route lacking @RequirePermissions is denied. */
+export const AUTH_ONLY = 'authOnly';
+export const AuthOnly = () => SetMetadata(AUTH_ONLY, true);
+
 export const PERMISSIONS_KEY = 'permissions';
 /**
  * Fails fast (at decoration/boot): no args would silently leave the route open (use @Public for that),

@@ -8,13 +8,14 @@ Reference implementation: `apps/api/src/modules/customers`.
 | Need | Use |
 |---|---|
 | Tenant/audit/soft-delete columns | `TenantEntity` (`core/tenant.entity.ts`): `organizationId, createdBy, updatedBy, createdAt, updatedAt, deletedAt` |
-| Org-scoped service | `extends TenantCrudService<E>` (`core/tenant-crud.service.ts`): `scoped(u)` (QB filtered by JWT org; `where`/`orWhere` throw, **use `andWhere` only** – raw strings are auto-parenthesised), `findOwned(u, id)` (404 for missing/other tenant/malformed id), `assertOwned(Entity, id, u)` for foreign ids in bodies (404), `createOwned` (insert-only; id/org/audit stripped from caller data), `updateOwned(u, id, patch)` (404 if not owned; protected fields ignored), `softDeleteOwned`, `page(qb, q, opts)`; unique-key violations → 409 with `duplicateMessage` |
+| Org-scoped service | `extends TenantCrudService<E>` (`core/tenant-crud.service.ts`): `queryOwned(u, qb => …)` → `OwnedQuery` (`getMany/getOne/getCount/getManyAndCount/getRawOne/getRawMany/getPage`): inside `build` add any conditions/joins/order (any where form, `where`/`orWhere` allowed); core wraps ALL caller wheres in one bracket group and ANDs `<alias>.organization_id = :__tenant_<random>` at execution time on its own clone; non-SELECT queries or a changed main alias are rejected. Never keep/return the builder. Joined tenant tables must be constrained in the join condition, `findOwned(u, id)` (404 for missing/other tenant/malformed id), `assertOwned(Entity, id, u)` for foreign ids in bodies (404), `createOwned` (insert-only; id/org/audit stripped from caller data), `updateOwned(u, id, patch)` (404 if not owned; protected fields ignored), `softDeleteOwned`, `getPage(q, opts)` on the query; unique-key violations → 409 with `duplicateMessage` |
 | Tenant source | only `@CurrentUser()` / `@CurrentOrg()` (verified JWT). Never read an org id from body/query/params |
 | Errors | `appError('NOT_FOUND' \| 'CONFLICT' \| 'VALIDATION' \| 'FORBIDDEN' …, message?)` from `core/errors.ts` (central Vietnamese catalogue `ERRORS`). Wire shape stays `{statusCode, error, message, details?}` (filter in `common/`) |
 | List envelope | `{ items, total, page, pageSize, summary? }` = `ListResponse<T,S>` (`@dt/shared`), build with `envelope()` |
 | Pagination/sort DTO | `PageQuery` (`q, page ≤ 100000, pageSize ≤ 100, sort, order`); extend with your filters. `paginate()`/`this.page()` applies a **sort whitelist** (`{ publicKey: 'alias.column' }`, unknown keys → default) and a stable `id` tiebreak |
 | LIKE | `likeContains(term)` / `escapeLike` – always escape user input |
 | Validators | `trim`, `blankToNull`, `notNull` (NOT NULL columns: explicit `null` → 400), `IsDecimalId`, `isDecimalId` (IDs are decimal strings) |
+| Default-deny | A route needs `@Public()`, `@AuthOnly()` (any authenticated user) or `@RequirePermissions(...)`; otherwise **403**. Class + handler permissions are merged (all required). |
 | Decorators/guards (`common/`) | `@Public`, `@RequirePermissions(...)` (throws at boot on no args / unregistered codes), `@CurrentUser`, `@CurrentOrg`; global JwtAuthGuard → TenantGuard → PermissionsGuard |
 | Permission grants in migrations | `grantPermissions(q, {ROLE: [codes]})` / `revokePermissions` (`database/migrations/helpers/permissions.ts`) – idempotent, all orgs; revoke matches codes exactly (no JSON_SEARCH wildcards) |
 
@@ -61,8 +62,9 @@ export const SitePermission = definePermissions(
        return toDto(await this.createOwned(u, dto));
      }
      async list(u: AuthUser, q: ListSitesQuery) {
-       const qb = this.scoped(u); if (q.q) qb.andWhere('s.name LIKE :l', { l: likeContains(q.q) });
-       const { rows, total, page, pageSize } = await this.page(qb, q, { sortable: { name: 's.name' }, defaultSort: 'name' });
+       const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
+         if (q.q) qb.andWhere('s.name LIKE :l', { l: likeContains(q.q) });
+       }).getPage(q, { sortable: { name: 's.name' }, defaultSort: 'name' });
        return envelope(rows.map(toDto), total, page, pageSize);
      }
    }
@@ -78,6 +80,10 @@ export const SitePermission = definePermissions(
 3. Tenant base is `TenantCrudService` + `assertOwned`; errors/pagination/validators under `core/`.
 4. `apps/api/test/env.ts` **forces** `AUTH_THROTTLE_LIMIT=1000` (a copied `.env.example` sets 10 and would break e2e); `throttle.e2e-spec.ts` sets its own low value.
 5. Unit tests: `apps/api/src/core/*.spec.ts` (jest picks up `src/**/*.spec.ts` as well as `test/*.e2e-spec.ts`).
+
+## Notes
+- `stripProtected` in `createOwned`/`updateOwned` is a **denylist** of server-controlled columns only. FK/relation ids from a body (e.g. `customerId`) are NOT checked by it: call `assertOwned(Entity, id, u)` for each.
+- `OwnedQuery` relies on TypeORM 0.3.x `expressionMap` (wheres/queryType/aliases); `test/core.e2e-spec.ts` pins the behaviour (bypass cases: parameter override, clone, function conditions, delete/update/from).
 
 ## Known limits
 - `PermissionCode` (enum) now covers only legacy base codes; feature codes come from their `XxxPermission` objects. Permission types are `string`.
