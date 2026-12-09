@@ -7,6 +7,7 @@
  */
 import { useRef } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { MeDto } from '@dt/shared';
 import type { CustomerDto, CustomerInput, CustomerListResponse, CustomerStatus, CustomerType, DashboardData, RootCauseAnalysis } from '@dt/shared';
 import type {
   ConnectorInfo, ConnectorTestResult, ConnectorVendor, SiteDetailDto, SiteInput, SiteLifecycleStage, SiteListResponse, SiteStatus,
@@ -174,3 +175,14 @@ export const useMarkAlertSeen = () => {
     onSuccess: done,
   });
 };
+
+/**
+ * The organization's "now" from `GET /auth/me` (`orgNow`): the fixed demo instant when the org has `demo_now`, else server
+ * real time. Screens use this (with the helpers in `core/date`) instead of `new Date()`. Falls back to the browser clock
+ * only until the first response (`ready` = false). Real-time orgs refetch each minute.
+ */
+export function useOrgNow(): { now: Date; ready: boolean } {
+  const q = useQuery({ queryKey: ['me'], queryFn: () => api<MeDto>('/auth/me'), staleTime: 60_000, refetchInterval: 60_000 });
+  const org = q.data?.orgNow ? new Date(q.data.orgNow) : null;
+  return { now: org ?? new Date(), ready: !!org };
+}

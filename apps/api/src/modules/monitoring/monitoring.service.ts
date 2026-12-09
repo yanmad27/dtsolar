@@ -9,7 +9,7 @@ import { appError } from '../../core/errors';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Site } from '../../database/entities/site.entity';
 import { changePercent, instantPrPercent, performanceRatioPercent, round } from '../telemetry/energy';
-import { Clock } from '../telemetry/telemetry.clock';
+import { Clock } from '../../core/clock';
 import {
   addDays, daysBetween, SLOT_HOURS, isValidDate, localDateOf, localDayStart, localHHmm, monthEnd, monthStart, sqlDateTime, yearEnd, yearStart,
 } from '../telemetry/time';
@@ -55,7 +55,7 @@ export class MonitoringService extends TenantCrudService<Site> {
   private q<T = Record<string, unknown>>(sql: string, params: unknown[]): Promise<T[]> { return this.repo.manager.query(sql, params) as Promise<T[]>; }
 
   async get(u: AuthUser, siteId: string, range: MonitoringRange, date: string | undefined): Promise<SiteMonitoringDto> {
-    const now = this.clock.now();
+    const now = await this.clock.now(u.organizationId);
     const site = await this.findOwned(u, siteId); // 404 for missing/foreign/malformed ids (before anything else is read)
     const today = localDateOf(now);
     const period = resolvePeriod(range, date, today);

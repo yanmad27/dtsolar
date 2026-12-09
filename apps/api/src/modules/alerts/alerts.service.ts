@@ -14,7 +14,7 @@ import { Alert } from '../../database/entities/alert.entity';
 import { Device } from '../../database/entities/device.entity';
 import { Site } from '../../database/entities/site.entity';
 import { lockOwned } from '../../database/lock-owned';
-import { Clock } from '../telemetry/telemetry.clock';
+import { Clock } from '../../core/clock';
 import { AlertEvidenceService } from './alert-evidence.service';
 import { hydrateAlerts } from './alert-hydrate';
 import { coverageOf, deviceCodeOf, stableStringify, toAnalysisDto, windowOf } from './alert-mapper';
@@ -69,7 +69,7 @@ export class AlertsService extends TenantCrudService<Alert> {
 
   async markSeen(u: AuthUser, id: string, seen: boolean): Promise<AlertDto> {
     await this.visible(u, id);
-    const a = await this.updateOwned(u, id, { seenAt: seen ? this.clock.now() : null, seenBy: seen ? u.userId : null });
+    const a = await this.updateOwned(u, id, { seenAt: seen ? await this.clock.now(u.organizationId) : null, seenBy: seen ? u.userId : null });
     return (await this.toDtos(u.organizationId, [a]))[0];
   }
 

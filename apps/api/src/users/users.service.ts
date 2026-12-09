@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { RoleCode, type UserDto } from '@dt/shared';
+import { RoleCode, type MeDto, type UserDto } from '@dt/shared';
+import { Clock } from '../core/clock';
 import type { AuthUser } from '../common/decorators';
 import { Organization } from '../database/entities/organization.entity';
 import { User } from '../database/entities/user.entity';
@@ -18,10 +19,12 @@ export class UsersService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(Organization) private readonly orgs: Repository<Organization>,
+    private readonly clock: Clock,
   ) {}
 
-  async me(a: AuthUser): Promise<UserDto> {
-    return this.get(a.organizationId, a.userId);
+  async me(a: AuthUser): Promise<MeDto> {
+    const user = await this.get(a.organizationId, a.userId);
+    return { ...user, orgNow: (await this.clock.now(a.organizationId)).toISOString() };
   }
 
   async list(organizationId: string): Promise<UserDto[]> {

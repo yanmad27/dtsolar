@@ -7,7 +7,7 @@ import { Alert } from '../../database/entities/alert.entity';
 import { Device } from '../../database/entities/device.entity';
 import { Site } from '../../database/entities/site.entity';
 import { lockOwned } from '../../database/lock-owned';
-import { Clock } from '../telemetry/telemetry.clock';
+import { Clock } from '../../core/clock';
 import { addDays, localDateOf } from '../telemetry/time';
 import { inverterTrailingComparison, type TrailingComparison } from '../telemetry/trailing-comparison';
 import { hydrateAlerts } from './alert-hydrate';
@@ -55,7 +55,7 @@ export class AlertDetectionService {
   private async evaluate(actor: DetectActor, siteId: string): Promise<DetectResult> {
     const org = actor.organizationId;
     const threshold = this.cfg.alertDropThresholdPercent;
-    const now = this.clock.now();
+    const now = await this.clock.now(org);
     const today = localDateOf(now);
     const yesterday = addDays(today, -1);
     const before = await this.state(this.ds.manager, org, siteId);

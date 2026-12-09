@@ -20,7 +20,7 @@ import { User } from '../../database/entities/user.entity';
 import { lockOwned } from '../../database/lock-owned';
 import { AlertsService } from '../alerts/alerts.service';
 import { addDays, isValidDate, localDateOf, localDayStart } from '../telemetry/time';
-import { Clock } from '../telemetry/telemetry.clock';
+import { Clock } from '../../core/clock';
 import './tickets.events';
 import { assigneeOf, hydrateTickets } from './ticket-hydrate';
 import type { ChangeStatusDto, CreateTicketDto, ListTicketsQuery, UpdateTicketDto } from './tickets.dto';
@@ -45,8 +45,8 @@ export class TicketsService extends TenantCrudService<Ticket> {
     private readonly alerts: AlertsService, private readonly realtime: RealtimeEmitter,
   ) { super(repo); }
 
-  private today(): string { return localDateOf(this.clock.now()); }
-  private toDtos(org: string, rows: Ticket[]): Promise<TicketDto[]> { return hydrateTickets(this.ds, org, rows, this.today()); }
+  private async today(org: string): Promise<string> { return localDateOf(await this.clock.now(org)); }
+  private async toDtos(org: string, rows: Ticket[]): Promise<TicketDto[]> { return hydrateTickets(this.ds, org, rows, await this.today(org)); }
 
   // ---- read -------------------------------------------------------------------------------------------------------
 
@@ -63,7 +63,7 @@ export class TicketsService extends TenantCrudService<Ticket> {
 
   /** KPI of the whole organization. "This week" starts Monday 00:00 UTC+7. */
   async summary(u: Pick<AuthUser, 'organizationId'>): Promise<TicketSummary> {
-    const today = this.today();
+    const today = await this.today(u.organizationId);
     const weekStart = localDayStart(addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7)));
     const byStatus: Record<TicketStatus, number> = { moi_tao: 0, dang_xu_ly: 0, cho_khach_xac_nhan: 0, hoan_thanh: 0 };
     const rows = await this.queryOwned(u, (qb) => qb.select('t.status', 'status').addSelect('COUNT(*)', 'n').groupBy('t.status')).getRawMany<{ status: TicketStatus; n: string }>();
@@ -127,7 +127,7 @@ export class TicketsService extends TenantCrudService<Ticket> {
         const fresh = await m.getRepository(Alert).findOneByOrFail({ id: alert.id, organizationId: u.organizationId });
         if (fresh.status !== 'mo') throw appError('CONFLICT', 'Cảnh báo này đã được xử lý');
       }
-      const now = this.clock.now();
+      const now = await this.clock.now(u.organizationId);
       const code = await this.nextCode(m, u.organizationId, localDateOf(now));
       const row = await m.getRepository(Ticket).save(m.getRepository(Ticket).create({
         organizationId: u.organizationId, code, siteId: site.id, alertId: alert?.id ?? null, openAlertId: alert?.id ?? null, analysisId,
@@ -216,7 +216,7 @@ export class TicketsService extends TenantCrudService<Ticket> {
     const first = await this.findOwned(u, id);
     if (u.role === RoleCode.TECHNICIAN && first.assigneeId !== u.userId) throw appError('FORBIDDEN', TECH_ONLY_ASSIGNED);
     const to = dto.status;
-    const now = this.clock.now();
+    const now = await this.clock.now(u.organizationId);
     const { row, from, resolved } = await this.ds.transaction(async (m) => {
       const t = await lockOwned(m, Ticket, id, u.organizationId, NOT_FOUND);
       if (u.role === RoleCode.TECHNICIAN && t.assigneeId !== u.userId) throw appError('FORBIDDEN', TECH_ONLY_ASSIGNED);

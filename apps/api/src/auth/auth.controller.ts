@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
-import type { AuthResponse, UserDto } from '@dt/shared';
+import type { AuthResponse, MeDto } from '@dt/shared';
 import { AuthOnly, CurrentUser, Public, type AuthUser } from '../common/decorators';
 import { APP_ENV } from '../config/config.module';
 import { readEnv, type AppEnv } from '../config/env';
@@ -66,7 +66,7 @@ export class AuthController {
 
   @AuthOnly()
   @Get('me')
-  me(@CurrentUser() u: AuthUser): Promise<UserDto> {
+  me(@CurrentUser() u: AuthUser): Promise<MeDto> {
     return this.users.me(u);
   }
 }

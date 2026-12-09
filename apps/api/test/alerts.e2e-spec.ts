@@ -11,7 +11,7 @@ import { loadEnv } from '../src/config/env';
 import { AlertsPermissions1796808098485 } from '../src/database/migrations/1796808098485-AlertsPermissions';
 import { runSeed } from '../src/database/seeds/seed';
 import { AlertDetectionService } from '../src/modules/alerts/alert-detection.service';
-import { Clock } from '../src/modules/telemetry/telemetry.clock';
+import { Clock } from '../src/core/clock';
 import { generateSite } from '../src/modules/telemetry/telemetry.generator';
 import { addDays, localDateOf, sqlDateTime } from '../src/modules/telemetry/time';
 import { bearer, loginToken } from './helpers';

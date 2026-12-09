@@ -28,3 +28,7 @@ export { sortRows, paginate, pageCount, nextSort, compareValues, type SortState,
 export { LineChart, BarChart, ComboChart, comboTooltipFormatter, DonutChart, chartFormat, type Series, type XYChartProps, type ComboChartProps, type DonutDatum } from './charts/charts';
 export { Timeline, type TimelineItem } from './ui/Timeline';
 export { Stepper, type Step, type StepState } from './ui/Stepper';
+
+
+// Demo clock / Vietnam-day utilities (#55)
+export * from './date';
