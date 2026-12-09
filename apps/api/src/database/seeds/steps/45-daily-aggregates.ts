@@ -6,7 +6,7 @@ import { LA1_PR_PCT, LA1_SAMPLE_AT, LA1_STATUS, LA1_SAMPLES, SUMMARY_SITE_SLUG }
  * orgs with `demo_now`. Every statement is guarded so a no-op re-run touches no row:
  *  - PR 78,4 % on 20/01 and 77,1 % on 19/01: the day's irradiation is set to energy / (kWp x PR) and that day's weather irradiance samples
  *    are scaled by the same factor (energy, power samples and counters stay as simulated; PR is derived at read time from telemetry_daily).
- *  - the 05:30Z sample of INV-01..03 carries the exact V / A / °C of the design; INV-04..07 only the temperature (mean of the 7 = 52,6 °C).
+ *  - the 05:30Z sample (and the 05:45Z = demo_now one, which the monitoring endpoints read as the latest) of INV-01..03 carries the exact V / A / °C of the design; INV-04..07 only the temperature (mean of the 7 = 52,6 °C).
  */
 const step: SeedStep = {
   name: 'daily-aggregates',
@@ -44,7 +44,7 @@ const step: SeedStep = {
       if (v !== null) { sets.push('`voltage_v` = ?'); args.push(v); }
       if (a !== null) { sets.push('`current_a` = ?'); args.push(a); }
       const differs = sets.map((s) => `NOT (${s.replace('= ?', '<=> ?')})`).join(' OR ');
-      await ds.query(`UPDATE \`telemetry_samples\` SET ${sets.join(', ')} WHERE \`device_id\` = ? AND \`recorded_at\` = ? AND (${differs})`, [...args, dev.id, LA1_SAMPLE_AT, ...args]);
+      await ds.query(`UPDATE \`telemetry_samples\` SET ${sets.join(', ')} WHERE \`device_id\` = ? AND \`recorded_at\` IN (${LA1_SAMPLE_AT.map(() => '?').join(', ')}) AND (${differs})`, [...args, dev.id, ...LA1_SAMPLE_AT, ...args]);
     }
   },
 };

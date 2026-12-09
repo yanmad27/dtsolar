@@ -34,7 +34,8 @@ export const SUMMARY_ROWS: SummaryRow[] = [
 ];
 
 /** Domain samples at 2025-01-20T05:30Z (20/01 12:30 VN) for Long An 1 (spec section 5): serial suffix -> [V, A, °C]; null = keep the simulated value. */
-export const LA1_SAMPLE_AT = '2025-01-20 05:30:00';
+/** The 05:30Z slot is the spec instant; the 05:45Z slot (= demo_now, the latest sample the monitoring endpoints read) carries the same readings. */
+export const LA1_SAMPLE_AT = ['2025-01-20 05:30:00', '2025-01-20 05:45:00'];
 export const LA1_SAMPLES: Record<string, [number | null, number | null, number]> = {
   'INV-01': [1103.4, 94.8, 51.9], 'INV-02': [1101.9, 95.6, 74.0], 'INV-03': [1104.7, 93.9, 52.3],
   'INV-04': [null, null, 47.0], 'INV-05': [null, null, 48.0], 'INV-06': [null, null, 47.5], 'INV-07': [null, null, 47.5],
