@@ -20,6 +20,7 @@ import type { ListResponse, SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, Site
 import { SEARCH_MIN_LENGTH } from '@dt/shared';
 import type { AlertSeenResponse, NotificationsResponse, SearchResponse } from '@dt/shared';
 import type { TicketListResponse, TicketStatus } from '@dt/shared';
+import type { TicketDto } from '@dt/shared';
 import { api, HttpError } from './client';
 
 /** `range` = `toApiRange()` of the selected window (`from` inclusive, `to` exclusive); none = the API's default 7 VN days. */
@@ -330,3 +331,14 @@ export const useTicketColumn = (status: TicketStatus, f: Omit<TicketFilters, 'st
     queryFn: ({ pageParam }) => api<TicketListResponse>(`/tickets?${ticketQuery({ ...f!, status, page: pageParam })}`),
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
   });
+/**
+ * POST /tickets {alertId, analysisId}: idempotent per alert (an open ticket is returned unchanged, 200; a new one is 201),
+ * so the caller simply opens the returned ticket either way. Refreshes alerts (status) and the ticket lists.
+ */
+export const useCreateTicketFromAlert = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { alertId: string; analysisId?: string }) => api<TicketDto>('/tickets', json('POST', v)),
+    onSuccess: () => { for (const k of ['alerts', 'alert', 'tickets']) void qc.invalidateQueries({ queryKey: [k] }); },
+  });
+};
