@@ -323,7 +323,8 @@ describe('fixture alert-la1-output-drop (DTSOLAR seed, read-only)', () => {
     expect(fx.latestAnalysisVersion).toBeGreaterThanOrEqual(1);
     const analyses = (await http.get(`/api/v1/alerts/${fx.id}/analyses`).set(bearer(dtAdmin)).expect(200)).body.items;
     const v1 = analyses.find((a: { version: number }) => a.version === 1);
-    expect(v1.evidence.find((e: { key: string }) => e.key === 'inverter_energy').changePercent).toBeCloseTo(-18.7, 1);
+    // DTSOLAR's alert is AUTHORED (F4d): its pinned analysis is fixture text; detector-produced evidence is asserted on the org-A alert in 'analysis' below.
+    expect(v1).toMatchObject({ analyzerVersion: 'fixture-v1', causeCode: 'soiling' });
     expect(v1.explanation).toContain(formatVi(18.7, 1));
     // the seeded alert is stamped at real time but this suite's clock is frozen in the past: backdate it for the snapshot KPI, then restore
     const orig = (await ds.query("SELECT id, detected_at d FROM alerts WHERE fixture_key = 'alert-la1-output-drop' AND organization_id = (SELECT id FROM organizations WHERE code = 'DTSOLAR')"))[0];
