@@ -30,6 +30,20 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
   filters={<FilterBar onReset={reset}><Input id="q" label="Tìm kiếm" /></FilterBar>}
   rowActions={(r) => <Can permission={PermissionCode.CUSTOMERS_WRITE}><Button size="sm">Sửa</Button></Can>} />
 ```
+### DataTable / FilterBar parity (#58)
+All new props are opt-in; defaults keep existing callers working. Restyled by default: sentence-case semibold headers (was uppercase), numbered pagination footer (replaces "Trước/Sau"), FilterBar reset label "Đặt lại bộ lọc" (was "Xóa bộ lọc") as a green link-button.
+- `density: 'comfortable' | 'compact'` (compact ≈ 34px single-line rows).
+- Sort: `Column.sortable` shows ⇅ / ↑ / ↓; controlled with `sort` + `onSortChange` (server sort: rows shown as given).
+- Selection: `selectable`, `selectedKeys?` (controlled) / `onSelectionChange(keys)`. Select-all toggles the rows shown (indeterminate when partial); selected row = light-green fill + green outline (`aria-selected`).
+- `chevron` adds a trailing › column; `rowActions` + `rowActionsHeader` (default "Thao tác").
+- Footer: `noun` ("Hiển thị 1 – 10 trên 126 khách hàng", default "dòng"), numbered pages with ellipsis, « ‹ › », active page green. Shown when `total > pageSize` or `pageSizeOptions` is set. `pageSizeOptions` renders the "N / trang" select; controlled with `pageSize` + `onPageSizeChange(size)`, otherwise the table keeps the choice. Changing size returns to page 1.
+- `FilterBar({children, rows?, onReset?, resetLabel?})`: `children` = first row, `rows` = further rows; the reset link sits at the end of the last row. `FilterField({label, htmlFor?})` labels a custom control (core inputs are already labelled).
+- `@dt/shared` pagination contract: `PAGE_SIZE_OPTIONS` [10,20,50], `TABLE_PAGE_SIZES` (`customers` 10/20/50, `alerts` 8/20/50), `normalizePageSize`, `pageRange(page,pageSize,total)` → `{from,to}`, `pageWindow(page,pages)` → `(number|'ellipsis')[]`.
+```tsx
+<DataTable ... noun="cảnh báo" density="compact" selectable chevron
+  pageSize={TABLE_PAGE_SIZES.alerts.default} pageSizeOptions={TABLE_PAGE_SIZES.alerts.options}
+  sort={sort} onSortChange={setSort} onPageSizeChange={setSize} />
+```
 - `SidePanel({title, subtitle?, chips?, actions?, footer?, onClose?})` + `DetailRow({label})` — non-modal detail panel beside a list; `chips` sit under the title, `footer` is sticky outside the scrolling body.
 - `Kanban<T>({columns, cardKey, renderCard, cardLabel, renderActions?, selectedId?, onSelect?, onLoadMore?, emptyText?, listMaxHeight? ('36rem' ≈ 3 ticket cards), className?})` — generic board, no drag-and-drop, knows nothing about tickets. `KanbanColumn {id, title, icon?, tone? ('neutral'|'info'|'warning'|'success'), count (server total, not loaded length), items, hasMore?, loading?, loadingMore?}`. Each column scrolls on its own. Each card is `<li>` with one native activation `<button aria-label={cardLabel(item)}>` wrapping `renderCard(item, {current, columnId})` (keep that content non-interactive); interactive extras (menus) go in `renderActions(item, columnId)`, rendered as a sibling bottom-right, so their clicks/keys never select the card. `selectedId` card gets `aria-current="true"`, green outline + tint. `onLoadMore(columnId)` fires from the "Tải thêm" button (whenever `hasMore`, also for an empty column) and when a column is scrolled within 48px of its end; it fires once per page: return the fetch promise from `onLoadMore` and the guard releases when it settles (resolve or reject, so a failed request can be retried); for a void return it releases when `items.length` changes or `loadingMore` drops. Guards of removed columns are cleared. Set `hasMore=false` when a column is exhausted.
 
