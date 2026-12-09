@@ -36,3 +36,10 @@ export * from './date';
 export { Kanban, type KanbanProps, type KanbanColumn, type KanbanTone } from './data/Kanban';
 export { LineChart, BarChart, ComboChart, comboTooltipFormatter, comboBarLabel, DonutChart, donutPercent, donutLegendText, AreaChart, areaTooltipRows, xyTable, chartFormat, type Series, type XYChartProps, type ComboChartProps, type DonutDatum, type DonutChartProps, type AreaChartProps, type ChartTable } from './charts/charts';
 export { LocationMap, type LocationMapProps, type LocationMapMarker, type LatLng } from './map/LocationMap';
+
+// Form composites (#60)
+export { DatePickerCalendar, addVnMonths, monthGrid, type DatePickerCalendarProps } from './ui/DatePickerCalendar';
+export { DateRangePicker, presetValue, rangeValueLabel, type DateRangePickerProps, type DateRangeValue } from './ui/DateRangePicker';
+export { DayNavigator, type DayNavigatorProps } from './ui/DayNavigator';
+export { Checklist, checklistProgress, type ChecklistItem, type ChecklistProps } from './ui/Checklist';
+export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from './ui/SegmentedControl';

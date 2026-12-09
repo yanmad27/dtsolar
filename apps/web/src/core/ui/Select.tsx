@@ -1,4 +1,5 @@
-import type { SelectHTMLAttributes } from 'react';
+import type { ReactNode, SelectHTMLAttributes } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { cn } from '../cn';
 import { Field } from './Field';
 import { controlBase } from './styles';
@@ -15,20 +16,53 @@ export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement
   placeholder?: string | false;
   error?: string;
   hint?: string;
+  /** Icon shown inside the control, left. */
+  leadingIcon?: ReactNode;
+  /** Filter-bar variant: the label sits inside the control (`Trạng thái: Tất cả`) instead of above it. */
+  inlineLabel?: boolean;
 }
 
-export function Select({ id, label, options, placeholder = 'Chọn...', error, hint, required, className, ...rest }: SelectProps) {
+export function Select({ id, label, options, placeholder = 'Chọn...', error, hint, required, className, leadingIcon, inlineLabel, ...rest }: SelectProps) {
   const current = rest.value ?? rest.defaultValue;
   const unmatched = placeholder === false && current !== undefined && !options.some((o) => o.value === String(current));
-  return (
-    <Field id={id} label={label} required={required} error={error} hint={hint}>
-      <select id={id} required={required} aria-invalid={error ? true : undefined} aria-describedby={error || hint ? `${id}-msg` : undefined} className={cn(controlBase, className)} {...rest}>
-        {placeholder !== false && <option value="">{placeholder}</option>}
-        {unmatched && <option value={String(current)} disabled hidden>Chọn...</option>}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>{o.label}</option>
-        ))}
-      </select>
-    </Field>
+  const described = error || hint ? `${id}-msg` : undefined;
+  const opts = (
+    <>
+      {placeholder !== false && <option value="">{placeholder}</option>}
+      {unmatched && <option value={String(current)} disabled hidden>Chọn...</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>{o.label}</option>
+      ))}
+    </>
   );
+  if (!leadingIcon && !inlineLabel) {
+    return (
+      <Field id={id} label={label} required={required} error={error} hint={hint}>
+        <select id={id} required={required} aria-invalid={error ? true : undefined} aria-describedby={described} className={cn(controlBase, className)} {...rest}>{opts}</select>
+      </Field>
+    );
+  }
+  const icon = leadingIcon && <span className="pointer-events-none flex text-muted [&>svg]:size-4" aria-hidden="true">{leadingIcon}</span>;
+  const chevron = <ChevronDown className="pointer-events-none size-4 shrink-0 text-muted" aria-hidden />;
+  const select = (
+    <select id={id} required={required} aria-invalid={error ? true : undefined} aria-describedby={described}
+      className={cn('min-w-0 flex-1 appearance-none bg-transparent py-2 text-sm text-ink focus-visible:outline-none disabled:cursor-not-allowed', inlineLabel ? 'pl-0' : '')} {...rest}>{opts}</select>
+  );
+  const shell = (
+    <div className={cn('flex h-10 items-center gap-2 rounded-control border border-line bg-surface px-3 focus-within:ring-2 focus-within:ring-brand-600 aria-[invalid=true]:border-sev-high', className)} aria-invalid={error ? true : undefined}>
+      {icon}
+      {inlineLabel && <label htmlFor={id} className="shrink-0 text-sm text-muted">{label}:</label>}
+      {select}
+      {chevron}
+    </div>
+  );
+  if (inlineLabel) {
+    return (
+      <div className="flex flex-col gap-1">
+        {shell}
+        {(error || hint) && <p id={`${id}-msg`} role={error ? 'alert' : undefined} className={cn('text-xs', error ? 'text-sev-high' : 'text-muted')}>{error ?? hint}</p>}
+      </div>
+    );
+  }
+  return <Field id={id} label={label} required={required} error={error} hint={hint}>{shell}</Field>;
 }
