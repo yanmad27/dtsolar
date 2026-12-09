@@ -14,6 +14,7 @@
   "dependencies": {
     "@dt/shared": "*",
     "@tanstack/react-query": "5.108.7",
+    "leaflet": "^1.9.4",
     "lucide-react": "0.468.0",
     "next": "15.5.29",
     "react": "19.3.1",
@@ -25,6 +26,7 @@
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.14",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
