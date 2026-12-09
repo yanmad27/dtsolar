@@ -4,3 +4,4 @@ export * from './domain-labels';
 export * from './base-permissions';
 export * from './auth';
 export * from './customers';
+export * from './sites';

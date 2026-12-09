@@ -2,14 +2,16 @@ import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { buildDataSourceOptions } from './data-source';
 import { Customer } from './entities/customer.entity';
+import { Device } from './entities/device.entity';
 import { File } from './entities/file.entity';
 import { Organization } from './entities/organization.entity';
 import { RefreshTokenFamily } from './entities/refresh-token-family.entity';
 import { RefreshToken } from './entities/refresh-token.entity';
 import { Role } from './entities/role.entity';
+import { Site } from './entities/site.entity';
 import { User } from './entities/user.entity';
 
-const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer];
+const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device];
 
 @Global()
 @Module({
