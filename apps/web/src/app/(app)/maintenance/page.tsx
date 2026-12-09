@@ -1,5 +1,56 @@
-import { Placeholder } from '@/components/Placeholder';
+'use client';
+import { Suspense, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Columns3, List, Plus } from 'lucide-react';
+import { Button, DateRangePicker, PageHeader, SegmentedControl, presetValue, toApiRange, useShellSearch, vnDateOf, type DateRangeValue } from '@/core';
+import { MaintenanceBoard } from '@/components/maintenance/MaintenanceBoard';
+import { MaintenanceList } from '@/components/maintenance/MaintenanceList';
+import { TicketKpis } from '@/components/maintenance/TicketKpis';
+import { rangeDays, readView, writeView, type MaintenanceView } from '@/components/maintenance/ticketLogic';
+import { useOrgNow, useTicketSummary } from '@/lib/api/hooks';
+
+const SEARCH_PLACEHOLDER = 'Tìm kiếm phiếu bảo trì (mã phiếu, tên công trình, người phụ trách, vấn đề...)';
+const VIEWS = [
+  { value: 'board' as const, label: 'Bảng Kanban', icon: <Columns3 /> },
+  { value: 'list' as const, label: 'Danh sách', icon: <List /> },
+];
+
+function Maintenance() {
+  const params = useSearchParams();
+  const { now } = useOrgNow();
+  const [view, setView] = useState<MaintenanceView>('board');
+  useEffect(() => setView(readView()), []);
+  const [picked, setPicked] = useState<DateRangeValue | null>(null);
+  const range = picked ?? (now ? presetValue('7d', now) : null);
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t); }, [search]);
+  useShellSearch({ placeholder: SEARCH_PLACEHOLDER, label: 'Tìm kiếm phiếu bảo trì', value: search, onChange: setSearch });
+  // Selected card: `?ticket=` (from /alerts-analysis) until the user picks another. D6b-2 opens the drawer from the same state.
+  const [selectedId, setSelectedId] = useState<string | null>(params.get('ticket'));
+  const today = now ? vnDateOf(now) : null;
+
+  const filters = range ? { ...toApiRange(range), q } : null;
+  const summary = useTicketSummary(filters && { from: filters.from, to: filters.to });
+  const changeView = (v: MaintenanceView) => { setView(v); writeView(v); };
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Bảo trì" actions={
+        <>
+          <SegmentedControl label="Chế độ xem" options={VIEWS} value={view} onChange={changeView} />
+          {range && <DateRangePicker value={range} now={now} onChange={(v) => setPicked(v)} />}
+          <Button onClick={() => { /* D6b-3: open the create form */ }}><Plus size={16} aria-hidden /> Tạo phiếu bảo trì</Button>
+        </>
+      } />
+      <TicketKpis summary={summary.data} days={range ? rangeDays(range) : 7} loading={!range || summary.isPending} />
+      {view === 'board'
+        ? <MaintenanceBoard filters={filters} summary={summary.data} today={today} selectedId={selectedId} onOpen={setSelectedId} />
+        : <MaintenanceList filters={filters} today={today} selectedId={selectedId} onOpen={setSelectedId} />}
+    </div>
+  );
+}
 
 export default function Page() {
-  return <Placeholder title="Bảo trì" />;
+  return <Suspense fallback={null}><Maintenance /></Suspense>;
 }
