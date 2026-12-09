@@ -1,6 +1,7 @@
 import { definePermissions } from '../core/permissions';
 import type { ListResponse } from '../core/pagination';
 import type { CustomerStatus, CustomerType } from './customers';
+import type { SimulationProfile } from './monitoring';
 
 /** Sites, devices and connectors contract (docs/api-contract.md). IDs are decimal strings. */
 export const SitePermission = definePermissions(
@@ -105,6 +106,8 @@ export interface SiteInput {
   status?: SiteStatus;
   connectorVendor?: ConnectorVendor | null;
   connectorConfig?: ConnectorConfig | null;
+  /** Telemetry simulation scenario; default `output_drop` so a new org's demo reaches an alert (docs/api-contract.md). */
+  simulationProfile?: SimulationProfile;
   devices?: DeviceInput[];
 }
 

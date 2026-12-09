@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { SiteDetailDto, SiteDto, SiteListResponse, SiteStatus, SiteSummary } from '@dt/shared';
@@ -11,6 +11,8 @@ import { Device } from '../../database/entities/device.entity';
 import { Site } from '../../database/entities/site.entity';
 import { lockOwned } from '../../database/lock-owned';
 import { ConnectorRegistry } from '../connectors/connector.registry';
+import { ensureSimulation } from '../telemetry/telemetry.generator';
+import { TelemetryQueue } from '../telemetry/telemetry.queue';
 import { DevicesService, toDeviceDto } from '../devices/devices.service';
 import type { CreateSiteDto, ListSitesQuery, UpdateSiteDto } from './sites.dto';
 
@@ -34,8 +36,9 @@ export class SitesService extends TenantCrudService<Site> {
   protected readonly notFoundMessage = 'Không tìm thấy công trình';
   protected readonly duplicateMessage = 'Slug hoặc mã công trình đã tồn tại';
   protected readonly alias = 's';
+  private readonly log = new Logger(SitesService.name);
 
-  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly devices: DevicesService, private readonly connectors: ConnectorRegistry) { super(repo); }
+  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly devices: DevicesService, private readonly connectors: ConnectorRegistry, private readonly telemetry: TelemetryQueue) { super(repo); }
 
   async list(u: AuthUser, q: ListSitesQuery): Promise<SiteListResponse> {
     const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
@@ -105,8 +108,10 @@ export class SitesService extends TenantCrudService<Site> {
               ratedKw: d.ratedKw === undefined || d.ratedKw === null ? null : String(d.ratedKw), status: d.status ?? 'online',
             }));
           }
+          await ensureSimulation(m, u.organizationId, site.id, new Date(), { profile: dto.simulationProfile }); // scenario row; default output_drop
           return site.id;
         });
+        await this.enqueueTelemetry(u, id);
         return await this.get(u, id);
       } catch (e) {
         if (!isDupKey(e)) throw e;
@@ -116,6 +121,11 @@ export class SitesService extends TenantCrudService<Site> {
         if (explicitSlug || attempt >= 5) throw new ConflictException('Slug công trình đã tồn tại'); // generated slug collided: retry up to 5x
       }
     }
+  }
+
+  /** Best effort: a Redis outage must not fail the create; `POST /sites/:id/telemetry/simulate` (or the 15-min refresh job) repairs it. */
+  private async enqueueTelemetry(u: AuthUser, siteId: string): Promise<void> {
+    try { await this.telemetry.enqueueGenerateSite(u, siteId); } catch (e) { this.log.warn(`telemetry enqueue failed for site ${siteId}: ${(e as Error).message}`); }
   }
 
   async update(u: AuthUser, id: string, dto: UpdateSiteDto): Promise<SiteDetailDto> {

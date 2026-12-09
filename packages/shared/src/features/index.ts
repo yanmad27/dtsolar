@@ -5,3 +5,4 @@ export * from './base-permissions';
 export * from './auth';
 export * from './customers';
 export * from './sites';
+export * from './monitoring';

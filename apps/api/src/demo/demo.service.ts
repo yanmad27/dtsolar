@@ -10,9 +10,8 @@ const STATUSES: TicketStatus[] = ['moi_tao', 'dang_xu_ly', 'cho_khach_xac_nhan',
 const SEVERITIES: Severity[] = ['cao', 'trung_binh', 'thap'];
 const DEMO_ORG = 'DTSOLAR';
 const dayPlus = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
-const r1 = (n: number) => Math.round(n * 10) / 10;
 
-export interface DemoDashboard extends Pick<DashboardData, 'today' | 'simulated' | 'production' | 'totalEnergyMwh' | 'recentAlerts'> {
+export interface DemoDashboard extends Pick<DashboardData, 'recentAlerts'> {
   openIncidents: number;
   aiSuggestion: Omit<NonNullable<DashboardData['aiSuggestion']>, 'siteId'> & { siteSlug: string };
 }
@@ -34,24 +33,15 @@ export class DemoService {
   }
 
   /**
-   * Simulated dashboard parts that are not sites: production series, open incidents, recent alerts and the AI hint.
-   * Plant count/capacity/status and customer counts come from MySQL `sites`/`customers` (DashboardService); the AI hint
-   * names its site by demo slug only, which DashboardService resolves to a real site id (or drops the hint).
+   * Simulated dashboard parts that are not telemetry: open incidents, recent alerts and the AI hint (until D5/D6 move
+   * alerts/tickets into MySQL). Production/PR/energy now come from the telemetry tables (DashboardService). Plant
+   * count/capacity/status and customer counts come from `sites`/`customers`; the AI hint names its site by demo slug
+   * only, which DashboardService resolves to a real site id (or drops the hint).
    */
   dashboard(u: AuthUser): DemoDashboard {
     const d = this.d(u);
-    const dates = [...new Set(d.production.map((p) => p.date))].sort();
-    const daily = dates.map((date) => {
-      const all = d.production.filter((p) => p.date === date);
-      const rows = all.filter((p) => p.prPercent > 0);
-      return { date, energyMwh: r1(all.reduce((s, p) => s + p.energyMwh, 0)), prPercent: r1(rows.reduce((s, p) => s + p.prPercent, 0) / Math.max(1, rows.length)) };
-    });
     return {
-      today: TODAY,
-      simulated: true,
       openIncidents: d.alerts.filter((a) => a.status === 'mo').length,
-      production: daily,
-      totalEnergyMwh: r1(daily.reduce((s, x) => s + x.energyMwh, 0)),
       recentAlerts: [...d.alerts].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 4).map((a) => this.withPlant(d, a)),
       aiSuggestion: {
         alertId: 'alert-la1-output-drop', siteSlug: 'long-an-1',

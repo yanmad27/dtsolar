@@ -312,6 +312,20 @@ describe('connectors', () => {
 });
 
 describe('DTSOLAR seed, cutover and permissions', () => {
+  it('capacity totals use exact DECIMAL arithmetic: fractional capacities in DIFFERENT statuses (fails on JS float addition)', async () => {
+    const t = await signup();
+    const c = await mkCustomer(t);
+    // exact sum 5955,00 kWp = 5,955 MWp -> 5,96 (half up). Adding the per-status JS floats gives 5954.999999999999 -> 5,95.
+    const caps: [number, string][] = [[230.23, 'dang_hoat_dong'], [4511.45, 'giam_hieu_suat'], [1213.32, 'su_co']];
+    expect(caps.reduce((n, [k]) => n + k, 0)).toBeLessThan(5955); // the float trap this test guards against
+    for (const [capacityKwp, status] of caps) await postSite(t, { customerId: c, name: `Thập phân ${capacityKwp}`, capacityKwp, status }).expect(201);
+    const list = (await http.get('/api/v1/sites').set(bearer(t)).expect(200)).body;
+    expect(list.summary).toMatchObject({ total: 3, capacityMwp: 5.96, byStatus: { dang_hoat_dong: 1, giam_hieu_suat: 1, su_co: 1 } });
+    expect((await http.get('/api/v1/dashboard').set(bearer(t)).expect(200)).body.kpis.capacityMwp).toBe(5.96);
+    const cust = (await http.get(`/api/v1/customers/${c}`).set(bearer(t)).expect(200)).body;
+    expect(cust).toMatchObject({ siteCount: 3, capacityMwp: 5.96 });
+  });
+
   it('has 10 sites incl. long-an-1 across >=3 vendors, idempotently', async () => {
     const q = () => http.get('/api/v1/sites?pageSize=100').set(bearer(dtAdmin)).expect(200).then((r) => r.body);
     const list = await q();

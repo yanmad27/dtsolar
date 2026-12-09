@@ -42,6 +42,12 @@ export interface DashboardData {
   simulated: boolean;
   recentAlerts: (Alert & { plantName?: string; plantSlug?: string })[];
   aiSuggestion: { alertId: string; siteId?: string; headline: string; detail: string; recommendation: string } | null;
+  /** Additive (D4a). Average PR (%) of `production`; null without telemetry. */
+  prAvgPercent?: number | null;
+  /** Additive (D4a). Energy of the 7 days before `production` (MWh) for the delta; null without data. */
+  totalEnergyPrevMwh?: number | null;
+  /** Additive (D4a). Telemetry coverage; `hasData: false` = honest empty state. */
+  telemetry?: { hasData: boolean; lastSampleAt: string | null };
 }
 export type TicketView = MaintenanceTicket & { plantName?: string; plantSlug?: string };
 export interface CreateTicketBody { alertId?: string; plantSlug: string; title: string; technicianId?: string; priority?: Severity }

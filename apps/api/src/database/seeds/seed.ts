@@ -7,7 +7,7 @@ import { Customer } from '../entities/customer.entity';
 import { Organization } from '../entities/organization.entity';
 import { Role } from '../entities/role.entity';
 import { User } from '../entities/user.entity';
-import { seedDtsolarSites } from './dtsolar-sites';
+import { seedDtsolarSites, seedDtsolarTelemetry } from './dtsolar-sites';
 
 const ORGS = [
   {
@@ -77,6 +77,7 @@ export async function runSeed(ds: DataSource): Promise<void> {
     }));
   }
   await seedDtsolarSites(ds, dt.id);
+  await seedDtsolarTelemetry(ds, dt.id);
 }
 
 async function main() {
@@ -84,7 +85,8 @@ async function main() {
   try {
     await runSeed(ds);
     const [o, u, r] = await Promise.all([ds.getRepository(Organization).count(), ds.getRepository(User).count(), ds.getRepository(Role).count()]);
-    console.log(`Seed OK: organizations=${o} roles=${r} users=${u}`);
+    const [[smp], [dly], [wx]] = await Promise.all(['telemetry_samples', 'telemetry_daily', 'site_weather_samples'].map((t) => ds.query(`SELECT COUNT(*) AS n FROM \`${t}\``) as Promise<{ n: string }[]>));
+    console.log(`Seed OK: organizations=${o} roles=${r} users=${u} telemetry_samples=${smp.n} telemetry_daily=${dly.n} weather_samples=${wx.n}`);
   } finally {
     await ds.destroy();
   }

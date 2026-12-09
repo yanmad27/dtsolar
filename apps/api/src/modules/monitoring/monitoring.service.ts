@@ -1,0 +1,239 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import type {
+  MonitoringEvent, MonitoringInverter, MonitoringKpis, MonitoringPoint, MonitoringRange, MonitoringWeather, SiteMonitoringDto,
+} from '@dt/shared';
+import type { AuthUser } from '../../common/decorators';
+import { appError } from '../../core/errors';
+import { TenantCrudService } from '../../core/tenant-crud.service';
+import { Site } from '../../database/entities/site.entity';
+import { changePercent, instantPrPercent, irradiationKwhM2, performanceRatioPercent, round } from '../telemetry/energy';
+import {
+  addDays, daysBetween, isValidDate, localDateOf, localDayStart, localHHmm, monthEnd, monthStart, sqlDateTime, yearEnd, yearStart,
+} from '../telemetry/time';
+
+/** Inverter temperature (°C) at or above which a "temperature_high" event is shown (matches the 75 °C vendor warning minus margin). */
+export const TEMP_HIGH_C = 70;
+const n = (v: unknown): number => Number(v ?? 0);
+const nn = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
+interface Period { range: MonitoringRange; key: string; from: string; to: string }
+
+/** Parses/validates `range` + `date` into a local-date period. Throws 400 (Vietnamese) for anything that is not a real date. */
+export function resolvePeriod(range: MonitoringRange, date: string | undefined, today: string): Period {
+  const bad = () => appError('VALIDATION', 'Ngày không hợp lệ');
+  const d = date ?? today;
+  if (range === 'day') {
+    if (!isValidDate(d)) throw bad();
+    return { range, key: d, from: d, to: d };
+  }
+  if (range === 'month') {
+    const full = d.length === 7 ? `${d}-01` : d;
+    if (d.length === 4 || !isValidDate(full)) throw bad();
+    return { range, key: full.slice(0, 7), from: monthStart(full), to: monthEnd(full) };
+  }
+  const full = d.length === 4 ? `${d}-01-01` : d.length === 7 ? `${d}-01` : d;
+  if (!isValidDate(full) || Number(full.slice(0, 4)) < 2000 || Number(full.slice(0, 4)) > 2100) throw bad();
+  return { range, key: full.slice(0, 4), from: yearStart(full), to: yearEnd(full) };
+}
+/** Previous equal-length window: month -> previous month, year -> previous year, same number of elapsed days. */
+function previousWindow(p: Period, elapsedDays: number): { from: string; to: string } | null {
+  if (elapsedDays <= 0) return null;
+  const from = p.range === 'month' ? monthStart(addDays(p.from, -1)) : `${Number(p.from.slice(0, 4)) - 1}-01-01`;
+  return { from, to: addDays(from, elapsedDays - 1) };
+}
+const conditionOf = (cloud: number) => (cloud < 20 ? 'Nắng' : cloud < 40 ? 'Ít mây' : cloud < 65 ? 'Nhiều mây' : 'U ám');
+
+@Injectable()
+export class MonitoringService extends TenantCrudService<Site> {
+  protected readonly notFoundMessage = 'Không tìm thấy công trình';
+  protected readonly alias = 's';
+  constructor(@InjectRepository(Site) repo: Repository<Site>) { super(repo); }
+
+  private q<T = Record<string, unknown>>(sql: string, params: unknown[]): Promise<T[]> { return this.repo.manager.query(sql, params) as Promise<T[]>; }
+
+  async get(u: AuthUser, siteId: string, range: MonitoringRange, date: string | undefined, now = new Date()): Promise<SiteMonitoringDto> {
+    const site = await this.findOwned(u, siteId); // 404 for missing/foreign/malformed ids (before anything else is read)
+    const today = localDateOf(now);
+    const period = resolvePeriod(range, date, today);
+    const org = u.organizationId;
+    const cap = Number(site.capacityKwp);
+    const ctx = { org, siteId: site.id, cap, now, today };
+
+    const parts = range === 'day' ? await this.dayParts(ctx, period) : await this.aggregateParts(ctx, period);
+    const ref = this.referenceTime(period, today, now);
+    const [weather, inverters] = ref ? await Promise.all([this.weatherAt(ctx, ref), this.invertersAt(ctx, period, ref)]) : [null, await this.invertersAt(ctx, period, null)];
+    const eventDay = range === 'day' ? period.key : today;
+    const events = await this.events(ctx, eventDay, inverters);
+    const temps = inverters.map((i) => i.temperatureC).filter((t): t is number => t !== null);
+    const kpis: MonitoringKpis = {
+      ...parts.kpis,
+      inverterTempC: temps.length ? round(temps.reduce((a, b) => a + b, 0) / temps.length, 1) : null,
+      inverterTempMaxC: temps.length ? round(Math.max(...temps), 1) : null,
+    };
+    return {
+      simulated: true, timezone: 'UTC+7', range, date: period.key, today,
+      site: { id: site.id, name: site.name, slug: site.slug, province: site.province, capacityKwp: cap, connectorVendor: site.connectorVendor, status: site.status },
+      kpis, points: parts.points, weather, events, inverters, hasData: parts.points.length > 0,
+    };
+  }
+
+  /** When "current" values (weather, inverter table, temperature) are read: now for today/month/year, noon for a past day, none for a future day. */
+  private referenceTime(p: Period, today: string, now: Date): Date | null {
+    if (p.range !== 'day') return now;
+    if (p.key > today) return null;
+    if (p.key === today) return now;
+    return new Date(localDayStart(p.key).getTime() + 12 * 3_600_000);
+  }
+
+  private async dayParts(c: Ctx, p: Period) {
+    const start = localDayStart(p.key);
+    const end = new Date(start.getTime() + 86_400_000);
+    const cutoff = p.key === c.today ? c.now : end; // never read the future of today
+    const cut = sqlDateTime(new Date(Math.min(cutoff.getTime(), end.getTime() - 1000)));
+    const slotsSql = INVERTER_SLOTS_SQL;
+    const [rows, wRows] = await Promise.all([
+      this.q<{ t: Date; p: string; e: string }>(slotsSql, [c.org, c.org, c.siteId, sqlDateTime(start), cut]),
+      this.q<{ t: Date; g: string }>('SELECT `recorded_at` AS t, `irradiance_wm2` AS g FROM `site_weather_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` >= ? AND `recorded_at` <= ? ORDER BY `recorded_at`', [c.org, c.siteId, sqlDateTime(start), cut]),
+    ]);
+    const g = new Map(wRows.map((w) => [new Date(w.t).getTime(), n(w.g)]));
+    const points: MonitoringPoint[] = rows.map((r) => {
+      const t = new Date(r.t);
+      const power = n(r.p);
+      const irr = g.get(t.getTime()) ?? null;
+      return { at: t.toISOString(), label: localHHmm(t), powerKw: round(power, 2), energyKwh: round(n(r.e), 3), irradianceWm2: irr, prPercent: irr === null ? null : roundOrNull(instantPrPercent(power, c.cap, irr), 1) };
+    });
+    const energy = points.reduce((s, x) => s + x.energyKwh, 0);
+    const irradiation = irradiationKwhM2(wRows.map((w) => n(w.g)));
+    const pr = performanceRatioPercent(energy, c.cap, irradiation);
+    // previous day over the SAME elapsed time, so "today so far" is not compared with a whole day
+    const prevStart = new Date(start.getTime() - 86_400_000);
+    const prevCut = sqlDateTime(new Date(prevStart.getTime() + (Math.min(cutoff.getTime(), end.getTime() - 1000) - start.getTime())));
+    const [prevE, prevW] = await Promise.all([
+      this.q<{ e: string | null }>('SELECT SUM(x.`e`) AS e FROM (' + slotsSql + ') x', [c.org, c.org, c.siteId, sqlDateTime(prevStart), prevCut]),
+      this.q<{ g: string }>('SELECT `irradiance_wm2` AS g FROM `site_weather_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` >= ? AND `recorded_at` <= ?', [c.org, c.siteId, sqlDateTime(prevStart), prevCut]),
+    ]);
+    const prevEnergy = n(prevE[0]?.e);
+    const prevPr = performanceRatioPercent(prevEnergy, c.cap, irradiationKwhM2(prevW.map((w) => n(w.g))));
+    const live = p.key === c.today && points.length ? points[points.length - 1] : null;
+    return {
+      points,
+      kpis: {
+        currentPowerKw: live ? live.powerKw : null,
+        peakPowerKw: points.length ? Math.max(...points.map((x) => x.powerKw ?? 0)) : null,
+        energyKwh: round(energy, 2),
+        energyChangePercent: roundOrNull(changePercent(energy, prevEnergy), 1),
+        prPercent: roundOrNull(pr, 1),
+        prChangePoints: pr !== null && prevPr !== null ? round(pr - prevPr, 1) : null,
+      } as Omit<MonitoringKpis, 'inverterTempC' | 'inverterTempMaxC'>,
+    };
+  }
+
+  private async aggregateParts(c: Ctx, p: Period) {
+    const sql = p.range === 'month'
+      ? "SELECT DATE_FORMAT(`day`, '%Y-%m-%d') AS k, `energy_kwh` AS e, `peak_power_kw` AS pk, `irradiation_kwh_m2` AS h FROM `telemetry_daily` WHERE `organization_id` = ? AND `site_id` = ? AND `day` BETWEEN ? AND ? ORDER BY `day`"
+      : "SELECT DATE_FORMAT(`day`, '%Y-%m') AS k, SUM(`energy_kwh`) AS e, MAX(`peak_power_kw`) AS pk, SUM(`irradiation_kwh_m2`) AS h FROM `telemetry_daily` WHERE `organization_id` = ? AND `site_id` = ? AND `day` BETWEEN ? AND ? GROUP BY k ORDER BY k";
+    const rows = await this.q<{ k: string; e: string; pk: string; h: string }>(sql, [c.org, c.siteId, p.from, p.to]);
+    const points: MonitoringPoint[] = rows.map((r) => {
+      const at = localDayStart(p.range === 'month' ? r.k : `${r.k}-01`);
+      return {
+        at: at.toISOString(), label: p.range === 'month' ? `${r.k.slice(8, 10)}/${r.k.slice(5, 7)}` : `${r.k.slice(5, 7)}/${r.k.slice(0, 4)}`,
+        powerKw: round(n(r.pk), 2), energyKwh: round(n(r.e), 2), irradianceWm2: null, prPercent: roundOrNull(performanceRatioPercent(n(r.e), c.cap, n(r.h)), 1),
+      };
+    });
+    const energy = rows.reduce((s, r) => s + n(r.e), 0);
+    const irradiation = rows.reduce((s, r) => s + n(r.h), 0);
+    const pr = performanceRatioPercent(energy, c.cap, irradiation);
+    const elapsed = Math.min(daysBetween(p.from, p.to), daysBetween(p.from, c.today)) + 1;
+    const prev = previousWindow(p, elapsed);
+    let prevEnergy = 0;
+    let prevPr: number | null = null;
+    if (prev) {
+      const r = (await this.q<{ e: string | null; h: string | null }>('SELECT SUM(`energy_kwh`) AS e, SUM(`irradiation_kwh_m2`) AS h FROM `telemetry_daily` WHERE `organization_id` = ? AND `site_id` = ? AND `day` BETWEEN ? AND ?', [c.org, c.siteId, prev.from, prev.to]))[0];
+      prevEnergy = n(r?.e);
+      prevPr = performanceRatioPercent(prevEnergy, c.cap, n(r?.h));
+    }
+    const lt = (await this.q<{ t: Date | null }>('SELECT MAX(`recorded_at`) AS t FROM `telemetry_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` <= ?', [c.org, c.siteId, sqlDateTime(c.now)]))[0]?.t;
+    const live = lt ? (await this.q<{ p: string }>(INVERTER_SLOTS_SQL, [c.org, c.org, c.siteId, sqlDateTime(new Date(lt)), sqlDateTime(new Date(lt))]))[0] : undefined;
+    return {
+      points,
+      kpis: {
+        currentPowerKw: live ? round(n(live.p), 2) : null,
+        peakPowerKw: points.length ? Math.max(...points.map((x) => x.powerKw ?? 0)) : null,
+        energyKwh: round(energy, 2),
+        energyChangePercent: roundOrNull(changePercent(energy, prevEnergy), 1),
+        prPercent: roundOrNull(pr, 1),
+        prChangePoints: pr !== null && prevPr !== null ? round(pr - prevPr, 1) : null,
+      } as Omit<MonitoringKpis, 'inverterTempC' | 'inverterTempMaxC'>,
+    };
+  }
+
+  private async weatherAt(c: Ctx, at: Date): Promise<MonitoringWeather | null> {
+    const r = (await this.q<{ t: Date; irr: string; tmp: string; hum: string; wind: string; cloud: string }>(
+      'SELECT `recorded_at` AS t, `irradiance_wm2` AS irr, `ambient_temp_c` AS tmp, `humidity_pct` AS hum, `wind_ms` AS wind, `cloud_pct` AS cloud FROM `site_weather_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` <= ? ORDER BY `recorded_at` DESC LIMIT 1',
+      [c.org, c.siteId, sqlDateTime(at)],
+    ))[0];
+    if (!r) return null;
+    return { condition: conditionOf(n(r.cloud)), temperatureC: round(n(r.tmp), 1), humidityPercent: round(n(r.hum), 0), windMs: round(n(r.wind), 1), irradianceWm2: round(n(r.irr), 0), cloudPercent: round(n(r.cloud), 0), at: new Date(r.t).toISOString(), simulated: true };
+  }
+
+  /**
+   * Inverter table: latest sample at/before `at` per inverter (offline devices show no live values), plus the energy
+   * each inverter produced inside the period (from stored samples: a month/year only covers the retained 30 days).
+   */
+  private async invertersAt(c: Ctx, p: Period, at: Date | null): Promise<MonitoringInverter[]> {
+    const devs = await this.q<{ id: string; serial: string; model: string | null; status: 'online' | 'offline' | 'warning' }>(
+      "SELECT `id`, `serial`, `model`, `status` FROM `devices` WHERE `organization_id` = ? AND `site_id` = ? AND `type` = 'inverter' AND `deleted_at` IS NULL ORDER BY `id`", [c.org, c.siteId]);
+    if (!devs.length) return [];
+    const ids = devs.map((d) => d.id);
+    const latest = at ? await this.q<{ device_id: string; p: string; v: string | null; a: string | null; t: string | null }>(
+      'SELECT s.`device_id`, s.`power_kw` AS p, s.`voltage_v` AS v, s.`current_a` AS a, s.`temperature_c` AS t FROM `telemetry_samples` s WHERE s.`organization_id` = ? AND s.`site_id` = ? AND s.`device_id` IN (?) AND s.`recorded_at` = (SELECT MAX(x.`recorded_at`) FROM `telemetry_samples` x WHERE x.`device_id` = s.`device_id` AND x.`recorded_at` <= ?)',
+      [c.org, c.siteId, ids, sqlDateTime(at)]) : [];
+    const from = localDayStart(p.from);
+    const to = new Date(localDayStart(p.to).getTime() + 86_400_000);
+    const energy = await this.q<{ device_id: string; e: string }>(
+      'SELECT `device_id`, SUM(`energy_interval_kwh`) AS e FROM `telemetry_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `device_id` IN (?) AND `recorded_at` >= ? AND `recorded_at` < ? GROUP BY `device_id`',
+      [c.org, c.siteId, ids, sqlDateTime(from), sqlDateTime(to)]);
+    const lm = new Map(latest.map((l) => [String(l.device_id), l]));
+    const em = new Map(energy.map((e) => [String(e.device_id), n(e.e)]));
+    return devs.map((d, i) => {
+      const l = d.status === 'offline' ? undefined : lm.get(String(d.id));
+      return {
+        deviceId: String(d.id), code: /INV-\d+$/i.exec(d.serial)?.[0].toUpperCase() ?? `INV-${String(i + 1).padStart(2, '0')}`, serial: d.serial, model: d.model, status: d.status,
+        voltageV: l ? nn(l.v) : null, currentA: l ? nn(l.a) : null, temperatureC: l ? nn(l.t) : null, powerKw: l ? round(n(l.p), 2) : null, energyKwh: round(em.get(String(d.id)) ?? 0, 2),
+      };
+    });
+  }
+
+  /** Derived (not detected, no alerts: D5) timeline of one local day: generation start, hot inverters, offline devices, steady state. */
+  private async events(c: Ctx, day: string, inverters: MonitoringInverter[]): Promise<MonitoringEvent[]> {
+    const start = localDayStart(day);
+    const end = new Date(start.getTime() + 86_400_000);
+    const out: MonitoringEvent[] = [];
+    const first = (await this.q<{ t: Date; p: string }>(
+      `SELECT x.t, x.p FROM (SELECT s.\`recorded_at\` AS t, SUM(s.\`power_kw\`) AS p FROM \`telemetry_samples\` s JOIN \`devices\` d ON d.\`id\` = s.\`device_id\` AND d.\`organization_id\` = ? AND d.\`type\` = 'inverter' AND d.\`deleted_at\` IS NULL WHERE s.\`organization_id\` = ? AND s.\`site_id\` = ? AND s.\`recorded_at\` >= ? AND s.\`recorded_at\` < ? GROUP BY s.\`recorded_at\`) x WHERE x.p > 0 ORDER BY x.t LIMIT 1`,
+      [c.org, c.org, c.siteId, sqlDateTime(start), sqlDateTime(end)]))[0];
+    if (first) out.push({ at: new Date(first.t).toISOString(), type: 'generation_start', severity: 'success', title: 'Bắt đầu phát điện', detail: `Hệ thống bắt đầu phát điện lúc ${localHHmm(new Date(first.t))}, công suất ${round(n(first.p), 1)} kW.` });
+    const hot = await this.q<{ serial: string; t: Date; m: string }>(
+      "SELECT d.`serial`, MIN(CASE WHEN s.`temperature_c` >= ? THEN s.`recorded_at` END) AS t, MAX(s.`temperature_c`) AS m FROM `telemetry_samples` s JOIN `devices` d ON d.`id` = s.`device_id` AND d.`organization_id` = ? AND d.`type` = 'inverter' AND d.`deleted_at` IS NULL WHERE s.`organization_id` = ? AND s.`site_id` = ? AND s.`recorded_at` >= ? AND s.`recorded_at` < ? GROUP BY d.`id`, d.`serial` HAVING t IS NOT NULL",
+      [TEMP_HIGH_C, c.org, c.org, c.siteId, sqlDateTime(start), sqlDateTime(end)]);
+    for (const h of hot) {
+      const code = /INV-\d+$/i.exec(h.serial)?.[0].toUpperCase() ?? h.serial;
+      out.push({ at: new Date(h.t).toISOString(), type: 'temperature_high', severity: 'warning', title: 'Nhiệt độ inverter cao', detail: `${code}: ${round(n(h.m), 0)} °C (ngưỡng theo dõi ${TEMP_HIGH_C} °C).` });
+    }
+    for (const i of inverters) {
+      if (i.status === 'offline') out.push({ at: new Date(c.now).toISOString(), type: 'device_offline', severity: 'warning', title: 'Mất kết nối thiết bị', detail: `${i.code} đang mất kết nối.` });
+    }
+    if (!hot.length && !inverters.some((i) => i.status === 'offline') && first) {
+      out.push({ at: new Date(Math.min(c.now.getTime(), end.getTime() - 1000)).toISOString(), type: 'stable', severity: 'success', title: 'Hệ thống hoạt động ổn định', detail: 'Các inverter vận hành trong ngưỡng bình thường.' });
+    }
+    return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
+  }
+}
+
+interface Ctx { org: string; siteId: string; cap: number; now: Date; today: string }
+const roundOrNull = (v: number | null, p: number): number | null => (v === null ? null : round(v, p));
+
+/** Site power/energy per slot, INVERTERS ONLY (meters read the same energy again; dataloggers have no samples). Params: org, org, site, from, to. */
+const INVERTER_SLOTS_SQL = "SELECT s.`recorded_at` AS t, SUM(s.`power_kw`) AS p, SUM(s.`energy_interval_kwh`) AS e FROM `telemetry_samples` s JOIN `devices` d ON d.`id` = s.`device_id` AND d.`organization_id` = ? AND d.`type` = 'inverter' AND d.`deleted_at` IS NULL WHERE s.`organization_id` = ? AND s.`site_id` = ? AND s.`recorded_at` >= ? AND s.`recorded_at` <= ? GROUP BY s.`recorded_at` ORDER BY s.`recorded_at`";

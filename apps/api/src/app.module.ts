@@ -18,6 +18,7 @@ import { InventoryModule } from './modules/inventory/inventory.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { DevicesModule } from './modules/devices/devices.module';
 import { ConnectorsModule } from './modules/connectors/connectors.module';
+import { TelemetryModule } from './modules/telemetry/telemetry.module';
 import { MonitoringModule } from './modules/monitoring/monitoring.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
 import { TicketsModule } from './modules/tickets/tickets.module';
@@ -30,7 +31,7 @@ import { RealtimeModule } from './realtime/realtime.module';
   imports: [
     ConfigModule, DatabaseModule, CommonModule, AuthModule, UsersModule, OrganizationsModule, HealthModule, AiModule, DemoModule,
     FilesModule, RealtimeModule,
-    CustomersModule, LeadsModule, SurveysModule, QuotationsModule, ProjectsModule, SitesModule, InventoryModule, DocumentsModule, DevicesModule, ConnectorsModule, MonitoringModule, AlertsModule, TicketsModule, MaintenanceModule, ReportsModule,
+    CustomersModule, LeadsModule, SurveysModule, QuotationsModule, ProjectsModule, SitesModule, InventoryModule, DocumentsModule, DevicesModule, ConnectorsModule, TelemetryModule, MonitoringModule, AlertsModule, TicketsModule, MaintenanceModule, ReportsModule,
   ],
 })
 export class AppModule {}
