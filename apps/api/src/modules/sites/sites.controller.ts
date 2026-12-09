@@ -17,6 +17,9 @@ export class SitesController {
   @Post() @RequirePermissions(P.WRITE)
   create(@CurrentUser() u: AuthUser, @Body() dto: CreateSiteDto) { return this.sites.create(u, dto); }
 
+  @Post(':id/publish') @HttpCode(200) @RequirePermissions(P.WRITE)
+  publish(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.sites.publish(u, id); }
+
   @Patch(':id') @RequirePermissions(P.WRITE)
   update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: UpdateSiteDto) { return this.sites.update(u, id, dto); }
 

@@ -49,7 +49,7 @@ export class CustomersService extends TenantCrudService<Customer> {
     if (!customerIds.length) return new Map();
     const rows = await this.repo.manager.getRepository(Site).createQueryBuilder('s')
       .select('s.customer_id', 'customerId').addSelect('COUNT(*)', 'n').addSelect('ROUND(SUM(s.capacity_kwp) / 1000, 2)', 'mwp')
-      .where('s.organization_id = :org AND s.customer_id IN (:...ids)', { org: u.organizationId, ids: customerIds })
+      .where("s.organization_id = :org AND s.customer_id IN (:...ids) AND s.status <> 'ban_nhap'", { org: u.organizationId, ids: customerIds }) // drafts are not counted
       .groupBy('s.customer_id').getRawMany<{ customerId: string; n: string; mwp: string | null }>();
     return new Map(rows.map((r) => [String(r.customerId), { siteCount: Number(r.n), capacityMwp: Number(r.mwp ?? 0) }]));
   }

@@ -4,6 +4,8 @@ import { DataSource, Repository } from 'typeorm';
 import type { SimulateTelemetryResult, SimulationProfile } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError } from '../../core/errors';
+
+const DRAFT_MSG = 'Công trình đang là bản nháp, chưa thể mô phỏng dữ liệu';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Device } from '../../database/entities/device.entity';
 import { SiteSimulation } from '../../database/entities/site-simulation.entity';
@@ -34,7 +36,8 @@ export class TelemetryService extends TenantCrudService<Site> {
    * worker job (202). Per-site cooldown (429) bounds abuse; queued jobs use a deterministic id so duplicates coalesce.
    */
   async simulate(u: AuthUser, siteId: string, body: { profile?: SimulationProfile; anchorDate?: string }): Promise<SimulateTelemetryResult> {
-    await this.findOwned(u, siteId); // 404 for missing / other tenant / malformed id
+    const owned = await this.findOwned(u, siteId); // 404 for missing / other tenant / malformed id
+    if (owned.status === 'ban_nhap') throw appError('CONFLICT', DRAFT_MSG);
     const orgNow = orgClock(this.clock, u.organizationId); // demo_now looked up once for this request
     const now = await orgNow();
     const today = localDateOf(now);
@@ -42,7 +45,8 @@ export class TelemetryService extends TenantCrudService<Site> {
       throw appError('VALIDATION', `Ngày mốc phải nằm trong ${SAMPLE_DAYS} ngày gần nhất (đến hôm nay)`);
     }
     const prepared = await this.ds.transaction(async (m) => {
-      await lockOwned(m, Site, siteId, u.organizationId, this.notFoundMessage); // serialize with generation, site update/delete
+      const locked = await lockOwned(m, Site, siteId, u.organizationId, this.notFoundMessage); // serialize with generation, site update/delete
+      if (locked.status === 'ban_nhap') throw appError('CONFLICT', DRAFT_MSG);
       const old = await ensureSimulation(m, u.organizationId, siteId, now); // missing row (site older than D4a): default output_drop
       const wall = new Date(); // cooldown uses real time, not the business clock
       if (old.lastSimulateAt && wall.getTime() - new Date(old.lastSimulateAt).getTime() < SIMULATE_COOLDOWN_MS) {

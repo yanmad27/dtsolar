@@ -10,7 +10,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import type { MeDto } from '@dt/shared';
 import type { CustomerDto, CustomerInput, CustomerListResponse, CustomerStatus, CustomerType, DashboardData, RootCauseAnalysis } from '@dt/shared';
 import type {
-  ConnectorInfo, ConnectorTestResult, ConnectorVendor, SiteDetailDto, SiteInput, SiteLifecycleStage, SiteListResponse, SiteStatus,
+  ConnectorInfo, ConnectorTestResult, ConnectorVendor, SiteDetailDto, SiteDraftInput, SiteInput, SiteLifecycleStage, SiteListResponse, SiteStatus,
 } from '@dt/shared';
 import type { MonitoringRange, SimulateTelemetryResult, SiteMonitoringDto } from '@dt/shared';
 import type {
@@ -85,6 +85,40 @@ export const useCreateSite = () => {
       void qc.invalidateQueries({ queryKey: ['customers'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
+  });
+};
+
+const invalidateSites = (qc: ReturnType<typeof useQueryClient>, siteId?: string) => {
+  if (siteId) void qc.invalidateQueries({ queryKey: ['monitoring', siteId] });
+  void qc.invalidateQueries({ queryKey: ['sites'] });
+  void qc.invalidateQueries({ queryKey: ['customers'] });
+  void qc.invalidateQueries({ queryKey: ['dashboard'] });
+};
+
+/** "Lưu nháp": creates a site with `status: 'ban_nhap'` (only customerId + name required). */
+export const useSaveSiteDraft = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: SiteDraftInput) => api<SiteDetailDto>('/sites', json('POST', { ...v, status: 'ban_nhap' satisfies SiteStatus })),
+    onSuccess: () => invalidateSites(qc),
+  });
+};
+
+/** Edits a site (a draft stays a draft; status cannot change here). */
+export const useUpdateSite = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: Partial<Omit<SiteInput, 'status' | 'devices' | 'simulationProfile'>>) => api<SiteDetailDto>(`/sites/${id}`, json('PATCH', v)),
+    onSuccess: () => invalidateSites(qc, id),
+  });
+};
+
+/** Draft → active; 400 lists the missing required fields. */
+export const usePublishSite = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<SiteDetailDto>(`/sites/${id}/publish`, { method: 'POST' }),
+    onSuccess: (_d, id) => invalidateSites(qc, id),
   });
 };
 

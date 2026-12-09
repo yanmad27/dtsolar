@@ -42,7 +42,7 @@ export class TelemetryProcessor extends QueueProcessor {
     const clocks = new Map<string, OrgClock>(); // demo_now read once per org for the whole run
     let lastId = '0';
     for (;;) {
-      const qb = this.ds.getRepository(Site).createQueryBuilder('s').select(['s.id', 's.organizationId']).where('s.id > :lastId', { lastId });
+      const qb = this.ds.getRepository(Site).createQueryBuilder('s').select(['s.id', 's.organizationId']).where('s.id > :lastId', { lastId }).andWhere("s.status <> 'ban_nhap'"); // drafts never get telemetry
       if (onlyOrgs) qb.andWhere('s.organization_id IN (:...orgs)', { orgs: onlyOrgs.length ? onlyOrgs : ['0'] });
       const batch = await qb.orderBy('s.id', 'ASC').limit(50).getMany();
       if (!batch.length) break;

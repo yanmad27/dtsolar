@@ -19,11 +19,27 @@ export const SITE_LIFECYCLE_LABELS: Record<SiteLifecycleStage, string> = {
   tu_van: 'Tư vấn', khao_sat: 'Khảo sát', bao_gia: 'Báo giá', lap_dat: 'Lắp đặt', van_hanh: 'Vận hành', bao_tri: 'Bảo trì',
 };
 
-export const SITE_STATUSES = ['dang_hoat_dong', 'giam_hieu_suat', 'su_co', 'ngung_hoat_dong'] as const;
+/** `ban_nhap` = "Lưu nháp" (design 01): relaxed validation, excluded from summaries until published. */
+export const SITE_STATUSES = ['dang_hoat_dong', 'giam_hieu_suat', 'su_co', 'ngung_hoat_dong', 'ban_nhap'] as const;
 export type SiteStatus = (typeof SITE_STATUSES)[number];
 export const SITE_STATUS_LABELS: Record<SiteStatus, string> = {
-  dang_hoat_dong: 'Đang hoạt động', giam_hieu_suat: 'Giảm hiệu suất', su_co: 'Sự cố', ngung_hoat_dong: 'Ngừng hoạt động',
+  dang_hoat_dong: 'Đang hoạt động', giam_hieu_suat: 'Giảm hiệu suất', su_co: 'Sự cố', ngung_hoat_dong: 'Ngừng hoạt động', ban_nhap: 'Bản nháp',
 };
+
+export const SITE_SYSTEM_TYPES = ['ap_mai', 'mat_dat', 'noi_mat_nuoc', 'luu_tru_hybrid'] as const;
+export type SiteSystemType = (typeof SITE_SYSTEM_TYPES)[number];
+export const SITE_SYSTEM_TYPE_LABELS: Record<SiteSystemType, string> = {
+  ap_mai: 'Điện mặt trời áp mái', mat_dat: 'Điện mặt trời mặt đất', noi_mat_nuoc: 'Điện mặt trời nổi', luu_tru_hybrid: 'Hệ lưu trữ / hybrid',
+};
+
+/** Stored per-site connection state (domain-backed, not derived from devices). */
+export const SITE_CONNECTION_STATUSES = ['da_ket_noi', 'chua_ket_noi', 'mat_ket_noi'] as const;
+export type SiteConnectionStatus = (typeof SITE_CONNECTION_STATUSES)[number];
+export const SITE_CONNECTION_STATUS_LABELS: Record<SiteConnectionStatus, string> = {
+  da_ket_noi: 'Đã kết nối', chua_ket_noi: 'Chưa kết nối', mat_ket_noi: 'Mất kết nối',
+};
+
+export const SITE_NOTES_MAX = 500;
 
 export const CONNECTOR_VENDORS = ['huawei_fusionsolar', 'growatt', 'deye', 'sungrow'] as const;
 export type ConnectorVendor = (typeof CONNECTOR_VENDORS)[number];
@@ -81,6 +97,11 @@ export interface SiteDto {
   status: SiteStatus;
   connectorVendor: ConnectorVendor | null;
   connectorConfig: ConnectorConfig | null;
+  systemType: SiteSystemType | null;
+  inverterCount: number | null;
+  connectionStatus: SiteConnectionStatus;
+  notes: string | null;
+  isDraft: boolean;
   deviceCount: number;
   createdAt: string;
   updatedAt: string;
@@ -91,6 +112,10 @@ export interface SiteDetailDto extends SiteDto {
   devices: DeviceDto[];
 }
 
+/**
+ * Create body. Plain create (`status` != `ban_nhap`) requires customerId, name, capacityKwp (legacy contract; the new fields are optional).
+ * A draft (`status: 'ban_nhap'`) requires only customerId and name; `POST /sites/:id/publish` then validates `SITE_PUBLISH_REQUIRED`.
+ */
 export interface SiteInput {
   customerId: string;
   name: string;
@@ -106,10 +131,18 @@ export interface SiteInput {
   status?: SiteStatus;
   connectorVendor?: ConnectorVendor | null;
   connectorConfig?: ConnectorConfig | null;
+  systemType?: SiteSystemType | null;
+  inverterCount?: number | null;
+  connectionStatus?: SiteConnectionStatus;
+  /** Max 500 characters. */
+  notes?: string | null;
   /** Telemetry simulation scenario; default `output_drop` so a new org's demo reaches an alert (docs/api-contract.md). */
   simulationProfile?: SimulationProfile;
   devices?: DeviceInput[];
 }
+
+/** Body of "Lưu nháp": only customerId + name are required, every other field is optional (status is forced to `ban_nhap`). */
+export type SiteDraftInput = Partial<Omit<SiteInput, 'status'>> & Pick<SiteInput, 'customerId' | 'name'>;
 
 export interface SiteSummary {
   total: number;
@@ -120,9 +153,16 @@ export interface SiteSummary {
 
 export type SiteListResponse = ListResponse<SiteDto, SiteSummary> & { summary: SiteSummary };
 
+/** Fields a draft must have filled before `POST /sites/:id/publish` succeeds (capacityKwp must be > 0). */
+export const SITE_PUBLISH_REQUIRED = ['address', 'systemType', 'capacityKwp', 'inverterCount', 'connectorVendor', 'commissioningDate'] as const;
+
 export interface ConnectorInfo {
   vendor: ConnectorVendor;
   label: string;
+  /** Adapter option text for the form, e.g. "Huawei (FusionSolar)". */
+  optionLabel: string;
+  /** Vietnamese explanation shown under the adapter select. */
+  infoText: string;
   /** Non-secret settings the connector understands (key → Vietnamese label). */
   configFields: { key: string; label: string; required: boolean }[];
   /** `fetchTelemetry` is declared for D4 and not implemented by the mocks. */

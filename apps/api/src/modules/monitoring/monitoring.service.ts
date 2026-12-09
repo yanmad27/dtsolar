@@ -57,6 +57,7 @@ export class MonitoringService extends TenantCrudService<Site> {
   async get(u: AuthUser, siteId: string, range: MonitoringRange, date: string | undefined): Promise<SiteMonitoringDto> {
     const now = await this.clock.now(u.organizationId);
     const site = await this.findOwned(u, siteId); // 404 for missing/foreign/malformed ids (before anything else is read)
+    if (site.status === 'ban_nhap') throw appError('NOT_FOUND', 'Công trình đang là bản nháp, chưa có dữ liệu giám sát');
     const today = localDateOf(now);
     const period = resolvePeriod(range, date, today);
     const org = u.organizationId;

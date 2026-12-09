@@ -196,6 +196,9 @@ export class TicketsService extends TenantCrudService<Ticket> {
     if (dto.assigneeId) await this.assertAssignable(this.ds.manager, u.organizationId, dto.assigneeId);
 
     const run = (): Promise<{ row: Ticket; created: boolean }> => this.ds.transaction(async (m) => {
+      // Site row lock (same lock as publish/delete): a draft site is not operational, so no ticket may reference it.
+      const locked = await lockOwned(m, Site, site.id, u.organizationId, 'Không tìm thấy công trình');
+      if (locked.status === 'ban_nhap') throw appError('CONFLICT', 'Công trình đang là bản nháp, chưa thể tạo phiếu bảo trì');
       if (alert) {
         await lockOwned(m, Alert, alert.id, u.organizationId, 'Không tìm thấy cảnh báo'); // serialises creates per alert
         const open = await m.getRepository(Ticket).findOne({ where: { organizationId: u.organizationId, openAlertId: alert.id } });

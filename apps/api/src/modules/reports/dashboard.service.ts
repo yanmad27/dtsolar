@@ -38,13 +38,13 @@ export class DashboardService {
     const from = addDays(today, -(WINDOW_DAYS - 1));
     const prevFrom = addDays(from, -WINDOW_DAYS);
     const rows: DayRow[] = await this.ds.query(
-      "SELECT DATE_FORMAT(d.`day`, '%Y-%m-%d') AS day, SUM(d.`energy_kwh`) AS e, SUM(s.`capacity_kwp` * d.`irradiation_kwh_m2`) AS ref FROM `telemetry_daily` d JOIN `sites` s ON s.`id` = d.`site_id` AND s.`organization_id` = ? AND s.`deleted_at` IS NULL WHERE d.`organization_id` = ? AND d.`day` BETWEEN ? AND ? GROUP BY d.`day` ORDER BY d.`day`",
+      "SELECT DATE_FORMAT(d.`day`, '%Y-%m-%d') AS day, SUM(d.`energy_kwh`) AS e, SUM(s.`capacity_kwp` * d.`irradiation_kwh_m2`) AS ref FROM `telemetry_daily` d JOIN `sites` s ON s.`id` = d.`site_id` AND s.`organization_id` = ? AND s.`deleted_at` IS NULL AND s.`status` <> 'ban_nhap' WHERE d.`organization_id` = ? AND d.`day` BETWEEN ? AND ? GROUP BY d.`day` ORDER BY d.`day`",
       [org, org, prevFrom, today],
     );
     const pr = (e: number, ref: number): number | null => (ref > 0 && Number.isFinite(e / ref) ? (e / ref) * 100 : null);
     // window totals are summed in SQL as DECIMAL (no per-day rounding before totals); rounding only at the response boundary
     const sums = async (a: string, b: string) => (await this.ds.query(
-      'SELECT SUM(d.`energy_kwh`) AS e, SUM(s.`capacity_kwp` * d.`irradiation_kwh_m2`) AS ref, COUNT(DISTINCT d.`day`) AS days FROM `telemetry_daily` d JOIN `sites` s ON s.`id` = d.`site_id` AND s.`organization_id` = ? AND s.`deleted_at` IS NULL WHERE d.`organization_id` = ? AND d.`day` BETWEEN ? AND ?', [org, org, a, b]))[0] as { e: string | null; ref: string | null; days: string };
+      'SELECT SUM(d.`energy_kwh`) AS e, SUM(s.`capacity_kwp` * d.`irradiation_kwh_m2`) AS ref, COUNT(DISTINCT d.`day`) AS days FROM `telemetry_daily` d JOIN `sites` s ON s.`id` = d.`site_id` AND s.`organization_id` = ? AND s.`deleted_at` IS NULL AND s.`status` <> \'ban_nhap\' WHERE d.`organization_id` = ? AND d.`day` BETWEEN ? AND ?', [org, org, a, b]))[0] as { e: string | null; ref: string | null; days: string };
     const [curSum, prevSum] = await Promise.all([sums(from, today), sums(prevFrom, addDays(from, -1))]);
     const cur = rows.filter((r) => r.day >= from);
     const production = cur.flatMap((r) => { const p = pr(Number(r.e), Number(r.ref)); return p === null ? [] : [{ date: r.day, energyMwh: round(Number(r.e) / 1000, 2), prPercent: round(p, 1) }]; });

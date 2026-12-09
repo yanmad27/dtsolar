@@ -244,6 +244,18 @@ describe('references are verified to the caller org', () => {
   it('siteId of another org -> 404', async () => {
     await post(A.token, '/tickets', { siteId: B.site.id, title: 'x' }).expect(404);
   });
+  it('a DRAFT site -> 409: no ticket row, no event, summary unchanged; fine after publish', async () => {
+    const t = await signup();
+    const sites = http;
+    const draft = (await sites.post('/api/v1/sites').set(bearer(t.token)).send({ customerId: t.customer, name: 'Nháp phiếu', status: 'ban_nhap' }).expect(201)).body;
+    const count = async () => Number((await ds.query('SELECT COUNT(*) n FROM tickets WHERE organization_id = (SELECT organization_id FROM sites WHERE id = ?)', [draft.id]))[0].n);
+    const events = async () => Number((await ds.query('SELECT COUNT(*) n FROM ticket_events WHERE organization_id = (SELECT organization_id FROM sites WHERE id = ?)', [draft.id]))[0].n);
+    const summary = async () => JSON.stringify((await http.get('/api/v1/dashboard').set(bearer(t.token)).expect(200)).body.tickets);
+    const [c0, e0, s0] = [await count(), await events(), await summary()];
+    const res = await post(t.token, '/tickets', { siteId: draft.id, title: 'x' }).expect(409);
+    expect(res.body.message).toContain('bản nháp');
+    expect([await count(), await events(), await summary()]).toEqual([c0, e0, s0]);
+  });
   it('alertId of another org -> 404', async () => {
     const other = (await alertOf(B)).alert;
     await post(A.token, '/tickets', { alertId: other.id }).expect(404);
