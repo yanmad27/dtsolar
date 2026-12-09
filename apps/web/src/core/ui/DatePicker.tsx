@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
+import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { cn } from '../cn';
 import { Field } from './Field';
 import { controlBase, focusRing } from './styles';
@@ -45,13 +45,17 @@ export interface DatePickerProps extends Omit<InputHTMLAttributes<HTMLInputEleme
   onChange: (iso: string) => void;
   error?: string;
   hint?: string;
+  /** Icon inside the field, left. */
+  leadingIcon?: ReactNode;
+  /** Calendar button inside the field (right) instead of a separate button beside it. */
+  triggerInField?: boolean;
 }
 
 /**
  * Text input masked as dd/MM/yyyy regardless of browser locale; value in/out is ISO.
  * A button opens the native picker as a helper. Invalid text shows a Vietnamese error and emits ''.
  */
-export function DatePicker({ id, label, value, onChange, error, hint, required, className, disabled, readOnly, ...rest }: DatePickerProps) {
+export function DatePicker({ id, label, value, onChange, error, hint, required, className, disabled, readOnly, leadingIcon, triggerInField, ...rest }: DatePickerProps) {
   const [draft, setDraft] = useState(formatDateVi(value));
   const [localError, setLocalError] = useState<string | undefined>();
   const lastEmitted = useRef(value);
@@ -73,7 +77,8 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
   const shownError = error ?? localError;
   return (
     <Field id={id} label={label} required={required} error={shownError} hint={hint ?? 'dd/MM/yyyy'}>
-      <div className="flex gap-2">
+      <div className={cn('flex gap-2', (leadingIcon || triggerInField) ? 'relative block' : undefined)}>
+        {leadingIcon && <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted [&>svg]:size-4" aria-hidden="true">{leadingIcon}</span>}
         <input
           ref={textRef}
           id={id}
@@ -88,7 +93,7 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
           required={required}
           aria-invalid={shownError ? true : undefined}
           aria-describedby={`${id}-msg`}
-          className={cn(controlBase, className)}
+          className={cn(controlBase, 'h-10', leadingIcon ? 'pl-9' : undefined, triggerInField && 'pr-10', className)}
           onChange={(e) => {
             const text = maskDateVi(e.target.value);
             setDraft(text);
@@ -100,7 +105,7 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
           onBlur={() => setLocalError(resolveDateText(draft).error)}
           {...rest}
         />
-        <button type="button" aria-label="Mở lịch" className={cn('rounded-control border border-line px-2 text-muted hover:bg-slate-50', focusRing)} disabled={disabled || readOnly} onClick={() => nativeRef.current?.showPicker?.()}>
+        <button type="button" aria-label="Mở lịch" className={cn(triggerInField ? 'absolute inset-y-0 right-2 flex items-center px-1 text-muted' : 'rounded-control border border-line px-2 text-muted hover:bg-slate-50', focusRing)} disabled={disabled || readOnly} onClick={() => nativeRef.current?.showPicker?.()}>
           📅
         </button>
         <input

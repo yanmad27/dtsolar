@@ -39,7 +39,7 @@ export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TA
           const active = isActiveRoute(pathname, item);
           return (
             <Link key={to} href={to} aria-current={active ? 'page' : undefined}
-              className={cn('flex h-11 items-center gap-3.5 rounded-lg px-3.5 text-base', focusRing, active ? 'bg-brand-600 font-semibold shadow-sm' : 'text-white/90 hover:bg-white/10')}>
+              className={cn('flex h-[46px] items-center gap-3.5 rounded-lg px-3.5 text-base', focusRing, active ? 'bg-brand-600 font-semibold shadow-sm' : 'text-white/90 hover:bg-white/10')}>
               <span aria-hidden="true" className="flex"><Icon size={22} strokeWidth={1.75} /></span> {label}
             </Link>
           );

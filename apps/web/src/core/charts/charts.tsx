@@ -266,6 +266,19 @@ export interface AreaChartProps extends Omit<XYChartProps, 'series'> {
   valueUnit?: string;
   /** Bottom legend with the series label (e.g. `Công suất (MWp)`). */
   legend?: boolean;
+  /** Fixed y tick step (e.g. 10 → 0,10,20…); the domain is rounded up to a multiple. */
+  yTickStep?: number;
+  /** Place the tooltip above the hovered point instead of following the cursor. */
+  tooltipAbove?: boolean;
+}
+
+/** Ticks 0..max at `step`, exported for tests. */
+export function yTicks(max: number, step: number, maxTicks = 50): number[] {
+  if (!Number.isFinite(max) || !Number.isFinite(step) || step <= 0) return [0];
+  let s = step;
+  let n = Math.ceil(Math.max(max, 0) / s);
+  if (n > maxTicks) { s = Math.ceil(Math.max(max, 0) / maxTicks / step) * step; n = Math.ceil(Math.max(max, 0) / s); }
+  return Array.from({ length: n + 1 }, (_, i) => i * s);
 }
 
 /** Tooltip rows `Công suất: 61,2 MWp` / `PR: 78,4 %`, exported for tests. */
@@ -280,13 +293,15 @@ export function areaTooltipRows(row: Record<string, string | number | null>, ser
 
 interface AreaTipProps { active?: boolean; payload?: Array<{ payload: Record<string, string | number | null> }>; label?: unknown }
 /** Smooth green area + line with hover tooltip (site monitoring). */
-export function AreaChart({ data, xKey, series, secondary, xType = 'category', shortDate, title, unit, yAxisTitle, markers, tooltipExtra, valueUnit, legend, simulated, height }: AreaChartProps) {
+export function AreaChart({ data, xKey, series, secondary, xType = 'category', shortDate, title, unit, yAxisTitle, markers, tooltipExtra, valueUnit, legend, yTickStep, tooltipAbove, simulated, height }: AreaChartProps) {
+  const maxV = Math.max(0, ...data.flatMap((d) => [series.key, ...(secondary ? [secondary.key] : [])].map((k) => Number(d[k]) || 0)));
+  const ticks = yTickStep && Number.isFinite(yTickStep) && yTickStep > 0 ? yTicks(maxV, yTickStep) : undefined;
   const color = series.color ?? colors.brand;
   const gid = `area-${useId().replace(/:/g, '')}`;
   const Tip = ({ active, payload, label }: AreaTipProps) => {
     if (!active || !payload?.length) return null;
     return (
-      <div data-testid="area-tooltip" className="rounded-md border border-line bg-white px-3 py-2 text-sm shadow-md">
+      <div data-testid="area-tooltip" data-above={tooltipAbove ? 'true' : undefined} className={`rounded-md border border-line bg-white px-3 py-2 text-sm shadow-md${tooltipAbove ? ' -translate-y-full -mt-3' : ''}`}>
         <div className="mb-1 font-semibold text-ink">{chartFormat.x(label, xType)}</div>
         {areaTooltipRows(payload[0].payload, series, valueUnit, tooltipExtra, secondary).map((t) => <div key={t}>{t}</div>)}
       </div>
@@ -302,7 +317,7 @@ export function AreaChart({ data, xKey, series, secondary, xType = 'category', s
           </defs>
           <CartesianGrid stroke={colors.line} strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType, shortDate)} tick={{ fontSize: 12, fill: colors.muted }} />
-          <YAxis label={yAxisTitle ? { value: yAxisTitle, angle: -90, position: 'insideLeft', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
+          <YAxis ticks={ticks} domain={ticks ? [0, ticks[ticks.length - 1]] : undefined} label={yAxisTitle ? { value: yAxisTitle, angle: -90, position: 'insideLeft', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
           <Tooltip content={<Tip />} />
           {legend && <Legend wrapperStyle={{ fontSize: 14 }} />}
           <Area type="monotone" dataKey={series.key} name={series.label} stroke={color} strokeWidth={2} fill={`url(#${gid})`} dot={markers ? { r: 3, fill: '#fff', stroke: color, strokeWidth: 1.5 } : false} activeDot={{ r: 5 }} isAnimationActive={false} />

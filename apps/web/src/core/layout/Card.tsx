@@ -22,15 +22,17 @@ export interface CardProps {
   tone?: CardTone;
   children: ReactNode;
   className?: string;
+  /** Thin divider under the header row (design 01/06 cards). */
+  headerDivider?: boolean;
 }
 
-export function Card({ title, icon, badge, actions, tone = 'default', children, className }: CardProps) {
+export function Card({ title, icon, badge, actions, tone = 'default', children, className, headerDivider }: CardProps) {
   return (
     <section className={cn('rounded-card border p-5 shadow-card', toneBox[tone], className)}>
       {(title || actions) && (
-        <div className="mb-3 flex items-center justify-between gap-2">
+        <div className={cn('flex items-center justify-between gap-2', headerDivider ? '-mx-5 mb-4 border-b border-line px-5 pb-3' : 'mb-3')}>
           {title && (
-            <h2 className="flex items-center gap-2 text-lg font-bold">
+            <h2 className="flex items-center gap-2 text-[length:var(--text-card-title)] font-bold">
               {icon && <span className={toneIcon[tone]} aria-hidden="true">{icon}</span>}
               {title}
               {badge}

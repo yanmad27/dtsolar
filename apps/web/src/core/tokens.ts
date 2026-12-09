@@ -8,3 +8,6 @@ export const colors = {
   muted: '#64748b',
   line: '#e2e8f0',
 } as const;
+
+/** Design-scale metrics at 1448 px (issue #122); mirrors tokens.css. */
+export const scale = { pageTitle: 32, cardTitle: 20, body: 15, label: 15, inputHeight: 40, buttonHeight: 42, cardPadding: 20, gridGap: 12, sidebarPitch: 52 } as const;

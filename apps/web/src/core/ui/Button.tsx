@@ -12,7 +12,7 @@ const variants: Record<ButtonVariant, string> = {
   danger: 'bg-sev-high text-white hover:bg-red-700',
   ghost: 'text-ink hover:bg-slate-100',
 };
-const sizes: Record<ButtonSize, string> = { sm: 'px-3 py-1.5 text-xs', md: 'px-4 py-2 text-sm' };
+const sizes: Record<ButtonSize, string> = { sm: 'px-3 py-1.5 text-xs', md: 'px-4 py-2.5 text-[length:var(--text-body)]' };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
