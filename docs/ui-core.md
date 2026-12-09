@@ -100,3 +100,14 @@ Screens never call `new Date()` for business time. `useOrgNow()` (`lib/api/hooks
 - `AreaChart({data, xKey, series: Series, secondary?, yAxisTitle?, markers?, valueUnit?, tooltipExtra?: [{key,label,unit?}], …})`: smooth green area + line, optional dotted markers, hover tooltip (`Công suất: 61,2 MWp`, extra rows such as `PR: 78,4 %`; `areaTooltipRows` is the pure builder), single Y axis with title, optional secondary line, `legend?` (bottom legend with the series label, e.g. `Công suất (MWp)`), per-instance gradient id (`useId`).
 - Accessibility: every chart (`LineChart`, `BarChart`, `ComboChart`, `DonutChart`, `AreaChart`) renders a visually hidden table (`xyTable`, `ChartTable`) linked to the `<figure>` by `aria-describedby`, listing every value with its unit (area tooltip extras such as PR included; donut lists count and share). Donut legend items carry `aria-label="Sự cố: 8 (5,1%)"`.
 - Proof: `docs/design/proof/core-61-charts.png`, `core-61-area-tooltip.png`.
+## LocationMap (`core/map`, Leaflet + OpenStreetMap)
+`LocationMap({center?, zoom?=13, marker?:{lat,lng,label?}, draggable?, onChange?, address?, addressAction?, height?=204})` — location card map (design 01): green pin with a label bubble under it, custom zoom +/−, fullscreen toggle (Escape exits; modal: locks body scroll, traps focus, restores both on exit/unmount), and an address line with a right-hand slot (e.g. a "Chỉnh sửa" link). Client-only: `LocationMap` is a `next/dynamic({ssr:false})` wrapper over `LocationMapView`, so Leaflet never runs on the server; import it from `@/core` in any page.
+- Controlled: `marker` is the source of truth; a changed `marker` moves the pin (and pans if it left the view). Editing needs BOTH `draggable` and `onChange`: then a map click or pin drag calls `onChange({lat,lng})`. After a drag the pin snaps back to `marker` unless the caller changes `marker`. Otherwise the pin is fixed. `center` only sets the initial view (default: the marker, then Hồ Chí Minh).
+- Tiles are free OSM (`tile.openstreetmap.org`) with the required "© OpenStreetMap contributors" attribution; no API keys. No geocoding: `address` is caller-supplied text. The pin is an inline SVG `divIcon`, so no marker images are hot-linked; Leaflet CSS is bundled.
+- Labels are rendered as text (`textContent`), never HTML.
+- **Accessibility:** pointer placement has no keyboard alternative, so every editable consumer must also provide lat/lng inputs (P01 #80 adds them).
+- Tests must not hit the network: spy `L.tileLayer` to return `L.layerGroup()` (see `map/map.test.tsx`).
+```tsx
+<LocationMap marker={{ lat, lng, label: name }} draggable onChange={(p) => setPos(p)}
+  address={address} addressAction={<button onClick={edit}>Chỉnh sửa</button>} />
+```
