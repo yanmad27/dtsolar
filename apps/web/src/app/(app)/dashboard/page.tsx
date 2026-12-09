@@ -3,8 +3,7 @@ import { useState } from 'react';
 import { DateRangePicker, EmptyState, ErrorState, LoadingSkeleton, PageHeader, presetValue, toApiRange, type DateRangeValue } from '@/core';
 import { AiSuggestion, ProductionCard, RecentAlerts, StatusCard } from '@/components/dashboard/Panels';
 import { KpiRow } from '@/components/dashboard/KpiRow';
-import { useIsDemoOrg } from '@/components/monitoring/demo';
-import { useAnalysis, useDashboard, useOrgNow } from '@/lib/api/hooks';
+import { useAnalysis, useDashboard, useIsDemoOrg, useOrgNow } from '@/lib/api/hooks';
 
 export default function DashboardPage() {
   const { now, ready, error: nowError, refetch: refetchNow } = useOrgNow();
@@ -19,8 +18,7 @@ export default function DashboardPage() {
   if (!ready && nowError) return <div className="space-y-4">{header}<ErrorState message="Không tải được thời gian của tổ chức." onRetry={refetchNow} /></div>;
   if (isLoading || !range) return <div className="space-y-4">{header}<LoadingSkeleton lines={6} /></div>;
   if (error || !data) return <div className="space-y-4">{header}<ErrorState message="Không tải được dữ liệu." onRetry={() => void refetch()} /></div>;
-  const demo = demoOrg || Object.values(data.authored ?? {}).some(Boolean); // authored summaries exist only for demo orgs
-  const simulated = data.simulated && !demo; // R5: the demo org carries one org-level marker instead
+  const simulated = data.simulated && !demoOrg; // R5: the demo org carries one org-level marker instead
   // The comparison label follows the window the data was computed for (not the picker, which may be ahead while loading).
   const days = data.range ? Math.round((Date.parse(data.range.to) - Date.parse(data.range.from)) / 86_400_000) : 0;
   const label = days > 0 ? `so với ${days} ngày trước` : 'so với kỳ trước';
