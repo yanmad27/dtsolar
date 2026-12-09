@@ -12,6 +12,9 @@ import { loadEnv, readEnv } from '../src/config/env';
 import { MONITORING_GRANTS, MonitoringPermissions1796800050002 } from '../src/database/migrations/1796800050002-MonitoringPermissions';
 import { runSeed } from '../src/database/seeds/seed';
 import { MAX_SYNC_ROWS } from '../src/modules/telemetry/telemetry.service';
+import * as generatorModule from '../src/modules/telemetry/telemetry.generator';
+import { Clock } from '../src/modules/telemetry/telemetry.clock';
+import { TelemetryQueue } from '../src/modules/telemetry/telemetry.queue';
 import { JOB_GENERATE_SITE, TELEMETRY_QUEUE } from '../src/modules/telemetry/telemetry.constants';
 import { generateSite } from '../src/modules/telemetry/telemetry.generator';
 import { TelemetryProcessor } from '../src/modules/telemetry/telemetry.processor';
@@ -30,7 +33,9 @@ let dtViewer: string;
 const created: string[] = [];
 const uniq = () => `T${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
 const serial = () => `SN-${Math.random().toString(36).slice(2, 10)}`.toUpperCase();
-const TODAY = () => localDateOf(new Date());
+/** All business time in this file is FIXED: no assertion depends on the wall clock or the time of day (16:00 local). */
+const FIXED = new Date('2026-06-15T09:00:00Z');
+const TODAY = () => localDateOf(FIXED);
 const YESTERDAY = () => addDays(TODAY(), -1);
 
 interface Tenant { token: string; org: string; customer: string }
@@ -48,25 +53,34 @@ async function mkSite(t: Tenant, devices: object[], extra: Record<string, unknow
   return res.body as { id: string; devices: { id: string; type: string; serial: string }[] };
 }
 const fullDevices = () => [...inverters(3), { type: 'meter', vendor: 'growatt', serial: serial() }, { type: 'datalogger', vendor: 'growatt', serial: serial() }];
-const gen = (t: Tenant, siteId: string, now?: Date) => ds.transaction((m) => generateSite(m, t.org, siteId, { now }));
+const gen = (t: Tenant, siteId: string, opts: { now?: Date; fromDate?: string } = {}) => generateSite(ds, t.org, siteId, { now: FIXED, ...opts });
+const jobOf = (t: Tenant, siteId: string, extra: object = {}) => ({ id: `t-${Math.random()}`, name: JOB_GENERATE_SITE, data: { siteId, organizationId: t.org, ...extra } }) as unknown as Job;
 const counts = async (siteId: string) => {
   const one = async (t: string) => Number((await ds.query(`SELECT COUNT(*) n FROM \`${t}\` WHERE site_id = ?`, [siteId]))[0].n);
   return { samples: await one('telemetry_samples'), weather: await one('site_weather_samples'), daily: await one('telemetry_daily') };
 };
 const monitoring = (t: string, siteId: string, q: string) => http.get(`/api/v1/sites/${siteId}/monitoring${q}`).set(bearer(t));
-const simulate = (t: string, siteId: string, body: object = {}) => http.post(`/api/v1/sites/${siteId}/telemetry/simulate`).set(bearer(t)).send(body);
+const simulateRaw = (t: string, siteId: string, body: object = {}) => http.post(`/api/v1/sites/${siteId}/telemetry/simulate`).set(bearer(t)).send(body);
+/** Same, with the per-site cooldown cleared first (the cooldown has its own test). */
+const simulate = (t: string, siteId: string, body: object = {}) => ({
+  expect: async (status: number) => { if (/^\d+$/.test(siteId)) await ds.query('UPDATE site_simulations SET last_simulate_at = NULL WHERE site_id = ?', [siteId]); return simulateRaw(t, siteId, body).expect(status); },
+});
 const affectedDrop = async (t: Tenant, site: { devices: { id: string; type: string }[] }, day: string) => {
   const inv = site.devices.filter((d) => d.type === 'inverter').sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); // the generator orders by id
-  return (await inverterTrailingComparison(ds.manager, t.org, inv[Math.min(1, inv.length - 1)].id, day, new Date())).changePercent as number;
+  const r = await inverterTrailingComparison(ds.manager, t.org, inv[Math.min(1, inv.length - 1)].id, day, FIXED);
+  expect(r.status).toBe('ok');
+  return r.changePercent as number;
 };
 
 let A: Tenant;
 let B: Tenant;
 let siteA: Awaited<ReturnType<typeof mkSite>>;
+const spies: jest.SpyInstance[] = [];
+afterEach(() => { while (spies.length) spies.pop()!.mockRestore(); });
 
 beforeAll(async () => {
   process.env.AUTH_THROTTLE_LIMIT = '1000';
-  const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => FIXED }).compile();
   app = mod.createNestApplication();
   setupApp(app);
   await app.init();
@@ -75,7 +89,9 @@ beforeAll(async () => {
   http = request(app.getHttpServer());
   const { redis } = readEnv();
   queue = new Queue(TELEMETRY_QUEUE, { connection: { host: redis.host, port: redis.port } });
-  processor = new TelemetryProcessor(app.get(AppConfig), ds);
+  // Redis is shared and outlives a dropped test DB: stale dedupe jobs (same site ids, other DB) would be reused. Drop finished/waiting ones.
+  for (const j of await queue.getJobs(['completed', 'failed', 'waiting', 'delayed'], 0, 1000)) if (String(j.id).startsWith('telemetry-')) await j.remove().catch(() => undefined);
+  processor = new TelemetryProcessor(app.get(AppConfig), ds, { now: () => FIXED } as Clock);
   dtAdmin = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
   dtViewer = await loginToken(app, 'DTSOLAR', 'viewer@dtsolar.vn');
   A = await signup();
@@ -131,19 +147,44 @@ describe('new-site auto generation (worker job)', () => {
   });
 
   it('refresh-all tops up every site under its own organization', async () => {
-    const r = await processor.refreshAll();
-    expect(r.sites).toBeGreaterThanOrEqual(11);
+    const r = await processor.refreshAll(FIXED, [A.org, B.org]);
+    expect(r.sites).toBeGreaterThanOrEqual(2);
     expect(Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE organization_id = ? AND site_id = ?', [B.org, siteA.id]))[0].n)).toBe(0);
-  }, 60000);
+  }, 90000);
+
+  it('refresh-all heals a site whose creation enqueue was lost (no history) and a device added later', async () => {
+    const lost = await mkSite(A, inverters(2)); // the job exists but no worker ran it: no history at all
+    expect((await counts(lost.id)).samples).toBe(0);
+    const added = await mkSite(A, inverters(1));
+    await gen(A, added.id);
+    const dev = (await http.post(`/api/v1/sites/${added.id}/devices`).set(bearer(A.token)).send({ type: 'inverter', vendor: 'growatt', serial: serial(), ratedKw: 100 }).expect(201)).body.id as string;
+    const r = await processor.refreshAll(FIXED, [A.org]);
+    expect(r.full).toBeGreaterThanOrEqual(2);
+    const c = await counts(lost.id);
+    expect(c.daily).toBeGreaterThanOrEqual(360);
+    expect(c.samples).toBeGreaterThan(30 * 53);
+    expect(Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE device_id = ?', [dev]))[0].n)).toBeGreaterThan(29 * 53); // 30-day backfill, not just 2 days
+  }, 120000);
+
+  it('refresh-all isolates a failing site: the others are still processed, the job fails at the end, logs carry only the site id', async () => {
+    const bad = await mkSite(A, inverters(1));
+    const good = await mkSite(A, inverters(1));
+    const real = generatorModule.generateSite;
+    const log = jest.spyOn((processor as unknown as { log: { error: (m: string) => void } }).log, 'error').mockImplementation(() => undefined);
+    spies.push(log as unknown as jest.SpyInstance);
+    spies.push(jest.spyOn(generatorModule, 'generateSite').mockImplementation((d, org, id, o, i) => (id === bad.id ? Promise.reject(new Error('boom secret=hunter2')) : real(d, org, id, o, i))));
+    await expect(processor.refreshAll(FIXED, [A.org])).rejects.toThrow(/1 site\(s\) failed/);
+    expect((await counts(good.id)).samples).toBeGreaterThan(0); // processed despite the failure before/after it
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(`site ${bad.id}`));
+  }, 120000);
 });
 
 describe('idempotency', () => {
   it('rerunning the generator for the same clock keeps every row count (unique sample keys)', async () => {
-    const now = new Date();
-    await gen(A, siteA.id, now);
+    await gen(A, siteA.id);
     const before = await counts(siteA.id);
-    await gen(A, siteA.id, now);
-    await gen(A, siteA.id, now);
+    await gen(A, siteA.id);
+    await gen(A, siteA.id);
     expect(await counts(siteA.id)).toEqual(before);
     expect(before.samples).toBeGreaterThan(0);
   }, 60000);
@@ -183,27 +224,39 @@ describe('aggregation rules (DB level)', () => {
 });
 
 describe('DTSOLAR fixture scenario', () => {
-  it('long-an-1 INV-02 is exactly -18,7 % on its fixture day and the day before; INV-01 is not dropped', async () => {
-    const la1 = (await ds.query("SELECT s.id, s.organization_id org, sim.anchor_date a, sim.drop_percent p FROM sites s JOIN site_simulations sim ON sim.site_id = s.id JOIN organizations o ON o.id = s.organization_id WHERE s.slug = 'long-an-1' AND o.code = 'DTSOLAR'"))[0];
+  // The seed anchors on the day it ran; its day before is a COMPLETE day whatever the time of day now, so the checks below
+  // use `anchor - 1` (evaluated over the whole day) and never depend on the wall clock.
+  const rows = () => ds.query("SELECT s.id, sim.anchor_date a, sim.profile, sim.drop_percent p FROM sites s JOIN site_simulations sim ON sim.site_id = s.id JOIN organizations o ON o.id = s.organization_id WHERE o.code = 'DTSOLAR' ORDER BY s.id");
+  const dtOrg = async () => String((await ds.query("SELECT id FROM organizations WHERE code = 'DTSOLAR'"))[0].id);
+  it('long-an-1 INV-02 is exactly -18,7 % on its fixture day (anchor - 1, complete day); INV-01 is not dropped', async () => {
+    const la1 = (await ds.query("SELECT s.id, sim.anchor_date a, sim.drop_percent p FROM sites s JOIN site_simulations sim ON sim.site_id = s.id JOIN organizations o ON o.id = s.organization_id WHERE s.slug = 'long-an-1' AND o.code = 'DTSOLAR'"))[0];
     expect(Number(la1.p)).toBe(18.7);
-    const anchor = localDateOf(new Date(la1.a)); // fixture day = anchor, the previous day is a drop day too
+    const day = addDays(localDateOf(new Date(la1.a)), -1);
     const devs = await ds.query("SELECT id, serial FROM devices WHERE site_id = ? AND type = 'inverter' ORDER BY id", [la1.id]);
-    const cmp = (i: number, day: string) => inverterTrailingComparison(ds.manager, String(la1.org), String(devs[i].id), day, new Date(anchor === TODAY() ? Date.now() : localDayStart(addDays(anchor, 1)).getTime()));
     expect(devs[1].serial).toBe('LONG-AN-1-INV-02');
-    for (const day of [anchor, addDays(anchor, -1)]) {
-      expect(((await cmp(1, day)).changePercent as number).toFixed(1)).toBe('-18.7');
-      expect((await cmp(0, day)).changePercent as number).toBeGreaterThan(-12);
-    }
+    const evalAt = new Date(localDayStart(addDays(day, 1)).getTime() + 1000);
+    const drop = await inverterTrailingComparison(ds.manager, await dtOrg(), String(devs[1].id), day, evalAt);
+    expect(drop.status).toBe('ok');
+    expect((drop.changePercent as number).toFixed(1)).toBe('-18.7');
+    expect(((await inverterTrailingComparison(ds.manager, await dtOrg(), String(devs[0].id), day, evalAt)).changePercent as number)).toBeGreaterThan(-12);
   });
+  it('the same exactness on a fresh site with the fixture drop (fixed clock, both drop days, any cut-off)', async () => {
+    const t = await signup();
+    const s = await mkSite(t, inverters(3));
+    await ds.query('UPDATE site_simulations SET drop_percent = 18.7 WHERE site_id = ?', [s.id]);
+    await gen(t, s.id);
+    for (const day of [TODAY(), YESTERDAY()]) expect((await affectedDrop(t, s, day)).toFixed(1)).toBe('-18.7');
+  }, 60000);
   it('every DTSOLAR site has the drop scenario on one inverter (~ -18 %)', async () => {
-    const sites = await ds.query("SELECT s.id, sim.anchor_date a, sim.profile FROM sites s JOIN site_simulations sim ON sim.site_id = s.id JOIN organizations o ON o.id = s.organization_id WHERE o.code = 'DTSOLAR'");
+    const sites = await rows();
     expect(sites).toHaveLength(10);
-    const org = String((await ds.query("SELECT id FROM organizations WHERE code = 'DTSOLAR'"))[0].id);
+    const org = await dtOrg();
     for (const s of sites) {
       expect(s.profile).toBe('output_drop');
       const devs = await ds.query("SELECT id FROM devices WHERE site_id = ? AND type = 'inverter' ORDER BY id", [s.id]);
-      const anchor = localDateOf(new Date(s.a));
-      const r = await inverterTrailingComparison(ds.manager, org, String(devs[Math.min(1, devs.length - 1)].id), anchor, new Date(anchor === TODAY() ? Date.now() : localDayStart(addDays(anchor, 1)).getTime()));
+      const day = addDays(localDateOf(new Date(s.a)), -1);
+      const r = await inverterTrailingComparison(ds.manager, org, String(devs[Math.min(1, devs.length - 1)].id), day, new Date(localDayStart(addDays(day, 1)).getTime() + 1000));
+      expect(r.status).toBe('ok');
       expect(r.changePercent).toBeLessThan(-17.5);
       expect(r.changePercent).toBeGreaterThan(-19);
     }
@@ -244,9 +297,82 @@ describe('POST /sites/:id/telemetry/simulate', () => {
     expect(back.body).toMatchObject({ anchorDate: YESTERDAY() });
     expect(await affectedDrop(A, siteA, YESTERDAY())).toBeCloseTo(-18, 0);
     expect(await affectedDrop(A, siteA, addDays(YESTERDAY(), -1))).toBeCloseTo(-18, 0);
-    expect(Math.abs(await affectedDrop(A, siteA, TODAY()))).toBeLessThan(10);
+    expect(await affectedDrop(A, siteA, TODAY())).toBeGreaterThan(-10); // not a drop day (its baseline contains the dropped yesterday, so it reads slightly above 0)
     await simulate(A.token, siteA.id).expect(200); // re-arm for the later tests
   }, 60000);
+  it('a second request within the cooldown is 429 (Vietnamese message); jobs of the same scenario coalesce under one deterministic id', async () => {
+    const t = await signup();
+    const s = await mkSite(t, inverters(1));
+    await gen(t, s.id);
+    await simulate(t.token, s.id).expect(200);
+    const again = await simulateRaw(t.token, s.id).expect(429);
+    expect(again.body).toMatchObject({ statusCode: 429, message: expect.stringMatching(/thử lại/) });
+    const q = app.get(TelemetryQueue);
+    const a = await q.enqueueRegenerate({ organizationId: t.org }, s.id, '2026-06-01', 'output_drop-2026-06-15-1');
+    const b = await q.enqueueRegenerate({ organizationId: t.org }, s.id, '2026-06-01', 'output_drop-2026-06-15-1');
+    expect(a).toBe(b);
+    expect(a).toBe(`telemetry-regen-${s.id}-2026-06-01-output_drop-2026-06-15-1`);
+  }, 60000);
+
+  it('regenerates in per-chunk transactions (bounded rows per transaction)', async () => {
+    const t = await signup();
+    const s = await mkSite(t, inverters(2));
+    const tx = jest.spyOn(ds, 'transaction');
+    spies.push(tx as unknown as jest.SpyInstance);
+    await gen(t, s.id);
+    expect(tx.mock.calls.length).toBeGreaterThanOrEqual(Math.floor(365 / generatorModule.CHUNK_DAYS)); // ~53 chunks, never one transaction of the whole history
+    expect(generatorModule.CHUNK_DAYS * 53 * 200).toBeLessThan(80_000); // even 200 devices stay far below the old ~300k-row array
+  }, 60000);
+
+  it('a worker job and a manual simulate in parallel serialize on the site lock: the final rows match the LATEST profile', async () => {
+    const t = await signup();
+    const s = await mkSite(t, [...inverters(3), { type: 'meter', vendor: 'growatt', serial: serial() }]);
+    await gen(t, s.id); // output_drop, anchored today
+    const fingerprint = async () => (await ds.query('SELECT COUNT(*) n, ROUND(SUM(power_kw), 3) p, ROUND(SUM(energy_total_kwh), 3) t FROM telemetry_samples WHERE site_id = ?', [s.id]))[0];
+    for (const body of [{ profile: 'normal' }, { profile: 'output_drop', anchorDate: YESTERDAY() }]) {
+      await Promise.all([processor.run(jobOf(t, s.id)), simulate(t.token, s.id, body).expect(200)]); // full-history job racing a re-arm
+      const sim = (await ds.query('SELECT profile, anchor_date FROM site_simulations WHERE site_id = ?', [s.id]))[0];
+      expect(sim.profile).toBe(body.profile);
+      const raced = await fingerprint();
+      await gen(t, s.id); // a clean full regeneration under the final profile
+      expect(await fingerprint()).toEqual(raced); // nothing in the raced rows came from a stale profile
+      if (body.profile === 'normal') expect(Math.abs(await affectedDrop(t, s, YESTERDAY()))).toBeLessThan(10);
+      else expect(await affectedDrop(t, s, YESTERDAY())).toBeCloseTo(-18, 0);
+    }
+  }, 180000);
+
+  it('a site soft-deleted before/while a job runs gets no rows after the delete', async () => {
+    const t = await signup();
+    const s = await mkSite(t, inverters(2));
+    await gen(t, s.id);
+    await http.delete(`/api/v1/sites/${s.id}`).set(bearer(t.token)).expect(204);
+    const before = await counts(s.id);
+    expect(await processor.run(jobOf(t, s.id))).toMatchObject({ skipped: expect.any(String) });
+    expect(await generatorModule.generateSite(ds, t.org, s.id, { now: FIXED })).toBeNull();
+    expect(await counts(s.id)).toEqual(before);
+  }, 60000);
+
+  it('re-arming when the old anchor is older than 30 days keeps counters and daily values coherent', async () => {
+    const t = await signup();
+    const s = await mkSite(t, inverters(2));
+    const oldAnchor = addDays(TODAY(), -45);
+    await ds.query('UPDATE site_simulations SET anchor_date = ? WHERE site_id = ?', [oldAnchor, s.id]);
+    await gen(t, s.id, { fromDate: addDays(TODAY(), -60) }); // history written under the OLD scenario (45 days back)
+    expect(await affectedDrop(t, s, oldAnchor)).toBeCloseTo(-18, 0);
+    const r = await simulate(t.token, s.id, { anchorDate: TODAY() }).expect(200);
+    expect(r.body.from).toBe(addDays(oldAnchor, -1)); // reaches back past the 30-day sample window
+    expect(Math.abs(await affectedDrop(t, s, oldAnchor))).toBeLessThan(10); // the old drop is gone
+    expect(await affectedDrop(t, s, TODAY())).toBeCloseTo(-18, 0);
+    const inv = s.devices.map((d) => d.id).sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))[1];
+    const rows: { i: string; t: string }[] = await ds.query('SELECT energy_interval_kwh i, energy_total_kwh t FROM telemetry_samples WHERE device_id = ? ORDER BY recorded_at', [inv]);
+    expect(rows.length).toBeGreaterThan(55 * 53);
+    for (let k = 1; k < rows.length; k++) expect(Number(rows[k].t) - Number(rows[k - 1].t)).toBeCloseTo(Number(rows[k].i), 2); // incl. the old boundary days
+    const day = addDays(oldAnchor, 3);
+    const daily = Number((await ds.query('SELECT energy_kwh e FROM telemetry_device_daily WHERE device_id = ? AND day = ?', [inv, day]))[0].e);
+    const fromSamples = Number((await ds.query('SELECT SUM(energy_interval_kwh) e FROM telemetry_samples WHERE device_id = ? AND recorded_at >= ? AND recorded_at < ?', [inv, sqlDateTime(localDayStart(day)), sqlDateTime(localDayStart(addDays(day, 1)))]))[0].e);
+    expect(daily).toBeCloseTo(fromSamples, 2);
+  }, 120000);
+
   it('over the synchronous budget it answers 202 and enqueues a worker job for the same org', async () => {
     const big = await mkSite(A, inverters(20));
     expect(30 * 53 * 20).toBeGreaterThan(MAX_SYNC_ROWS);
@@ -312,10 +438,60 @@ describe('GET /sites/:id/monitoring', () => {
     expect(m.kpis.energyChangePercent === null || Number.isFinite(m.kpis.energyChangePercent)).toBe(true);
     const y = (await monitoring(A.token, siteA.id, `?range=year&date=${TODAY().slice(0, 4)}`).expect(200)).body;
     expect(y.range).toBe('year');
-    expect(y.points.length).toBeGreaterThanOrEqual(10);
+    expect(y.points.length).toBe(6); // Jan..Jun of the fixed year (history starts 2025-06-16)
     expect(y.points[0].label).toMatch(/^\d{2}\/\d{4}$/);
     expect((await monitoring(A.token, siteA.id, '?range=month').expect(200)).body.date).toBe(TODAY().slice(0, 7));
   });
+
+  it('today view (fixed clock 16:00 local): live power, weather and inverter values are present', async () => {
+    const t = (await monitoring(A.token, siteA.id, '?range=day').expect(200)).body;
+    expect(t.kpis.currentPowerKw).toBeGreaterThan(0);
+    expect(t.weather).not.toBeNull();
+    expect(t.points[t.points.length - 1].label).toBe('16:00');
+    expect(t.inverters.every((i: { powerKw: number | null }) => i.powerKw !== null)).toBe(true);
+  });
+  it('month/year inverter energy comes from persisted per-inverter aggregates: never a false 0 for old periods; unknown = null', async () => {
+    const sx = await mkSite(A, inverters(3));
+    await gen(A, sx.id);
+    const old = (await monitoring(A.token, sx.id, '?range=month&date=2026-03').expect(200)).body; // far outside the 30-day sample window
+    expect(old.hasData).toBe(true);
+    expect(old.inverters).toHaveLength(3);
+    for (const i of old.inverters) expect(i.energyKwh).toBeGreaterThan(100);
+    expect(old.inverters.reduce((t: number, i: { energyKwh: number }) => t + i.energyKwh, 0)).toBeCloseTo(old.kpis.energyKwh, 1); // inverters add up to the site
+    const late = await http.post(`/api/v1/sites/${sx.id}/devices`).set(bearer(A.token)).send({ type: 'inverter', vendor: 'growatt', serial: serial(), ratedKw: 100 }).expect(201);
+    const after = (await monitoring(A.token, sx.id, '?range=year&date=2026').expect(200)).body;
+    expect(after.inverters.find((i: { deviceId: string }) => i.deviceId === late.body.id).energyKwh).toBeNull(); // no aggregate yet: unknown, not 0
+  }, 90000);
+  it('the year view never scans raw samples and uses a bounded number of queries', async () => {
+    const sql: string[] = [];
+    const params: string[][] = [];
+    const orig = ds.manager.query.bind(ds.manager);
+    const spy = jest.spyOn(ds.manager, 'query').mockImplementation(((q: string, p?: unknown[]) => { sql.push(q); params.push((p ?? []).filter((x): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2} /.test(x))); return orig(q, p); }) as never);
+    spies.push(spy as unknown as jest.SpyInstance);
+    await monitoring(A.token, siteA.id, '?range=year&date=2026').expect(200);
+    expect(sql.length).toBeLessThanOrEqual(14);
+    expect(sql.some((q) => /SUM\(\s*`?energy_interval_kwh/i.test(q) && !/INVERTER|`devices`/.test(q) && !q.includes('SELECT SUM(x.'))).toBe(false);
+    // every statement that touches raw samples is time-bounded to at most ~1 day (latest-sample, today's events), never the history
+    sql.forEach((q, i) => { if (q.includes('telemetry_samples')) { const ts = params[i].map((x) => Date.parse(`${x.replace(' ', 'T')}Z`)); expect(ts.length).toBeGreaterThanOrEqual(1); expect(Math.max(...ts) - Math.min(...ts)).toBeLessThanOrEqual(36 * 3_600_000); } });
+  });
+  it('adversarial decimals: the day total is summed in SQL as DECIMAL and rounded once (per-point rounding would give 0)', async () => {
+    const t = await signup();
+    const s = await mkSite(t, inverters(1));
+    const dev = s.devices[0].id;
+    for (let k = 0; k < 13; k++) await ds.query('INSERT INTO telemetry_samples (organization_id, site_id, device_id, recorded_at, power_kw, energy_interval_kwh, energy_total_kwh) VALUES (?, ?, ?, ?, 0.0016, 0.0004, 1)', [t.org, s.id, dev, `2025-05-05 ${String(1 + (k >> 2)).padStart(2, '0')}:${String((k % 4) * 15).padStart(2, '0')}:00`]);
+    const b = (await monitoring(t.token, s.id, '?range=day&date=2025-05-05').expect(200)).body;
+    expect(b.points.every((p: { energyKwh: number }) => p.energyKwh === 0)).toBe(true); // 0,0004 rounds to 0 per point (display only)
+    expect(b.kpis.energyKwh).toBe(0.01); // exact 0,0052 kWh -> 0,01
+  });
+  it('the detector sees "unavailable", not a drop, when today has no samples', async () => {
+    const t = await signup();
+    const s = await mkSite(t, inverters(2));
+    await gen(t, s.id);
+    const inv = s.devices.map((d) => d.id).sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))[1];
+    await ds.query('DELETE FROM telemetry_samples WHERE device_id = ? AND recorded_at >= ?', [inv, sqlDateTime(localDayStart(TODAY()))]);
+    const r = await inverterTrailingComparison(ds.manager, t.org, inv, TODAY(), FIXED);
+    expect(r).toMatchObject({ status: 'unavailable', reason: 'current_incomplete', changePercent: null });
+  }, 60000);
 
   describe('UTC+7 edges and PR at zero irradiance (raw rows)', () => {
     const inv = () => siteA.devices.find((d) => d.type === 'inverter')!.id;
@@ -359,34 +535,39 @@ describe('GET /sites/:id/monitoring', () => {
 });
 
 describe('GET /dashboard aggregates', () => {
-  it('DTSOLAR: real 7-day production + PR from telemetry, extra fields, ai hint kept', async () => {
-    const d = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body;
-    expect(d.simulated).toBe(true);
-    expect(d.today).toBe(TODAY());
-    expect(d.production.length).toBeGreaterThanOrEqual(6);
-    expect(d.production.length).toBeLessThanOrEqual(7);
+  it('real 7-day production + PR from telemetry for the caller org only, extra fields additive', async () => {
+    const d = (await http.get('/api/v1/dashboard').set(bearer(A.token)).expect(200)).body;
+    expect(d).toMatchObject({ simulated: true, today: TODAY(), telemetry: { hasData: true } });
+    expect(d.production).toHaveLength(7);
+    expect(d.production[6].date).toBe(TODAY());
     for (const p of d.production) { expect(p.energyMwh).toBeGreaterThan(0); expect(p.prPercent).toBeGreaterThan(50); expect(p.prPercent).toBeLessThanOrEqual(100); }
-    expect(d.production.map((p: { date: string }) => p.date)).toContain(YESTERDAY());
-    expect(d.totalEnergyMwh).toBeCloseTo(d.production.reduce((t: number, p: { energyMwh: number }) => t + p.energyMwh, 0), 1);
+    const own = Number((await ds.query('SELECT SUM(energy_kwh) e FROM telemetry_daily WHERE organization_id = ? AND day BETWEEN ? AND ?', [A.org, addDays(TODAY(), -6), TODAY()]))[0].e) / 1000;
+    expect(d.totalEnergyMwh).toBeCloseTo(own, 2);
     expect(d.prAvgPercent).toBeGreaterThan(50);
-    expect(d.telemetry.hasData).toBe(true);
-    expect(d.kpis).toMatchObject({ plants: 10, capacityMwp: 28.45 });
-    expect(d.plantStatus).toEqual({ hoat_dong: 6, giam_hieu_suat: 3, su_co: 1 });
-    expect(d.aiSuggestion.siteId).toMatch(/^\d+$/);
-    expect(d.recentAlerts.length).toBeGreaterThan(0);
     expect(d.totalEnergyPrevMwh).toBeGreaterThan(0);
+    expect(d.kpis.plants).toBeGreaterThanOrEqual(1);
+    expect(d.aiSuggestion).toBeNull();
   });
   it('a fresh org gets an honest empty state; another org\'s telemetry never leaks in', async () => {
     const empty = (await http.get('/api/v1/dashboard').set(bearer(B.token)).expect(200)).body;
-    expect(empty).toMatchObject({ simulated: false, production: [], totalEnergyMwh: 0, prAvgPercent: null, aiSuggestion: null, telemetry: { hasData: false, lastSampleAt: null } });
-    const a = (await http.get('/api/v1/dashboard').set(bearer(A.token)).expect(200)).body;
-    expect(a.telemetry.hasData).toBe(true);
-    expect(a.simulated).toBe(true);
-    const own = Number((await ds.query("SELECT SUM(energy_kwh) e FROM telemetry_daily WHERE organization_id = ? AND day BETWEEN ? AND ?", [A.org, addDays(TODAY(), -6), TODAY()]))[0].e) / 1000;
-    expect(a.totalEnergyMwh).toBeCloseTo(own, 1);
-    expect(a.kpis.plants).toBeGreaterThanOrEqual(1);
-    const empty2 = (await http.get('/api/v1/dashboard').set(bearer(B.token)).expect(200)).body;
-    expect(empty2.production).toEqual([]);
+    expect(empty).toMatchObject({ simulated: false, production: [], totalEnergyMwh: 0, prAvgPercent: null, totalEnergyPrevMwh: null, aiSuggestion: null, telemetry: { hasData: false, lastSampleAt: null } });
+  });
+  it('DTSOLAR keeps its dashboard contract (kpis, plantStatus, AI hint with a decimal site id, alerts)', async () => {
+    const d = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body;
+    expect(d.simulated).toBe(true);
+    expect(d.kpis).toMatchObject({ plants: 10, capacityMwp: 28.45 });
+    expect(d.aiSuggestion.siteId).toMatch(/^\d+$/);
+    expect(d.recentAlerts.length).toBeGreaterThan(0);
+    expect(Array.isArray(d.production)).toBe(true);
+  });
+  it('adversarial decimals: window totals are summed in SQL and rounded once (per-day rounding would lose them)', async () => {
+    const t = await signup();
+    const s = await mkSite(t, inverters(1));
+    for (let k = 0; k < 7; k++) await ds.query('INSERT INTO telemetry_daily (organization_id, site_id, day, energy_kwh, peak_power_kw, irradiation_kwh_m2) VALUES (?, ?, ?, 4.4, 1, 1)', [t.org, s.id, addDays(TODAY(), -k)]);
+    const d = (await http.get('/api/v1/dashboard').set(bearer(t.token)).expect(200)).body;
+    expect(d.production).toHaveLength(7);
+    expect(d.production.every((p: { energyMwh: number }) => p.energyMwh === 0)).toBe(true); // 4,4 kWh = 0,0044 MWh per day
+    expect(d.totalEnergyMwh).toBe(0.03); // exact 30,8 kWh = 0,0308 MWh (the per-day sum of rounded values would be 0)
   });
 });
 

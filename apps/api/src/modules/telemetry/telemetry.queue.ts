@@ -15,7 +15,8 @@ export class TelemetryQueue extends QueueProducer {
   }
 
   /** Simulate endpoint over the synchronous budget: regenerate from `fromDate` in the worker. */
-  enqueueRegenerate(user: Pick<AuthUser, 'organizationId'>, siteId: string, fromDate: string): Promise<string> {
-    return this.enqueue<GenerateSiteData>(JOB_GENERATE_SITE, { siteId, fromDate }, { user });
+  enqueueRegenerate(user: Pick<AuthUser, 'organizationId'>, siteId: string, fromDate: string, scenarioKey: string): Promise<string> {
+    // deterministic id per (site, range, scenario, 30 s window): repeated requests coalesce into one job
+    return this.enqueue<GenerateSiteData>(JOB_GENERATE_SITE, { siteId, fromDate }, { user, jobId: `telemetry-regen-${siteId}-${fromDate}-${scenarioKey}` });
   }
 }

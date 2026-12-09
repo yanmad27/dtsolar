@@ -12,6 +12,7 @@ import { Site } from '../../database/entities/site.entity';
 import { lockOwned } from '../../database/lock-owned';
 import { ConnectorRegistry } from '../connectors/connector.registry';
 import { ensureSimulation } from '../telemetry/telemetry.generator';
+import { Clock } from '../telemetry/telemetry.clock';
 import { TelemetryQueue } from '../telemetry/telemetry.queue';
 import { DevicesService, toDeviceDto } from '../devices/devices.service';
 import type { CreateSiteDto, ListSitesQuery, UpdateSiteDto } from './sites.dto';
@@ -38,7 +39,7 @@ export class SitesService extends TenantCrudService<Site> {
   protected readonly alias = 's';
   private readonly log = new Logger(SitesService.name);
 
-  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly devices: DevicesService, private readonly connectors: ConnectorRegistry, private readonly telemetry: TelemetryQueue) { super(repo); }
+  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly devices: DevicesService, private readonly connectors: ConnectorRegistry, private readonly telemetry: TelemetryQueue, private readonly clock: Clock) { super(repo); }
 
   async list(u: AuthUser, q: ListSitesQuery): Promise<SiteListResponse> {
     const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
@@ -108,7 +109,7 @@ export class SitesService extends TenantCrudService<Site> {
               ratedKw: d.ratedKw === undefined || d.ratedKw === null ? null : String(d.ratedKw), status: d.status ?? 'online',
             }));
           }
-          await ensureSimulation(m, u.organizationId, site.id, new Date(), { profile: dto.simulationProfile }); // scenario row; default output_drop
+          await ensureSimulation(m, u.organizationId, site.id, this.clock.now(), { profile: dto.simulationProfile }); // scenario row; default output_drop
           return site.id;
         });
         await this.enqueueTelemetry(u, id);

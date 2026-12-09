@@ -54,6 +54,12 @@ describe('interval vs cumulative', () => {
     for (let i = 1; i < all.length; i++) expect(round(all[i].energyTotalKwh - all[i - 1].energyTotalKwh, 3)).toBeCloseTo(all[i].energyIntervalKwh, 2); // counter resolution is 0,001 kWh
     expect(all.every((p, i) => i === 0 || p.energyTotalKwh >= all[i - 1].energyTotalKwh)).toBe(true);
   });
+  it('the counter never goes backwards over 4 months, for inverters and the meter (exact integer accumulation)', () => {
+    for (const dev of [devices[0], devices[3]]) {
+      let prev = -1;
+      for (let d = '2026-08-01'; d < '2026-12-01'; d = addDays(d, 1)) for (const p of sim.deviceDay(dev, d)) { expect(p.energyTotalKwh).toBeGreaterThanOrEqual(prev); prev = p.energyTotalKwh; }
+    }
+  });
   it('summing the counters would be absurd; summing intervals gives the day energy', () => {
     const day = sim.deviceDay(devices[0], '2026-12-01');
     const byInterval = day.reduce((t, p) => t + p.energyIntervalKwh, 0);

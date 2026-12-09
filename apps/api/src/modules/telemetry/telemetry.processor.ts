@@ -5,6 +5,7 @@ import { AppConfig } from '../../config/config.module';
 import { QueueProcessor, type JobHandler, type JobSchedule } from '../../core/queue';
 import { isDecimalId } from '../../core/validators';
 import { Site } from '../../database/entities/site.entity';
+import { Clock } from './telemetry.clock';
 import { generateSite } from './telemetry.generator';
 import { JOB_GENERATE_SITE, JOB_REFRESH_ALL, TELEMETRY_QUEUE, type GenerateSiteData } from './telemetry.constants';
 import { addDays, isValidDate, localDateOf } from './time';
@@ -18,30 +19,58 @@ export class TelemetryProcessor extends QueueProcessor {
       const org = requireOrganizationId(); // from the enqueuing verified user / seed context, never from client data
       if (!isDecimalId(data.siteId)) throw new UnrecoverableError('telemetry.generate-site: invalid siteId');
       const fromDate = data.fromDate && isValidDate(data.fromDate) ? data.fromDate : undefined;
-      const res = await this.ds.transaction((m) => generateSite(m, org, data.siteId, { fromDate }));
+      const res = await generateSite(this.ds, org, data.siteId, { now: this.clock.now(), fromDate }); // takes the site lock per chunk
       return res ?? { skipped: 'site not found for this organization' }; // deleted/foreign site: nothing to do, no retry
     }) as JobHandler<GenerateSiteData>,
     [JOB_REFRESH_ALL]: async () => this.refreshAll(),
   } as Record<string, JobHandler<never, unknown>>;
   protected override readonly schedules: JobSchedule[] = [{ id: 'telemetry-refresh-15min', pattern: '*/15 * * * *', jobName: JOB_REFRESH_ALL }];
 
-  constructor(@Inject(AppConfig) cfg: AppConfig, private readonly ds: DataSource) { super(cfg); }
+  constructor(@Inject(AppConfig) cfg: AppConfig, private readonly ds: DataSource, private readonly clock: Clock) { super(cfg); }
 
-  /** System job: each site is processed under ITS OWN organization id read from the database row. */
-  async refreshAll(now = new Date()): Promise<{ sites: number; samples: number }> {
-    const fromDate = addDays(localDateOf(now), -1);
-    let sites = 0;
-    let samples = 0;
+  /**
+   * System job: each site is processed under ITS OWN organization id read from the database row. A site without
+   * history (failed enqueue at creation), with a sample-producing device that never got samples (device added later) or
+   * without weather gets a FULL generation; the others only a top-up of the last 2 local days. One failing site never
+   * stops the others: it is logged (site id + message only) and the job fails at the end.
+   * `onlyOrgs` restricts the run (tests); production passes nothing.
+   */
+  async refreshAll(now = this.clock.now(), onlyOrgs?: string[]): Promise<{ sites: number; samples: number; full: number }> {
+    const yesterday = addDays(localDateOf(now), -1);
+    let sites = 0; let samples = 0; let full = 0;
+    const failed: string[] = [];
     let lastId = '0';
     for (;;) {
-      const batch = await this.ds.getRepository(Site).createQueryBuilder('s').select(['s.id', 's.organizationId']).where('s.id > :lastId', { lastId }).orderBy('s.id', 'ASC').limit(50).getMany();
+      const qb = this.ds.getRepository(Site).createQueryBuilder('s').select(['s.id', 's.organizationId']).where('s.id > :lastId', { lastId });
+      if (onlyOrgs) qb.andWhere('s.organization_id IN (:...orgs)', { orgs: onlyOrgs.length ? onlyOrgs : ['0'] });
+      const batch = await qb.orderBy('s.id', 'ASC').limit(50).getMany();
       if (!batch.length) break;
       for (const s of batch) {
-        const r = await this.ds.transaction((m) => generateSite(m, s.organizationId, s.id, { now, fromDate }));
-        if (r) { sites++; samples += r.samples; }
+        try {
+          const needsFull = await this.needsFullHistory(s.organizationId, s.id);
+          const r = await generateSite(this.ds, s.organizationId, s.id, { now, fromDate: needsFull ? undefined : yesterday });
+          if (r) { sites++; samples += r.samples; if (needsFull) full++; }
+        } catch (e) {
+          failed.push(s.id);
+          this.log.error(`refresh-all: site ${s.id} failed: ${(e as Error).message}`);
+        }
       }
       lastId = batch[batch.length - 1].id;
     }
-    return { sites, samples };
+    if (failed.length) throw new Error(`telemetry.refresh-all: ${failed.length} site(s) failed (${failed.slice(0, 20).join(',')})`);
+    return { sites, samples, full };
+  }
+
+  private async needsFullHistory(org: string, siteId: string): Promise<boolean> {
+    const r = (await this.ds.query(
+      `SELECT
+         (SELECT COUNT(*) FROM \`telemetry_daily\` WHERE \`site_id\` = ?) AS daily,
+         (SELECT COUNT(*) FROM \`site_weather_samples\` WHERE \`site_id\` = ?) AS wx,
+         (SELECT COUNT(*) FROM \`devices\` WHERE \`organization_id\` = ? AND \`site_id\` = ? AND \`deleted_at\` IS NULL AND \`type\` = 'inverter') AS inv,
+         (SELECT COUNT(*) FROM \`devices\` d WHERE d.\`organization_id\` = ? AND d.\`site_id\` = ? AND d.\`deleted_at\` IS NULL AND d.\`type\` IN ('inverter', 'meter')
+            AND NOT EXISTS (SELECT 1 FROM \`telemetry_samples\` t WHERE t.\`device_id\` = d.\`id\`)) AS missing`,
+      [siteId, siteId, org, siteId, org, siteId],
+    ))[0];
+    return Number(r.wx) === 0 || (Number(r.inv) > 0 && Number(r.daily) === 0) || Number(r.missing) > 0;
   }
 }

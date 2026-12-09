@@ -1,21 +1,26 @@
-import type { EntityManager } from 'typeorm';
+import type { DataSource, EntityManager } from 'typeorm';
 import type { SimulationProfile } from '@dt/shared';
 import { Device } from '../../database/entities/device.entity';
 import { SiteSimulation } from '../../database/entities/site-simulation.entity';
 import { Site } from '../../database/entities/site.entity';
 import { createSimulator, DEFAULT_DROP_PERCENT, SIM_EPOCH, type SimSite } from './sim-model';
-import { addDays, localDateOf, slotsOfDay, SLOTS_PER_DAY, sqlDateTime } from './time';
+import { addDays, daysBetween, localDateOf, slotsOfDay, SLOTS_PER_DAY, sqlDateTime } from './time';
 
 /** Raw samples are kept for the last 30 local days, daily aggregates for the last 365 (and never before SIM_EPOCH). */
 export const SAMPLE_DAYS = 30;
 export const DAILY_DAYS = 365;
 const BATCH = 1000;
+/** Local days generated per transaction: bounds memory (rows) and the time the site lock is held. */
+export const CHUNK_DAYS = 7;
 
 export interface SimulationInit { profile?: SimulationProfile; anchorDate?: string | null; dropPercent?: number }
 export interface GenerateOptions {
   /** Injected clock (tests). */
   now?: Date;
-  /** Only (re)generate local dates >= this (aggregates and samples); default = the whole retention window. */
+  /**
+   * Regenerate local dates >= this (samples, weather AND aggregates, so counters and daily values stay coherent), clamped
+   * to the 365-day / SIM_EPOCH floor. Default: samples for the last 30 days, aggregates for the whole 365 days.
+   */
   fromDate?: string;
 }
 export interface GenerateResult {
@@ -36,12 +41,14 @@ export async function ensureSimulation(m: EntityManager, organizationId: string,
   return repo.findOneOrFail({ where: { organizationId, siteId } });
 }
 
-/** Rows a regeneration from `fromDate` writes for `deviceCount` sample-producing devices (sync/async decision). */
+/** Floor of the stored history: 365 days, never before SIM_EPOCH. */
+export const historyFloor = (today: string): string => (addDays(today, -(DAILY_DAYS - 1)) > SIM_EPOCH ? addDays(today, -(DAILY_DAYS - 1)) : SIM_EPOCH);
+
+/** Sample rows a regeneration from `fromDate` writes for `deviceCount` sample-producing devices (sync/async decision). */
 export function estimateSampleRows(deviceCount: number, fromDate: string, now: Date): number {
   const today = localDateOf(now);
-  const first = fromDate > addDays(today, -(SAMPLE_DAYS - 1)) ? fromDate : addDays(today, -(SAMPLE_DAYS - 1));
-  const days = Math.max(0, (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / 86_400_000 + 1);
-  return Math.round(days * SLOTS_PER_DAY * Math.max(1, deviceCount));
+  const first = fromDate > historyFloor(today) ? fromDate : historyFloor(today);
+  return Math.round(Math.max(0, daysBetween(first, today) + 1) * SLOTS_PER_DAY * Math.max(1, deviceCount));
 }
 
 async function flush(m: EntityManager, sql: string, width: number, rows: unknown[][]): Promise<void> {
@@ -53,50 +60,82 @@ async function flush(m: EntityManager, sql: string, width: number, rows: unknown
 
 const SAMPLE_SQL = 'INSERT INTO `telemetry_samples` (`organization_id`,`site_id`,`device_id`,`recorded_at`,`power_kw`,`energy_interval_kwh`,`energy_total_kwh`,`voltage_v`,`current_a`,`temperature_c`) VALUES %VALUES% AS n ON DUPLICATE KEY UPDATE `power_kw`=n.`power_kw`,`energy_interval_kwh`=n.`energy_interval_kwh`,`energy_total_kwh`=n.`energy_total_kwh`,`voltage_v`=n.`voltage_v`,`current_a`=n.`current_a`,`temperature_c`=n.`temperature_c`';
 const WEATHER_SQL = 'INSERT INTO `site_weather_samples` (`organization_id`,`site_id`,`recorded_at`,`irradiance_wm2`,`ambient_temp_c`,`humidity_pct`,`wind_ms`,`cloud_pct`) VALUES %VALUES% AS n ON DUPLICATE KEY UPDATE `irradiance_wm2`=n.`irradiance_wm2`,`ambient_temp_c`=n.`ambient_temp_c`,`humidity_pct`=n.`humidity_pct`,`wind_ms`=n.`wind_ms`,`cloud_pct`=n.`cloud_pct`';
+const DEVICE_DAILY_SQL = 'INSERT INTO `telemetry_device_daily` (`organization_id`,`site_id`,`device_id`,`day`,`energy_kwh`) VALUES %VALUES% AS n ON DUPLICATE KEY UPDATE `energy_kwh`=n.`energy_kwh`';
 const DAILY_SQL = 'INSERT INTO `telemetry_daily` (`organization_id`,`site_id`,`day`,`energy_kwh`,`peak_power_kw`,`irradiation_kwh_m2`) VALUES %VALUES% AS n ON DUPLICATE KEY UPDATE `energy_kwh`=n.`energy_kwh`,`peak_power_kw`=n.`peak_power_kw`,`irradiation_kwh_m2`=n.`irradiation_kwh_m2`';
 
+/** `SELECT … FOR UPDATE` on the site row, org-scoped; null when missing, foreign or soft-deleted. The ONLY lock generation takes (no deadlock order to get wrong). */
+async function lockSite(m: EntityManager, organizationId: string, siteId: string): Promise<Site | null> {
+  return m.getRepository(Site).createQueryBuilder('p').setLock('pessimistic_write').where('p.id = :id AND p.organization_id = :org', { id: siteId, org: organizationId }).getOne();
+}
+
 /**
- * Generates (upserts) the simulated telemetry of ONE site. `organizationId` is a parameter supplied by trusted code
- * (verified JWT user, the core queue payload or the seed context) and is applied to every read AND write: a site that
- * does not belong to it yields `null`. Idempotent: the unique keys (device_id, recorded_at), (site_id, recorded_at)
- * and (site_id, day) turn a rerun into updates of identical values (row counts never change).
- * The caller owns the transaction. Today is generated only up to `now`; future slots are never stored.
+ * Generates (upserts) the simulated telemetry of ONE site, in per-chunk transactions of CHUNK_DAYS local days.
+ * Every chunk first takes the site row lock (`FOR UPDATE`, org-scoped) and only THEN reads the devices and the scenario,
+ * so a worker job, the 15-min refresh and a manual simulate serialize per site: a chunk always writes values of the
+ * profile that is current when it commits (a newer simulate re-generates everything its change affects afterwards),
+ * and a site deleted mid-job gets no rows after the delete (the next chunk sees it gone and stops).
+ * `organizationId` is supplied by trusted code (verified JWT user, core queue payload, seed context) and applied to every
+ * read and write: a site of another org yields `null`. Idempotent: unique keys (device_id, recorded_at),
+ * (site_id, recorded_at), (site_id, day), (device_id, day) turn a rerun into updates of identical values.
+ * Today is generated only up to `now`; future slots are never stored.
  */
-export async function generateSite(m: EntityManager, organizationId: string, siteId: string, opts: GenerateOptions = {}, init: SimulationInit = {}): Promise<GenerateResult | null> {
+export async function generateSite(ds: DataSource, organizationId: string, siteId: string, opts: GenerateOptions = {}, init: SimulationInit = {}): Promise<GenerateResult | null> {
   const now = opts.now ?? new Date();
-  const site = await m.findOne(Site, { where: { id: siteId, organizationId } });
-  if (!site) return null;
-  const devices = await m.find(Device, { where: { siteId, organizationId }, order: { id: 'ASC' } });
-  const sim = await ensureSimulation(m, organizationId, siteId, now, init);
-  const simSite: SimSite = {
-    id: site.id, capacityKwp: Number(site.capacityKwp), profile: sim.profile, dropPercent: Number(sim.dropPercent), anchorDate: sim.profile === 'normal' ? null : sim.anchorDate,
-    devices: [...devices].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).map((d) => ({ id: d.id, type: d.type, ratedKw: d.ratedKw === null ? null : Number(d.ratedKw) })),
-  };
-  const simulator = createSimulator(simSite);
   const today = localDateOf(now);
-  const clamp = (d: string) => (opts.fromDate && opts.fromDate > d ? opts.fromDate : d);
-  const dailyFrom = clamp(addDays(today, -(DAILY_DAYS - 1)) > SIM_EPOCH ? addDays(today, -(DAILY_DAYS - 1)) : SIM_EPOCH);
-  const sampleFrom = clamp(addDays(today, -(SAMPLE_DAYS - 1)));
-  const samples: unknown[][] = [];
-  const weather: unknown[][] = [];
-  const daily: unknown[][] = [];
-  const producing = simulator.inverters.length > 0;
-  for (let date = dailyFrom; date <= today; date = addDays(date, 1)) {
-    const slots = slotsOfDay(date);
-    const upTo = date === today ? slots.filter((t) => t.getTime() <= now.getTime()).length : slots.length;
-    if (upTo === 0) continue;
-    if (producing) {
-      const agg = simulator.siteDay(date, upTo);
-      daily.push([organizationId, siteId, date, agg.energyKwh, agg.peakPowerKw, agg.irradiationKwhM2]);
-    }
-    if (date < sampleFrom) continue;
-    simulator.weatherDay(date, upTo).forEach((w, s) => weather.push([organizationId, siteId, sqlDateTime(slots[s]), w.irradianceWm2, w.ambientTempC, w.humidityPct, w.windMs, w.cloudPct]));
-    for (const dev of simSite.devices) {
-      simulator.deviceDay(dev, date, upTo).forEach((p, s) => samples.push([organizationId, siteId, dev.id, sqlDateTime(slots[s]), p.powerKw, p.energyIntervalKwh, p.energyTotalKwh, p.voltageV, p.currentA, p.temperatureC]));
-    }
+  const floor = historyFloor(today);
+  const from = opts.fromDate ? (opts.fromDate > floor ? opts.fromDate : floor) : undefined;
+  const dailyFrom = from ?? floor;
+  const sampleFrom = from ?? addDays(today, -(SAMPLE_DAYS - 1));
+  const out: GenerateResult = { siteId, from: sampleFrom < dailyFrom ? sampleFrom : dailyFrom, to: today, samples: 0, weather: 0, daily: 0, profile: 'normal', anchorDate: null, dropPercent: DEFAULT_DROP_PERCENT };
+  let signature = '';
+  let simulator: ReturnType<typeof createSimulator> | null = null;
+  let simSite: SimSite | null = null;
+  let first = true;
+  for (let chunkStart = dailyFrom; chunkStart <= today; chunkStart = addDays(chunkStart, CHUNK_DAYS)) {
+    const chunkEnd = addDays(chunkStart, CHUNK_DAYS - 1) < today ? addDays(chunkStart, CHUNK_DAYS - 1) : today;
+    const done = await ds.transaction(async (m) => {
+      const site = await lockSite(m, organizationId, siteId);
+      if (!site) return false;
+      const devices = await m.find(Device, { where: { siteId, organizationId }, order: { id: 'ASC' } });
+      const sim = await ensureSimulation(m, organizationId, siteId, now, init);
+      const next: SimSite = {
+        id: site.id, capacityKwp: Number(site.capacityKwp), profile: sim.profile, dropPercent: Number(sim.dropPercent), anchorDate: sim.profile === 'normal' ? null : sim.anchorDate,
+        devices: [...devices].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).map((d) => ({ id: d.id, type: d.type, ratedKw: d.ratedKw === null ? null : Number(d.ratedKw) })),
+      };
+      const sig = JSON.stringify(next);
+      if (sig !== signature || !simulator) { simulator = createSimulator(next); signature = sig; } // inputs changed between chunks: rebuild (counters depend on them)
+      simSite = next;
+      const samples: unknown[][] = [];
+      const weather: unknown[][] = [];
+      const daily: unknown[][] = [];
+      const deviceDaily: unknown[][] = [];
+      const producing = simulator.inverters.length > 0;
+      for (let date = chunkStart; date <= chunkEnd; date = addDays(date, 1)) {
+        const slots = slotsOfDay(date);
+        const upTo = date === today ? slots.filter((t) => t.getTime() <= now.getTime()).length : slots.length;
+        if (upTo === 0) continue;
+        if (producing) {
+          const agg = simulator.siteDay(date, upTo);
+          daily.push([organizationId, siteId, date, agg.energyKwh, agg.peakPowerKw, agg.irradiationKwhM2]);
+          for (const inv of simulator.inverters) deviceDaily.push([organizationId, siteId, inv.id, date, simulator.deviceEnergy(inv, date, upTo)]);
+        }
+        if (date < sampleFrom) continue;
+        simulator.weatherDay(date, upTo).forEach((w, s) => weather.push([organizationId, siteId, sqlDateTime(slots[s]), w.irradianceWm2, w.ambientTempC, w.humidityPct, w.windMs, w.cloudPct]));
+        for (const dev of next.devices) {
+          simulator.deviceDay(dev, date, upTo).forEach((p, s) => samples.push([organizationId, siteId, dev.id, sqlDateTime(slots[s]), p.powerKw, p.energyIntervalKwh, p.energyTotalKwh, p.voltageV, p.currentA, p.temperatureC]));
+        }
+      }
+      await flush(m, SAMPLE_SQL, 10, samples);
+      await flush(m, WEATHER_SQL, 8, weather);
+      await flush(m, DAILY_SQL, 6, daily);
+      await flush(m, DEVICE_DAILY_SQL, 5, deviceDaily);
+      out.samples += samples.length; out.weather += weather.length; out.daily += daily.length;
+      return true;
+    });
+    if (!done) return first ? null : out; // deleted mid-job: stop, nothing more is written
+    first = false;
   }
-  await flush(m, SAMPLE_SQL, 10, samples);
-  await flush(m, WEATHER_SQL, 8, weather);
-  await flush(m, DAILY_SQL, 6, daily);
-  return { siteId, from: sampleFrom < dailyFrom ? sampleFrom : dailyFrom, to: today, samples: samples.length, weather: weather.length, daily: daily.length, profile: sim.profile, anchorDate: simSite.anchorDate, dropPercent: simSite.dropPercent };
+  const last = simSite as SimSite | null;
+  if (last) { out.profile = last.profile; out.anchorDate = last.anchorDate; out.dropPercent = last.dropPercent; }
+  return out;
 }

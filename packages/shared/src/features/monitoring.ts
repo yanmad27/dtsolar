@@ -75,7 +75,8 @@ export interface MonitoringInverter {
   currentA: number | null;
   temperatureC: number | null;
   powerKw: number | null;
-  energyKwh: number;
+  /** Energy of the selected period from the per-inverter daily aggregates; null = no aggregate rows (unknown, not 0). */
+  energyKwh: number | null;
 }
 
 export interface SiteMonitoringDto {

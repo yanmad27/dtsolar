@@ -81,6 +81,6 @@ export async function seedDtsolarTelemetry(ds: DataSource, organizationId: strin
     const done = Number((await ds.query('SELECT COUNT(*) AS n FROM `telemetry_daily` WHERE `site_id` = ?', [s.id]))[0].n) > 0;
     const fromDate = done ? addDays(localDateOf(now), -1) : undefined;
     const dropPercent = FIXTURE_DROP_PERCENT[s.slug];
-    await ds.transaction((m) => generateSite(m, organizationId, s.id, { now, fromDate }, { profile: 'output_drop', dropPercent }));
+    await generateSite(ds, organizationId, s.id, { now, fromDate }, { profile: 'output_drop', dropPercent });
   }
 }

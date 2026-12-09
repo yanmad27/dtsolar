@@ -112,22 +112,24 @@ export function createSimulator(site: SimSite) {
   const powersOf = (dev: SimDevice, date: string): Float64Array | null =>
     dev.type === 'inverter' ? inverterPowers(dev, date) : dev.type === 'meter' ? meterPowers(date) : null;
   const intervalOf = (powerKw: number) => round(powerKw * SLOT_HOURS, 4);
+  /** The counter is kept in integer units of 0,0001 kWh (the interval resolution): exact sums, so day boundaries and reruns can never differ by float noise. */
+  const unitsOf = (powerKw: number) => Math.round(intervalOf(powerKw) * 10_000);
 
   const dayEnergy = (dev: SimDevice, date: string): number => {
     const key = `${dev.id}|${date}`;
     let e = energyMemo.get(key);
     if (e === undefined) {
       const p = powersOf(dev, date);
-      e = p ? Array.from(p).reduce((t, v) => t + intervalOf(v), 0) : 0;
+      e = p ? Array.from(p).reduce((t, v) => t + unitsOf(v), 0) : 0; // integer units
       energyMemo.set(key, e);
     }
     return e;
   };
 
-  /** Lifetime counter at the start of local `date` (offset + all interval energy since SIM_EPOCH). */
+  /** Lifetime counter (integer units of 0,0001 kWh) at the start of local `date` (offset + all interval energy since SIM_EPOCH). */
   const totalAtDayStart = (dev: SimDevice, date: string): number => {
     let cum = cumMemo.get(dev.id);
-    if (!cum) { cum = [round(5000 + hash01(`off|${dev.id}`) * 50000, 3)]; cumMemo.set(dev.id, cum); }
+    if (!cum) { cum = [Math.round((5000 + hash01(`off|${dev.id}`) * 50000) * 10_000)]; cumMemo.set(dev.id, cum); }
     const idx = Math.max(0, daysBetween(SIM_EPOCH, date));
     while (cum.length <= idx) cum.push(cum[cum.length - 1] + dayEnergy(dev, addDays(SIM_EPOCH, cum.length - 1)));
     return cum[idx];
@@ -145,13 +147,13 @@ export function createSimulator(site: SimSite) {
     for (let s = 0; s < Math.min(upToSlot, SLOTS_PER_DAY); s++) {
       const power = powers[s];
       const interval = intervalOf(power);
-      total += interval;
+      total += unitsOf(power);
       if (dev.type === 'meter') {
-        out.push({ powerKw: power, energyIntervalKwh: interval, energyTotalKwh: round(total, 3), voltageV: 400, currentA: round((power * 1000) / (Math.sqrt(3) * 400), 2), temperatureC: null });
+        out.push({ powerKw: power, energyIntervalKwh: interval, energyTotalKwh: round(total / 10_000, 3), voltageV: 400, currentA: round((power * 1000) / (Math.sqrt(3) * 400), 2), temperatureC: null });
       } else {
         const v = round(900 + 200 * clamp(w[s].irradianceWm2 / 1000, 0, 1) + 10 * hash01(`v|${dev.id}|${date}|${s}`), 2);
         const t = w[s].ambientTempC + 22 * (rated > 0 ? power / rated : 0) + 4 * hash01(`t|${dev.id}`) + (drop ? TEMP_DROP_DELTA_C : 0);
-        out.push({ powerKw: power, energyIntervalKwh: interval, energyTotalKwh: round(total, 3), voltageV: v, currentA: round((power * 1000) / v, 2), temperatureC: round(t, 2) });
+        out.push({ powerKw: power, energyIntervalKwh: interval, energyTotalKwh: round(total / 10_000, 3), voltageV: v, currentA: round((power * 1000) / v, 2), temperatureC: round(t, 2) });
       }
     }
     return out;
@@ -161,6 +163,13 @@ export function createSimulator(site: SimSite) {
     inverters,
     affectedInverterId: affected?.id ?? null,
     isDropDay,
+    /** Interval energy (kWh) of one device over the first `upToSlot` slots of `date` (0 for dataloggers). */
+    deviceEnergy: (dev: SimDevice, date: string, upToSlot = SLOTS_PER_DAY) => {
+      const p = powersOf(dev, date);
+      let e = 0;
+      if (p) for (let s = 0; s < Math.min(upToSlot, SLOTS_PER_DAY); s++) e += intervalOf(p[s]);
+      return round(e, 3);
+    },
     weatherDay: (date: string, upToSlot = SLOTS_PER_DAY) => weatherOfDay(date).slice(0, upToSlot),
     deviceDay,
     /** Site aggregate of a local day over `upToSlot` slots: INVERTERS ONLY (meters would double count). */

@@ -14,4 +14,6 @@ export class SiteSimulation extends TenantEntity {
   @Column({ type: 'varchar', length: 20, default: 'output_drop' }) profile: SimulationProfile;
   @Column({ type: 'date', nullable: true }) anchorDate: string | null;
   @Column({ type: 'decimal', precision: 5, scale: 2, default: 18 }) dropPercent: string;
+  /** Real (system) time of the last accepted simulate request: per-site cooldown. */
+  @Column({ type: 'datetime', precision: 3, nullable: true }) lastSimulateAt: Date | null;
 }

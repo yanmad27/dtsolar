@@ -8,9 +8,10 @@ import type { AuthUser } from '../../common/decorators';
 import { appError } from '../../core/errors';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Site } from '../../database/entities/site.entity';
-import { changePercent, instantPrPercent, irradiationKwhM2, performanceRatioPercent, round } from '../telemetry/energy';
+import { changePercent, instantPrPercent, performanceRatioPercent, round } from '../telemetry/energy';
+import { Clock } from '../telemetry/telemetry.clock';
 import {
-  addDays, daysBetween, isValidDate, localDateOf, localDayStart, localHHmm, monthEnd, monthStart, sqlDateTime, yearEnd, yearStart,
+  addDays, daysBetween, SLOT_HOURS, isValidDate, localDateOf, localDayStart, localHHmm, monthEnd, monthStart, sqlDateTime, yearEnd, yearStart,
 } from '../telemetry/time';
 
 /** Inverter temperature (°C) at or above which a "temperature_high" event is shown (matches the 75 °C vendor warning minus margin). */
@@ -49,11 +50,12 @@ const conditionOf = (cloud: number) => (cloud < 20 ? 'Nắng' : cloud < 40 ? 'Í
 export class MonitoringService extends TenantCrudService<Site> {
   protected readonly notFoundMessage = 'Không tìm thấy công trình';
   protected readonly alias = 's';
-  constructor(@InjectRepository(Site) repo: Repository<Site>) { super(repo); }
+  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly clock: Clock) { super(repo); }
 
   private q<T = Record<string, unknown>>(sql: string, params: unknown[]): Promise<T[]> { return this.repo.manager.query(sql, params) as Promise<T[]>; }
 
-  async get(u: AuthUser, siteId: string, range: MonitoringRange, date: string | undefined, now = new Date()): Promise<SiteMonitoringDto> {
+  async get(u: AuthUser, siteId: string, range: MonitoringRange, date: string | undefined): Promise<SiteMonitoringDto> {
+    const now = this.clock.now();
     const site = await this.findOwned(u, siteId); // 404 for missing/foreign/malformed ids (before anything else is read)
     const today = localDateOf(now);
     const period = resolvePeriod(range, date, today);
@@ -104,18 +106,23 @@ export class MonitoringService extends TenantCrudService<Site> {
       const irr = g.get(t.getTime()) ?? null;
       return { at: t.toISOString(), label: localHHmm(t), powerKw: round(power, 2), energyKwh: round(n(r.e), 3), irradianceWm2: irr, prPercent: irr === null ? null : roundOrNull(instantPrPercent(power, c.cap, irr), 1) };
     });
-    const energy = points.reduce((s, x) => s + x.energyKwh, 0);
-    const irradiation = irradiationKwhM2(wRows.map((w) => n(w.g)));
+    // totals are summed in SQL as DECIMAL and converted once; rounding only happens at the response boundary
+    const [tot, irr] = await Promise.all([
+      this.q<{ e: string | null }>('SELECT SUM(x.`e`) AS e FROM (' + slotsSql + ') x', [c.org, c.org, c.siteId, sqlDateTime(start), cut]),
+      this.q<{ g: string | null }>('SELECT SUM(`irradiance_wm2`) AS g FROM `site_weather_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` >= ? AND `recorded_at` <= ? AND `irradiance_wm2` > 0', [c.org, c.siteId, sqlDateTime(start), cut]),
+    ]);
+    const energy = n(tot[0]?.e);
+    const irradiation = (n(irr[0]?.g) * SLOT_HOURS) / 1000;
     const pr = performanceRatioPercent(energy, c.cap, irradiation);
     // previous day over the SAME elapsed time, so "today so far" is not compared with a whole day
     const prevStart = new Date(start.getTime() - 86_400_000);
     const prevCut = sqlDateTime(new Date(prevStart.getTime() + (Math.min(cutoff.getTime(), end.getTime() - 1000) - start.getTime())));
     const [prevE, prevW] = await Promise.all([
       this.q<{ e: string | null }>('SELECT SUM(x.`e`) AS e FROM (' + slotsSql + ') x', [c.org, c.org, c.siteId, sqlDateTime(prevStart), prevCut]),
-      this.q<{ g: string }>('SELECT `irradiance_wm2` AS g FROM `site_weather_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` >= ? AND `recorded_at` <= ?', [c.org, c.siteId, sqlDateTime(prevStart), prevCut]),
+      this.q<{ g: string | null }>('SELECT SUM(`irradiance_wm2`) AS g FROM `site_weather_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` >= ? AND `recorded_at` <= ? AND `irradiance_wm2` > 0', [c.org, c.siteId, sqlDateTime(prevStart), prevCut]),
     ]);
     const prevEnergy = n(prevE[0]?.e);
-    const prevPr = performanceRatioPercent(prevEnergy, c.cap, irradiationKwhM2(prevW.map((w) => n(w.g))));
+    const prevPr = performanceRatioPercent(prevEnergy, c.cap, (n(prevW[0]?.g) * SLOT_HOURS) / 1000);
     const live = p.key === c.today && points.length ? points[points.length - 1] : null;
     return {
       points,
@@ -142,8 +149,9 @@ export class MonitoringService extends TenantCrudService<Site> {
         powerKw: round(n(r.pk), 2), energyKwh: round(n(r.e), 2), irradianceWm2: null, prPercent: roundOrNull(performanceRatioPercent(n(r.e), c.cap, n(r.h)), 1),
       };
     });
-    const energy = rows.reduce((s, r) => s + n(r.e), 0);
-    const irradiation = rows.reduce((s, r) => s + n(r.h), 0);
+    const totals = (await this.q<{ e: string | null; h: string | null }>('SELECT SUM(`energy_kwh`) AS e, SUM(`irradiation_kwh_m2`) AS h FROM `telemetry_daily` WHERE `organization_id` = ? AND `site_id` = ? AND `day` BETWEEN ? AND ?', [c.org, c.siteId, p.from, p.to]))[0];
+    const energy = n(totals?.e);
+    const irradiation = n(totals?.h);
     const pr = performanceRatioPercent(energy, c.cap, irradiation);
     const elapsed = Math.min(daysBetween(p.from, p.to), daysBetween(p.from, c.today)) + 1;
     const prev = previousWindow(p, elapsed);
@@ -187,21 +195,21 @@ export class MonitoringService extends TenantCrudService<Site> {
       "SELECT `id`, `serial`, `model`, `status` FROM `devices` WHERE `organization_id` = ? AND `site_id` = ? AND `type` = 'inverter' AND `deleted_at` IS NULL ORDER BY `id`", [c.org, c.siteId]);
     if (!devs.length) return [];
     const ids = devs.map((d) => d.id);
+    // ONE bounded query: latest sample of each inverter within the 24 h before `at` (no scan of the 30-day history)
     const latest = at ? await this.q<{ device_id: string; p: string; v: string | null; a: string | null; t: string | null }>(
-      'SELECT s.`device_id`, s.`power_kw` AS p, s.`voltage_v` AS v, s.`current_a` AS a, s.`temperature_c` AS t FROM `telemetry_samples` s WHERE s.`organization_id` = ? AND s.`site_id` = ? AND s.`device_id` IN (?) AND s.`recorded_at` = (SELECT MAX(x.`recorded_at`) FROM `telemetry_samples` x WHERE x.`device_id` = s.`device_id` AND x.`recorded_at` <= ?)',
-      [c.org, c.siteId, ids, sqlDateTime(at)]) : [];
-    const from = localDayStart(p.from);
-    const to = new Date(localDayStart(p.to).getTime() + 86_400_000);
+      'SELECT d.`id` AS device_id, l.p, l.v, l.a, l.t FROM `devices` d JOIN LATERAL (SELECT s.`power_kw` AS p, s.`voltage_v` AS v, s.`current_a` AS a, s.`temperature_c` AS t FROM `telemetry_samples` s WHERE s.`device_id` = d.`id` AND s.`recorded_at` <= ? AND s.`recorded_at` > ? ORDER BY s.`recorded_at` DESC LIMIT 1) l WHERE d.`organization_id` = ? AND d.`site_id` = ? AND d.`id` IN (?)',
+      [sqlDateTime(at), sqlDateTime(new Date(at.getTime() - 86_400_000)), c.org, c.siteId, ids]) : [];
+    // per-inverter period energy comes from the persisted daily aggregates (any age); no rows = unknown (null), never a false 0
     const energy = await this.q<{ device_id: string; e: string }>(
-      'SELECT `device_id`, SUM(`energy_interval_kwh`) AS e FROM `telemetry_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `device_id` IN (?) AND `recorded_at` >= ? AND `recorded_at` < ? GROUP BY `device_id`',
-      [c.org, c.siteId, ids, sqlDateTime(from), sqlDateTime(to)]);
+      'SELECT `device_id`, SUM(`energy_kwh`) AS e FROM `telemetry_device_daily` WHERE `organization_id` = ? AND `site_id` = ? AND `device_id` IN (?) AND `day` BETWEEN ? AND ? GROUP BY `device_id`',
+      [c.org, c.siteId, ids, p.from, p.to]);
     const lm = new Map(latest.map((l) => [String(l.device_id), l]));
     const em = new Map(energy.map((e) => [String(e.device_id), n(e.e)]));
     return devs.map((d, i) => {
       const l = d.status === 'offline' ? undefined : lm.get(String(d.id));
       return {
         deviceId: String(d.id), code: /INV-\d+$/i.exec(d.serial)?.[0].toUpperCase() ?? `INV-${String(i + 1).padStart(2, '0')}`, serial: d.serial, model: d.model, status: d.status,
-        voltageV: l ? nn(l.v) : null, currentA: l ? nn(l.a) : null, temperatureC: l ? nn(l.t) : null, powerKw: l ? round(n(l.p), 2) : null, energyKwh: round(em.get(String(d.id)) ?? 0, 2),
+        voltageV: l ? nn(l.v) : null, currentA: l ? nn(l.a) : null, temperatureC: l ? nn(l.t) : null, powerKw: l ? round(n(l.p), 2) : null, energyKwh: em.has(String(d.id)) ? round(em.get(String(d.id)) as number, 2) : null,
       };
     });
   }
