@@ -95,13 +95,13 @@ describe('signup', () => {
   });
 });
 
-describe('DTSOLAR dashboard unchanged', () => {
-  it('still returns simulated demo data', async () => {
+describe('DTSOLAR dashboard', () => {
+  it('returns simulated data with the real seeded fixture alert', async () => {
     const l = await http.post('/api/v1/auth/login').send({ organizationCode: 'DTSOLAR', email: 'admin@dtsolar.vn', password: 'demo123' }).expect(200);
     const d = (await http.get('/api/v1/dashboard').set(auth(l.body.accessToken)).expect(200)).body;
     expect(d.simulated).toBe(true);
     expect(d.kpis.plants).toBeGreaterThan(0);
-    expect(d.aiSuggestion.alertId).toBe('alert-la1-output-drop');
+    expect(d.aiSuggestion).toMatchObject({ alertId: expect.stringMatching(/^\d+$/), fixtureKey: 'alert-la1-output-drop' });
   });
 });
 

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { PermissionCode as P } from '@dt/shared';
 import { CurrentUser, RequirePermissions, type AuthUser } from '../common/decorators';
 import { DemoService } from './demo.service';
@@ -7,12 +7,6 @@ import { DemoService } from './demo.service';
 @Controller()
 export class DemoController {
   constructor(private readonly demo: DemoService) {}
-
-  @Get('alerts') @RequirePermissions(P.ALERTS_READ)
-  alerts(@CurrentUser() u: AuthUser) { return this.demo.alerts(u); }
-
-  @Post('alerts/:id/analysis') @HttpCode(200) @RequirePermissions(P.ALERTS_ANALYZE)
-  analysis(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.demo.analyze(u, id); }
 
   @Get('tickets') @RequirePermissions(P.TICKETS_READ)
   tickets(@CurrentUser() u: AuthUser) { return this.demo.tickets(u); }

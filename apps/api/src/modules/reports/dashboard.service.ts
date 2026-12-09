@@ -2,14 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { DashboardData } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
-import { DemoService } from '../../demo/demo.service';
+import { AlertsService } from '../alerts/alerts.service';
 import { CustomersService } from '../customers/customers.service';
 import { SitesService } from '../sites/sites.service';
 import { round } from '../telemetry/energy';
 import { Clock } from '../telemetry/telemetry.clock';
 import { addDays, localDateOf } from '../telemetry/time';
 
-const DEMO_ORG = 'DTSOLAR';
 const WINDOW_DAYS = 7;
 
 interface DayRow { day: string; e: string; ref: string }
@@ -22,21 +21,14 @@ interface DayRow { day: string; e: string; ref: string }
  */
 @Injectable()
 export class DashboardService {
-  constructor(private readonly demo: DemoService, private readonly customers: CustomersService, private readonly sites: SitesService, private readonly ds: DataSource, private readonly clock: Clock) {}
+  constructor(private readonly alerts: AlertsService, private readonly customers: CustomersService, private readonly sites: SitesService, private readonly ds: DataSource, private readonly clock: Clock) {}
 
   async get(u: AuthUser): Promise<DashboardData> {
     const now = this.clock.now();
-    const [customers, sites, tel] = await Promise.all([this.customers.count(u.organizationId), this.sites.summary(u), this.telemetry(u.organizationId, now)]);
+    const [customers, sites, tel, al] = await Promise.all([this.customers.count(u.organizationId), this.sites.summary(u), this.telemetry(u.organizationId, now), this.alerts.dashboard(u.organizationId)]);
     const plantStatus = { hoat_dong: sites.byStatus.dang_hoat_dong, giam_hieu_suat: sites.byStatus.giam_hieu_suat, su_co: sites.byStatus.su_co };
-    const kpis = { customers, plants: sites.total, capacityMwp: sites.capacityMwp, openIncidents: 0 };
-    const base = { today: localDateOf(now), kpis, plantStatus, ...tel };
-    if (u.isDemo && u.organizationCode === DEMO_ORG) {
-      const { openIncidents, aiSuggestion: ai, ...d } = this.demo.dashboard(u);
-      const { siteSlug, ...hint } = ai;
-      const siteId = await this.sites.idBySlug(u, siteSlug); // never a slug: the real decimal id or no hint at all
-      return { ...base, ...d, simulated: true, kpis: { ...kpis, openIncidents }, aiSuggestion: siteId ? { ...hint, siteId } : null };
-    }
-    return { ...base, simulated: tel.telemetry.hasData, recentAlerts: [], aiSuggestion: null };
+    const kpis = { customers, plants: sites.total, capacityMwp: sites.capacityMwp, openIncidents: al.openIncidents };
+    return { today: localDateOf(now), kpis, plantStatus, ...tel, simulated: tel.telemetry.hasData || al.recentAlerts.length > 0, recentAlerts: al.recentAlerts, aiSuggestion: al.aiSuggestion };
   }
 
   /** Last 7 local days (UTC+7, today included) vs the 7 before. PR = Σ energy / Σ(kWp × irradiation) (energy-weighted, NaN-safe). */

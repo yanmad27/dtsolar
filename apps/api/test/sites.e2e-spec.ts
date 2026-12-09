@@ -346,7 +346,7 @@ describe('DTSOLAR seed, cutover and permissions', () => {
     const d = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body;
     expect(d.kpis).toMatchObject({ plants: 10, capacityMwp: 28.45 });
     expect(d.plantStatus).toEqual({ hoat_dong: 6, giam_hieu_suat: 3, su_co: 1 });
-    expect(d.aiSuggestion.alertId).toBe('alert-la1-output-drop');
+    expect(d.aiSuggestion).toMatchObject({ alertId: expect.stringMatching(/^\d+$/), fixtureKey: 'alert-la1-output-drop' });
     expect(d.aiSuggestion.siteId).toMatch(/^\d+$/);
     const la1 = (await http.get('/api/v1/sites?q=long-an-1').set(bearer(dtAdmin)).expect(200)).body.items[0];
     expect(d.aiSuggestion.siteId).toBe(la1.id);

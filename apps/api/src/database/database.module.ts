@@ -1,6 +1,8 @@
 import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { buildDataSourceOptions } from './data-source';
+import { AlertAnalysis } from './entities/alert-analysis.entity';
+import { Alert } from './entities/alert.entity';
 import { Customer } from './entities/customer.entity';
 import { Device } from './entities/device.entity';
 import { File } from './entities/file.entity';
@@ -16,7 +18,7 @@ import { TelemetryDaily } from './entities/telemetry-daily.entity';
 import { TelemetrySample } from './entities/telemetry-sample.entity';
 import { User } from './entities/user.entity';
 
-const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation];
+const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation, Alert, AlertAnalysis];
 
 @Global()
 @Module({
