@@ -45,7 +45,7 @@ export function MaintenanceBoard({ filters, summary, today, selectedId, onOpen, 
       columns={columns} cardKey={(t) => t.id} selectedId={selectedId} onSelect={(t) => onOpen(t.id)}
       onLoadMore={(id) => queries[id as TicketStatus].fetchNextPage()}
       cardLabel={(t) => `Mở phiếu ${t.code}`} emptyText="Không có phiếu" renderActions={renderActions}
-      renderCard={(t) => <TicketCard ticket={t} today={today} />}
+      renderCard={(t) => <TicketCard ticket={t} today={today} dense={!!selectedId} />}
     />
   );
 }

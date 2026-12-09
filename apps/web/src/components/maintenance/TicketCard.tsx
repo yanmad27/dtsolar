@@ -6,13 +6,13 @@ import { cardDate } from './ticketLogic';
 const DATE_COLOR = { normal: 'text-ink', none: 'text-muted', overdue: 'text-sev-high', today: 'text-sev-high', done: 'text-brand-700' } as const;
 
 /** Card face of design 05 (content of the Kanban activation button, so nothing here is interactive). */
-export function TicketCard({ ticket: t, today }: { ticket: TicketDto; today: string | null }) {
+export function TicketCard({ ticket: t, today, dense }: { ticket: TicketDto; today: string | null; /** Drawer open: narrow cards, so the chip drops its icon and the code never wraps. */ dense?: boolean }) {
   const d = cardDate(t, today);
   return (
     <div className="space-y-2 p-3 text-sm">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-bold text-ink">{t.code}</span>
-        <StatusBadge kind="severity" value={t.priority} />
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span className={cn("whitespace-nowrap font-bold text-ink", dense && "text-[13px]")}>{t.code}</span>
+        <StatusBadge kind="severity" value={t.priority} icon={!dense} size="sm" className="shrink-0" />
       </div>
       <p className="flex items-center gap-2 font-semibold text-ink"><SolarPanelIcon size={16} /><span className="min-w-0 truncate">{t.siteName ?? '–'}</span></p>
       <p className="line-clamp-2 min-h-[2.5rem] text-ink" title={t.issue ?? t.title}>{t.issue || t.title}</p>

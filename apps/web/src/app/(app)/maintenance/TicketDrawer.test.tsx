@@ -43,13 +43,14 @@ describe('TicketDrawer', () => {
     current = detail({ status: 'moi_tao', assignee: null });
     const D = await load(); render(<D ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Đang xử lý/ }));
     expect((await screen.findByRole('alert')).textContent).toContain(ASSIGNEE_REQUIRED);
     expect(mutate).not.toHaveBeenCalled();
   });
   it('asks for a note when sending back from cho_khach_xac_nhan', async () => {
     current = detail({ status: 'cho_khach_xac_nhan' });
     const D = await load(); render(<D ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Chọn trạng thái' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: /Đang xử lý/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Xác nhận/ }));
     expect(await screen.findByText(NOTE_REQUIRED, { selector: '[role="alert"], p' })).toBeTruthy();
@@ -63,6 +64,8 @@ describe('TicketDrawer', () => {
     mutate.mockImplementation((_v, o) => o.onError(new Error('Không thể chuyển phiếu từ "Đang xử lý" sang "Hoàn thành"')));
     const D = await load(); render(<D ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái' }));
+    expect(mutate).not.toHaveBeenCalled(); // the main click only opens the menu
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Chờ khách xác nhận/ }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Không thể chuyển phiếu'));
   });
 });

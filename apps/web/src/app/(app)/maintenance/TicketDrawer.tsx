@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Building2, Calendar, CircleAlert, FileText, Mail, Phone, RefreshCw, User } from 'lucide-react';
+import { Building2, Calendar, ChevronDown, CircleAlert, FileText, Mail, Phone, RefreshCw, User } from 'lucide-react';
 import { TICKET_NOTES_MAX, TICKET_STATUS_LABELS, type ChecklistItem as TicketChecklistItem, type TicketStatus } from '@dt/shared';
-import { AttachmentList, Button, Checklist, ErrorState, LoadingSkeleton, Modal, SidePanel, SplitButton, Stepper, StatusBadge, Textarea, type ChecklistItem } from '@/core';
+import { AttachmentList, Button, Checklist, ErrorState, LoadingSkeleton, Menu, Modal, SidePanel, Stepper, StatusBadge, Textarea, type ChecklistItem } from '@/core';
 import { cardDate } from '@/components/maintenance/ticketLogic';
 import { useChangeTicketStatus, useTicket, useUpdateTicket } from '@/lib/api/hooks';
 import { allowedTransitions, stepperSteps, transitionGuard, transitionLabel, contactLine, NOTE_REQUIRED, type TransitionGuard } from './ticketDrawerLogic';
@@ -77,10 +77,14 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
 
   return (
     <>
-      <SidePanel className="max-h-[calc(100vh-7rem)]" title={t.code} onClose={onClose}
-        chips={<StatusBadge kind="priority" value={t.priority} />}
+      <SidePanel className="max-h-[calc(100vh-16rem)] min-h-[28rem]" title={<span className="flex items-center gap-2">{t.code}<StatusBadge kind="severity" value={t.priority} size="sm" /></span>} onClose={onClose}
         footer={next.length > 0 ? (
-          <SplitButton label="Cập nhật trạng thái" menuLabel="Chọn trạng thái" disabled={change.isPending} onClick={() => request(next[0])} items={menu} className="w-full [&>button:first-child]:flex-1" />
+          <Menu label="Cập nhật trạng thái" items={menu} className="w-full"
+            trigger={(p) => (
+              <button type="button" {...p} disabled={change.isPending} className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-brand-600 px-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-1">
+                <RefreshCw className="h-4 w-4" aria-hidden="true" /><span className="flex-1 text-center">Cập nhật trạng thái</span><ChevronDown className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )} />
         ) : <p className="w-full text-center text-xs text-muted">Phiếu đã hoàn thành, không thể đổi trạng thái</p>}>
         <div className="space-y-1">
           <Stepper steps={stepperSteps(t)} className="pb-3" />
