@@ -50,6 +50,8 @@ export interface DashboardData {
   totalEnergyPrevMwh?: number | null;
   /** Additive (D4a). Telemetry coverage; `hasData: false` = honest empty state. */
   telemetry?: { hasData: boolean; lastSampleAt: string | null };
+  /** Additive (D6a). Ticket counters from MySQL (open = not completed; completedThisWeek from Monday UTC+7). */
+  tickets?: { open: number; inProgress: number; overdue: number; completedThisWeek: number };
 }
 export type TicketView = MaintenanceTicket & { plantName?: string; plantSlug?: string };
 export interface CreateTicketBody { alertId?: string; plantSlug: string; title: string; technicianId?: string; priority?: Severity }

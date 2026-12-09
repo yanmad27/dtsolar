@@ -16,9 +16,11 @@ import { Site } from './entities/site.entity';
 import { TelemetryDeviceDaily } from './entities/telemetry-device-daily.entity';
 import { TelemetryDaily } from './entities/telemetry-daily.entity';
 import { TelemetrySample } from './entities/telemetry-sample.entity';
+import { TicketEvent } from './entities/ticket-event.entity';
+import { Ticket } from './entities/ticket.entity';
 import { User } from './entities/user.entity';
 
-const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation, Alert, AlertAnalysis];
+const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation, Alert, AlertAnalysis, Ticket, TicketEvent];
 
 @Global()
 @Module({

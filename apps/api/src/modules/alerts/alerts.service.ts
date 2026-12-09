@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import type { Alert as DashboardAlert, AlertAnalysisDto, AlertDto, AlertListResponse, AlertSummary, DashboardData, ListResponse, RootCauseInput, Severity } from '@dt/shared';
 import { formatVi } from '../../ai/rule-based-root-cause-analyzer';
 import { ROOT_CAUSE_ANALYZER, type RootCauseAnalyzer } from '../../ai/root-cause-analyzer';
@@ -117,6 +117,12 @@ export class AlertsService extends TenantCrudService<Alert> {
     const row = /^\d{1,20}$/.test(analysisId) ? await this.ds.getRepository(AlertAnalysis).findOne({ where: { id: analysisId, alertId, organizationId: u.organizationId } }) : null;
     if (!row) throw appError('NOT_FOUND', 'Không tìm thấy phân tích');
     return toAnalysisDto(row);
+  }
+
+  /** D6 hook: a completed ticket resolves its alert (`mo` -> `da_xu_ly`) inside the caller's transaction; true when the row changed. */
+  async resolveForTicket(m: EntityManager, org: string, alertId: string, userId: string): Promise<boolean> {
+    const r = await m.getRepository(Alert).update({ id: alertId, organizationId: org, status: 'mo' }, { status: 'da_xu_ly', updatedBy: userId });
+    return (r.affected ?? 0) > 0;
   }
 
   toDtos(org: string, rows: Alert[]): Promise<AlertDto[]> { return hydrateAlerts(this.ds, org, rows); }

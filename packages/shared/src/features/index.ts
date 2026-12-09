@@ -7,3 +7,4 @@ export * from './customers';
 export * from './sites';
 export * from './monitoring';
 export * from './alerts';
+export * from './tickets';
