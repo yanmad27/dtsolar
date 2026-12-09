@@ -13,3 +13,16 @@ export { Tabs, type TabItem } from './ui/Tabs';
 export { Card } from './layout/Card';
 export { PageHeader } from './layout/PageHeader';
 export { AppShell, type AppShellProps, type NavItem } from './layout/AppShell';
+
+// Composites (#4)
+export * from './format';
+export { Can, usePermission, hasPermission } from './auth/permissions';
+export { EmptyState, ErrorState, LoadingSkeleton } from './feedback/states';
+export { ToastProvider, ToastList, useToast, type ToastItem, type ToastInput, type ToastTone } from './feedback/Toast';
+export { Modal, Drawer, dialogKey, type OverlayProps } from './overlay/dialog';
+export { SidePanel, DetailRow } from './overlay/SidePanel';
+export { FormField, type ControlProps } from './ui/FormField';
+export { StatCard, type StatCardProps } from './data/StatCard';
+export { DataTable, FilterBar, type Column, type DataTableProps } from './data/DataTable';
+export { sortRows, paginate, pageCount, nextSort, compareValues, type SortState, type SortDir } from './data/tableLogic';
+export { LineChart, BarChart, DonutChart, chartFormat, type Series, type XYChartProps, type DonutDatum } from './charts/charts';

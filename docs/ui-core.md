@@ -1,6 +1,6 @@
 # UI core (`apps/web/src/core`)
 
-Import everything from `@/core`. Core never imports from `app/` or features and never fetches data. Features compose these; they do not add their own styling for the pieces below. (Composites — DataTable, KPI card, drawer, charts, catalog — are added by issue #4.)
+Import everything from `@/core`. Core never imports from `app/` or features and never fetches data. Features compose these; they do not add their own styling for the pieces below.
 
 ## Tokens
 Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css`); TS mirror in `core/tokens.ts` (`colors`) for charts.
@@ -18,5 +18,40 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
 - Status maps live in `core/status.ts` (`ticketStatus`, `siteStatus`, `severityStatus`); unknown values fall back to a neutral badge with the raw value.
 - Focus rings on every interactive element; all built-in copy is Vietnamese.
 
+## Format helpers (`core/format.ts`)
+`formatNumber(n, digits=0)` → `1.000,00`; `formatMWp(86.24)` → `86,24 MWp`; `formatKWh(1250.5)` → `1.250,5 kWh`; `formatPercent(87.5)` → `87,5%`; `formatDate('2026-03-09' | Date)` → `09/03/2026` (ISO text is not timezone-shifted). Null/NaN/invalid → `–`.
+
+## Data display
+- `StatCard({label, value, delta?, deltaLabel?, icon?, simulated?, loading?})` — KPI card; pass a pre-formatted `value`.
+- `DataTable({caption, columns, rows, rowKey, loading?, error?, onRetry?, filters?, rowActions?, onRowClick?, pageSize?, defaultSort?, defaultPage?})` with `Column {key, header, cell?, sortable?, sortValue?, align?}`. Client mode sorts (Vietnamese collation, stable, asc→desc→none) and paginates. Server mode: pass `total`, `page`, `onPageChange` (and `sort`/`onSortChange`); rows are shown as given. Has loading skeleton rows, `EmptyState`, `ErrorState` (retry).
+```tsx
+<DataTable caption="Khách hàng" columns={cols} rows={q.data?.items ?? []} rowKey={(r) => r.id}
+  loading={q.isPending} error={q.isError && q.error.message} onRetry={q.refetch}
+  filters={<FilterBar onReset={reset}><Input id="q" label="Tìm kiếm" /></FilterBar>}
+  rowActions={(r) => <Can permission={PermissionCode.CUSTOMERS_WRITE}><Button size="sm">Sửa</Button></Can>} />
+```
+- `SidePanel({title, subtitle?, actions?, onClose?})` + `DetailRow({label})` — non-modal detail panel beside a list.
+
+## Overlays
+`Modal` and `Drawer` (`{open, onClose, title, footer?}`): portal, `role=dialog aria-modal aria-labelledby`, initial focus, Tab trap, Escape / backdrop click closes, focus restored, body scroll locked. Key policy is the pure `dialogKey` (tested).
+
+## Forms
+`FormField({label, required?, error?, hint?})` generates the id and passes `{id, aria-invalid, aria-describedby, aria-required}` to a render-prop control; the message is `role=alert` on error. Primitives (`Input` …) already do this themselves.
+
+## Feedback
+`EmptyState`, `ErrorState({message?, onRetry?})` ("Thử lại"), `LoadingSkeleton({lines?, variant?})`. Toasts: wrap the tree in `ToastProvider` (not yet mounted globally; mount it where needed or in `Providers`), then `const { toast } = useToast(); toast({title, description?, tone:'success'|'error'|'info', durationMs?})`. Live region, auto-dismiss 5 s.
+
+## Charts (Recharts, data via props only)
+`LineChart` / `BarChart({data, xKey, series:[{key,label,color?}], xType:'date'|'category', title?, unit?, simulated?, height?})`, `DonutChart({data:[{name,value,color?}], …})`. Ticks/tooltips use vi-VN numbers and dd/MM/yyyy dates (`chartFormat`). `simulated` shows a "mô phỏng" badge.
+
+## Permission-aware rendering
+`usePermission(code | code[], 'all'|'any')` and `<Can permission fallback?>` read `useAuth().user.permissions`. Convenience only — the API enforces.
+
+## Data pattern (`src/lib/api`)
+All requests go through `api<T>()` (in-memory access token, single-flight refresh, `HttpError`). One TanStack Query hook per resource in `hooks.ts` (`['resource', filters]` keys, `keepPreviousData` for lists, mutations invalidate affected keys). Pages never call `fetch`; core components receive `data/loading/error/onRetry` as props.
+
+## Catalog
+`/dev/catalog` renders every component and state with static data (no API calls). Available in `next dev`, or in production only for users with `users:write`; not in the sidebar. Screenshot: `docs/design/proof/core-c4-catalog.png`.
+
 ## Tests
-`npm test -w @dt/web` — `src/core/core.test.tsx` renders primitives with `react-dom/server` (no extra deps).
+`npm test -w @dt/web` — `src/core/core.test.tsx` renders primitives with `react-dom/server` (no extra deps); `core/composites.test.tsx` covers the composites (keyboard policy tested as a pure function, no DOM env).

@@ -1,3 +1,10 @@
+/**
+ * Data-hook pattern (see docs/ui-core.md "Data pattern"):
+ * - Every request goes through `api<T>()` (client.ts): in-memory access token, single-flight refresh, `HttpError`.
+ * - One hook per resource: `useX()` = useQuery with a stable key `['x', filters]`; lists use `placeholderData: keepPreviousData`.
+ * - Mutations invalidate the affected keys in `onSuccess`. Pages/components never call `fetch`/`api` directly.
+ * - Core components take `data/loading/error/onRetry` props, wired from `query.data/isPending/error/refetch`.
+ */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CustomerDto, CustomerInput, CustomerListResponse, CustomerStatus, CustomerType, DashboardData, RootCauseAnalysis } from '@dt/shared';
 import { api } from './client';
