@@ -9,7 +9,19 @@ let onSession: ((r: AuthResponse | null, transient?: boolean) => void) | null = 
 let refreshing: Promise<AuthResponse | null> | null = null;
 
 export const getAccessToken = () => accessToken;
-export const setAccessToken = (t: string | null) => { accessToken = t; };
+/**
+ * Non-secret "a session exists" flag. The refresh cookie is httpOnly (invisible to JS), so without this flag an anonymous
+ * visitor's /login would probe POST /auth/refresh and log a console 401. The flag is a plain '1' (never a token): set with
+ * every access token, cleared when the session is lost or the user logs out. Storage failures count as "maybe logged in".
+ */
+const HINT_KEY = 'dt.session';
+export function hasSessionHint(): boolean {
+  try { return localStorage.getItem(HINT_KEY) === '1'; } catch { return true; }
+}
+function setHint(on: boolean) {
+  try { if (on) localStorage.setItem(HINT_KEY, '1'); else localStorage.removeItem(HINT_KEY); } catch { /* storage unavailable */ }
+}
+export const setAccessToken = (t: string | null) => { accessToken = t; setHint(t !== null); };
 /** AuthProvider registers here to learn about refreshed / lost sessions. */
 export const subscribeSession = (fn: typeof onSession) => { onSession = fn; };
 
@@ -100,13 +112,13 @@ export function refreshSession(): Promise<AuthResponse | null> {
     try {
       const data = await refreshOnce();
       if (gen !== generation) return null; // stale: a login/logout happened meanwhile
-      accessToken = data.accessToken;
+      setAccessToken(data.accessToken);
       onSession?.(data);
       return data;
     } catch (e) {
       if (gen !== generation) return null;
       if (e instanceof TransientRefreshError) { onSession?.(null, true); return null; } // keep the session; only 401 logs out
-      accessToken = null;
+      setAccessToken(null);
       onSession?.(null);
       return null;
     } finally {
@@ -142,7 +154,7 @@ export async function withSession<R>(run: () => Promise<R>, statusOf: (r: R) => 
   }
   r = await run(); // replay exactly once
   if (statusOf(r) === 401 && gen === generation) { // terminal: session is unusable, no further refresh
-    accessToken = null;
+    setAccessToken(null);
     onSession?.(null);
   }
   return r;

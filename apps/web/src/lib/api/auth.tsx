@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AuthResponse, LoginRequest, SignupRequest, UserDto } from '@dt/shared';
-import { api, bumpGeneration, refreshSession, setAccessToken, subscribeSession } from './client';
+import { api, bumpGeneration, hasSessionHint, refreshSession, setAccessToken, subscribeSession } from './client';
 
 type Status = 'loading' | 'authed' | 'anon' | 'error';
 interface AuthCtx {
@@ -30,7 +30,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     subscribeSession(apply);
-    void refreshSession(); // restore session from the httpOnly cookie on app load
+    // Restore the session from the httpOnly cookie on app load; anonymous visitors (no hint) skip the probe, so no console 401.
+    if (hasSessionHint()) void refreshSession(); else apply(null);
     return () => subscribeSession(null);
   }, [apply]);
 

@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type {
   DayCurvePoint, DeviceHealth, ListResponse, MonitoringEventSeverity, SiteDayWeatherDto, SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, SiteEventsSummary, SiteEventType,
-  MonitoringEvent, MonitoringInverter, MonitoringKpis, MonitoringPoint, MonitoringRange, MonitoringWeather, SiteMonitoringDto,
+  ConnectorVendor, MonitoringEvent, MonitoringInverter, MonitoringKpis, MonitoringPoint, MonitoringRange, MonitoringWeather, SiteMonitoringDto,
 } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError } from '../../core/errors';
@@ -220,8 +220,8 @@ export class MonitoringService extends TenantCrudService<Site> {
    * each inverter produced inside the period (from stored samples: a month/year only covers the retained 30 days).
    */
   private async invertersAt(c: Ctx, p: Period, at: Date | null): Promise<MonitoringInverter[]> {
-    const devs = await this.q<{ id: string; serial: string; model: string | null; status: 'online' | 'offline' | 'warning' }>(
-      "SELECT `id`, `serial`, `model`, `status` FROM `devices` WHERE `organization_id` = ? AND `site_id` = ? AND `type` = 'inverter' AND `deleted_at` IS NULL ORDER BY `id`", [c.org, c.siteId]);
+    const devs = await this.q<{ id: string; serial: string; model: string | null; vendor: ConnectorVendor; status: 'online' | 'offline' | 'warning' }>(
+      "SELECT `id`, `serial`, `model`, `vendor`, `status` FROM `devices` WHERE `organization_id` = ? AND `site_id` = ? AND `type` = 'inverter' AND `deleted_at` IS NULL ORDER BY `id`", [c.org, c.siteId]);
     if (!devs.length) return [];
     const ids = devs.map((d) => d.id);
     // ONE bounded query: latest sample of each inverter within the 24 h before `at` (no scan of the 30-day history)
@@ -237,7 +237,7 @@ export class MonitoringService extends TenantCrudService<Site> {
     return devs.map((d, i) => {
       const l = d.status === 'offline' ? undefined : lm.get(String(d.id));
       return {
-        deviceId: String(d.id), code: /INV-\d+$/i.exec(d.serial)?.[0].toUpperCase() ?? `INV-${String(i + 1).padStart(2, '0')}`, serial: d.serial, model: d.model, status: d.status,
+        deviceId: String(d.id), code: /INV-\d+$/i.exec(d.serial)?.[0].toUpperCase() ?? `INV-${String(i + 1).padStart(2, '0')}`, serial: d.serial, model: d.model, vendor: d.vendor, status: d.status,
         voltageV: l ? nn(l.v) : null, currentA: l ? nn(l.a) : null, temperatureC: l ? nn(l.t) : null, powerKw: l ? round(n(l.p), 2) : null, energyKwh: em.has(String(d.id)) ? round(em.get(String(d.id)) as number, 2) : null,
       };
     });
@@ -360,8 +360,8 @@ export class MonitoringService extends TenantCrudService<Site> {
     const org = u.organizationId;
     const where = "`organization_id` = ? AND `site_id` = ? AND `type` = 'inverter' AND `deleted_at` IS NULL";
     const total = n((await this.q<{ c: string }>(`SELECT COUNT(*) AS c FROM \`devices\` WHERE ${where}`, [org, site.id]))[0]?.c);
-    const rows = await this.q<{ id: string; serial: string; model: string | null; status: 'online' | 'offline' | 'warning'; v: string | null; a: string | null; t: string | null; p: string | null; at: Date | null }>(
-      `SELECT d.\`id\`, d.\`serial\`, d.\`model\`, d.\`status\`, l.v, l.a, l.t, l.p, l.at FROM \`devices\` d LEFT JOIN LATERAL (SELECT s.\`voltage_v\` AS v, s.\`current_a\` AS a, s.\`temperature_c\` AS t, s.\`power_kw\` AS p, s.\`recorded_at\` AS at FROM \`telemetry_samples\` s WHERE s.\`device_id\` = d.\`id\` AND s.\`recorded_at\` <= ? ORDER BY s.\`recorded_at\` DESC LIMIT 1) l ON TRUE WHERE d.\`organization_id\` = ? AND d.\`site_id\` = ? AND d.\`type\` = 'inverter' AND d.\`deleted_at\` IS NULL ORDER BY d.\`serial\`, d.\`id\` LIMIT ? OFFSET ?`,
+    const rows = await this.q<{ id: string; serial: string; model: string | null; vendor: ConnectorVendor; status: 'online' | 'offline' | 'warning'; v: string | null; a: string | null; t: string | null; p: string | null; at: Date | null }>(
+      `SELECT d.\`id\`, d.\`serial\`, d.\`model\`, d.\`vendor\`, d.\`status\`, l.v, l.a, l.t, l.p, l.at FROM \`devices\` d LEFT JOIN LATERAL (SELECT s.\`voltage_v\` AS v, s.\`current_a\` AS a, s.\`temperature_c\` AS t, s.\`power_kw\` AS p, s.\`recorded_at\` AS at FROM \`telemetry_samples\` s WHERE s.\`device_id\` = d.\`id\` AND s.\`recorded_at\` <= ? ORDER BY s.\`recorded_at\` DESC LIMIT 1) l ON TRUE WHERE d.\`organization_id\` = ? AND d.\`site_id\` = ? AND d.\`type\` = 'inverter' AND d.\`deleted_at\` IS NULL ORDER BY d.\`serial\`, d.\`id\` LIMIT ? OFFSET ?`,
       [sqlDateTime(now), org, site.id, pageSize, (page - 1) * pageSize]);
     const health: Record<string, DeviceHealth> = { online: 'healthy', warning: 'minor_warning', offline: 'offline' };
     const items = rows.map((d, i): SiteDeviceDto => {
@@ -369,7 +369,7 @@ export class MonitoringService extends TenantCrudService<Site> {
       const c = code ? `INV-${code[1]}` : `INV-${String((page - 1) * pageSize + i + 1).padStart(2, '0')}`;
       const live = d.status !== 'offline' && d.at !== null;
       return {
-        id: String(d.id), code: c.toUpperCase(), label: `${c.toUpperCase()} (String ${Number(c.slice(4))})`, serial: d.serial, model: d.model, health: health[d.status] ?? 'healthy',
+        id: String(d.id), code: c.toUpperCase(), label: `${c.toUpperCase()} (String ${Number(c.slice(4))})`, serial: d.serial, model: d.model, vendor: d.vendor, health: health[d.status] ?? 'healthy',
         voltageV: live ? nn(d.v) : null, currentA: live ? nn(d.a) : null, temperatureC: live ? nn(d.t) : null, powerKw: live && d.p !== null ? round(n(d.p), 2) : null, sampleAt: live ? new Date(d.at as Date).toISOString() : null,
       };
     });

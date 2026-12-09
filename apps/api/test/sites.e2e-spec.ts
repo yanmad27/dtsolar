@@ -84,6 +84,18 @@ describe('sites CRUD', () => {
     expect(p.body).toMatchObject({ status: 'su_co', address: 'Số 1', commissioningDate: null, capacityKwp: 2000, name: 'Nhà máy A' });
   });
 
+  it('exposes every device vendor (#153): list, detail, monitoring devices', async () => {
+    const expected = ['deye', 'growatt', 'huawei_fusionsolar'];
+    const list = await http.get('/api/v1/sites').query({ q: 'nha-may-a' }).set(bearer(owner)).expect(200);
+    expect(list.body.items.find((x: { id: string }) => x.id === id).vendors).toEqual(expected);
+    const det = await http.get(`/api/v1/sites/${id}`).set(bearer(owner)).expect(200);
+    expect(det.body.vendors).toEqual(expected);
+    const devs = await http.get(`/api/v1/sites/${id}/monitoring/devices`).set(bearer(owner)).expect(200);
+    expect(devs.body.items.map((d: { vendor: string }) => d.vendor).sort()).toEqual(['growatt', 'huawei_fusionsolar']); // inverters only
+    const noDev = await postSite(owner, site({ slug: 'no-dev-vendor', connectorVendor: 'sungrow' })).expect(201);
+    expect(noDev.body.vendors).toEqual(['sungrow']); // no devices: falls back to the connector vendor
+  });
+
   it('generates a slug from the name and de-duplicates it', async () => {
     const a = await postSite(owner, site({ name: 'NM ĐMT Đà Nẵng' })).expect(201);
     const b = await postSite(owner, site({ name: 'NM ĐMT Đà Nẵng' })).expect(201);
