@@ -1,17 +1,22 @@
 import 'reflect-metadata';
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, INestApplicationContext } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { io, type Socket } from 'socket.io-client';
 import { JwtService } from '@nestjs/jwt';
 import { DataSource } from 'typeorm';
 import { loadEnv } from '../src/config/env';
 import { runSeed } from '../src/database/seeds/seed';
+import { RealtimeEmitter, REALTIME_CHANNEL, decodeBusMessage } from '../src/core/realtime';
 import { RealtimeService } from '../src/realtime/realtime.service';
+import Redis from 'ioredis';
+import { readEnv } from '../src/config/env';
 import { loginToken } from './helpers';
 
 loadEnv();
 let app: INestApplication;
 let url: string;
+let worker: INestApplicationContext;
 const sockets: Socket[] = [];
 const connect = (auth?: Record<string, unknown>) => {
   const s = io(`${url}/realtime`, { auth, transports: ['websocket'], reconnection: false });
@@ -28,9 +33,12 @@ beforeAll(async () => {
   await app.listen(0);
   url = await app.getUrl().then((u) => u.replace('[::1]', '127.0.0.1'));
   await runSeed(app.get(DataSource));
+  const { WorkerModule } = await import('../src/worker.module');
+  worker = await NestFactory.createApplicationContext(WorkerModule, { logger: false });
 });
 afterAll(async () => {
   sockets.forEach((s) => s.close());
+  await worker?.close();
   await app.close();
 });
 
@@ -47,12 +55,12 @@ describe('socket.io /realtime', () => {
     const sb = connect({ token: b });
     expect(await outcome(sa)).toBe('connected');
     expect(await outcome(sb)).toBe('connected');
-    const gotA = new Promise((res) => sa.once('ping.test', res));
+    const gotA = new Promise((res) => sa.once('realtime.ping', res));
     let gotB = false;
-    sb.on('ping.test', () => { gotB = true; });
+    sb.on('realtime.ping', () => { gotB = true; });
     const orgA = (await app.get(DataSource).query("SELECT id FROM organizations WHERE code = 'DTSOLAR'"))[0].id as string;
-    app.get(RealtimeService).emitToOrg(String(orgA), 'ping.test', { ok: 1 });
-    expect(await gotA).toEqual({ ok: 1 });
+    app.get(RealtimeService).emitToOrg(String(orgA), 'realtime.ping', { message: 'a' });
+    expect(await gotA).toEqual({ message: 'a' });
     await new Promise((r) => setTimeout(r, 200));
     expect(gotB).toBe(false);
   });
@@ -64,5 +72,40 @@ describe('socket.io /realtime', () => {
     expect(await outcome(s)).toBe('connected');
     const reason = await new Promise<string>((res) => s.on('disconnect', res));
     expect(reason).toBe('io server disconnect');
+  });
+
+  it('worker-originated events (Redis relay) reach only the target org, both ways', async () => {
+    const a = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
+    const b = await loginToken(app, 'DEMO2', 'admin@demo2.vn');
+    const sa = connect({ token: a });
+    const sb = connect({ token: b });
+    expect(await outcome(sa)).toBe('connected');
+    expect(await outcome(sb)).toBe('connected');
+    const ds = app.get(DataSource);
+    const idOf = async (code: string) => String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
+    const [orgA, orgB] = [await idOf('DTSOLAR'), await idOf('DEMO2')];
+    const seenA: unknown[] = [];
+    const seenB: unknown[] = [];
+    sa.on('realtime.ping', (m) => seenA.push(m));
+    sb.on('realtime.ping', (m) => seenB.push(m));
+    const emitter = worker.get(RealtimeEmitter); // the worker-side binding: Redis publish, no socket.io server in this process
+    expect(emitter).not.toBeInstanceOf(RealtimeService);
+    await emitter.emitToOrg(orgA, 'realtime.ping', { message: 'for-A' });
+    await emitter.emitToOrg(orgB, 'realtime.ping', { message: 'for-B' });
+    await new Promise((r) => setTimeout(r, 500));
+    expect(seenA).toEqual([{ message: 'for-A' }]);
+    expect(seenB).toEqual([{ message: 'for-B' }]);
+    // malformed / non-decimal org ids on the bus are dropped, never broadcast
+    const { redis } = readEnv();
+    const raw = new Redis({ host: redis.host, port: redis.port });
+    await raw.publish(REALTIME_CHANNEL, '{not json');
+    await raw.publish(REALTIME_CHANNEL, JSON.stringify({ organizationId: '*', event: 'realtime.ping', payload: { message: 'leak' } }));
+    await raw.publish(REALTIME_CHANNEL, JSON.stringify({ organizationId: orgA, event: 'realtime.ping', payload: { message: 'ok' } }));
+    await new Promise((r) => setTimeout(r, 500));
+    raw.disconnect();
+    expect(seenA).toHaveLength(2);
+    expect(seenB).toHaveLength(1);
+    expect(decodeBusMessage('{"organizationId":"1 OR 1","event":"x"}')).toBeNull();
+    await expect(emitter.emitToOrg('1 OR 1', 'realtime.ping', {})).rejects.toThrow(/decimal/);
   });
 });

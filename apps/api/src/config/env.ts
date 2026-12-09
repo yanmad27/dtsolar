@@ -18,7 +18,8 @@ export interface AppEnv {
   nodeEnv: string;
   port: number;
   db: { host: string; port: number; name: string; user: string; password: string };
-  redis: { host: string; port: number };
+  /** Redis must stay on a private network; `password`/`tls` are for managed or shared Redis. */
+  redis: { host: string; port: number; password?: string; tls: boolean };
   jwtSecret: string;
   accessTtlSeconds: number;
   refreshTtlDays: number;
@@ -32,6 +33,9 @@ export interface AppEnv {
   /** Absolute root for uploaded files; must be outside the source tree. */
   storageRoot: string;
   purgeRetentionDays: number;
+  /** 'json' (one JSON object per line; default in production) or 'pretty'. */
+  logFormat: 'json' | 'pretty';
+  logLevel: 'error' | 'warn' | 'log' | 'debug' | 'verbose';
 }
 
 function parseTrustProxy(v: string | undefined): boolean | number | string {
@@ -49,6 +53,21 @@ function positiveInt(e: NodeJS.ProcessEnv, key: string, dflt: number): number {
     throw new Error(`${key} must be a positive integer, got "${raw}"`);
   }
   return Number(raw);
+}
+
+function parseLogFormat(v: string | undefined, nodeEnv: string): 'json' | 'pretty' {
+  const t = v?.trim().toLowerCase();
+  if (!t) return nodeEnv === 'production' ? 'json' : 'pretty';
+  if (t !== 'json' && t !== 'pretty') throw new Error(`LOG_FORMAT must be json or pretty, got "${v}"`);
+  return t;
+}
+
+const LOG_LEVELS = ['error', 'warn', 'log', 'debug', 'verbose'] as const;
+function parseLogLevel(v: string | undefined): AppEnv['logLevel'] {
+  const t = v?.trim().toLowerCase();
+  if (!t) return 'log';
+  if (!(LOG_LEVELS as readonly string[]).includes(t)) throw new Error(`LOG_LEVEL must be one of ${LOG_LEVELS.join('|')}, got "${v}"`);
+  return t as AppEnv['logLevel'];
 }
 
 export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
@@ -70,7 +89,10 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
       host: e.DB_HOST ?? '127.0.0.1', port: Number(e.DB_PORT ?? 3306),
       name: need('DB_NAME'), user: need('DB_USER'), password: need('DB_PASSWORD'),
     },
-    redis: { host: e.REDIS_HOST ?? '127.0.0.1', port: Number(e.REDIS_PORT ?? 6379) },
+    redis: {
+      host: e.REDIS_HOST ?? '127.0.0.1', port: Number(e.REDIS_PORT ?? 6379),
+      password: e.REDIS_PASSWORD?.trim() || undefined, tls: (e.REDIS_TLS ?? 'false').trim() === 'true',
+    },
     jwtSecret,
     accessTtlSeconds: Number(e.JWT_EXPIRES_IN_SECONDS ?? 900),
     refreshTtlDays: Number(e.REFRESH_TTL_DAYS ?? 7),
@@ -80,6 +102,8 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     corsOrigin: (e.CORS_ORIGIN ?? 'http://localhost:3000').split(',').map((s) => s.trim()),
     storageRoot: e.STORAGE_ROOT?.trim() ? resolve(e.STORAGE_ROOT.trim()) : resolve(homedir(), '.dt-energy/storage'),
     purgeRetentionDays: positiveInt(e, 'PURGE_RETENTION_DAYS', 7),
+    logFormat: parseLogFormat(e.LOG_FORMAT, nodeEnv),
+    logLevel: parseLogLevel(e.LOG_LEVEL),
     cookieSecure: (e.COOKIE_SECURE ?? String(nodeEnv === 'production')) === 'true',
   };
 }

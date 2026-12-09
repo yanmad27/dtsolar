@@ -3,11 +3,12 @@ import { JwtService } from '@nestjs/jwt';
 import { OnGatewayInit, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import type { Namespace, Socket } from 'socket.io';
 import type { RoleCode } from '@dt/shared';
+import type { AuthUser } from '../common/decorators';
 
 export const REALTIME_NAMESPACE = '/realtime';
 export const orgRoom = (organizationId: string): string => `org:${organizationId}`;
 
-interface TokenPayload { sub: string; org: string; exp: number; role: RoleCode; perms: string[] }
+interface TokenPayload { sub: string; org: string; orgCode?: string; demo?: boolean; exp: number; role: RoleCode; perms: string[] }
 
 /** socket.io namespace /realtime. Handshake auth: `io(url + '/realtime', { auth: { token: <access JWT> } })`. */
 @WebSocketGateway({ namespace: REALTIME_NAMESPACE })
@@ -23,7 +24,8 @@ export class RealtimeGateway implements OnGatewayInit {
       if (typeof token !== 'string' || !token) return next(new Error('unauthorized'));
       try {
         const p = await this.jwt.verifyAsync<TokenPayload>(token);
-        socket.data.user = { userId: p.sub, organizationId: p.org };
+        // Same shape as request.user: guards and @CurrentUser() read it for @SubscribeMessage handlers.
+        socket.data.user = { userId: p.sub, organizationId: p.org, organizationCode: p.orgCode ?? '', isDemo: p.demo === true, role: p.role, permissions: p.perms ?? [] } satisfies AuthUser;
         socket.data.expMs = p.exp * 1000;
         await socket.join(orgRoom(p.org)); // tenant comes ONLY from the verified JWT
         next();
