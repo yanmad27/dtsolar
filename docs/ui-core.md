@@ -32,7 +32,7 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
 ```
 ### DataTable / FilterBar parity (#58)
 All new props are opt-in; defaults keep existing callers working. Restyled by default: sentence-case semibold headers (was uppercase), numbered pagination footer (replaces "Trước/Sau"), FilterBar reset label "Đặt lại bộ lọc" (was "Xóa bộ lọc") as a green link-button.
-- `density: 'comfortable' | 'compact'` (#128). `compact` = the design table scale of docs/design 04/02/06/07: 13px body, 12px headers, `px-2 py-3` cells (≈44px single-line rows), `gap-0.5` between row actions; cells wrap unless the column sets `whitespace-nowrap`. Default unchanged. Pair with `<Badge size="sm">` / `<StatusBadge size="sm">` (11px, `px-2`) for chips inside the table. Measured: /customers at 1448×1000 (7 columns + selection + actions, 310px side panel) fits with scrollWidth 822 = clientWidth 822 when the "Số công trình" header is allowed to wrap (`className: 'w-16'`); at the default density the same table needs 940px. Proof: `docs/design/proof/core-128-customers-compact.png`. Use it for dense lists with many columns beside a panel.
+- `density: 'comfortable' | 'compact'` (#128). `compact` = the design table scale of docs/design 04/02/06/07: 13px body, 12px headers, `px-1.5 py-[9px]` cells (≈44.5px single-line rows, #134), `gap-0.5` between row actions; cells wrap unless the column sets `whitespace-nowrap`. Default unchanged. Pair with `<Badge size="sm">` / `<StatusBadge size="sm">` (11px, `px-2`) for chips inside the table. Measured: /customers at 1448×1000 (7 columns + selection + actions, 310px side panel) fits with scrollWidth 822 = clientWidth 822 when the "Số công trình" header is allowed to wrap (`className: 'w-16'`); at the default density the same table needs 940px. Proof: `docs/design/proof/core-128-customers-compact.png`. Use it for dense lists with many columns beside a panel.
 - Sort: `Column.sortable` shows ⇅ / ↑ / ↓; controlled with `sort` + `onSortChange` (server sort: rows shown as given).
 - Selection: `selectable`, `selectedKeys?` (controlled) / `onSelectionChange(keys)`. Select-all toggles the rows shown (indeterminate when partial); selected row = light-green fill + green outline (`aria-selected`).
 - `chevron` adds a trailing › column; `rowActions` + `rowActionsHeader` (default "Thao tác").
@@ -74,7 +74,7 @@ All requests go through `api<T>()` (in-memory access token, single-flight refres
 `npm test -w @dt/web` — `src/core/core.test.tsx` renders primitives with `react-dom/server` (no extra deps); `core/composites.test.tsx` covers the composites (keyboard policy as a pure function); `core/dom.test.tsx` uses jsdom + Testing Library (`// @vitest-environment jsdom` per file) for Modal/Drawer focus, trap, scroll lock and DataTable page reconciliation.
 
 ## Visual foundations (#59)
-- Tokens (`core/tokens.css`): `--text-page-title` 28px, `--text-card-title` 18px, `--text-kpi` 28px, card radius 12px, softer card shadow; controls are 40px high (`Input`).
+- Tokens (`core/tokens.css`): `--text-page-title` 32px (#122/#134), `--text-card-title` 18px, `--text-kpi` 28px, card radius 12px, softer card shadow; controls are 40px high (`Input`).
 - `Input({leadingIcon?})` — icon inside the field, left.
 - `Card({tone: 'default'|'green'|'blue'|'highlight', icon?, title, badge?, actions?})` — `green` (= `highlight`) AI tint, `blue` info tint; the icon takes the tone colour; 18px bold title, 20px padding.
 - `Badge({tone, icon?})`; `StatusBadge({kind, value, icon?=true})` with kinds `severity` (Cao ⚠ red / Trung bình ⓘ orange / Thấp ⓘ blue), `priority`, `ticket`, `site`, `customerStatus` (Đang hoạt động / Tạm ngừng), `customerType` (Doanh nghiệp building / Hộ sản xuất house). Icon keys live in `status.ts` (`StatusMeta.icon`).
@@ -179,3 +179,15 @@ Core tokens render at the mocks' scale at a 1448×1000 viewport. Metrics are mir
 | Grid gap | ≈12 px | 24 px (feature pages) | token `--spacing-grid-gap` = 12 px; feature grids opt in |
 
 New optional props: `Card.headerDivider`, `DatePicker.leadingIcon` / `triggerInField`, `Select.renderValue`, `AreaChart.yTickStep` / `tooltipAbove`, `Timeline.ringDots`.
+
+## Parity scale follow-ups (issue #134)
+
+Method: `docs/design/04/05/07*.png` are 1448×1086 screenshots (~86px browser chrome). Ink bounding boxes and row-separator lines were read with `sharp` pixel scans; "app" values via Chromium at 1448×1000 (DTSOLAR seed, scratch compact table). Screenshots: `/tmp/core134/{before,after}-{dashboard,customers,maintenance}.png`.
+
+| Item | Design measurement | Before | Token / prop |
+|---|---|---|---|
+| Page title | "Khách hàng" ascender-to-baseline 25px, ink 185–216 → ≈32px bold (agrees with #122; the ledger's "28px" was stale) | 32px/40px already | no change; token stays `--text-page-title: 2rem` (test locks it) |
+| DataTable compact rows | row separators in 04 every 41–46.5px, mean 43.4px (rows 1–4: 46) | 50.5px (`py-3`, `px-2`) | `px-1.5 py-[9px]` → 44.5px; `rowActionsHeader` is `whitespace-nowrap` (default "Thao tác" unchanged) |
+| StatCard compact | 05 tiles ≈197×107px, delta one line ≈11px | wraps to 3 lines at ~180px | `density="compact"`: `p-3`, 36px icon, 13px label, `text-2xl` value, 11px nowrap delta, ellipsis + `title` tooltip |
+| Checklist | 05 shows ticked items muted, no strikethrough | always `line-through` | `strikeDone` (default `true`, unchanged); `false` drops it. Default kept because feature screens may rely on it |
+| Kanban compact | 05 columns ≈205px apart by ≈8px, cards ≈196px | `gap-3`, list `px-2` | `density="compact"`: `gap-2`, list `px-1.5`, header `px-2.5` (+≈5px per card; the rest of the 175→190px gap is the drawer width, a feature layout matter) |

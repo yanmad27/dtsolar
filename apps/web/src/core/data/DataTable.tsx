@@ -42,7 +42,7 @@ export interface DataTableProps<T> {
   onPageChange?: (page: number) => void;
   sort?: SortState | null;
   onSortChange?: (s: SortState | null) => void;
-  /** `compact` = design table scale (13px body, 12px header, px-2 cells, ~44px rows, tight action gaps; #128). Default `comfortable` (unchanged). */
+  /** `compact` = design table scale (13px body, 12px header, px-1.5 cells, py-[9px] ≈44.5px rows, tight action gaps; #128). Default `comfortable` (unchanged). */
   density?: 'comfortable' | 'compact';
   /** Adds a checkbox column with select-all (selects the rows shown). Opt-in. */
   selectable?: boolean;
@@ -117,7 +117,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
   if (propSize !== p.pageSize) { setPropSize(p.pageSize); setSizeLocal(null); }
   const pageSize = (sizeControlled ? p.pageSize : sizeLocal ?? p.pageSize) ?? p.pageSizeOptions?.[0] ?? 10;
   const compact = p.density === 'compact';
-  const cellPad = compact ? 'px-2 py-3' : 'px-3 py-2';
+  const cellPad = compact ? 'px-1.5 py-[9px]' : 'px-3 py-2';
   const [selLocal, setSelLocal] = useState<string[]>([]);
   const selected = p.selectedKeys ?? selLocal;
   const setSelected = (keys: string[]) => { setSelLocal(keys); p.onSelectionChange?.(keys); };
@@ -201,7 +201,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
                   </th>
                 );
               })}
-              {rowActions && <th scope="col" className={cn(cellPad, 'text-right font-semibold')}>{p.rowActionsHeader ?? 'Thao tác'}</th>}
+              {rowActions && <th scope="col" className={cn(cellPad, 'text-right font-semibold', p.rowActionsHeader && 'whitespace-nowrap')}>{p.rowActionsHeader ?? 'Thao tác'}</th>}
               {p.chevron && <th scope="col" className="w-8"><span className="sr-only">Chi tiết</span></th>}
             </tr>
           </thead>
