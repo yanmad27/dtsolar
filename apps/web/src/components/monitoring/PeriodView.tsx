@@ -1,6 +1,7 @@
 'use client';
 import { Droplets, Gauge, Sun, Thermometer, Wind, Zap, BarChart3 } from 'lucide-react';
 import type { MonitoringInverter, MonitoringRange } from '@dt/shared';
+import { DESIGN_TABLE, NUM_COL, STATUS_CHIP } from './designTable';
 import { Badge, BarChart, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, StatCard, Text, formatDate, formatNumber, type Column } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useSiteMonitoring } from '@/lib/api/hooks';
@@ -10,11 +11,11 @@ const formatTime = (iso: string) => new Date(iso).toLocaleString('vi-VN', { time
 
 const inverterColumns: Column<MonitoringInverter>[] = [
   { key: 'code', header: 'Thiết bị', cell: (i) => <><b>{i.code}</b>{i.model ? <small> ({i.model})</small> : null}</> },
-  { key: 'status', header: 'Trạng thái', cell: (i) => <Badge tone={INVERTER_STATUS[i.status].tone}>{INVERTER_STATUS[i.status].label}</Badge> },
-  { key: 'voltageV', header: 'Điện áp (V)', align: 'right', cell: (i) => (i.voltageV === null ? EMPTY : formatNumber(i.voltageV, 1)) },
-  { key: 'currentA', header: 'Dòng điện (A)', align: 'right', cell: (i) => (i.currentA === null ? EMPTY : formatNumber(i.currentA, 1)) },
-  { key: 'temperatureC', header: 'Nhiệt độ (°C)', align: 'right', cell: (i) => (i.temperatureC === null ? EMPTY : formatNumber(i.temperatureC, 1)) },
-  { key: 'energyKwh', header: 'Sản lượng', align: 'right', cell: (i) => fmtEnergy(i.energyKwh) },
+  { key: 'status', header: 'Trạng thái', cell: (i) => <Badge tone={INVERTER_STATUS[i.status].tone} className={STATUS_CHIP}>{INVERTER_STATUS[i.status].label}</Badge> },
+  { key: 'voltageV', header: 'Điện áp (V)', className: NUM_COL, cell: (i) => (i.voltageV === null ? EMPTY : formatNumber(i.voltageV, 1)) },
+  { key: 'currentA', header: 'Dòng điện (A)', className: NUM_COL, cell: (i) => (i.currentA === null ? EMPTY : formatNumber(i.currentA, 1)) },
+  { key: 'temperatureC', header: 'Nhiệt độ (°C)', className: NUM_COL, cell: (i) => (i.temperatureC === null ? EMPTY : formatNumber(i.temperatureC, 1)) },
+  { key: 'energyKwh', header: 'Sản lượng', className: NUM_COL, cell: (i) => fmtEnergy(i.energyKwh) },
 ];
 
 /** Month / year views: energy bars per day / month (no design exists for them; kept from the pre-parity page). */
@@ -56,7 +57,7 @@ export function PeriodView({ siteId, range, date, demo }: { siteId: string; rang
           ) : <EmptyState title="Chưa có dữ liệu thời tiết" />}
         </Card>
       </div>
-      <DataTable caption={`Danh sách inverter (${formatNumber(d.inverters.length)} thiết bị) — ${formatDate(d.date.length === 10 ? d.date : date)}`} columns={inverterColumns} rows={d.inverters} rowKey={(i) => i.deviceId} emptyTitle="Chưa có inverter." />
+      <div className={DESIGN_TABLE}><DataTable density="compact" caption={`Danh sách inverter (${formatNumber(d.inverters.length)} thiết bị) — ${formatDate(d.date.length === 10 ? d.date : date)}`} columns={inverterColumns} rows={d.inverters} rowKey={(i) => i.deviceId} emptyTitle="Chưa có inverter." /></div>
     </div>
   );
 }
