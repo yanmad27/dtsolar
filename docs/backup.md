@@ -56,7 +56,7 @@ tar -C "$(dirname "$STORAGE_ROOT")" -czf \
    ```sh
    gunzip -c dt-energy-<ts>.sql.gz | mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME"
    ```
-4. Start the app: `pm2 start ecosystem.config.js --env production`.
+4. Start the app: `pm2 start ecosystem.config.cjs --env production`.
 5. Check `GET /api/v1/health` returns `db: up`, `redis: up`, then sign in
    and download one known file to confirm DB rows and files match.
 

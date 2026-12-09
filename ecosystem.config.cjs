@@ -7,7 +7,7 @@
  * Never commit that env file.
  *
  * Usage on the server (after the release is built into place):
- *   pm2 start ecosystem.config.js --env production
+ *   pm2 start ecosystem.config.cjs --env production
  *
  * DATABASE MIGRATIONS
  *   Migrations are run ONCE per release, BEFORE `pm2 reload`, as a separate
@@ -22,17 +22,17 @@
  *   dt-energy-worker  BullMQ worker, fork mode, exactly 1 instance
  */
 
-// Root package.json is "type": "module", so this file is an ES module.
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// CommonJS on purpose: the root package.json is "type": "module" and PM2 loads
+// ecosystem files via require(). Start with: pm2 start ecosystem.config.cjs
+const path = require('node:path');
 
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = __dirname;
 // Env files live on the server, outside the source tree.
 const ENV_FILE = process.env.DT_ENV_FILE || '/etc/dt-energy/.env';
 // API cluster size: a number, or 'max' (one per CPU). Override per host.
 const API_INSTANCES = process.env.API_INSTANCES || 'max';
 
-export default {
+module.exports = {
   apps: [
     {
       name: 'dt-energy-web',
