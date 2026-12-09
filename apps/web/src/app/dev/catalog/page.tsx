@@ -11,9 +11,9 @@ import {
 // Static demo data only: this page never calls the API.
 interface Demo { id: string; name: string; mwp: number; status: string }
 const demo: Demo[] = [
-  { id: '1', name: 'Nhà máy Bình Thuận', mwp: 12.5, status: 'online' },
-  { id: '2', name: 'Trang trại Ninh Thuận', mwp: 86.24, status: 'warning' },
-  { id: '3', name: 'Mái nhà Long An', mwp: 0.45, status: 'offline' },
+  { id: '1', name: 'Nhà máy Bình Thuận', mwp: 12.5, status: 'dang_hoat_dong' },
+  { id: '2', name: 'Trang trại Ninh Thuận', mwp: 86.24, status: 'giam_hieu_suat' },
+  { id: '3', name: 'Mái nhà Long An', mwp: 0.45, status: 'ngung_hoat_dong' },
 ];
 const columns: Column<Demo>[] = [
   { key: 'name', header: 'Công trình', sortable: true },
@@ -61,7 +61,7 @@ function Catalog() {
       <Section title="Nút, nhãn, tab">
         <div className="mb-3 flex flex-wrap gap-2">
           <Button>Chính</Button><Button variant="secondary">Phụ</Button><Button variant="danger">Xóa</Button><Button variant="ghost">Ẩn</Button><Button loading>Lưu</Button>
-          <Badge tone="success">Hoạt động</Badge><Badge tone="warning">mô phỏng</Badge><StatusBadge kind="severity" value="high" />
+          <Badge tone="success">Hoạt động</Badge><Badge tone="warning">mô phỏng</Badge><StatusBadge kind="severity" value="cao" /><StatusBadge kind="ticket" value="cho_khach_xac_nhan" />
         </div>
         <Tabs items={[{ id: 'a', label: 'Tổng quan' }, { id: 'b', label: 'Lịch sử' }]} value={tab} onChange={setTab} />
       </Section>

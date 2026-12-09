@@ -19,7 +19,7 @@ export * from './format';
 export { Can, usePermission, hasPermission } from './auth/permissions';
 export { EmptyState, ErrorState, LoadingSkeleton } from './feedback/states';
 export { ToastProvider, ToastList, useToast, type ToastItem, type ToastInput, type ToastTone } from './feedback/Toast';
-export { Modal, Drawer, dialogKey, type OverlayProps } from './overlay/dialog';
+export { Modal, Drawer, dialogKey, lockScroll, tabbables, type OverlayProps } from './overlay/dialog';
 export { SidePanel, DetailRow } from './overlay/SidePanel';
 export { FormField, type ControlProps } from './ui/FormField';
 export { StatCard, type StatCardProps } from './data/StatCard';

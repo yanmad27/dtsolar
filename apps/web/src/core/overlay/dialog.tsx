@@ -4,17 +4,46 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '../cn';
 
-const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'a[href],button,input,select,textarea,[tabindex]';
+
+function isTabbable(el: HTMLElement): boolean {
+  if ((el as HTMLButtonElement).disabled || el.getAttribute('tabindex') === '-1') return false;
+  if (el instanceof HTMLInputElement && el.type === 'hidden') return false;
+  for (let n: HTMLElement | null = el; n; n = n.parentElement) {
+    if (n.hidden || n.hasAttribute('inert')) return false;
+    const cs = getComputedStyle(n);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+  }
+  return true;
+}
+/** Visible, enabled, tabbable descendants, computed at call time. */
+export function tabbables(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(isTabbable);
+}
+
+// Shared, ref-counted body scroll lock: the original overflow is restored only when the last overlay closes.
+let lockCount = 0;
+let lockOriginal = '';
+export function lockScroll(): () => void {
+  if (lockCount++ === 0) { lockOriginal = document.body.style.overflow; document.body.style.overflow = 'hidden'; }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--lockCount === 0) document.body.style.overflow = lockOriginal;
+  };
+}
 
 export interface KeyLike { key: string; shiftKey?: boolean; preventDefault: () => void }
-/** Pure key policy for dialogs: Escape closes; Tab wraps inside `focusables`. Returns the element to focus, if any. */
+/** Pure key policy for dialogs: Escape closes; Tab wraps inside `focusables` (and pulls stray focus back in). Returns the element to focus, if any. */
 export function dialogKey<T>(e: KeyLike, focusables: T[], active: T | null, onClose: () => void): T | undefined {
   if (e.key === 'Escape') { e.preventDefault(); onClose(); return undefined; }
   if (e.key !== 'Tab' || focusables.length === 0) return undefined;
   const first = focusables[0];
   const last = focusables[focusables.length - 1];
-  if (e.shiftKey && (active === first || active === null)) { e.preventDefault(); return last; }
-  if (!e.shiftKey && active === last) { e.preventDefault(); return first; }
+  const inside = active !== null && focusables.includes(active);
+  if (e.shiftKey && (!inside || active === first)) { e.preventDefault(); return last; }
+  if (!e.shiftKey && (!inside || active === last)) { e.preventDefault(); return first; }
   return undefined;
 }
 
@@ -26,17 +55,16 @@ function Dialog({ open, onClose, title, children, footer, panelClass, wrapClass 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !mounted) return;
     const prev = document.activeElement as HTMLElement | null;
     const node = ref.current;
-    (node?.querySelector<HTMLElement>(FOCUSABLE) ?? node)?.focus();
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = overflow; prev?.focus?.(); };
-  }, [open]);
+    (node ? tabbables(node)[0] ?? node : null)?.focus();
+    const unlock = lockScroll();
+    return () => { unlock(); prev?.focus?.(); };
+  }, [open, mounted]);
   if (!open || !mounted) return null;
   const onKeyDown = (e: React.KeyboardEvent) => {
-    const list = Array.from(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
+    const list = ref.current ? tabbables(ref.current) : [];
     const next = dialogKey(e, list, document.activeElement as HTMLElement | null, onClose);
     next?.focus();
   };

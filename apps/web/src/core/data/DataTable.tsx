@@ -1,5 +1,5 @@
 'use client';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react';
 import { cn } from '../cn';
 import { Button } from '../ui/Button';
@@ -55,7 +55,7 @@ export function FilterBar({ children, onReset }: { children: ReactNode; onReset?
 }
 
 export function DataTable<T>(p: DataTableProps<T>) {
-  const { columns, rows, rowKey, caption, loading, error, onRetry, rowActions, onRowClick } = p;
+  const { columns, rows, rowKey, caption, error, onRetry, rowActions, onRowClick } = p;
   const pageSize = p.pageSize ?? 10;
   const server = p.total !== undefined;
   const [sortLocal, setSortLocal] = useState<SortState | null>(p.defaultSort ?? null);
@@ -63,7 +63,17 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const sort = p.sort !== undefined ? p.sort : sortLocal;
   const total = p.total ?? rows.length;
   const pages = pageCount(total, pageSize);
-  const page = Math.min(Math.max(1, p.page ?? pageLocal), pages);
+  const requested = Math.max(1, p.page ?? pageLocal);
+  const page = Math.min(requested, pages);
+  // Controlled mode: the parent's page is out of range (e.g. total shrank). Ask it to move to the last valid page, once per value.
+  const outOfRange = server && !!p.onPageChange && requested > pages;
+  const reconciled = useRef<number | null>(null);
+  useEffect(() => {
+    if (!outOfRange) { reconciled.current = null; return; }
+    if (reconciled.current === pages) return;
+    reconciled.current = pages;
+    p.onPageChange?.(pages);
+  });
   const setSort = (s: SortState | null) => { setSortLocal(s); p.onSortChange?.(s); if (!server) setPageLocal(1); };
   const setPage = (n: number) => { setPageLocal(n); p.onPageChange?.(n); };
 
@@ -71,6 +81,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
     const c = columns.find((x) => x.key === key);
     return c?.sortValue ? c.sortValue(row) : (row as Record<string, unknown>)[key];
   };
+  const loading = p.loading || outOfRange; // stale rows are hidden while the parent reconciles the page
   const shown = server ? rows : paginate(sortRows(rows, sort, getVal), page, pageSize);
   const colCount = columns.length + (rowActions ? 1 : 0);
 

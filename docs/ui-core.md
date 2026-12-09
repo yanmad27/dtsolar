@@ -33,7 +33,7 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
 - `SidePanel({title, subtitle?, actions?, onClose?})` + `DetailRow({label})` — non-modal detail panel beside a list.
 
 ## Overlays
-`Modal` and `Drawer` (`{open, onClose, title, footer?}`): portal, `role=dialog aria-modal aria-labelledby`, initial focus, Tab trap, Escape / backdrop click closes, focus restored, body scroll locked. Key policy is the pure `dialogKey` (tested).
+`Modal` and `Drawer` (`{open, onClose, title, footer?}`): portal, `role=dialog aria-modal aria-labelledby`, initial focus, Tab trap, Escape / backdrop click closes, focus restored, body scroll locked via a shared ref-counted lock (`lockScroll`); the trap only considers visible, enabled, tabbable elements (`tabbables`) and pulls stray focus back in. Key policy is the pure `dialogKey` (tested).
 
 ## Forms
 `FormField({label, required?, error?, hint?})` generates the id and passes `{id, aria-invalid, aria-describedby, aria-required}` to a render-prop control; the message is `role=alert` on error. Primitives (`Input` …) already do this themselves.
@@ -54,4 +54,4 @@ All requests go through `api<T>()` (in-memory access token, single-flight refres
 `/dev/catalog` renders every component and state with static data (no API calls). Available in `next dev`, or in production only for users with `users:write`; not in the sidebar. Screenshot: `docs/design/proof/core-c4-catalog.png`.
 
 ## Tests
-`npm test -w @dt/web` — `src/core/core.test.tsx` renders primitives with `react-dom/server` (no extra deps); `core/composites.test.tsx` covers the composites (keyboard policy tested as a pure function, no DOM env).
+`npm test -w @dt/web` — `src/core/core.test.tsx` renders primitives with `react-dom/server` (no extra deps); `core/composites.test.tsx` covers the composites (keyboard policy as a pure function); `core/dom.test.tsx` uses jsdom + Testing Library (`// @vitest-environment jsdom` per file) for Modal/Drawer focus, trap, scroll lock and DataTable page reconciliation.
