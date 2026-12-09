@@ -67,7 +67,7 @@ export function AlertSummary({ alert }: { alert: AlertDto }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
           <div><div className="text-[17px] font-semibold text-ink">{alert.siteName ?? '–'}</div><Text className="text-base">{alert.title}</Text></div>
-          <StatusBadge kind="severity" value={alert.severity} />
+          <StatusBadge kind="severity" value={alert.severity} size="lg" className="px-[21px] py-2 text-base" />
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink">
           <span className="inline-flex items-center gap-1.5"><CalendarDays size={16} aria-hidden="true" />{formatDateTime(alert.detectedAt)}</span>
@@ -85,24 +85,27 @@ export interface AnalysisPanelProps {
   body: ReactNode;
   /** Action row. */
   actions: ReactNode;
+  /** Overflow menu in the header (secondary actions). */
+  headerMenu?: ReactNode;
   /** Per-widget "mô phỏng" badge: non-demo orgs only (demo orgs carry the org-level marker). */
   simulatedBadge: boolean;
 }
-export function AnalysisPanel({ alert, notices, body, actions, simulatedBadge }: AnalysisPanelProps) {
+export function AnalysisPanel({ alert, notices, body, actions, headerMenu, simulatedBadge }: AnalysisPanelProps) {
   return (
     <section aria-label="Phân tích sự cố" className="space-y-2 rounded-card border border-line bg-surface p-3 shadow-card">
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-3 text-2xl font-bold text-ink"><Sparkles size={26} className="text-brand-600" aria-hidden="true" />Phân tích sự cố</h2>
         <div className="flex items-center gap-2">
           {simulatedBadge && <Badge tone="warning">mô phỏng</Badge>}
-          <Badge tone="success" icon={<Bot size={14} aria-hidden="true" />}>AI hỗ trợ</Badge>
+          <Badge size="lg" className="px-[21px]" tone="success" icon={<Bot size={14} aria-hidden="true" />}>AI hỗ trợ</Badge>
+          {headerMenu}
         </div>
       </div>
       <AlertSummary alert={alert} />
       <Text variant="muted" className="sr-only">{ALERT_STATUS_LABELS[alert.status]}</Text>
       {notices}
       {body}
-      <div className="flex flex-wrap items-center gap-2">{actions}</div>
+      <div className="flex items-center gap-3">{actions}</div>
     </section>
   );
 }

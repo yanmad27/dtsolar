@@ -1,13 +1,13 @@
 'use client';
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { BarChart3, Check, Calendar, RefreshCw, Sparkles } from 'lucide-react';
+import { BarChart3, Check, Calendar, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import {
   ALERT_SEVERITIES, ALERT_SEVERITY_LABELS, PermissionCode, ALERT_TYPE_LABELS, ALERT_TYPES, AlertPermission, TABLE_PAGE_SIZES, formatAlertTypeWithDetail,
   type AlertDto, type AlertType, type Severity,
 } from '@dt/shared';
 import {
-  Button, Can, Card, DataTable, DateRangePicker, EmptyState, ErrorState, FilterBar, LoadingSkeleton, PageHeader, Select, StatusBadge, Text, useToast,
+  Button, Can, Menu, usePermission, Card, DataTable, DateRangePicker, EmptyState, ErrorState, FilterBar, LoadingSkeleton, PageHeader, Select, StatusBadge, Text, useToast,
   formatNumber, type Column,
 } from '@/core';
 import { AnalysisBody, AnalysisPanel } from '@/components/alerts/AnalysisPanel';
@@ -109,9 +109,9 @@ function AlertsAnalysis({ now }: { now: Date }) {
         ]}
       />
       <div className="flex items-center justify-between px-3 py-3">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-ink"><BarChart3 size={20} className="text-brand-600" aria-hidden="true" />Danh sách cảnh báo ({formatNumber(total)})</h2>
+        <h2 className="flex items-center gap-2 whitespace-nowrap text-lg font-bold text-ink"><BarChart3 size={20} className="text-brand-600" aria-hidden="true" />Danh sách cảnh báo ({formatNumber(total)})</h2>
         <div className="flex items-center gap-2">
-          <Text variant="muted">Cập nhật: {formatDateTime(updated)}</Text>
+          <Text variant="muted" className="whitespace-nowrap">Cập nhật: {formatDateTime(updated)}</Text>
           <Button variant="ghost" size="sm" aria-label="Làm mới" loading={list.isFetching} onClick={() => void list.refetch()}><RefreshCw size={14} aria-hidden="true" /></Button>
         </div>
       </div>
@@ -119,6 +119,9 @@ function AlertsAnalysis({ now }: { now: Date }) {
   );
 
   const showPanel = !!selected;
+  const canAnalyze = usePermission(AlertPermission.ANALYZE);
+  const canWrite = usePermission(AlertPermission.WRITE);
+  const detectSiteId = f.siteId || sites.data?.items[0]?.id || '';
   return (
     <div className="space-y-4">
       <PageHeader title="Cảnh báo & phân tích" />
@@ -127,7 +130,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
         <DataTable
           caption="Danh sách cảnh báo" columns={columns} rows={items} rowKey={(a) => a.id} density="compact" chevron sort={{ key: 'detectedAt', dir: order }} onSortChange={(s) => { setOrder(s?.dir === 'asc' ? 'asc' : s ? 'desc' : 'asc'); setF((c) => ({ ...c, page: 1 })); }} noun="cảnh báo"
           loading={list.isPending} error={list.isError ? 'Không tải được danh sách cảnh báo.' : undefined} onRetry={() => void list.refetch()}
-          emptyTitle="Chưa có cảnh báo." emptyDescription="Không có cảnh báo trong bộ lọc hiện tại." pageSizePosition="after" pageSize={pageSize} total={total} page={f.page} onPageChange={(page) => setF((c) => ({ ...c, page }))}
+          emptyTitle="Chưa có cảnh báo." emptyDescription="Không có cảnh báo trong bộ lọc hiện tại." pageSizePosition="after" pageSizeLabel="Số dòng/trang" pageSize={pageSize} total={total} page={f.page} onPageChange={(page) => setF((c) => ({ ...c, page }))}
           pageSizeOptions={TABLE_PAGE_SIZES.alerts.options} onPageSizeChange={(n) => { setPageSize(n); setF((c) => ({ ...c, page: 1 })); }}
           selectedKeys={selected ? [selected.id] : []} onRowClick={(a) => select(a.id)} filters={filters}
         />
@@ -136,7 +139,27 @@ function AlertsAnalysis({ now }: { now: Date }) {
           {!showPanel ? (
             alertId && direct.isError ? <ErrorState message="Không tìm thấy cảnh báo." onRetry={() => router.replace('/alerts-analysis')} />
               : list.isPending || (alertId && direct.isPending) ? <LoadingSkeleton lines={6} />
-              : <Card title="Phân tích sự cố" icon={<Sparkles size={18} />}><EmptyState title="Chưa có cảnh báo" description="Không có cảnh báo để phân tích." /></Card>
+              : <Card title="Phân tích sự cố" icon={<Sparkles size={18} />}>
+                <EmptyState
+                  title="Chưa có cảnh báo"
+                  description={canWrite ? 'Không có cảnh báo để phân tích. Bấm “Chạy phát hiện” để quét sản lượng công trình.' : 'Không có cảnh báo để phân tích.'}
+                  action={canWrite ? (
+                    <div className="flex flex-col items-center gap-2">
+                      {!f.siteId && sites.isError ? (
+                        <>
+                          <p role="alert" className="text-sm text-sev-high">Không tải được danh sách công trình.</p>
+                          <Button variant="secondary" onClick={() => void sites.refetch()}>Thử lại</Button>
+                        </>
+                      ) : !f.siteId && !sites.isPending && !detectSiteId ? (
+                        <Text variant="muted">Chưa có công trình — thêm công trình trước khi chạy phát hiện.</Text>
+                      ) : (
+                        <Button loading={detect.isPending || (!f.siteId && sites.isPending)} disabled={!detectSiteId} onClick={() => { if (!detect.isPending) doDetect(detectSiteId); }}>Chạy phát hiện</Button>
+                      )}
+                      {detect.isPending && <span role="status" className="text-xs text-muted">Đang chạy phát hiện…</span>}
+                    </div>
+                  ) : undefined}
+                />
+              </Card>
           ) : (
             <AnalysisPanel
               alert={selected} simulatedBadge={!demo}
@@ -160,23 +183,32 @@ function AlertsAnalysis({ now }: { now: Date }) {
                 </>
               )}
               body={analyses.isPending ? <LoadingSkeleton lines={4} /> : analyses.isError ? <ErrorState message="Không tải được phân tích." onRetry={() => void analyses.refetch()} /> : shown ? <AnalysisBody a={shown} /> : (
-                <EmptyState title="Chưa có phân tích" description="Bấm “Phân tích” để chạy phân tích nguyên nhân gốc." />
+                <EmptyState title="Chưa có phân tích" description="Mở menu ⋮ ở đầu bảng phân tích và chọn “Phân tích” để chạy phân tích nguyên nhân gốc." />
+              )}
+              headerMenu={(
+                <>
+                  {(run.isPending || detect.isPending) && (
+                    <span role="status" className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-muted">
+                      <Loader2 size={14} className="animate-spin" aria-hidden="true" />{run.isPending ? (shown ? 'Đang phân tích lại…' : 'Đang phân tích…') : 'Đang chạy phát hiện…'}
+                    </span>
+                  )}
+                  {(canAnalyze || canWrite) && (
+                    <Menu label="Thao tác phân tích" items={[
+                      ...(canAnalyze ? [{ key: 'analyze', label: shown ? 'Phân tích lại' : 'Phân tích', disabled: !analyses.isSuccess || run.isPending, onSelect: () => doAnalyze(selected) }] : []),
+                      ...(canWrite ? [{ key: 'detect', label: 'Chạy phát hiện', disabled: detect.isPending, onSelect: () => doDetect(selected.siteId) }] : []),
+                    ]} />
+                  )}
+                </>
               )}
               actions={(
                 <>
                   <Can permission={PermissionCode.TICKETS_WRITE}>
-                    <Button size="md" loading={createTicket.isPending} disabled={!shown} onClick={() => doTicket(selected)}><Calendar size={16} aria-hidden="true" className="mr-2" />Tạo phiếu bảo trì</Button>
+                    <Button size="md" className="py-3 text-base" loading={createTicket.isPending} disabled={!shown} onClick={() => doTicket(selected)}><Calendar size={16} aria-hidden="true" className="mr-2" />Tạo phiếu bảo trì</Button>
                   </Can>
                   <Can permission={AlertPermission.WRITE}>
-                    <Button variant="secondary" size="md" loading={seen.isPending} onClick={() => seen.mutate({ id: selected.id, seen: !selected.seenAt }, { onError: () => toast({ title: 'Không cập nhật được', tone: 'error' }) })}>
+                    <Button variant="secondary" size="md" className="py-3 text-base" loading={seen.isPending} onClick={() => seen.mutate({ id: selected.id, seen: !selected.seenAt }, { onError: () => toast({ title: 'Không cập nhật được', tone: 'error' }) })}>
                       <Check size={16} aria-hidden="true" className="mr-2" />{selected.seenAt ? 'Bỏ đánh dấu đã xem' : 'Đánh dấu đã xem'}
                     </Button>
-                  </Can>
-                  <Can permission={AlertPermission.ANALYZE}>
-                    <Button variant="ghost" size="sm" loading={run.isPending} disabled={!analyses.isSuccess} onClick={() => doAnalyze(selected)}>{shown ? 'Phân tích lại' : 'Phân tích'}</Button>
-                  </Can>
-                  <Can permission={AlertPermission.WRITE}>
-                    <Button variant="ghost" size="sm" loading={detect.isPending} onClick={() => doDetect(selected.siteId)}>Chạy phát hiện</Button>
                   </Can>
                 </>
               )}
