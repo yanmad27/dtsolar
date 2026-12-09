@@ -31,6 +31,8 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
   rowActions={(r) => <Can permission={PermissionCode.CUSTOMERS_WRITE}><Button size="sm">Sửa</Button></Can>} />
 ```
 - `SidePanel({title, subtitle?, chips?, actions?, footer?, onClose?})` + `DetailRow({label})` — non-modal detail panel beside a list; `chips` sit under the title, `footer` is sticky outside the scrolling body.
+- `Kanban<T>({columns, cardKey, renderCard, selectedId?, onSelect?, onLoadMore?, cardLabel?, emptyText?})` — generic board, no drag-and-drop, knows nothing about tickets. `KanbanColumn {id, title, icon?, tone? ('neutral'|'info'|'warning'|'success'), count (server total, not loaded length), items, hasMore?, loading?, loadingMore?}`. Each column scrolls on its own (about 3 cards tall); cards render through `renderCard(item, {selected, columnId})`. A card is a `role=button` wrapper (`aria-pressed`, Enter/Space, focus ring; keys from controls nested in the card are ignored); selected = green outline + tint. `onLoadMore(columnId)` fires from the "Tải thêm" button (when `hasMore`) and when a column is scrolled within 48px of its end (not while `loadingMore`).
+- `SidePanel({title, subtitle?, actions?, onClose?})` + `DetailRow({label})` — non-modal detail panel beside a list.
 
 ## Overlays
 `Modal` and `Drawer` (`{open, onClose, title, footer?}`): portal, `role=dialog aria-modal aria-labelledby`, initial focus, Tab trap, Escape / backdrop click closes, focus restored, body scroll locked via a shared ref-counted lock (`lockScroll`); the trap only considers visible, enabled, tabbable elements (`tabbables`) and pulls stray focus back in. Key policy is the pure `dialogKey` (tested).

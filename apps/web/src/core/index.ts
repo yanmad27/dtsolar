@@ -34,3 +34,4 @@ export { Stepper, type Step, type StepState } from './ui/Stepper';
 
 // Demo clock / Vietnam-day utilities (#55)
 export * from './date';
+export { Kanban, type KanbanProps, type KanbanColumn, type KanbanTone } from './data/Kanban';
