@@ -122,9 +122,9 @@ export class CustomersService extends TenantCrudService<Customer> {
     // R2: the authored "previous active" applies to the org's default W7 window only
     const authoredPrev = (await this.demo.isDefaultW7Window(u.organizationId, since, until))
       ? await this.demo.find<{ previous?: number }>(u.organizationId, 'customers', 'kpi.active.previous', 'org', 'W7') : null;
-    const cur = 'c.created_at <= :asOf AND (c.deleted_at IS NULL OR c.deleted_at > :asOf)';
+    const cur = 'c.created_at < :until AND c.created_at <= :now AND (c.deleted_at IS NULL OR c.deleted_at > :asOf)';
     const prev = 'c.created_at < :prevEnd AND (c.deleted_at IS NULL OR c.deleted_at >= :prevEnd)';
-    const inWin = 'c.deleted_at IS NULL AND c.created_at >= :since AND c.created_at < :until AND c.created_at <= :asOf';
+    const inWin = 'c.deleted_at IS NULL AND c.created_at >= :since AND c.created_at < :until AND c.created_at <= :now';
     const isDn = "c.type = 'doanh_nghiep'";
     const isAct = "c.status = 'active'";
     const r = await this.queryOwned(u, (qb) => qb.withDeleted()
@@ -133,7 +133,7 @@ export class CustomersService extends TenantCrudService<Customer> {
       .addSelect(`SUM(${inWin})`, 'nTotal')
       .addSelect(`SUM(${inWin} AND ${isDn})`, 'nEnterprise')
       .addSelect(`SUM(${inWin} AND ${isAct})`, 'nActive')
-      .setParameters({ asOf, prevEnd, since, until })).getRawOne<Record<string, string | null>>();
+      .setParameters({ asOf, now, prevEnd, since, until })).getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(r?.[k] ?? 0);
     const kpi = (c: string, p: string, authored?: number): CustomerKpi => {
       const current = n(c); const previous = authored ?? n(p); const delta = current - previous;

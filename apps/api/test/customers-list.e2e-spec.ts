@@ -208,10 +208,17 @@ describe('customers summary window', () => {
     expect(edge.kpis.total.current).toBe(2);
     expect(edge.total).toBe(2);
 
+    // DATETIME(6): 16:59:59.999500 is before the exclusive end 17:00:00 and must be counted
+    const fid = await mk(a.token, { name: 'Fractional ms' });
+    await ds.query('UPDATE customers SET created_at = ? WHERE id = ?', ['2025-01-13 16:59:59.999500', fid]);
+    const frac = (await list(a.token, '?from=2025-01-06T17:00:00.000Z&to=2025-01-13T17:00:00.000Z').expect(200)).body.summary;
+    expect(frac.kpis.total.current).toBe(3);
+    expect(frac.newLast7Days.total).toBe(2); // Jan 10 + the fractional row
+
     // future window (Jan 22–28, org now 20/01): current = previous = count at now, delta 0, never negative
     await mkAt('Jan 21', '2025-01-21 03:00:00'); // after org now: never counted anywhere
     const fut = (await list(a.token, '?from=2025-01-21T17:00:00.000Z&to=2025-01-28T17:00:00.000Z').expect(200)).body.summary;
-    expect(fut.kpis.total).toMatchObject({ current: 4, previous: 4, delta: 0 });
+    expect(fut.kpis.total).toMatchObject({ current: 5, previous: 5, delta: 0 });
     expect(fut.kpis.active.authored).toBe(false);
   });
 });
