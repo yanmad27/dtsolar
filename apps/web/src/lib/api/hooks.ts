@@ -12,6 +12,10 @@ import type {
   ConnectorInfo, ConnectorTestResult, ConnectorVendor, SiteDetailDto, SiteInput, SiteLifecycleStage, SiteListResponse, SiteStatus,
 } from '@dt/shared';
 import type { MonitoringRange, SimulateTelemetryResult, SiteMonitoringDto } from '@dt/shared';
+import type {
+  AlertAnalysisDto, AlertDto, AlertListResponse, AlertStatus, AlertType, DetectResult, Severity, UpdateAlertInput,
+} from '@dt/shared';
+import type { ListResponse } from '@dt/shared';
 import { api, HttpError } from './client';
 
 export const useDashboard = () => useQuery({ queryKey: ['dashboard'], queryFn: () => api<DashboardData>('/dashboard') });
@@ -130,5 +134,43 @@ export const useSimulateTelemetry = (siteId: string) => {
       void qc.invalidateQueries({ queryKey: ['monitoring', siteId] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
+  });
+};
+
+export interface AlertFilters { siteId?: string; type?: AlertType | ''; severity?: Severity | ''; status?: AlertStatus | ''; from?: string; to?: string; sort?: 'detectedAt' | 'dropPercent'; page: number; pageSize: number }
+/** Query string of GET /alerts: empty filters are omitted (pure; unit-tested). */
+export function alertQuery(f: AlertFilters): string {
+  const qs = new URLSearchParams({ page: String(f.page), pageSize: String(f.pageSize) });
+  for (const k of ['siteId', 'type', 'severity', 'status', 'from', 'to', 'sort'] as const) if (f[k]) qs.set(k, f[k]);
+  return qs.toString();
+}
+export const useAlerts = (f: AlertFilters) =>
+  useQuery({ queryKey: ['alerts', f], placeholderData: keepPreviousData, queryFn: () => api<AlertListResponse>(`/alerts?${alertQuery(f)}`) });
+/** Single alert by decimal id (deep link `?alert=`); 404/403 are terminal (no retry). */
+export const useAlert = (id: string) =>
+  useQuery({ queryKey: ['alert', id], enabled: id !== '', retry: (n, e) => !isTerminal(e) && n < 2, queryFn: () => api<AlertDto>(`/alerts/${id}`) });
+export const useAlertAnalyses = (alertId: string) =>
+  useQuery({ queryKey: ['alert-analyses', alertId], enabled: alertId !== '', queryFn: () => api<ListResponse<AlertAnalysisDto>>(`/alerts/${alertId}/analyses?pageSize=100`) });
+
+function useAlertInvalidate() {
+  const qc = useQueryClient();
+  return () => {
+    for (const k of ['alerts', 'alert', 'alert-analyses', 'dashboard']) void qc.invalidateQueries({ queryKey: [k] });
+  };
+}
+/** POST /alerts/:id/analysis: same inputs return the latest version unchanged (compare `id` with the previous latest). */
+export const useRunAlertAnalysis = () => {
+  const done = useAlertInvalidate();
+  return useMutation({ mutationFn: (alertId: string) => api<AlertAnalysisDto>(`/alerts/${alertId}/analysis`, { method: 'POST' }), onSuccess: done });
+};
+export const useDetectSite = () => {
+  const done = useAlertInvalidate();
+  return useMutation({ mutationFn: (siteId: string) => api<DetectResult>(`/sites/${siteId}/detect`, { method: 'POST' }), onSuccess: done });
+};
+export const useMarkAlertSeen = () => {
+  const done = useAlertInvalidate();
+  return useMutation({
+    mutationFn: (v: { id: string } & UpdateAlertInput) => api<AlertDto>(`/alerts/${v.id}`, json('PATCH', { seen: v.seen })),
+    onSuccess: done,
   });
 };

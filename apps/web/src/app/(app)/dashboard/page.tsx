@@ -9,7 +9,7 @@ import { useAnalysis, useDashboard } from '@/lib/api/hooks';
 type Alert = NonNullable<ReturnType<typeof useDashboard>['data']>['recentAlerts'][number];
 
 const alertColumns: Column<Alert>[] = [
-  { key: 'plantName', header: 'Công trình' },
+  { key: 'plantName', header: 'Công trình', cell: (a) => <LinkButton href={`/alerts-analysis?alert=${encodeURIComponent(a.id)}`} variant="ghost" size="sm">{a.plantName ?? a.plantId}</LinkButton> },
   { key: 'severity', header: 'Mức độ', cell: (a) => <StatusBadge kind="severity" value={a.severity} /> },
   { key: 'description', header: 'Mô tả' },
   { key: 'occurredAt', header: 'Thời gian', cell: (a) => new Date(a.occurredAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }) },
@@ -68,6 +68,7 @@ export default function DashboardPage() {
             <Text className="mt-2" lead="Khuyến nghị:">{ai.recommendation}</Text>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" loading={analysis.isPending} onClick={() => analysis.mutate(ai.alertId)}>Phân tích nguyên nhân</Button>
+              <LinkButton size="sm" variant="ghost" href={`/alerts-analysis?alert=${encodeURIComponent(ai.alertId)}`}>Xem phân tích chi tiết →</LinkButton>
               {ai.siteId && <LinkButton size="sm" variant="ghost" href={`/sites/${ai.siteId}/monitoring`}>Xem công trình →</LinkButton>}
             </div>
             {analysis.data && (
