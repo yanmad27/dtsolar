@@ -197,6 +197,7 @@ describe('real keyboard (user-event)', () => {
     await u.keyboard('{ArrowDown}');
     await u.tab();
     expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByText('sau'));
   });
   it('keyboard opens a Menu from the trigger and selects with Enter', async () => {
     const u = userEvent.setup(); const a = vi.fn();
@@ -238,5 +239,83 @@ describe('portalled menu inside a Drawer', () => {
     await u.tab();
     expect(screen.queryByRole('menu')).toBeNull();
     expect(screen.getByRole('dialog', { name: 'D' }).contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe('generic Popover inside a Drawer', () => {
+  function Host() {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        <button>nền</button>
+        <Drawer open={open} onClose={() => setOpen(false)} title="D">
+          <input aria-label="trước" />
+          <Popover trigger={(p) => <button {...p}>mở</button>}><button>một</button><button>hai</button></Popover>
+          <input aria-label="sau" />
+        </Drawer>
+      </>
+    );
+  }
+  const inDrawer = () => screen.getByRole('dialog', { name: 'D' }).contains(document.activeElement);
+  it('Tab past the last control closes the popover and stays inside the drawer', async () => {
+    const u = userEvent.setup(); render(<Host />);
+    await u.click(screen.getByText('mở'));
+    expect(document.activeElement).toBe(screen.getByText('một'));
+    await u.tab();
+    expect(document.activeElement).toBe(screen.getByText('hai'));
+    await u.tab();
+    expect(screen.queryByText('một')).toBeNull();
+    expect(inDrawer()).toBe(true);
+    expect(document.activeElement).not.toBe(screen.getByText('nền'));
+  });
+  it('Shift+Tab before the first control closes it and stays inside the drawer', async () => {
+    const u = userEvent.setup(); render(<Host />);
+    await u.click(screen.getByText('mở'));
+    await u.tab({ shift: true });
+    expect(screen.queryByText('một')).toBeNull();
+    expect(inDrawer()).toBe(true);
+    expect(document.activeElement).not.toBe(screen.getByText('nền'));
+  });
+  it('Escape on the trigger closes only the popover (initialFocus="none"), standalone and in a drawer', async () => {
+    const u = userEvent.setup();
+    render(<Popover initialFocus="none" trigger={(p) => <button {...p}>mở</button>}>x</Popover>);
+    await u.click(screen.getByText('mở'));
+    expect(document.activeElement).toBe(screen.getByText('mở'));
+    await u.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByText('mở'));
+    cleanup();
+    render(<Drawer open onClose={() => {}} title="D"><Popover initialFocus="none" trigger={(p) => <button {...p}>mở</button>}>x</Popover></Drawer>);
+    await u.click(screen.getByText('mở'));
+    await u.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'mở' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'D' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByText('mở'));
+  });
+});
+
+describe('footer geometry', () => {
+  it('SidePanel: column layout, scrolling body, footer is a sibling outside it', () => {
+    render(<SidePanel title="T" footer={<button>Lưu</button>}><p>nội dung</p></SidePanel>);
+    const aside = screen.getByRole('complementary');
+    const body = screen.getByText('nội dung').parentElement as HTMLElement;
+    const foot = screen.getByText('Lưu').parentElement as HTMLElement;
+    expect(aside.className).toContain('flex-col');
+    expect(body.className).toMatch(/overflow-y-auto/);
+    expect(body.className).toMatch(/min-h-0/);
+    expect(body.className).toMatch(/flex-1/);
+    expect(foot.tagName).toBe('FOOTER');
+    expect(foot.parentElement).toBe(aside);
+    expect(body.contains(foot)).toBe(false);
+  });
+  it('Drawer: panel is flex-col with max height; body scrolls, footer outside it', () => {
+    render(<Drawer open onClose={() => {}} title="T" footer={<button>Lưu</button>}><p>nội dung</p></Drawer>);
+    const panel = screen.getByRole('dialog');
+    const body = screen.getByText('nội dung').parentElement as HTMLElement;
+    expect(panel.className).toMatch(/flex-col/);
+    expect(panel.className).toMatch(/max-h-full/);
+    expect(body.className).toMatch(/overflow-y-auto/);
+    expect(body.contains(screen.getByText('Lưu'))).toBe(false);
+    expect(screen.getByText('Lưu').parentElement?.parentElement).toBe(panel);
   });
 });

@@ -113,11 +113,20 @@ export function Popover({ trigger, children, open: openProp, defaultOpen = false
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     // Keep keys inside the popover: an enclosing dialog's focus trap must not see them.
     if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); return; }
-    if (!onPanelKeyDown?.(e, () => close())) e.stopPropagation();
+    if (onPanelKeyDown?.(e, () => close())) return;
+    if (e.key === 'Tab' && panel.current) {
+      // Boundary navigation: leaving the panel closes it and hands focus back to the trigger, so an enclosing dialog trap takes over from there.
+      const list = tabbables(panel.current);
+      const active = document.activeElement as HTMLElement | null;
+      const idx = active ? list.indexOf(active) : -1;
+      if (list.length === 0 || (e.shiftKey ? idx <= 0 : idx === list.length - 1 || idx < 0)) { close(); return; }
+    }
+    e.stopPropagation();
   };
 
   return (
-    <div ref={wrap} className={cn('relative inline-block', className)}>
+    <div ref={wrap} className={cn('relative inline-block', className)}
+      onKeyDown={(e) => { if (e.key === 'Escape' && show) { e.stopPropagation(); e.preventDefault(); close(); } }}>
       {trigger({ ref: btn, id: triggerId, onClick: () => set(!open), 'aria-haspopup': role, 'aria-expanded': open, 'aria-controls': show ? panelId : undefined })}
       {show && createPortal(
         <div ref={panel} id={panelId} role={role} aria-label={label} aria-labelledby={label ? undefined : triggerId} tabIndex={-1} onKeyDown={onKeyDown}
