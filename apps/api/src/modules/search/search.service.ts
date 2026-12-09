@@ -1,0 +1,64 @@
+import { Injectable } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { CustomerPermission, DevicePermission, SitePermission, TicketPermission, SEARCH_LIMIT_PER_SECTION as N, type SearchHit, type SearchResponse } from '@dt/shared';
+import type { AuthUser } from '../../common/decorators';
+import { likeContains } from '../../core/pagination';
+import { Customer } from '../../database/entities/customer.entity';
+import { Device } from '../../database/entities/device.entity';
+import { Site } from '../../database/entities/site.entity';
+import { Ticket } from '../../database/entities/ticket.entity';
+
+const join = (...p: Array<string | null | undefined>): string | null => p.filter(Boolean).join(' · ') || null;
+
+@Injectable()
+export class SearchService {
+  constructor(@InjectDataSource() private readonly ds: DataSource) {}
+
+  async search(u: AuthUser, q: string): Promise<SearchResponse> {
+    const like = likeContains(q);
+    const has = (p: string) => u.permissions.includes(p);
+    const org = u.organizationId;
+    const [customers, sites, devices, tickets] = await Promise.all([
+      has(CustomerPermission.READ) ? this.customers(org, like) : [],
+      has(SitePermission.READ) ? this.sites(org, like) : [],
+      has(DevicePermission.READ) ? this.devices(org, like) : [],
+      has(TicketPermission.READ) ? this.tickets(org, like) : [],
+    ]);
+    return { customers, sites, devices, tickets };
+  }
+
+  private async customers(org: string, like: string): Promise<SearchHit[]> {
+    const rows = await this.ds.getRepository(Customer).createQueryBuilder('c')
+      .where('c.organizationId = :org', { org })
+      .andWhere('(c.name LIKE :like OR c.code LIKE :like)', { like })
+      .orderBy('c.name', 'ASC').addOrderBy('c.id', 'ASC').limit(N).getMany();
+    return rows.map((c) => ({ id: c.id, label: c.name, sublabel: join(c.code, c.province), href: `/customers/${c.id}` }));
+  }
+
+  private async sites(org: string, like: string): Promise<SearchHit[]> {
+    const rows = await this.ds.getRepository(Site).createQueryBuilder('s')
+      .where('s.organizationId = :org', { org })
+      .andWhere('(s.name LIKE :like OR s.code LIKE :like)', { like })
+      .orderBy('s.name', 'ASC').addOrderBy('s.id', 'ASC').limit(N).getMany();
+    return rows.map((s) => ({ id: s.id, label: s.name, sublabel: join(s.code, s.province), href: `/sites/${s.id}/monitoring` }));
+  }
+
+  private async devices(org: string, like: string): Promise<SearchHit[]> {
+    const rows = await this.ds.getRepository(Device).createQueryBuilder('d')
+      .innerJoin(Site, 's', 's.id = d.siteId AND s.organizationId = d.organizationId AND s.deletedAt IS NULL')
+      .select(['d.id AS id', 'd.serial AS serial', 'd.model AS model', 'd.vendor AS vendor', 'd.siteId AS siteId', 's.name AS siteName'])
+      .where('d.organizationId = :org', { org })
+      .andWhere('(d.serial LIKE :like OR d.model LIKE :like)', { like })
+      .orderBy('d.serial', 'ASC').addOrderBy('d.id', 'ASC').limit(N).getRawMany<{ id: string; serial: string; model: string | null; vendor: string; siteId: string; siteName: string }>();
+    return rows.map((d) => ({ id: String(d.id), label: d.serial, sublabel: join(d.model ?? d.vendor, d.siteName), href: `/sites/${d.siteId}/monitoring` }));
+  }
+
+  private async tickets(org: string, like: string): Promise<SearchHit[]> {
+    const rows = await this.ds.getRepository(Ticket).createQueryBuilder('t')
+      .where('t.organizationId = :org', { org })
+      .andWhere('(t.code LIKE :like OR t.title LIKE :like)', { like })
+      .orderBy('t.createdAt', 'DESC').addOrderBy('t.id', 'DESC').limit(N).getMany();
+    return rows.map((t) => ({ id: t.id, label: t.code, sublabel: t.title, href: `/maintenance?ticket=${t.id}` }));
+  }
+}

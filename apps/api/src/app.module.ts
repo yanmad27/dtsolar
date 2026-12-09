@@ -25,12 +25,14 @@ import { TechniciansModule } from './modules/technicians/technicians.module';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { FilesModule } from './modules/files/files.module';
+import { SearchModule } from './modules/search/search.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { RealtimeModule } from './realtime/realtime.module';
 
 @Module({
   imports: [
     ConfigModule, DatabaseModule, CommonModule, AuthModule, UsersModule, OrganizationsModule, HealthModule, AiModule,
-    FilesModule, RealtimeModule,
+    FilesModule, RealtimeModule, SearchModule, NotificationsModule,
     CustomersModule, LeadsModule, SurveysModule, QuotationsModule, ProjectsModule, SitesModule, InventoryModule, DocumentsModule, DevicesModule, ConnectorsModule, TelemetryModule, MonitoringModule, AlertsModule, TicketsModule, TechniciansModule, MaintenanceModule, ReportsModule,
   ],
 })

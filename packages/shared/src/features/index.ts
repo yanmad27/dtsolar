@@ -8,3 +8,5 @@ export * from './sites';
 export * from './monitoring';
 export * from './alerts';
 export * from './tickets';
+export * from './search';
+export * from './notifications';
