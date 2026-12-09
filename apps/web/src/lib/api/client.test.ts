@@ -63,4 +63,30 @@ describe('api client refresh-on-401', () => {
     expect(events.at(-1)).toBeNull();
     subscribeSession(null);
   });
+
+  it('does not clear a newer session when an old request retry returns 401', async () => {
+    setAccessToken('old');
+    const events: unknown[] = [];
+    subscribeSession((r) => events.push(r));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let retried = false;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/refresh')) return json(200, { accessToken: 'mid', expiresIn: 900, user: {} });
+      if (retried) { await gate; return json(401, { message: 'no' }); }
+      retried = true;
+      return json(401, { message: 'first' });
+    }));
+    const p = api('/dashboard').catch((e: Error) => e.message);
+    await vi.waitFor(() => expect(retried).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    bumpGeneration(); // user logs in while the old retry is pending
+    setAccessToken('new-session');
+    events.length = 0;
+    release();
+    expect(await p).toBe('no');
+    expect(getAccessToken()).toBe('new-session');
+    expect(events).toHaveLength(0);
+    subscribeSession(null);
+  });
 });

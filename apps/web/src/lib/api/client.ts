@@ -65,11 +65,12 @@ function send(path: string, init: RequestInit): Promise<Response> {
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const gen = generation;
   let res = await send(path, init);
   if (res.status === 401 && !path.startsWith('/auth/')) {
     if (await refreshSession()) {
       res = await send(path, init); // retry exactly once
-      if (res.status === 401) { // terminal: session is unusable, no further refresh
+      if (res.status === 401 && gen === generation) { // terminal: session is unusable, no further refresh
         accessToken = null;
         onSession?.(null);
       }
