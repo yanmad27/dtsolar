@@ -84,6 +84,13 @@ describe('customers list', () => {
     await waitFor(() => expect(lastList()).toMatch(/pageSize=20/));
   });
 
+  it('row action buttons keep a 24px hit area', async () => {
+    await page();
+    for (const name of ['Xem Khách 1', 'Sửa Khách 1', 'Thêm thao tác Khách 1']) {
+      expect(screen.getAllByLabelText(name)[0].className).toContain('size-6');
+    }
+  });
+
   it('filters call the API and "Đặt lại bộ lọc" clears them', async () => {
     await page();
     expect(screen.queryByText('Đặt lại bộ lọc')).toBeNull();

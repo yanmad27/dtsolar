@@ -64,7 +64,7 @@ export default function CustomersPage() {
 
   const nw = 'px-1.5! whitespace-nowrap';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-36', cell: (c) => <span className="flex max-w-52 items-center gap-2"><CustomerIcon c={c} /><b>{c.name}</b></span> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-36 px-1.5!', cell: (c) => <span className="flex max-w-52 items-center gap-1.5"><CustomerIcon c={c} /><b>{c.name}</b></span> },
     { key: 'type', header: 'Loại', sortable: true, className: nw, cell: (c) => <TypeBadge t={c.type} /> },
     { key: 'province', header: 'Khu vực', sortable: true, className: nw, cell: (c) => c.province ?? '—' },
     { key: 'siteCount', header: 'Số công trình', align: 'right', className: nw, cell: (c) => formatNumber(c.siteCount || 0) },
@@ -120,9 +120,9 @@ export default function CustomersPage() {
           rowActionsHeader="Hành động"
           rowActions={(c) => (
             <>
-              <Link href={`/customers/${c.id}`} aria-label={`Xem ${c.name}`} className="rounded p-0.5 text-muted hover:bg-slate-100"><Eye size={16} /></Link>
-              {canWrite && <button type="button" aria-label={`Sửa ${c.name}`} onClick={() => setForm({ customer: c })} className="rounded p-0.5 text-muted hover:bg-slate-100"><Pencil size={16} /></button>}
-              {canWrite && <Menu label={`Thêm thao tác ${c.name}`} trigger={(p) => <button type="button" {...p} aria-label={`Thêm thao tác ${c.name}`} className="rounded p-0.5 text-muted hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"><MoreVertical size={16} aria-hidden="true" /></button>} items={[{ label: 'Xóa', danger: true, onSelect: () => void remove(c) }]} />}
+              <Link href={`/customers/${c.id}`} aria-label={`Xem ${c.name}`} className="inline-flex size-6 items-center justify-center rounded text-muted hover:bg-slate-100"><Eye size={16} /></Link>
+              {canWrite && <button type="button" aria-label={`Sửa ${c.name}`} onClick={() => setForm({ customer: c })} className="inline-flex size-6 items-center justify-center rounded text-muted hover:bg-slate-100"><Pencil size={16} /></button>}
+              {canWrite && <Menu label={`Thêm thao tác ${c.name}`} trigger={(p) => <button type="button" {...p} aria-label={`Thêm thao tác ${c.name}`} className="inline-flex size-6 items-center justify-center rounded text-muted hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"><MoreVertical size={16} aria-hidden="true" /></button>} items={[{ label: 'Xóa', danger: true, onSelect: () => void remove(c) }]} />}
             </>
           )}
         />
