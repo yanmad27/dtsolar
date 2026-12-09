@@ -11,7 +11,7 @@ afterEach(cleanup);
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AreaChart, type AreaChartProps, ComboChart, DonutChart, areaTooltipRows, areaTooltipItems, comboBarLabel, donutLegendText, donutPercent } from '@/core';
+import { AreaChart, type AreaChartProps, ComboChart, DonutChart, areaTooltipRows, areaTooltipItems, tooltipRightPosition, comboBarLabel, donutLegendText, donutPercent } from '@/core';
 
 const data = [{ d: '2026-01-14', e: 52.1, p: 80 }, { d: '2026-01-15', e: 55.3, p: 82 }];
 const status = [{ name: 'Đang hoạt động', value: 130, color: '#16a34a' }, { name: 'Giảm hiệu suất', value: 20 }, { name: 'Sự cố', value: 8 }];
@@ -142,10 +142,26 @@ describe('chart parity (#61)', () => {
     expect(dt.querySelector('[data-testid="area-tooltip-row"]')).toBeNull();
     expect(dt.getAttribute('data-placement')).toBeNull();
     d.unmount();
-    // yMax + step: every tick to 80 renders even at small heights
-    const y = render(<AreaChart {...base} height={218} yMax={80} yTickStep={10} />);
+    // yTickStep alone (DayView-style): unchanged ticks 0..70 for max 61.2, no interval override
+    const st = render(<AreaChart {...base} yTickStep={10} />);
+    expect(ticksOf(st.container)).toEqual(['0', '10', '20', '30', '40', '50', '60', '70']);
+    st.unmount();
+    // yMax headroom: top 80 for data max 61.2
+    const y = render(<AreaChart {...base} yMax={80} yTickStep={10} />);
     expect(ticksOf(y.container)).toEqual(['0', '10', '20', '30', '40', '50', '60', '70', '80']);
     y.unmount();
+    // non-multiple yMax rounds up to the next step
+    const nm = render(<AreaChart {...base} yMax={75} yTickStep={10} />);
+    expect(ticksOf(nm.container).at(-1)).toBe('80');
+    nm.unmount();
+    // data above yMax is never clipped
+    const hi = render(<AreaChart {...base} data={[{ h: '1', mw: 95 }, { h: '2', mw: 90 }]} yMax={80} yTickStep={10} />);
+    expect(ticksOf(hi.container).at(-1)).toBe('100');
+    hi.unmount();
+    // invalid yMax ignored
+    const bad = render(<AreaChart {...base} yMax={-5} yTickStep={10} />);
+    expect(ticksOf(bad.container).at(-1)).toBe('70');
+    bad.unmount();
     // rich tooltip
     expect(areaTooltipItems(rows[1], base.series, 'MWp')).toEqual([{ label: 'Công suất', value: '61,2 MWp', color: expect.any(String) }]);
     const r = render(<AreaChart {...base} tooltipRich />);
@@ -161,6 +177,15 @@ describe('chart parity (#61)', () => {
     const t = render(<AreaChart {...base} yAxisTitle="Công suất (MWp)" yAxisTitleSize={14} />);
     expect(t.container.querySelector('.recharts-label')?.getAttribute('font-size') ?? t.container.querySelector('.recharts-label')?.outerHTML).toContain('14');
     expect(t.container.querySelector('.recharts-yAxis')?.innerHTML).toContain('width="60"');
+  });
+
+  it('tooltipRightPosition: right of point, flips at right edge, clamps top/bottom', () => {
+    const plot = { left: 60, top: 8, width: 400, height: 200 };
+    const t = { width: 120, height: 70, plot };
+    expect(tooltipRightPosition({ ...t, pointX: 200, pointY: 100 })).toEqual({ x: 212, y: 60 });
+    expect(tooltipRightPosition({ ...t, pointX: 400, pointY: 100 })).toEqual({ x: 268, y: 60 });
+    expect(tooltipRightPosition({ ...t, pointX: 200, pointY: 20 }).y).toBe(8);
+    expect(tooltipRightPosition({ ...t, pointX: 200, pointY: 205 }).y).toBe(138);
   });
 
   it('regression: default donut and combo props render with the original geometry', () => {
