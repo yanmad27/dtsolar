@@ -61,7 +61,7 @@ export class CustomersService extends TenantCrudService<Customer> {
       if (q.province) qb.andWhere('c.province = :province', { province: q.province });
     };
     const sortExpr: Record<CustomerSortKey, string> = {
-      name: 'c.name', createdAt: 'c.created_at', siteCount: 'COALESCE(st.n, 0)', capacity: 'COALESCE(st.kwp, 0)',
+      name: 'c.name', type: 'c.type', province: 'c.province', createdAt: 'c.created_at', siteCount: 'COALESCE(st.n, 0)', capacity: 'COALESCE(st.kwp, 0)',
     };
     const total = await this.queryOwned(u, build).getCount();
     const ids = await this.queryOwned(u, (qb) => {

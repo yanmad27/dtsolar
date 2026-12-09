@@ -7,7 +7,8 @@ import { ToastProvider } from '@/core';
 
 const api = vi.fn();
 vi.mock('@/lib/api/client', async (orig) => ({ ...(await orig<typeof import('@/lib/api/client')>()), api: (...a: unknown[]) => api(...a) }));
-vi.mock('next/navigation', () => ({ useParams: () => ({ id: '42' }), useRouter: () => ({ push: vi.fn() }) }));
+let paramId = '42';
+vi.mock('next/navigation', () => ({ useParams: () => ({ id: paramId }), useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), usePermission: () => true }));
 
 const kpi = (current: number, previous: number, deltaPct: number | null) => ({ current, previous, delta: current - previous, deltaPct });
@@ -36,7 +37,7 @@ beforeEach(() => {
     return {};
   });
 });
-afterEach(() => { cleanup(); api.mockReset(); });
+afterEach(() => { cleanup(); api.mockReset(); paramId = '42'; });
 
 async function page() {
   const { default: P } = await import('./page');
@@ -62,8 +63,11 @@ describe('customers list', () => {
     await waitFor(() => expect(lastList()).toContain('sort=name%3Aasc'));
     fireEvent.click(screen.getByRole('button', { name: /Tên khách hàng/ }));
     await waitFor(() => expect(lastList()).toContain('sort=name%3Adesc'));
-    fireEvent.click(screen.getByRole('button', { name: /Số công trình/ }));
-    await waitFor(() => expect(lastList()).toContain('sort=siteCount%3Aasc'));
+    fireEvent.click(screen.getByRole('button', { name: /Loại/ }));
+    await waitFor(() => expect(lastList()).toContain('sort=type%3Aasc'));
+    fireEvent.click(screen.getByRole('button', { name: /Khu vực/ }));
+    await waitFor(() => expect(lastList()).toContain('sort=province%3Aasc'));
+    expect(screen.queryByRole('button', { name: /Số công trình/ })).toBeNull(); // design 04: no arrow on this column
     fireEvent.click(screen.getByRole('button', { name: /Công suất/ }));
     await waitFor(() => expect(lastList()).toContain('sort=capacity%3Aasc'));
   });
@@ -127,10 +131,84 @@ describe('customer detail page', () => {
     expect(screen.getByText('Công trình (1 · 0,50 MWp)')).toBeTruthy();
   });
   it('shows a Vietnamese not-found state for unknown ids', async () => {
-    vi.doMock('next/navigation', () => ({ useParams: () => ({ id: '404' }) }));
-    vi.resetModules();
+    paramId = '404';
     const { default: P } = await import('./[id]/page');
     wrap(<P />);
     expect(await screen.findByText('Không tìm thấy khách hàng')).toBeTruthy();
+  });
+  it('a malformed id is the same not-found state', async () => {
+    paramId = 'abc';
+    api.mockImplementation(async (url: string) => { if (url === '/customers/abc') throw new (await import('@/lib/api/client')).HttpError(404, 'Không tìm thấy'); return {}; });
+    const { default: P } = await import('./[id]/page');
+    wrap(<P />);
+    expect(await screen.findByText('Không tìm thấy khách hàng')).toBeTruthy();
+  });
+});
+
+describe('customers list: errors, clock and edit', () => {
+  it('org clock failure shows an error with "Thử lại" and recovers', async () => {
+    let fail = true;
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (url: string, init?: RequestInit) => { if (url === '/auth/me' && fail) throw new Error('x'); return base(url, init); });
+    const { default: P } = await import('./page');
+    wrap(<P />);
+    expect(await screen.findByText('Không tải được thời gian hệ thống của tổ chức.')).toBeTruthy();
+    expect(urls().some((u) => u.startsWith('/customers?'))).toBe(false); // clock gate holds
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: /Thử lại/ }));
+    expect(await screen.findByText('Khách 1', { selector: 'b' })).toBeTruthy();
+  });
+
+  it('list is not requested until the clock is ready', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (url: string, init?: RequestInit) => { if (url === '/auth/me') await gate; return base(url, init); });
+    const { default: P } = await import('./page');
+    wrap(<P />);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(urls().some((u) => u.startsWith('/customers?'))).toBe(false);
+    release();
+    expect(await screen.findByText('Khách 1', { selector: 'b' })).toBeTruthy();
+    expect(lastList()).toContain('from=');
+  });
+
+  it('delete rejected by the API (409) shows its message instead of failing silently', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') throw new (await import('@/lib/api/client')).HttpError(409, 'Khách hàng còn công trình, không thể xóa');
+      return base(url, init);
+    });
+    await page();
+    fireEvent.click(screen.getAllByRole('button', { name: /Thêm thao tác Khách 1/ })[0]);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Xóa' }));
+    expect(await screen.findByText('Khách hàng còn công trình, không thể xóa')).toBeTruthy();
+    expect(screen.getByText('Không xóa được khách hàng')).toBeTruthy();
+  });
+
+  it('edit PATCHes and refetches the list', async () => {
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (url: string, init?: RequestInit) => (init?.method === 'PATCH' ? cust(1, { name: 'Đổi tên' }) : base(url, init)));
+    await page();
+    const before = urls().filter((u) => u.startsWith('/customers?')).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa Khách 1' }));
+    fireEvent.change(await screen.findByLabelText(/^Tên khách hàng/, { selector: 'input#cf-name' }), { target: { value: 'Đổi tên' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu khách hàng' }));
+    await waitFor(() => expect(api.mock.calls.some((c) => c[0] === '/customers/1' && c[1]?.method === 'PATCH')).toBe(true));
+    await waitFor(() => expect(urls().filter((u) => u.startsWith('/customers?')).length).toBeGreaterThan(before));
+  });
+
+  it('form limits follow the API DTO (maxLength + messages)', async () => {
+    await page();
+    fireEvent.click(screen.getByRole('button', { name: /Thêm khách hàng/ }));
+    const sal = (await screen.findByLabelText('Xưng hô')) as HTMLInputElement;
+    expect(sal.maxLength).toBe(30);
+    expect((document.querySelector('input#cf-name') as HTMLInputElement).maxLength).toBe(200);
+    fireEvent.change(document.querySelector('input#cf-name')!, { target: { value: 'A' } });
+    fireEvent.change(sal, { target: { value: 'x'.repeat(31) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu khách hàng' }));
+    expect(await screen.findByText('Xưng hô tối đa 30 ký tự')).toBeTruthy();
+    expect(api.mock.calls.some((c) => c[0] === '/customers')).toBe(false);
   });
 });

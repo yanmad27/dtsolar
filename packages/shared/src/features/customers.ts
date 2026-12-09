@@ -76,7 +76,7 @@ export interface CustomerSummary {
   kpis: { total: CustomerKpi; enterprise: CustomerKpi; active: CustomerKpi };
 }
 
-export const CUSTOMER_SORT_KEYS = ['name', 'siteCount', 'capacity', 'createdAt'] as const;
+export const CUSTOMER_SORT_KEYS = ['name', 'type', 'province', 'siteCount', 'capacity', 'createdAt'] as const;
 export type CustomerSortKey = (typeof CUSTOMER_SORT_KEYS)[number];
 
 export interface CustomerSiteSummaryItem {

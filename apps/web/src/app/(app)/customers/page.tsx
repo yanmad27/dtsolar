@@ -4,30 +4,25 @@ import Link from 'next/link';
 import { Building2, Eye, Pencil, Plus, Search, Users, Zap } from 'lucide-react';
 import {
   CUSTOMER_STATUS_LABELS, CUSTOMER_STATUSES, CUSTOMER_TYPE_LABELS, CUSTOMER_TYPES, CustomerPermission,
-  type CustomerDto, type CustomerKpi, type CustomerStatus, type CustomerType,
+  type CustomerDto, type CustomerStatus, type CustomerType,
 } from '@dt/shared';
 import {
-  Button, DataTable, FilterBar, Input, Menu, PageHeader, Select, StatCard, formatMWp, formatNumber, resolvePreset, toApiRange, usePermission, useToast,
+  Button, DataTable, ErrorState, FilterBar, Input, Menu, Select, formatMWp, formatNumber, resolvePreset, toApiRange, usePermission, useToast,
   type Column, type SortState,
 } from '@/core';
+import { HttpError } from '@/lib/api/client';
 import { useCustomers, useDeleteCustomer, useOrgNow } from '@/lib/api/hooks';
 import { CustomerDetailPanel } from '@/components/customers/CustomerDetailPanel';
+import { KpiCard } from '@/components/customers/KpiCard';
 import { CustomerForm } from '@/components/customers/CustomerForm';
 import { CustomerIcon, StatusChip, TypeBadge, sortParam } from '@/components/customers/customerUi';
 
 const PAGE_SIZES = [10, 20, 50] as const;
 
-function Kpi({ label, kpi, icon, tone }: { label: string; kpi?: CustomerKpi; icon: React.ReactNode; tone?: 'blue' | 'green' }) {
-  return (
-    <StatCard label={label} value={kpi ? formatNumber(kpi.current) : '—'} icon={icon} tone={tone} loading={!kpi}
-      deltaAbs={kpi?.delta} delta={kpi?.deltaPct ?? undefined} deltaLabel="so với 7 ngày trước" />
-  );
-}
-
 export default function CustomersPage() {
   const canWrite = usePermission(CustomerPermission.WRITE);
   const { toast } = useToast();
-  const { now, ready } = useOrgNow();
+  const { now, ready, error: clockError, refetch: retryClock } = useOrgNow();
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<CustomerStatus | ''>('');
@@ -57,28 +52,33 @@ export default function CustomersPage() {
 
   async function remove(c: CustomerDto) {
     if (!window.confirm(`Xóa khách hàng "${c.name}"?`)) return;
-    await del.mutateAsync(c.id);
-    setSelectedId(null);
-    toast({ title: 'Đã xóa khách hàng', tone: 'success' });
+    try {
+      await del.mutateAsync(c.id);
+      setSelectedId(null);
+      toast({ title: 'Đã xóa khách hàng', tone: 'success' });
+    } catch (e) {
+      toast({ title: 'Không xóa được khách hàng', description: e instanceof HttpError ? e.message : 'Vui lòng thử lại.', tone: 'error' });
+    }
   }
   function reset() { setSearch(''); setQ(''); setStatus(''); setType(''); setPage(1); }
 
+  const px = 'px-1! whitespace-nowrap';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-36', cell: (c) => <span className="flex items-center gap-2"><CustomerIcon c={c} /><b title={c.code}>{c.name}</b></span> },
-    { key: 'type', header: 'Loại', className: 'whitespace-nowrap', cell: (c) => <TypeBadge t={c.type} /> },
-    { key: 'province', header: 'Khu vực', className: 'min-w-20', cell: (c) => c.province ?? '—' },
-    { key: 'siteCount', header: 'Số công trình', sortable: true, align: 'right', className: 'w-20', cell: (c) => formatNumber(c.siteCount || 0) },
-    { key: 'capacity', header: 'Công suất', sortable: true, align: 'right', className: 'whitespace-nowrap', cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
-    { key: 'status', header: 'Trạng thái', className: 'whitespace-nowrap', cell: (c) => <StatusChip s={c.status} /> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: `${px} max-w-44`, cell: (c) => <span className="flex items-center gap-2"><CustomerIcon c={c} /><b className="truncate" title={c.name}>{c.name}</b></span> },
+    { key: 'type', header: 'Loại', sortable: true, className: px, cell: (c) => <TypeBadge t={c.type} /> },
+    { key: 'province', header: 'Khu vực', sortable: true, className: px, cell: (c) => c.province ?? '—' },
+    { key: 'siteCount', header: 'Số công trình', align: 'right', className: px, cell: (c) => formatNumber(c.siteCount || 0) },
+    { key: 'capacity', header: 'Công suất', sortable: true, align: 'right', className: px, cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
+    { key: 'status', header: 'Trạng thái', className: px, cell: (c) => <StatusChip s={c.status} /> },
   ];
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Khách hàng" />
+      <h1 className="text-3xl font-bold text-ink">Khách hàng</h1>
       <div className="grid grid-cols-3 gap-4">
-        <Kpi label="Tổng khách hàng" kpi={kpis?.total} icon={<Users size={20} />} />
-        <Kpi label="Khách hàng doanh nghiệp" kpi={kpis?.enterprise} icon={<Building2 size={20} />} tone="blue" />
-        <Kpi label="Đang hoạt động" kpi={kpis?.active} icon={<Zap size={20} />} />
+        <KpiCard label="Tổng khách hàng" kpi={kpis?.total} icon={<Users size={26} />} tone="bg-brand-100 text-brand-700" />
+        <KpiCard label="Khách hàng doanh nghiệp" kpi={kpis?.enterprise} icon={<Building2 size={26} />} tone="bg-sev-low-bg text-sev-low" />
+        <KpiCard label="Đang hoạt động" kpi={kpis?.active} icon={<Zap size={26} />} tone="bg-brand-100 text-brand-700" />
       </div>
       <div className="[&>div]:border-0 [&>div]:p-0">
         <FilterBar onReset={filtered ? reset : undefined}>
@@ -92,7 +92,8 @@ export default function CustomersPage() {
           {canWrite && <Button onClick={() => setForm({})}><Plus size={16} /> Thêm khách hàng</Button>}
         </FilterBar>
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_304px] items-start gap-4">
+      {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} /> : (
+      <div className="grid grid-cols-[minmax(0,1fr)_272px] items-start gap-3">
         <DataTable
           caption="Khách hàng"
           columns={columns}
@@ -104,6 +105,7 @@ export default function CustomersPage() {
           emptyTitle={filtered ? 'Không có khách hàng nào khớp bộ lọc.' : 'Chưa có khách hàng nào.'}
           emptyDescription={filtered ? undefined : canWrite ? 'Bấm “Thêm khách hàng” để bắt đầu.' : undefined}
           selectable
+          density="compact"
           noun="khách hàng"
           pageSize={pageSize}
           pageSizeOptions={PAGE_SIZES}
@@ -118,13 +120,14 @@ export default function CustomersPage() {
           rowActions={(c) => (
             <>
               <Link href={`/customers/${c.id}`} aria-label={`Xem ${c.name}`} className="rounded p-1 text-muted hover:bg-slate-100"><Eye size={16} /></Link>
-              {canWrite && <Button size="sm" variant="ghost" aria-label={`Sửa ${c.name}`} onClick={() => setForm({ customer: c })}><Pencil size={16} /></Button>}
+              {canWrite && <button type="button" aria-label={`Sửa ${c.name}`} onClick={() => setForm({ customer: c })} className="rounded p-1 text-muted hover:bg-slate-100"><Pencil size={16} /></button>}
               {canWrite && <Menu label={`Thêm thao tác ${c.name}`} items={[{ label: 'Xóa', danger: true, onSelect: () => void remove(c) }]} />}
             </>
           )}
         />
         {selected && <CustomerDetailPanel customer={selected} canWrite={canWrite} onEdit={() => setForm({ customer: selected })} onDelete={() => void remove(selected)} />}
       </div>
+      )}
       {form && <CustomerForm customer={form.customer} onClose={() => setForm(null)} onSaved={(c) => { setSaved(c); setSelectedId(c.id); setForm(null); }} />}
     </div>
   );

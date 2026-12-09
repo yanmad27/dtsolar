@@ -246,3 +246,20 @@ describe('GET /customers/:id', () => {
     await http.get('/api/v1/customers/abc').set(bearer(a.token)).expect(404);
   });
 });
+
+describe('customers list: sort by type and province', () => {
+  it.each([
+    ['type:asc'],
+    ['province:asc'],
+    ['province:desc'],
+  ])('sort=%s', async (sort) => {
+    const { token } = await signup();
+    await mk(token, { name: 'Dn1', code: 'D1', type: 'doanh_nghiep', province: 'Cần Thơ' });
+    await mk(token, { name: 'Dn2', code: 'D2', type: 'doanh_nghiep', province: 'Bình Dương' });
+    await mk(token, { name: 'Hsx', code: 'H1', type: 'ho_san_xuat', province: 'An Giang' });
+    await mk(token, { name: 'Hgd', code: 'G1', type: 'ho_gia_dinh', province: 'Đồng Nai' });
+    const got = names(await list(token, `?sort=${sort}`).expect(200));
+    const expected = { 'type:asc': ['Dn2', 'Dn1', 'Hgd', 'Hsx'], 'province:asc': ['Hsx', 'Dn2', 'Dn1', 'Hgd'], 'province:desc': ['Hgd', 'Dn1', 'Dn2', 'Hsx'] }[sort as string];
+    expect(got).toEqual(expected);
+  });
+});

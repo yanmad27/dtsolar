@@ -226,8 +226,8 @@ export const useMarkAlertSeen = () => {
  * `now` is null until `/auth/me` loads (`ready` = false), so consumers MUST gate on `ready` (skeleton, or disable the query).
  * Real-time orgs refetch each minute.
  */
-export function useOrgNow(): { now: Date | null; ready: boolean } {
+export function useOrgNow(): { now: Date | null; ready: boolean; error: boolean; refetch: () => void } {
   const q = useQuery({ queryKey: ['me'], queryFn: () => api<MeDto>('/auth/me'), staleTime: 60_000, refetchInterval: 60_000 });
   const org = q.data?.orgNow ? new Date(q.data.orgNow) : null;
-  return { now: org, ready: !!org };
+  return { now: org, ready: !!org, error: q.isError && !org, refetch: () => void q.refetch() };
 }
