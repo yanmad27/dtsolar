@@ -30,4 +30,4 @@ Schema conventions: tables snake_case, entities PascalCase, props camelCase; PK 
 - Concurrent refresh from two tabs presenting the same refresh token is treated as replay: the whole family is revoked (the user is logged out). Web must keep refresh single-flight.
 - `refresh_tokens` / `refresh_token_families` rows are not purged yet (a worker job will do it later).
 - The transitional demo controller (customers, plants, tickets, ...) has no DTO validation; it goes away when those areas move into MySQL.
-- Login/refresh are rate-limited per IP (`AUTH_THROTTLE_LIMIT`, default 10/min); behind Nginx the real client IP needs `trust proxy` configured at deploy time.
+- Login/refresh are rate-limited per IP (`AUTH_THROTTLE_LIMIT`, default 10/min); behind Nginx set `TRUST_PROXY=loopback` (Express `trust proxy`) so the bucket key is the real client IP from X-Forwarded-For; without it all clients share Nginx's IP and the header is ignored.

@@ -22,8 +22,18 @@ export interface AppEnv {
   accessTtlSeconds: number;
   refreshTtlDays: number;
   throttleLimit: number;
+  /** Express 'trust proxy' value; false = ignore X-Forwarded-For. */
+  trustProxy: boolean | number | string;
   corsOrigin: string[];
   cookieSecure: boolean;
+}
+
+function parseTrustProxy(v: string | undefined): boolean | number | string {
+  const t = v?.trim();
+  if (!t || t === 'false') return false;
+  if (t === 'true') return true;
+  if (/^\d+$/.test(t)) return Number(t);
+  return t; // 'loopback' or a comma-separated CIDR list
 }
 
 export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
@@ -48,6 +58,7 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     jwtSecret,
     accessTtlSeconds: Number(e.JWT_EXPIRES_IN_SECONDS ?? 900),
     refreshTtlDays: Number(e.REFRESH_TTL_DAYS ?? 7),
+    trustProxy: parseTrustProxy(e.TRUST_PROXY),
     throttleLimit: Number(e.AUTH_THROTTLE_LIMIT ?? 10),
     corsOrigin: (e.CORS_ORIGIN ?? 'http://localhost:3000').split(',').map((s) => s.trim()),
     cookieSecure: (e.COOKIE_SECURE ?? String(nodeEnv === 'production')) === 'true',
