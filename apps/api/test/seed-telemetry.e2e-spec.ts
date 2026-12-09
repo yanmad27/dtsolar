@@ -3,7 +3,6 @@ import { DataSource } from 'typeorm';
 import { loadEnv } from '../src/config/env';
 import { buildDataSourceOptions } from '../src/database/data-source';
 import { runSeed } from '../src/database/seeds/seed';
-import { SUMMARY_ROWS } from '../src/database/seeds/dtsolar-summaries';
 
 loadEnv();
 let ds: DataSource;
@@ -72,9 +71,18 @@ describe('F4c seed: demo_screen_summaries S1-S10', () => {
     expect(ev.map((e: { at: string; tone: string }) => [e.at, e.tone])).toEqual([['2025-01-20T05:36:00Z', 'ok'], ['2025-01-20T03:15:00Z', 'warn'], ['2025-01-20T01:57:00Z', 'info'], ['2025-01-19T22:32:00Z', 'ok']]);
     expect(ev[1].text).toBe('INV-02: 74 °C (ngưỡng cảnh báo 75 °C). Đang theo dõi.');
     expect((await val('dashboard', 'ai.suggestion')).recommendation).toBe('Kiểm tra, vệ sinh tấm pin và rà soát inverter (đặc biệt INV-02) trong 1–2 ngày tới.');
-    // every row of the fixture module is what the table holds
-    const all = await rows('SELECT metric_key, value FROM demo_screen_summaries WHERE organization_id = ?');
-    for (const r of SUMMARY_ROWS) expect(JSON.parse(JSON.stringify(all.find((x) => x.metric_key === r.metricKey)!.value))).toEqual(r.value);
+    // literals copied from docs/demo-fixture-spec.md section 8 (S4, S8, S10) and section 5
+    const ai = await val('dashboard', 'ai.suggestion');
+    expect(ai.siteName).toBe('NM ĐMT Long An 1');
+    expect(ai.headline).toBe('Công trình NM ĐMT Long An 1 đang có dấu hiệu giảm hiệu suất.');
+    expect(ai.body).toBe('Sản lượng 7 ngày gần nhất thấp hơn 18,7% so với mức trung bình của 4 tuần trước (61,8 MWh/ngày). Hiệu suất (PR) ở mức 78,4%, thấp hơn ngưỡng thông thường (~86–90%).');
+    expect(curve.hours).toEqual(['05:00', '06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00']);
+    expect(ev.map((e: { title: string; text: string }) => [e.title, e.text])).toEqual([
+      ['Hệ thống hoạt động ổn định', 'Công suất đạt 61,2 MWp, PR 78,4%.'],
+      ['Nhiệt độ inverter cao', 'INV-02: 74 °C (ngưỡng cảnh báo 75 °C). Đang theo dõi.'],
+      ['Kết nối lại thiết bị', 'INV-03 đã kết nối trở lại sau 2 phút mất kết nối.'],
+      ['Bắt đầu phát điện', 'Hệ thống bắt đầu phát điện lúc 05:32, công suất 0,6 MWp.'],
+    ]);
   });
 });
 
@@ -108,6 +116,7 @@ describe('F4c seed: telemetry on the demo clock', () => {
     const days = (await rows("SELECT DISTINCT day FROM telemetry_daily WHERE organization_id = ? AND day BETWEEN '2025-01-14' AND '2025-01-20' AND energy_kwh > 0 ORDER BY day")).map((r) => day(r.day));
     expect(days).toEqual(['2025-01-14', '2025-01-15', '2025-01-16', '2025-01-17', '2025-01-18', '2025-01-19', '2025-01-20']);
     expect(Number((await one('SELECT COUNT(*) n FROM telemetry_samples WHERE organization_id = ? AND recorded_at > ?', [DEMO_NOW])).n)).toBe(0);
+    expect(Number((await one("SELECT COUNT(*) n FROM telemetry_device_daily WHERE organization_id = ? AND day > '2025-01-20'")).n)).toBe(0);
     expect(Number((await one('SELECT COUNT(*) n FROM site_weather_samples WHERE organization_id = ? AND recorded_at > ?', [DEMO_NOW])).n)).toBe(0);
     expect(Number((await one("SELECT COUNT(*) n FROM telemetry_daily WHERE organization_id = ? AND day > '2025-01-20'")).n)).toBe(0);
     expect(Number((await one('SELECT COUNT(*) n FROM telemetry_samples WHERE organization_id = ? AND recorded_at = ?', [DEMO_NOW])).n)).toBeGreaterThan(0);
@@ -145,5 +154,30 @@ describe('F4c seed: idempotent and convergent', () => {
     expect([after.samples.n, after.weather.n, after.daily.n, after.deviceDaily.n]).toEqual([clean.samples.n, clean.weather.n, clean.daily.n, clean.deviceDaily.n]);
     await runSeed(ds);
     expect(await snapshot()).toEqual(after);
+  });
+
+  it('a partial history is rebuilt: INV-03 history and its 05:30Z sample deleted -> restored by a re-run', async () => {
+    const clean = await snapshot();
+    const inv3 = (await one("SELECT id FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-1-INV-03'")).id;
+    await ds.query('DELETE FROM telemetry_samples WHERE device_id = ? AND recorded_at < ?', [inv3, '2025-01-19 00:00:00']);
+    await ds.query("DELETE FROM telemetry_samples WHERE device_id = ? AND recorded_at = '2025-01-20 05:30:00'", [inv3]);
+    await runSeed(ds);
+    const r = (await ds.query("SELECT COUNT(*) n FROM telemetry_samples WHERE device_id = ?", [inv3]))[0];
+    expect(Number(r.n)).toBe(19 * 53 + 32);
+    expect(Number((await ds.query("SELECT temperature_c t FROM telemetry_samples WHERE device_id = ? AND recorded_at = '2025-01-20 05:30:00'", [inv3]))[0].t)).toBe(52.3);
+    expect((await snapshot()).samples.n).toBe(clean.samples.n);
+  });
+
+  it('a stray device-daily row after demo_now is purged on re-run', async () => {
+    const inv = (await one("SELECT id FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-1-INV-01'")).id;
+    await ds.query("INSERT INTO telemetry_device_daily (organization_id, site_id, device_id, day, energy_kwh) VALUES (?, ?, ?, '2026-12-09', 1)", [org, la1, inv]);
+    await runSeed(ds);
+    expect(Number((await one("SELECT COUNT(*) n FROM telemetry_device_daily WHERE organization_id = ? AND day > '2025-01-20'")).n)).toBe(0);
+  });
+
+  it('INV-02 device health converges to warning (drives "Cảnh báo nhẹ")', async () => {
+    await ds.query("UPDATE devices SET status = 'online' WHERE organization_id = ? AND serial = 'LONG-AN-1-INV-02'", [org]);
+    await runSeed(ds);
+    expect((await one("SELECT status FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-1-INV-02'")).status).toBe('warning');
   });
 });

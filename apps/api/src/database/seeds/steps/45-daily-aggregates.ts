@@ -1,5 +1,5 @@
 import type { SeedStep } from '../seed-step';
-import { LA1_PR_PCT, LA1_SAMPLE_AT, LA1_SAMPLES, SUMMARY_SITE_SLUG } from '../dtsolar-summaries';
+import { LA1_PR_PCT, LA1_SAMPLE_AT, LA1_STATUS, LA1_SAMPLES, SUMMARY_SITE_SLUG } from '../dtsolar-summaries';
 
 /**
  * Domain figures of Long An 1 that the plain simulation cannot hit (spec sections 4-5), written into the records themselves, only for
@@ -28,6 +28,11 @@ const step: SeedStep = {
         await m.query('UPDATE `telemetry_daily` SET `irradiation_kwh_m2` = ? WHERE `site_id` = ? AND `day` = ?', [target.toFixed(3), site.id, day]);
         await m.query('UPDATE `site_weather_samples` SET `irradiance_wm2` = ROUND(`irradiance_wm2` * ?, 2) WHERE `site_id` = ? AND `recorded_at` >= DATE_SUB(?, INTERVAL 7 HOUR) AND `recorded_at` < DATE_ADD(DATE_SUB(?, INTERVAL 7 HOUR), INTERVAL 1 DAY)', [factor, site.id, day, day]);
       });
+    }
+
+    // Device health that drives the monitoring list ("Cảnh báo nhẹ" for INV-02): converge it, existing rows are otherwise insert-only (30-sites).
+    for (const [suffix, status] of Object.entries(LA1_STATUS)) {
+      await ds.query('UPDATE `devices` SET `status` = ? WHERE `site_id` = ? AND `serial` = ? AND `deleted_at` IS NULL AND `status` <> ?', [status, site.id, `${SUMMARY_SITE_SLUG.toUpperCase()}-${suffix}`, status]);
     }
 
     const devices = (await ds.query('SELECT id, serial FROM `devices` WHERE `site_id` = ? AND `deleted_at` IS NULL', [site.id])) as { id: string; serial: string }[];

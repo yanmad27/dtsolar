@@ -41,3 +41,5 @@ export const LA1_SAMPLES: Record<string, [number | null, number | null, number]>
 };
 /** Long An 1 performance ratio (%) per day, exact through telemetry_daily (PR = energy / (kWp x irradiation)). */
 export const LA1_PR_PCT: Record<string, number> = { '2025-01-20': 78.4, '2025-01-19': 77.1 };
+/** Device health of the three featured inverters (spec section 5: Khỏe mạnh / Cảnh báo nhẹ / Khỏe mạnh). */
+export const LA1_STATUS: Record<string, 'online' | 'warning'> = { 'INV-01': 'online', 'INV-02': 'warning', 'INV-03': 'online' };

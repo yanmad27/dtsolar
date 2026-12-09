@@ -5,7 +5,7 @@ import { NAMED_SITE_SLUGS } from '../dtsolar-fixture';
 import { FIXTURE_DROP_PERCENT, seedDtsolarTelemetry } from '../dtsolar-sites';
 import { generateSite } from '../../../modules/telemetry/telemetry.generator';
 import { DEFAULT_DROP_PERCENT, SIM_EPOCH } from '../../../modules/telemetry/sim-model';
-import { daysBetween, localDateOf, slotsOfDay, sqlDateTime } from '../../../modules/telemetry/time';
+import { daysBetween, localDateOf, localDayStart, slotsOfDay, SLOTS_PER_DAY, sqlDateTime } from '../../../modules/telemetry/time';
 
 const TABLES = ['telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily'] as const;
 const ymd = (v: Date | string | null): string | null => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
@@ -30,6 +30,7 @@ const step: SeedStep = {
       const dropPercent = FIXTURE_DROP_PERCENT[s.slug] ?? DEFAULT_DROP_PERCENT;
       if (await isStale(ds, organizationId, s.id, anchor, demoNow, dropPercent)) await purge(ds, organizationId, s.id, anchor, dropPercent);
       if (await isComplete(ds, s.id, anchor, demoNow)) continue;
+      await purge(ds, organizationId, s.id, anchor, dropPercent); // partial history (a missing device/day/slot): rebuild the whole site, counters depend on it
       await generateSite(ds, organizationId, s.id, { now: demoNow }, { profile: 'output_drop', anchorDate: anchor, dropPercent });
     }
   },
@@ -40,10 +41,11 @@ async function isStale(ds: DataSource, org: string, siteId: string, anchor: stri
   const sim = (await ds.query('SELECT anchor_date, drop_percent, profile FROM `site_simulations` WHERE `organization_id` = ? AND `site_id` = ?', [org, siteId]))[0] as { anchor_date: Date | string | null; drop_percent: string; profile: string } | undefined;
   if (sim && (sim.profile !== 'output_drop' || ymd(sim.anchor_date) !== anchor || Number(sim.drop_percent) !== dropPercent)) return true;
   const [row] = (await ds.query(
-    'SELECT (SELECT MAX(`day`) FROM `telemetry_daily` WHERE `site_id` = ?) AS d, (SELECT MAX(`recorded_at`) FROM `telemetry_samples` WHERE `site_id` = ?) AS s, (SELECT MAX(`recorded_at`) FROM `site_weather_samples` WHERE `site_id` = ?) AS w',
-    [siteId, siteId, siteId])) as { d: Date | string | null; s: Date | null; w: Date | null }[];
+    'SELECT (SELECT MAX(`day`) FROM `telemetry_daily` WHERE `site_id` = ?) AS d, (SELECT MAX(`recorded_at`) FROM `telemetry_samples` WHERE `site_id` = ?) AS s, (SELECT MAX(`recorded_at`) FROM `site_weather_samples` WHERE `site_id` = ?) AS w, (SELECT MAX(`day`) FROM `telemetry_device_daily` WHERE `site_id` = ?) AS dd',
+    [siteId, siteId, siteId, siteId])) as { d: Date | string | null; s: Date | null; w: Date | null; dd: Date | string | null }[];
   const day = ymd(row.d);
-  return (!!day && day > anchor) || (!!row.s && row.s.getTime() > demoNow.getTime()) || (!!row.w && row.w.getTime() > demoNow.getTime());
+  const ddDay = ymd(row.dd);
+  return (!!ddDay && ddDay > anchor) || (!!day && day > anchor) || (!!row.s && row.s.getTime() > demoNow.getTime()) || (!!row.w && row.w.getTime() > demoNow.getTime());
 }
 
 async function purge(ds: DataSource, org: string, siteId: string, anchor: string, dropPercent: number): Promise<void> {
@@ -53,13 +55,24 @@ async function purge(ds: DataSource, org: string, siteId: string, anchor: string
   });
 }
 
-/** Full history exists: a daily row for every day SIM_EPOCH..anchor and a sample at the last slot at or before demo_now. */
+/**
+ * Full expected coverage on all four tables: every sample-producing device (inverter/meter) has every slot from SIM_EPOCH to the last
+ * slot at or before demo_now, weather has the same slots, and site-daily / device-daily have every day (device-daily per inverter).
+ */
 async function isComplete(ds: DataSource, siteId: string, anchor: string, demoNow: Date): Promise<boolean> {
-  const [row] = (await ds.query('SELECT COUNT(*) AS n FROM `telemetry_daily` WHERE `site_id` = ? AND `day` BETWEEN ? AND ?', [siteId, SIM_EPOCH, anchor])) as { n: string }[];
-  if (Number(row.n) < daysBetween(SIM_EPOCH, anchor) + 1) return false;
-  const lastSlot = slotsOfDay(anchor).filter((t) => t.getTime() <= demoNow.getTime()).pop();
-  if (!lastSlot) return false;
-  const [s] = (await ds.query('SELECT COUNT(*) AS n FROM `telemetry_samples` WHERE `site_id` = ? AND `recorded_at` = ?', [siteId, sqlDateTime(lastSlot)])) as { n: string }[];
-  return Number(s.n) > 0;
+  const days = daysBetween(SIM_EPOCH, anchor) + 1;
+  const lastSlots = slotsOfDay(anchor).filter((t) => t.getTime() <= demoNow.getTime()).length;
+  const slots = (days - 1) * SLOTS_PER_DAY + lastSlots;
+  const from = sqlDateTime(localDayStart(SIM_EPOCH));
+  const to = sqlDateTime(demoNow);
+  const devs = (await ds.query("SELECT id, type FROM `devices` WHERE `site_id` = ? AND `deleted_at` IS NULL AND `type` IN ('inverter', 'meter')", [siteId])) as { id: string; type: string }[];
+  const inverters = devs.filter((d) => d.type === 'inverter').length;
+  const count = async (sql: string, args: unknown[]) => Number(((await ds.query(sql, args)) as { n: string }[])[0].n);
+  if ((await count('SELECT COUNT(*) AS n FROM `telemetry_daily` WHERE `site_id` = ? AND `day` BETWEEN ? AND ?', [siteId, SIM_EPOCH, anchor])) !== days) return false;
+  if ((await count('SELECT COUNT(*) AS n FROM `telemetry_device_daily` WHERE `site_id` = ? AND `day` BETWEEN ? AND ?', [siteId, SIM_EPOCH, anchor])) !== days * inverters) return false;
+  if ((await count('SELECT COUNT(*) AS n FROM `site_weather_samples` WHERE `site_id` = ? AND `recorded_at` BETWEEN ? AND ?', [siteId, from, to])) !== slots) return false;
+  const per = (await ds.query('SELECT `device_id`, COUNT(*) AS n FROM `telemetry_samples` WHERE `site_id` = ? AND `recorded_at` BETWEEN ? AND ? GROUP BY `device_id`', [siteId, from, to])) as { device_id: string; n: string }[];
+  const have = new Map(per.map((r) => [String(r.device_id), Number(r.n)]));
+  return devs.every((d) => have.get(String(d.id)) === slots);
 }
 export default step;
