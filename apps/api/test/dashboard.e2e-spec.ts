@@ -126,6 +126,25 @@ describe('GET /dashboard range', () => {
     expect(fut.kpis).toEqual({ customers: 2, plants: 2, capacityMwp: 0.5, openIncidents: 3 });
   });
 
+  it('soft-deleted alerts leave current and previous incident counts; a future window caps previous production at org now', async () => {
+    await addAlert(A.org, A.site, '2025-01-10 03:00:00', 'mo', 'A6 đã xóa');
+    await addAlert(A.org, A.site, '2025-01-19 03:00:00', 'mo', 'A7 đã xóa');
+    await addAlert(A.org, A.site, '2025-01-10 04:00:00', 'mo', 'A8 đã xóa');
+    await sql("UPDATE alerts SET deleted_at = '2025-01-19 04:00:00' WHERE organization_id = ? AND title IN ('A6 đã xóa', 'A7 đã xóa')", [A.org]);
+    await sql("UPDATE alerts SET deleted_at = '2025-01-11 04:00:00' WHERE organization_id = ? AND title = 'A8 đã xóa'", [A.org]);
+    const d = await dash(A);
+    expect(d.kpis.openIncidents).toBe(3);
+    expect(d.previous.kpis.openIncidents).toBe(2); // A1 + A6 (deleted 19/01, after the previous snapshot); A8 was deleted 11/01, before it
+    // window 21..27/01: previous = 14..20/01 is entirely <= now (cap only trims days after 20/01), 21/01 row excluded
+    const fut = await dash(A, '?from=2025-01-21&to=2025-01-28');
+    expect(fut.production).toEqual([]);
+    expect(fut.totalEnergyPrevMwh).toBe(1.5);
+    // previous window 20/01 only (cap at org today)
+    const f2 = await dash(A, '?from=2025-01-21&to=2025-01-22');
+    expect(f2.totalEnergyPrevMwh).toBe(0.6); // previous = 20/01 only
+    await sql("DELETE FROM alerts WHERE organization_id = ? AND title LIKE '%đã xóa'", [A.org]);
+  });
+
   it('donut counts and computed percent labels (vi-VN comma)', async () => {
     const d = await dash(A);
     expect(d.plantStatus).toEqual({ hoat_dong: 1, giam_hieu_suat: 1, su_co: 0 });
@@ -140,7 +159,7 @@ describe('GET /dashboard range', () => {
   });
 
   it('rejects half-open, inverted, invalid and over-long ranges', async () => {
-    for (const qs of ['?from=2025-01-14', '?to=2025-01-14', '?from=2025-01-20&to=2025-01-14', '?from=2025-02-30&to=2025-03-01', '?from=x&to=y', '?from=2020-01-01&to=2025-01-01']) {
+    for (const qs of ['?from=2025-01-14', '?to=2025-01-14', '?from=2025-01-20&to=2025-01-14', '?from=2025-02-30&to=2025-03-01', '?from=x&to=y', '?from=2025-01-13T17:30:00.000Z&to=2025-01-20T17:00:00.000Z', '?from=2025-01-13T17:00:00.000Z&to=2025-01-20T18:00:00.000Z', '?from=2020-01-01&to=2025-01-01']) {
       await http.get(`/api/v1/dashboard${qs}`).set(bearer(A.token)).expect(400);
     }
   });
@@ -159,7 +178,7 @@ describe('GET /dashboard range', () => {
 
 describe('authored summaries (R2)', () => {
   const S1 = { days: ['2025-01-14', '2025-01-15', '2025-01-16'], mwh: [11.1, 22.2, 33.3], prPct: [80, 82, 84], totalMwh: 66.6, previousTotalMwh: 60, deltaPct: 11 };
-  const S4 = { siteName: 'Site thử', headline: 'Tiêu đề thử', body: 'Nội dung thử', recommendation: 'Khuyến nghị thử' };
+  const S4 = { siteName: 'Site 1', headline: 'Tiêu đề thử', body: 'Nội dung thử', recommendation: 'Khuyến nghị thử' };
   beforeAll(async () => {
     for (const t of [A, B]) {
       await putSummary(t.org, 'production.series', S1);
@@ -179,7 +198,7 @@ describe('authored summaries (R2)', () => {
     expect(d.prAvgPercent).toBe(82);
     expect(d.plantStatusLabels).toEqual({ hoat_dong: '11,1', giam_hieu_suat: '22,2', su_co: '33,3' });
     expect(d.previous.kpis.openIncidents).toBe(99);
-    expect(d.aiSuggestion).toMatchObject({ headline: 'Tiêu đề thử', detail: 'Nội dung thử', recommendation: 'Khuyến nghị thử', siteName: 'Site thử', authored: true });
+    expect(d.aiSuggestion).toMatchObject({ headline: 'Tiêu đề thử', detail: 'Nội dung thử', recommendation: 'Khuyến nghị thử', siteName: 'Site 1', authored: true });
     // everything else stays domain
     expect(d.kpis).toEqual({ customers: 2, plants: 2, capacityMwp: 0.5, openIncidents: 3 });
     expect(d.plantStatus).toEqual({ hoat_dong: 1, giam_hieu_suat: 1, su_co: 0 });
@@ -195,6 +214,16 @@ describe('authored summaries (R2)', () => {
       expect(d.aiSuggestion?.authored).toBeUndefined();
     }
     expect((await dash(A, '?from=2025-01-14&to=2025-01-21')).authored.production).toBe(true); // exact W7 again
+  });
+
+  it('S4 without an open alert on its site falls back to the domain suggestion', async () => {
+    await sql("UPDATE alerts SET status = 'da_xu_ly' WHERE organization_id = ?", [A.org]);
+    try {
+      const d = await dash(A);
+      expect(d.authored.aiSuggestion).toBe(false);
+      expect(d.aiSuggestion).toBeNull();
+      expect(d.authored.production).toBe(true);
+    } finally { await sql("UPDATE alerts SET status = 'mo' WHERE organization_id = ? AND title <> 'A4 đã xử lý'", [A.org]); }
   });
 
   it('org without demo_now: rows are ignored (domain, authored false)', async () => {

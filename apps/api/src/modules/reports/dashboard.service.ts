@@ -36,6 +36,7 @@ export class DashboardService {
       if (!isValidDate(v.slice(0, 10))) throw appError('VALIDATION', 'Ngày không hợp lệ');
       const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? localDayStart(v) : new Date(v);
       if (Number.isNaN(d.getTime())) throw appError('VALIDATION', 'Ngày không hợp lệ');
+      if (d.getTime() !== localDayStart(localDateOf(d)).getTime()) throw appError('VALIDATION', 'Mốc thời gian phải là 00:00 giờ Việt Nam');
       return d;
     };
     const from = bound(w.from); const to = bound(w.to);
@@ -49,20 +50,18 @@ export class DashboardService {
     const now = await this.clock.now(org);
     const { from, to } = this.window(q, now);
     const prevFrom = new Date(from.getTime() - (to.getTime() - from.getTime()));
-    // Snapshot cap: min(x, org now) for a frozen demo clock (rows may be dated after it); an org on the real clock has no
-    // rows after its now, so there the cap is a no-op (also keeps test doubles of Clock that only implement now() inert).
+    // Snapshot cap (as F6): created_at <= now, deletion judged at min(to - 1ms, now); previous at min(from, now + 1ms)
     const demoNow = typeof this.clock.demoNow === 'function' ? await this.clock.demoNow(org) : null;
-    const capNow = demoNow ?? new Date('9999-01-01T00:00:00.000Z');
-    const asOf = new Date(Math.min(to.getTime() - 1, capNow.getTime()));
-    const prevEnd = new Date(Math.min(from.getTime(), capNow.getTime() + 1));
+    const asOf = new Date(Math.min(to.getTime() - 1, now.getTime()));
+    const prevEnd = new Date(Math.min(from.getTime(), now.getTime() + 1));
     const firstDay = localDateOf(from);
     const lastDay = [localDateOf(new Date(to.getTime() - 1)), localDateOf(now)].sort()[0];
     const authoredWin = demoNow !== null && (await this.demo.isDefaultW7Window(org, from, to));
     const sum = async <T>(metric: string): Promise<T | null> => (authoredWin ? this.demo.find<T>(org, 'dashboard', metric, 'org', 'W7') : null);
 
     const [snap, al, tk, tel, s1, s2, s3, s4] = await Promise.all([
-      this.snapshots(org, asOf, to, capNow, prevEnd), this.alerts.dashboard(org), this.tickets.summary(u),
-      this.production(org, firstDay, lastDay, localDateOf(prevFrom), addDays(firstDay, -1)),
+      this.snapshots(org, asOf, to, now, prevEnd), this.alerts.dashboard(org), this.tickets.summary(u),
+      this.production(org, firstDay, lastDay, localDateOf(prevFrom), [addDays(firstDay, -1), localDateOf(now)].sort()[0]),
       sum<SeriesS1>('production.series'), sum<Record<string, string>>('siteStatus.labels'), sum<{ previous?: number }>('kpi.openIncidents.previous'), sum<AiS4>('ai.suggestion'),
     ]);
     const plantStatus = snap.status;
@@ -84,8 +83,12 @@ export class DashboardService {
       hasData = true; authored.production = true;
     }
     let aiSuggestion = al.aiSuggestion;
-    if (s4) {
-      aiSuggestion = { alertId: aiSuggestion?.alertId ?? '', siteId: aiSuggestion?.siteId, analysisId: aiSuggestion?.analysisId, fixtureKey: aiSuggestion?.fixtureKey, headline: s4.headline, detail: s4.body, recommendation: s4.recommendation, siteName: s4.siteName, authored: true };
+    // S4 is served only when its site (by name) has an open alert to hang the analysis actions on; else the domain suggestion stays
+    const s4Alert = s4 && s4.siteName ? (await this.ds.query(
+      "SELECT a.id AS id, a.site_id AS siteId FROM alerts a JOIN sites s ON s.id = a.site_id AND s.organization_id = a.organization_id AND s.deleted_at IS NULL WHERE a.organization_id = ? AND s.name = ? AND a.status = 'mo' AND a.deleted_at IS NULL ORDER BY a.detected_at DESC, a.id DESC LIMIT 1", [org, s4.siteName]))[0] as { id: string; siteId: string } | undefined : undefined;
+    if (s4 && s4Alert) {
+      const same = aiSuggestion?.alertId === String(s4Alert.id);
+      aiSuggestion = { alertId: String(s4Alert.id), siteId: String(s4Alert.siteId), analysisId: same ? aiSuggestion?.analysisId : undefined, fixtureKey: same ? aiSuggestion?.fixtureKey : undefined, headline: s4.headline, detail: s4.body, recommendation: s4.recommendation, siteName: s4.siteName, authored: true };
       authored.aiSuggestion = true;
     }
     const kpis = { ...snap.cur, openIncidents: snap.cur.openIncidents };
@@ -112,7 +115,7 @@ export class DashboardService {
     const [sc, sp, cc, cp, ac, ap, kc, kp] = await Promise.all([
       this.ds.query(siteSql(cur), [org, until, now, asOf]), this.ds.query(siteSql(prev), [org, prevEnd, prevEnd]),
       this.ds.query(custSql(cur), [org, until, now, asOf]), this.ds.query(custSql(prev), [org, prevEnd, prevEnd]),
-      this.ds.query(alertSql('a.detected_at < ? AND a.detected_at <= ?'), [org, until, now]), this.ds.query(alertSql('a.detected_at < ?'), [org, prevEnd]),
+      this.ds.query(alertSql('a.detected_at < ? AND a.detected_at <= ? AND (a.deleted_at IS NULL OR a.deleted_at > ?)'), [org, until, now, asOf]), this.ds.query(alertSql('a.detected_at < ? AND (a.deleted_at IS NULL OR a.deleted_at >= ?)'), [org, prevEnd, prevEnd]),
       this.ds.query(capSql(cur), [org, until, now, asOf]), this.ds.query(capSql(prev), [org, prevEnd, prevEnd]),
     ]) as { status?: string; n: string; mwp?: string }[][];
     const tot = (rows: typeof sc, cap: typeof sc) => ({ plants: rows.reduce((a, r) => a + Number(r.n), 0), capacityMwp: Number(cap[0]?.mwp ?? 0) });

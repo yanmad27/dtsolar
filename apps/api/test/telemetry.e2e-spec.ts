@@ -99,6 +99,8 @@ beforeAll(async () => {
   B = await signup();
   siteA = await mkSite(A, fullDevices());
   await gen(A, siteA.id);
+  // dashboard snapshot KPIs hide rows created after the (frozen) org clock: backdate this suite's site below FIXED
+  await ds.query("UPDATE sites SET created_at = '2026-01-01 00:00:00' WHERE organization_id = ?", [A.org]);
 }, 120000);
 afterAll(async () => {
   const own = new Redis({ host: readEnv().redis.host, port: readEnv().redis.port });
@@ -594,8 +596,7 @@ describe('GET /dashboard aggregates', () => {
     expect(d.totalEnergyMwh).toBeCloseTo(own, 2);
     expect(d.prAvgPercent).toBeGreaterThan(50);
     expect(d.totalEnergyPrevMwh).toBeGreaterThan(0);
-    // snapshot KPIs hide rows created after the window end (F5); this suite's clock is frozen in the past, so ask for a later window
-    expect((await http.get('/api/v1/dashboard?from=2099-01-01&to=2099-01-08').set(bearer(A.token)).expect(200)).body.kpis.plants).toBeGreaterThanOrEqual(1);
+    expect(d.kpis.plants).toBeGreaterThanOrEqual(1); // fixture sites are backdated below the frozen clock (see beforeAll)
     expect(d.aiSuggestion).toBeNull();
   });
   it('a fresh org gets an honest empty state; another org\'s telemetry never leaks in', async () => {
