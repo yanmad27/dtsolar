@@ -4,6 +4,7 @@ import { OnGatewayInit, WebSocketGateway, WebSocketServer } from '@nestjs/websoc
 import type { Namespace, Socket } from 'socket.io';
 import type { RoleCode } from '@dt/shared';
 import type { AuthUser } from '../common/decorators';
+import { isDecimalId } from '../core/validators';
 
 export const REALTIME_NAMESPACE = '/realtime';
 export const orgRoom = (organizationId: string): string => `org:${organizationId}`;
@@ -24,6 +25,8 @@ export class RealtimeGateway implements OnGatewayInit {
       if (typeof token !== 'string' || !token) return next(new Error('unauthorized'));
       try {
         const p = await this.jwt.verifyAsync<TokenPayload>(token);
+        // Only a real access token opens a socket: a JWT lacking the access claims must never join an `org:undefined` room.
+        if (!isDecimalId(p.sub) || !isDecimalId(p.org) || typeof p.role !== 'string' || !Array.isArray(p.perms) || typeof p.exp !== 'number') return next(new Error('unauthorized'));
         // Same shape as request.user: guards and @CurrentUser() read it for @SubscribeMessage handlers.
         socket.data.user = { userId: p.sub, organizationId: p.org, organizationCode: p.orgCode ?? '', isDemo: p.demo === true, role: p.role, permissions: p.perms ?? [] } satisfies AuthUser;
         socket.data.expMs = p.exp * 1000;
