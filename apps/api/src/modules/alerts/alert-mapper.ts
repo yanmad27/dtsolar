@@ -48,3 +48,10 @@ export function classifyDrop(changePercent: number, thresholdPercent: number): {
   const raw = -changePercent;
   return { breach: raw >= thresholdPercent, severity: severityForDrop(raw), dropPct: round(raw, 2) };
 }
+
+/** JSON with recursively sorted object keys: equal values always serialise equally (used for input hashes). */
+export function stableStringify(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableStringify).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => `${JSON.stringify(k)}:${stableStringify(x)}`).join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}

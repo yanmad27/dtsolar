@@ -372,9 +372,13 @@ describe('analysis', () => {
     expect(again.version).toBe(1);
     await Promise.all([analyze(A.token, alertA.id), analyze(A.token, alertA.id)]); // concurrent identical runs: still one row
     expect(Number((await ds.query('SELECT COUNT(*) n FROM alert_analyses WHERE alert_id = ?', [alertA.id]))[0].n)).toBe(1);
-    await ds.query('UPDATE alerts SET last_detected_at = DATE_ADD(last_detected_at, INTERVAL 1 MINUTE) WHERE id = ?', [alertA.id]); // a newer detection = changed input
-    const v2 = (await analyze(A.token, alertA.id).expect(200)).body;
+    // a later re-detection with identical measurements is NOT a changed input (lastDetectedAt is not hashed)
     await ds.query('UPDATE alerts SET last_detected_at = DATE_ADD(last_detected_at, INTERVAL 1 MINUTE) WHERE id = ?', [alertA.id]);
+    expect((await analyze(A.token, alertA.id).expect(200)).body.id).toBe(v1.id);
+    const devId = (await ds.query('SELECT device_id d FROM alerts WHERE id = ?', [alertA.id]))[0].d;
+    await ds.query('UPDATE devices SET serial = ? WHERE id = ?', [`SN-RENAMED-${Date.now()}`, devId]); // device code changes without re-detection
+    const v2 = (await analyze(A.token, alertA.id).expect(200)).body;
+    await ds.query('UPDATE devices SET serial = ? WHERE id = ?', [`SN-RENAMED2-${Date.now()}`, devId]);
     const v3 = (await analyze(A.token, alertA.id).expect(200)).body;
     expect([v1.version, v2.version, v3.version]).toEqual([1, 2, 3]);
     expect(new Set([v1.id, v2.id, v3.id]).size).toBe(3);
@@ -486,6 +490,70 @@ describe('repairs (review round 1)', () => {
       expect(after.cooldown).toBeUndefined();
       expect(after.updated).toHaveLength(1);
     } finally { detection.cooldownMs = 0; NOW = FIXED; }
+  });
+});
+
+describe('repairs (review round 2)', () => {
+  type Spy = jest.SpyInstance;
+  it('2: revision orders snapshots first: newer revision + earlier clock applies; older revision + later clock is rejected (and not cached)', async () => {
+    const t = await signup();
+    const later = new Date(FIXED.getTime() + 3_600_000);
+    const s = await mkSite(t, { genNow: later });
+    NOW = later;
+    const first = (await detectOk(t, s.id)).created[0];
+    const rev0 = Number((await ds.query('SELECT revision r FROM site_simulations WHERE site_id = ?', [s.id]))[0].r);
+    // (a) a re-arm completed (revision + 1); the request carries an EARLIER clock but the newer revision -> applied
+    await ds.query('UPDATE site_simulations SET revision = revision + 1 WHERE site_id = ?', [s.id]);
+    NOW = FIXED;
+    const a = await detectOk(t, s.id);
+    expect(a.updated.map((x) => x.id)).toEqual([first.id]);
+    let row = (await ds.query('SELECT sim_revision r, last_detected_at l, current_slots c FROM alerts WHERE id = ?', [first.id]))[0];
+    expect([row.r, new Date(row.l).toISOString()]).toEqual([rev0 + 1, FIXED.toISOString()]);
+    expect(row.c).toBeLessThan(first.coverage.currentSlots);
+    // (b) the stored alert is from a NEWER revision than this evaluation, whose clock is later -> rejected, no cooldown recorded
+    await ds.query('UPDATE alerts SET sim_revision = ? WHERE id = ?', [rev0 + 5, first.id]);
+    NOW = later;
+    detection.cooldownMs = 30_000;
+    try {
+      const b = await detectOk(t, s.id);
+      expect([b.created, b.updated]).toEqual([[], []]);
+      expect(b.unchanged.map((x) => x.id)).toEqual([first.id]);
+      row = (await ds.query('SELECT sim_revision r, last_detected_at l FROM alerts WHERE id = ?', [first.id]))[0];
+      expect([row.r, new Date(row.l).toISOString()]).toEqual([rev0 + 5, FIXED.toISOString()]);
+      expect((await detectOk(t, s.id)).cooldown).toBeUndefined(); // the rejected evaluation did not start a cooldown
+    } finally { detection.cooldownMs = 0; NOW = FIXED; }
+  });
+
+  it('3: a re-arm (new revision) inside the cooldown window is evaluated, not served from cache', async () => {
+    const t = await signup();
+    const s = await mkSite(t);
+    detection.cooldownMs = 30_000;
+    try {
+      await detectOk(t, s.id);
+      expect((await detectOk(t, s.id)).cooldown).toBe(true);
+      await ds.query('UPDATE site_simulations SET revision = revision + 1 WHERE site_id = ?', [s.id]);
+      const r = await detectOk(t, s.id);
+      expect(r.cooldown).toBeUndefined();
+      expect(Number((await ds.query('SELECT sim_revision r FROM alerts WHERE site_id = ?', [s.id]))[0].r)).toBe(Number((await ds.query('SELECT revision r FROM site_simulations WHERE site_id = ?', [s.id]))[0].r));
+    } finally { detection.cooldownMs = 0; }
+  });
+
+  it('3: concurrent detects of one site share ONE evaluation', async () => {
+    const t = await signup();
+    const s = await mkSite(t);
+    const svc = detection as unknown as { compare: Compare };
+    const orig = svc.compare.bind(detection);
+    const spy: Spy = jest.spyOn(svc, 'compare').mockImplementation((...a: Parameters<Compare>) => orig(...a));
+    spies.push(spy);
+    await detectOk(t, s.id);
+    const single = spy.mock.calls.length;
+    expect(single).toBeGreaterThan(0);
+    spy.mockClear();
+    const rs = await Promise.all([detect(t.token, s.id), detect(t.token, s.id), detect(t.token, s.id), detect(t.token, s.id)]);
+    expect(rs.every((r) => r.status === 200)).toBe(true);
+    expect(spy.mock.calls.length).toBe(single); // 4 concurrent callers, one evaluation
+    expect(await countAlerts(s.id)).toBe(1);
+    expect((detection as unknown as { inflight: Map<string, unknown> }).inflight.size).toBe(0); // cleaned up
   });
 });
 

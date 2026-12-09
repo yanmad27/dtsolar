@@ -17,7 +17,7 @@ import { lockOwned } from '../../database/lock-owned';
 import { Clock } from '../telemetry/telemetry.clock';
 import { AlertEvidenceService } from './alert-evidence.service';
 import { hydrateAlerts } from './alert-hydrate';
-import { coverageOf, deviceCodeOf, toAnalysisDto, windowOf } from './alert-mapper';
+import { coverageOf, deviceCodeOf, stableStringify, toAnalysisDto, windowOf } from './alert-mapper';
 import type { ListAlertsQuery } from './alerts.dto';
 
 const NOT_FOUND = 'Không tìm thấy cảnh báo';
@@ -87,8 +87,10 @@ export class AlertsService extends TenantCrudService<Alert> {
       window, coverage: coverageOf(alert), measurements: await this.evidence.collect(alert),
     };
     const result = await this.analyzer.analyze(input);
-    // Same inputs (simulation revision, measurements, last detection, analyzer version) -> same analysis: no new row.
-    const inputHash = createHash('sha256').update(JSON.stringify({ rev: alert.simRevision, last: alert.lastDetectedAt.toISOString(), m: input.measurements, v: result.analyzerVersion })).digest('hex');
+    // Same inputs -> same analysis: no new row. The hash covers the COMPLETE analyzer input (site, device code, window, coverage,
+    // measurements) + sim revision + analyzer version, key-ordered. `lastDetectedAt` is deliberately NOT part of it: a later re-detection
+    // that leaves the measurements identical must not create a version (a changed measurement changes window/coverage/values anyway).
+    const inputHash = createHash('sha256').update(stableStringify({ input, rev: alert.simRevision, v: result.analyzerVersion })).digest('hex');
     const saved = await this.ds.transaction(async (m) => {
       await lockOwned(m, Alert, alert.id, u.organizationId, NOT_FOUND); // serialises version numbering per alert
       const latest = await m.getRepository(AlertAnalysis).findOne({ where: { organizationId: u.organizationId, alertId: alert.id }, order: { version: 'DESC' } });
