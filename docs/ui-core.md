@@ -178,7 +178,7 @@ Core tokens render at the mocks' scale at a 1448×1000 viewport. Metrics are mir
 | Card padding | ≈20 px | 20 px | 20 px |
 | Grid gap | ≈12 px | 24 px (feature pages) | token `--spacing-grid-gap` = 12 px; feature grids opt in |
 
-#136: `DatePicker` with `triggerInField` hides the native date indicator (`::-webkit-calendar-picker-indicator`) on its hidden native input; the in-field "Mở lịch" button opens the picker via `showPicker()` with a focus+click fallback (`openNativePicker`). Default DatePicker unchanged.
+#136: `DatePicker` with `triggerInField` hides the native date indicator (`::-webkit-calendar-picker-indicator`) on its hidden native input; the in-field "Mở lịch" button calls `showPicker()` when the browser supports it; if it is missing or throws, focus stays on the visible text input and manual dd/MM/yyyy entry is the supported path (opening is best-effort, not guaranteed). The default DatePicker path (no `triggerInField`) is unchanged.
 
 New optional props: `Card.headerDivider`, `DatePicker.leadingIcon` / `triggerInField`, `Select.renderValue`, `AreaChart.yTickStep` / `tooltipAbove`, `Timeline.ringDots`.
 

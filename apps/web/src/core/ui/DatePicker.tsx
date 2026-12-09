@@ -55,16 +55,6 @@ export interface DatePickerProps extends Omit<InputHTMLAttributes<HTMLInputEleme
  * Text input masked as dd/MM/yyyy regardless of browser locale; value in/out is ISO.
  * A button opens the native picker as a helper. Invalid text shows a Vietnamese error and emits ''.
  */
-/** Opens the native picker; falls back to focus+click where showPicker is missing or throws. */
-export function openNativePicker(el: HTMLInputElement | null) {
-  if (!el) return;
-  try {
-    if (typeof el.showPicker === 'function') { el.showPicker(); return; }
-  } catch { /* fall through */ }
-  el.focus();
-  el.click();
-}
-
 export function DatePicker({ id, label, value, onChange, error, hint, required, className, disabled, readOnly, leadingIcon, triggerInField, ...rest }: DatePickerProps) {
   const [draft, setDraft] = useState(formatDateVi(value));
   const [localError, setLocalError] = useState<string | undefined>();
@@ -115,7 +105,11 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
           onBlur={() => setLocalError(resolveDateText(draft).error)}
           {...rest}
         />
-        <button type="button" aria-label="Mở lịch" className={cn(triggerInField ? 'absolute inset-y-0 right-0 w-10 rounded-control' : 'rounded-control border border-line px-2 text-muted hover:bg-slate-50', focusRing)} disabled={disabled || readOnly} onClick={() => openNativePicker(nativeRef.current)}>
+        <button type="button" aria-label="Mở lịch" className={cn(triggerInField ? 'absolute inset-y-0 right-0 w-10 rounded-control' : 'rounded-control border border-line px-2 text-muted hover:bg-slate-50', focusRing)} disabled={disabled || readOnly} onClick={() => {
+            if (!triggerInField) { nativeRef.current?.showPicker?.(); return; } // default path: unchanged
+            // in-field trigger: showPicker when available; otherwise (missing/throws) keep focus on the visible text input
+            try { nativeRef.current?.showPicker(); } catch { textRef.current?.focus(); }
+          }}>
           {!triggerInField && '📅'}
         </button>
         <input

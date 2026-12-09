@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { DatePicker } from '@/core';
 import { TopBar } from './layout/TopBar';
 
@@ -42,15 +43,45 @@ describe('DatePicker native glyph (#136)', () => {
     const b = render(<DatePicker id="b" label="B" value="" onChange={() => {}} />);
     expect(b.getByRole('button', { name: 'Mở lịch' }).textContent).toBe('📅');
   });
-  it('trigger opens the picker via showPicker, with focus/click fallback', () => {
+  const trigger = () => screen.getByRole('button', { name: 'Mở lịch' });
+  it('showPicker present: called', () => {
+    const { container } = render(<DatePicker id="c" label="C" value="" onChange={() => {}} triggerInField />);
+    const n = native(container); n.showPicker = vi.fn();
+    fireEvent.click(trigger());
+    expect(n.showPicker).toHaveBeenCalledTimes(1);
+  });
+  it('showPicker missing or throwing: no throw, focus ends on the visible text input, hidden input untouched', () => {
     const { container } = render(<DatePicker id="c" label="C" value="" onChange={() => {}} triggerInField />);
     const n = native(container);
-    n.showPicker = vi.fn();
-    fireEvent.click(screen.getByRole('button', { name: 'Mở lịch' }));
-    expect(n.showPicker).toHaveBeenCalled();
-    n.showPicker = vi.fn(() => { throw new Error('x'); });
     const click = vi.spyOn(n, 'click');
-    fireEvent.click(screen.getByRole('button', { name: 'Mở lịch' }));
-    expect(click).toHaveBeenCalled();
+    (n as { showPicker?: unknown }).showPicker = undefined;
+    expect(() => fireEvent.click(trigger())).not.toThrow();
+    expect(document.activeElement).toBe(container.querySelector('#c'));
+    (document.activeElement as HTMLElement).blur();
+    n.showPicker = vi.fn(() => { throw new Error('x'); });
+    expect(() => fireEvent.click(trigger())).not.toThrow();
+    expect(document.activeElement).toBe(container.querySelector('#c'));
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('default path: missing showPicker is a silent no-op (unchanged)', () => {
+    const { container } = render(<DatePicker id="c" label="C" value="" onChange={() => {}} />);
+    (native(container) as { showPicker?: unknown }).showPicker = undefined;
+    expect(() => fireEvent.click(trigger())).not.toThrow();
+    expect(document.activeElement).not.toBe(container.querySelector('#c'));
+  });
+  it('trigger is a native button: Enter and Space activate it', async () => {
+    const { container } = render(<DatePicker id="c" label="C" value="" onChange={() => {}} triggerInField />);
+    const n = native(container); n.showPicker = vi.fn();
+    const user = userEvent.setup();
+    trigger().focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(n.showPicker).toHaveBeenCalledTimes(2);
+  });
+  it('manual typing still commits the ISO value', () => {
+    const onChange = vi.fn();
+    const { container } = render(<DatePicker id="c" label="C" value="" onChange={onChange} triggerInField />);
+    fireEvent.change(container.querySelector('#c') as HTMLInputElement, { target: { value: '05012026' } });
+    expect(onChange).toHaveBeenLastCalledWith('2026-01-05');
   });
 });
