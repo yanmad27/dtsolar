@@ -14,7 +14,7 @@ Status: spec for #73 (F4a). Implemented by **F4b** (#74 customers, sites, device
 8. `demo_screen_summaries` rows (the full list)
 9. Projects/add defaults: design 01
 10. Contradiction log and how each is resolved
-11. Coverage index (what is out of scope) and open questions
+11. Coverage and decisions (Lead answers Q1–Q9 folded in)
 
 ## 0. Conventions
 
@@ -24,7 +24,7 @@ Status: spec for #73 (F4a). Implemented by **F4b** (#74 customers, sites, device
 
 | Window | VN | UTC |
 |---|---|---|
-| "7 ngày qua" (default range, `7d`) | 14/01/2025 00:00 → 20/01/2025 23:59 (UI end inclusive) | `from` 2025-01-13T17:00:00Z, `to` (exclusive) 2025-01-20T17:00:00Z |
+| "7 ngày qua" (default range, key `2025-01-14..2025-01-20`) | 14/01/2025 00:00 → 20/01/2025 23:59 (UI end inclusive) | `from` 2025-01-13T17:00:00Z, `to` (exclusive) 2025-01-20T17:00:00Z |
 | previous window (the "so với 7 ngày trước" baseline) | 07/01/2025 00:00 → 13/01/2025 23:59 | 2025-01-06T17:00:00Z → 2025-01-13T17:00:00Z |
 | snapshot instant, current | `as_of = min(window end, demo_now)` = 20/01/2025 12:45 | 2025-01-20T05:45:00Z |
 | snapshot instant, previous | 14/01/2025 00:00 | 2025-01-13T17:00:00Z |
@@ -53,7 +53,7 @@ Status: spec for #73 (F4a). Implemented by **F4b** (#74 customers, sites, device
 |---|---|---|---|
 | Tổng khách hàng | **126**, `▲ +5 (+4,1%) so với 7 ngày trước` | 126 rows; 5 have `created_at` in the window (page-1 rows 1–5), previous 121; 5 / 121 = 4,13 % | domain · F4b · 04 |
 | Khách hàng doanh nghiệp | **98**, `▲ +4 (+4,3%)` | 98 `doanh_nghiep` (28 `ho_san_xuat`); 4 of the 5 new are DN (rows 1, 2, 4, 5); previous 94; 4 / 94 = 4,26 % | domain · F4b · 04 |
-| Đang hoạt động | **113**, `▲ +6 (+5,6%)` | 113 `active`, 13 `inactive`. Only 4 of the 5 new rows are active (row 4 is "Tạm ngừng"), so a domain delta would be +4 → the +6 needs 2 reactivations that no table records. Served from summary row **S5** (value 113, previous 107; 6 / 107 = 5,61 %) | authored · F4b/F4c · 04 |
+| Đang hoạt động | **113**, `▲ +6 (+5,6%)` | current 113 `active` / 13 `inactive` is domain. The previous value is not: the 5 new rows are 4 active + 1 `inactive`, so the domain gives previous 109 and +4, while the card draws +6 (previous 107). No status-history table exists to model 2 reactivations, so the same-scope conflict stays and **only `previous` = 107 is authored** (row **S5**; 113 − 107 = 6, 6 / 107 = 5,61 %) | current domain, previous authored · F4b/F4c · 04 |
 | Footer | "Hiển thị 1–10 trong 126 khách hàng", "10 / trang", pages « 1 2 3 4 5 … 13 » | 126 / 10 → 13 pages | domain · F4b · 04 |
 | Filters | "Tìm theo tên khách hàng...", "Trạng thái: Tất cả", "Loại khách hàng: Tất cả" | UI copy | out of seed scope |
 
@@ -71,7 +71,7 @@ R3: "Công ty CP Năng lượng Long An" (KH-0001) stays, because projects/add s
 
 ### 2.2 Page 1 (default order) and detail panel
 
-Rows are the first 10 under the list's default order. The screenshot order is **not** name-sorted (the API default is `name`), so the spec requires **default sort = `created_at desc, id desc`** for demo orgs (open question Q1) and gives page-1 these explicit `created_at` values (VN [UTC]):
+Rows are the first 10 under the list's default order. The screenshot order is **not** name-sorted (today's API default is `name`), so the spec requires **default sort = `created_at desc, id desc`** for all orgs (decided, Q1; today's API default `name` changes) and gives page-1 these explicit `created_at` values (VN [UTC]):
 
 | # | Tên khách hàng | Loại | Khu vực | Số công trình | Công suất | Trạng thái | created_at VN [UTC] | Code |
 |---|---|---|---|---|---|---|---|---|
@@ -86,13 +86,13 @@ Rows are the first 10 under the list's default order. The screenshot order is **
 | 9 | Công ty CP Nam Việt | Doanh nghiệp | TP. Hồ Chí Minh | 5 | 4,90 MWp | Đang hoạt động | 12/01/2025 10:57 [03:57Z] | KH-0017 |
 | 10 | Hợp tác xã Nông nghiệp Hòa Phú | Hộ sản xuất | Đồng Nai | 3 | 2,10 MWp | Tạm ngừng | 12/01/2025 10:56 [03:56Z] | KH-0018 |
 
-All 10 rows `[domain · F4b · 04]`. "Số công trình" and "Công suất" are computed from site rows (section 3.2); the page-1 totals are 51 sites / 67,10 MWp. All other customers and the 8 pre-existing rows get `created_at` before 12/01/2025 10:00 VN (rule: 2024-04-15 09:00 VN + 2 days × index, index 0…116).
+All 10 rows `[domain · F4b · 04]`. "Số công trình" and "Công suất" are computed from site rows (section 3.2); the page-1 totals are 51 sites / 67,10 MWp. All other customers and the 8 pre-existing rows get `created_at` before 12/01/2025 10:00 VN (schedule: `created_at(i)` = 2024-04-15 09:00 VN + 2 days × i for the 116 other customers, i = 0…115: first 15/04/2024 09:00 VN [02:00Z], last 01/12/2024 09:00 VN [02:00Z]; so exactly rows 1–5 fall in 14–20/01 and the other 121 existed on 14/01 00:00).
 
-Detail panel (row 1, "Công ty CP ABC Solar") `[domain · F4b · 04]`: status chip "Đang hoạt động"; **Người liên hệ** "Anh Nguyễn Văn Minh" with the role "Giám đốc kỹ thuật" below; **Điện thoại** "0903 123 456"; **Email** "minh.nguyen@abcsolar.vn"; **Khu vực** "TP. Hồ Chí Minh"; **Tổng số công trình** 12; **Tổng công suất** "18,50 MWp"; button "Xem chi tiết khách hàng". Storage with the existing columns (no new schema): `contact_name = "Anh Nguyễn Văn Minh"` (salutation kept inside the name, copied literally), `contact_title = "Giám đốc kỹ thuật"`, `phone`, `email`, `province = "TP. Hồ Chí Minh"`. Other customers' contacts are not shown anywhere: fillers get generated demo contacts.
+Detail panel (row 1, "Công ty CP ABC Solar") `[domain · F4b · 04]`: status chip "Đang hoạt động"; **Người liên hệ** "Anh Nguyễn Văn Minh" with the role "Giám đốc kỹ thuật" below; **Điện thoại** "0903 123 456"; **Email** "minh.nguyen@abcsolar.vn"; **Khu vực** "TP. Hồ Chí Minh"; **Tổng số công trình** 12; **Tổng công suất** "18,50 MWp"; button "Xem chi tiết khách hàng". Storage (decided, Q2): `contact_name = "Nguyễn Văn Minh"`, salutation "Anh" in the separate column F2 #67 adds, role "Giám đốc kỹ thuật" in the existing role column, `phone`, `email`, `province = "TP. Hồ Chí Minh"`; the panel renders "Anh Nguyễn Văn Minh". Naming note: the Lead's answer calls the new salutation column `contact_title`, but the entity already has a `contact_title` column that holds the role, so F2 must give the new column a distinct name or move the role (flagged on the PR). Other customers' contacts are not shown anywhere: fillers get generated demo contacts.
 
 ### 2.3 Customer used by design 05 (drawer)
 
-"Công ty CP DT Solar Long An" (KH-0009, DN, active, `province` Long An, `created_at` 20/10/2024 09:00 VN [02:00Z]): `contact_name = "Anh Trần Quốc Bảo"`, `phone = "0912 345 678"`, `email = "bao.tran@dtsolar.com.vn"`, `contact_title` empty. The drawer renders `Liên hệ = "Anh Trần Quốc Bảo – 0912 345 678"`. `[domain · F4b · 05]`. Deviation from the #73 text (which says title "Anh"): see open question Q2.
+"Công ty CP DT Solar Long An" (KH-0009, DN, active, `province` Long An, `created_at` 20/10/2024 09:00 VN [02:00Z]): `contact_name = "Trần Quốc Bảo"`, salutation "Anh" (Q2 column), `phone = "0912 345 678"`, `email = "bao.tran@dtsolar.com.vn"`, role empty. The drawer renders `Liên hệ = "Anh Trần Quốc Bảo – 0912 345 678"`. `[domain · F4b · 05]`.
 
 ## 3. Sites and capacity: designs 07, 04, 06 (owner F4b)
 
@@ -102,9 +102,20 @@ Detail panel (row 1, "Công ty CP ABC Solar") `[domain · F4b · 04]`: status ch
 |---|---|---|---|
 | Số công trình | **158**, `▲ +3 (+1,9%)` | 158 site rows, 3 created in the window (section 3.3), previous 155; 3 / 155 = 1,94 % | domain · F4b · 07 |
 | Công suất quản lý | **86,24 MWp**, `▲ +2,80 MWp (+3,4%)` | Σ `capacity_kwp` over 158 sites = 86.240; the 3 new sites sum 2.800; previous 83.440; 2.80 / 83.44 = 3,36 % | domain · F4b · 07 |
-| Donut "158 công trình" | **130 / 20 / 8** `dang_hoat_dong` / `giam_hieu_suat` / `su_co` | counts of `sites.status`. Named sites with a fixed status: Long An 1, Kho lạnh Bình Dương, Nhà máy Cần Thơ = `giam_hieu_suat`; Xưởng Gốm sứ Bà Rịa = `su_co`; every other named site `dang_hoat_dong`. Filler sites: 16 `giam_hieu_suat`, 7 `su_co`, rest `dang_hoat_dong` | domain · F4b · 07 |
+| Donut "158 công trình" | **130 / 20 / 8** `dang_hoat_dong` / `giam_hieu_suat` / `su_co` | counts of `sites.status`, recounted in the table below | domain · F4b · 07 |
 | Donut percentages | "82,3%", "12,7%", "5,0%" | 130/158 = 82,28; 20/158 = 12,66; 8/158 = 5,06 → plain rounding gives **5,1**, the design says 5,0 (sums to 100,0). Labels served from summary row **S2** | authored · F4c · 07 |
-| 06 header chip "86,24 MWp" for NM ĐMT Long An 1 | 86,24 MWp | contradicts the domain: Long An 1 = 5.200 kWp (below). Served from summary row **S7** | authored · F4c · 06 |
+
+Status recount (158 sites; named = the 11 fixture sites, filler = generated):
+
+| Block | Sites | `dang_hoat_dong` | `giam_hieu_suat` | `su_co` |
+|---|---|---|---|---|
+| Existing named sites | 10 | 6 (`long-an-2`, `tay-ninh`, `tay-ninh-2`, `dong-nai-det-may`, `binh-thuan-vlxd`, `kcn-da-nang`) | 3 (`long-an-1`, `binh-duong-kho-lanh`, `can-tho`) | 1 (`ba-ria-gom-su`) |
+| `tram-mai-can-tho` (new) | 1 | 1 | 0 | 0 |
+| Filler: 44 on page-1 customers (12+5+3+3+4+0+5+4+5+3) + 103 on other customers | 147 | 123 | 17 | 7 |
+| **Total** | **158** | **130** | **20** | **8** |
+
+7 + 123 = 130, 3 + 17 = 20, 1 + 7 = 8, 130 + 20 + 8 = 158. Percentages (domain counts): 130/158 = 82,28 %, 20/158 = 12,66 %, 8/158 = 5,06 %.
+| 06 header chip "86,24 MWp" for NM ĐMT Long An 1 | 86,24 MWp | contradicts the domain: Long An 1 = 5.200 kWp (below). Served from summary row **S6** | authored · F4c · 06 |
 
 ### 3.2 Capacity budget (what makes the customer rows and the 86,24 total exact)
 
@@ -123,10 +134,10 @@ Page-1 customers own the sites below (sites are re-parented by the seed where ne
 | 9 Công ty CP Nam Việt | 5 | 4.900 | – | 5 |
 | 10 Hợp tác xã Nông nghiệp Hòa Phú | 3 | 2.100 | – | 3 |
 | **Page 1** | **51** | **67.100** | | |
-| All other customers | **107** | **19.140** | `long-an-1` 5.200 (KH-0009, vendor **Sungrow**, was Huawei), `long-an-2` 3.800 (KH-0001, Huawei), `ba-ria-gom-su` 950 (KH-0007), `kcn-da-nang` 3.100 (KH-0008) = 13.050 | 103 sites, Σ 6.090 |
+| All other customers | **107** | **19.140** | `long-an-1` 5.200 (KH-0009, vendor **Sungrow**, was Huawei), `long-an-2` 3.800 (KH-0001, Huawei; F4b renames it "NM ĐMT Long An 3", slug unchanged, decided Q9), `ba-ria-gom-su` 950 (KH-0007), `kcn-da-nang` 3.100 (KH-0008) = 13.050 | 103 sites, Σ 6.090 |
 | **Org** | **158** | **86.240** | | |
 
-`[domain · F4b · 04/07]`. The only existing capacities that change are Tây Ninh (1.800 → 600) and Tây Ninh 2 (1.500 → 600). Without that, 28,45 MWp of existing sites would not fit under 86,24 MWp once page 1 owns 67,10. Long An 1's vendor becomes Sungrow (design 06 "Inverter: Sungrow"); Long An 2 stays Huawei (design 01 default "Huawei").
+`[domain · F4b · 04/07]` (re-basing and re-parenting accepted, Q6). The only existing capacities that change are Tây Ninh (1.800 → 600) and Tây Ninh 2 (1.500 → 600). Without that, 28,45 MWp of existing sites would not fit under 86,24 MWp once page 1 owns 67,10. Long An 1's vendor becomes Sungrow (design 06 "Inverter: Sungrow"); Long An 2 stays Huawei (design 01 default "Huawei").
 
 ### 3.3 Sites created inside the window (domain delta +3 / +2,80 MWp)
 
@@ -136,7 +147,7 @@ Page-1 customers own the sites below (sites are re-parented by the seed where ne
 | NM ĐMT Việt Phát 3 | Nhà máy Việt Phát | 1.400 | 16/01/2025 09:30 [02:30Z] |
 | NM ĐMT Việt Phát 4 | Nhà máy Việt Phát | 800 | 17/01/2025 10:15 [03:15Z] |
 
-Σ = 2.800 kWp. Every other site has `created_at` ≤ 13/01/2025 (rule: 2024-05-01 09:00 VN + 2 days × index). `[domain · F4b · 07]`
+Σ = 2.800 kWp. **Creation schedule for the other 155 sites** (all before the previous window, so the 7-day deltas hold): order = the 10 existing named sites in seed order, then filler sites by customer code and `n` (the 3 window sites excluded); `created_at(i)` = 2024-05-01 09:00 VN + 38 h × i for i = 0…154. First (i = 0): 01/05/2024 09:00 VN [01/05/2024 02:00Z]. Last (i = 154): 31/12/2024 05:00 VN [30/12/2024 22:00Z]. Hence 155 sites exist at 14/01/2025 00:00 (and at 07/01), exactly 3 are created in 14–20/01, giving +3 (155 → 158, 3 / 155 = 1,94 %) and +2.800 kWp (83.440 → 86.240). `[domain · F4b · 07]`
 
 ### 3.4 Devices that other figures depend on
 
@@ -151,14 +162,14 @@ Display codes stay `INV-xx` (R3). The text "IV-01 / IV-02 / IV-03" appears only 
 
 ## 4. Dashboard: design 07 (owner F4c)
 
-Range `7d` = 14/01–20/01/2025. Authored values are served only for this default range of a `demo_now` org (R2); any other range computes from domain rows.
+Default range = 14/01–20/01/2025. Authored rows are served only to a `demo_now` org and only on an **exact window match**: the request's resolved `[from, to)` is converted to Vietnam calendar days and must equal the row's `range` key `YYYY-MM-DD..YYYY-MM-DD` on both bounds (the dashboard row key is `2025-01-14..2025-01-20`). Any other window, including a shifted 7-day one, computes from domain rows.
 
 | Figure | Value | Tag · owner | Notes |
 |---|---|---|---|
 | KPI Tổng khách hàng | 126, `▲ +5 (+4,1%) so với 7 ngày trước` | domain · F4b/F4c | section 2.1 |
 | KPI Số công trình | 158, `▲ +3 (+1,9%)` | domain · F4b/F4c | section 3.1 |
 | KPI Công suất quản lý | 86,24 MWp, `▲ +2,80 MWp (+3,4%)` | domain · F4b/F4c | section 3.1 |
-| KPI Sự cố mở | **7**, `▼ -4 (-36,4%)` (red value, delta ASCII hyphen as drawn) | authored previous · F4c | current 7 = count of `alerts.status = 'mo'` (alerts #1–5, #7, #9 of section 6); previous 11 has no source (alerts older than the window are not seeded), so value+previous come from **S3** (-4 / 11 = -36,36 %) |
+| KPI Sự cố mở | **7**, `▼ -4 (-36,4%)` (red value, delta ASCII hyphen as drawn) | current domain, previous authored · F4c | current 7 = count of `alerts.status = 'mo'` (alerts #1–5, #7, #9 of section 6), domain. Previous 11 cannot be derived: no alert before 14/01 is seeded, so the domain previous is 0 and would draw 7 vs 0 where the card draws -4 / -36,4 %. Only `previous` = 11 is authored (row **S3**; -4 / 11 = -36,36 %) |
 | Chart title / total | "Sản lượng điện 7 ngày", "Tổng sản lượng: **405,8 MWh**", `▲ +6,2% so với 7 ngày trước` | authored · F4c | **S1**; previous total 382,1 (405,8 / 382,1 = 1,062) |
 | Daily bars 14/01…20/01 (MWh) | 52,1 · 55,3 · 56,7 · 58,9 · 60,1 · 61,5 · 61,2 | authored · F4c | **S1**. Σ = 405,8 ✓. The 20/01 bar is a full-day figure although demo_now is 12:45; only an authored series can show it (contradiction C3) |
 | PR line (axis 70–100 %) | 85,4 · 86,8 · 86,4 · 88,0 · 89,5 · 89,8 · 90,5 (%) | authored · F4c | **S1**. Read from marker pixel positions, ±0,5 pt (est.). Does not equal the 78,4 % shown on 06 and in the AI box (C4) |
@@ -181,24 +192,24 @@ Not in design 07 (out of scope): impact metrics from CLAUDE.md (sites replaced, 
 
 ## 5. Site monitoring, NM ĐMT Long An 1: design 06 (owner F4c)
 
-Site `long-an-1`, day `2025-01-20` (default range `day`). Domain records: the site row, devices INV-01…INV-07, existing simulated telemetry. Everything the design shows as a number is authored, because the domain site is 5,20 MWp and a 61,2 MWp reading is impossible for it, and because a full-day curve and a day total of 405,8 MWh cannot exist at 12:45 (C1, C2).
+Site `long-an-1`, day `2025-01-20` (range key `2025-01-20..2025-01-20`, exact match). Domain records: the site row, devices INV-01…INV-07, existing simulated telemetry. Everything the design shows as a number is authored, because the domain site is 5,20 MWp and a 61,2 MWp reading is impossible for it, and because a full-day curve and a day total of 405,8 MWh cannot exist at 12:45 (C1, C2).
 
 | Figure | Value | Tag · owner | Row |
 |---|---|---|---|
 | Date navigator | "Ngày 20/01/2025" | domain (`orgNow`) | – |
-| Header chips | "Long An, Việt Nam" (domain: province + country) · "86,24 MWp" (authored, C1) · "Inverter: Sungrow" (domain: site vendor, section 3.2) · "Đang kết nối" (authored connection status) | mixed · F4c | **S7** |
-| Công suất hiện tại | **61,2 MWp**, `▲ +2,8 MWp (+4,8%)` (previous 58,4; 2.8 / 58.4 = 4,79 %) | authored · F4c | **S8** |
-| Sản lượng hôm nay | **405,8 MWh**, `▲ +6,2% so với hôm qua` | authored · F4c | **S8** |
-| PR | **78,4 %**, `▲ +1,3 điểm %` (previous 77,1) | authored · F4c | **S8** |
-| Nhiệt độ inverter | **52,6 °C**, `Ổn định (trung bình)` | authored · F4c | **S8** |
-| Chart header | "Đường cong sản lượng trong ngày", "Tổng: 405,8 MWh", `▲ +6,2% so với 19/01` (19/01 total therefore 382,1) | authored · F4c | **S9** |
-| Chart series (MWp, hourly 05:00…18:00) | 0,0 · 5,8 · 17,3 · 32,0 · 44,0 · 51,0 · 58,0 · **61,2 (12:00)** · 57,4 · 51,6 · 35,6 · 20,0 · 5,8 · 0,4 | authored · F4c | **S9** (values other than the 12:00 peak are read from the curve, ±1 MWp, est.) |
-| Chart tooltip at 12:00 | "Công suất: 61,2 MWp", "PR: 78,4 %" | authored · F4c | **S9** |
-| Weather "Thời tiết tại công trình" | 32 °C, "Ít mây"; Độ ẩm 62 %; Gió 3,2 m/s (ĐB); Bức xạ 728 W/m² | authored · F4c | **S10** (wind direction has no column today: stored inside the JSON) |
-| "Sự kiện gần đây" (4 events) | below | authored · F4c | **S11** |
-| "Danh sách inverter (3 thiết bị tiêu biểu)" | below | authored values on domain devices · F4c | **S12** |
+| Header chips | "Long An, Việt Nam" (domain: province + country) · "Inverter: Sungrow" (domain: site vendor, section 3.2) · "Đang kết nối" (domain: site/connector connection status, seeded connected) · "86,24 MWp" (**authored**, only this field, C1) | mixed · F4c | **S6** |
+| Công suất hiện tại | **61,2 MWp**, `▲ +2,8 MWp (+4,8%)` (previous 58,4; 2.8 / 58.4 = 4,79 %) | authored · F4c | **S7** |
+| Sản lượng hôm nay | **405,8 MWh**, `▲ +6,2% so với hôm qua` | authored · F4c | **S7** |
+| PR | **78,4 %**, `▲ +1,3 điểm %` (previous 77,1) | authored · F4c | **S7** |
+| Nhiệt độ inverter | **52,6 °C**, `Ổn định (trung bình)` | authored · F4c | **S7** |
+| Chart header | "Đường cong sản lượng trong ngày", "Tổng: 405,8 MWh", `▲ +6,2% so với 19/01` (19/01 total therefore 382,1) | authored · F4c | **S8** |
+| Chart series (MWp, hourly 05:00…18:00) | 0,0 · 5,8 · 17,3 · 32,0 · 44,0 · 51,0 · 58,0 · **61,2 (12:00)** · 57,4 · 51,6 · 35,6 · 20,0 · 5,8 · 0,4 | authored · F4c | **S8** (values other than the 12:00 peak are read from the curve, ±1 MWp, est.) |
+| Chart tooltip at 12:00 | "Công suất: 61,2 MWp", "PR: 78,4 %" | authored · F4c | **S8** |
+| Weather "Thời tiết tại công trình" | 32 °C, "Ít mây"; Độ ẩm 62 %; Gió 3,2 m/s (ĐB); Bức xạ 728 W/m² | authored · F4c | **S9** (wind direction has no column today: stored inside the JSON) |
+| "Sự kiện gần đây" (4 events) | below | authored · F4c | **S10** |
+| "Danh sách inverter (3 thiết bị tiêu biểu)" | below | domain · F4c | telemetry samples, no summary row |
 
-Events (S11), VN [UTC], title / text copied literally, newest first:
+Events (S10), VN [UTC], title / text copied literally, newest first:
 
 | Time VN [UTC] | Tone | Tiêu đề | Nội dung |
 |---|---|---|---|
@@ -209,7 +220,7 @@ Events (S11), VN [UTC], title / text copied literally, newest first:
 
 The latest event (12:36) is before demo_now (12:45) as R1 requires. Link text "Xem tất cả →".
 
-Inverters (S12), columns Thiết bị (String/Inverter) · Trạng thái · Điện áp (V) · Dòng điện (A) · Nhiệt độ (°C):
+Inverters (domain: devices INV-01…INV-03 of Long An 1 with one telemetry sample each at **20/01/2025 12:30 VN [05:30Z]** seeded by F4c with exactly these values; status from the device health seeded with the sample), columns Thiết bị (String/Inverter) · Trạng thái · Điện áp (V) · Dòng điện (A) · Nhiệt độ (°C):
 
 | Thiết bị | Trạng thái | Điện áp (V) | Dòng điện (A) | Nhiệt độ (°C) |
 |---|---|---|---|---|
@@ -221,16 +232,16 @@ Link "Xem chi tiết →". Out of scope: the Tháng/Năm tabs (no design), the "
 
 ## 6. Alerts and analyses: designs 02, 07 (owner F4d)
 
-All 12 alerts are **authored rows** (`fixture_key` set on #1 = `alert-la1-output-drop`; others `alert-fx-02` … `alert-fx-12`), `simulated = true`, `detector` not involved: severities deliberately disagree with the detector rule (≥ 25 % cao, ≥ 15 % trung bình, < 15 % not raised): #1 −18,7 % is shown Cao (rule: trung bình), #5 −10,3 %, #8 −6,8 % and #10 −12,4 % would not be raised at all. List header "Danh sách cảnh báo (12)"; footer "Hiển thị 1 – 8 trên 12 cảnh báo", pages 1 2, "Số dòng/trang" 8; default sort Thời gian desc; "Cập nhật: 20/01/2025 10:30" = summary row **S13** (last detection run, 03:30Z).
+All 12 alerts are **authored rows** (`fixture_key` set on #1 = `alert-la1-output-drop`; others `alert-fx-02` … `alert-fx-12`), `simulated = true`, `detector` not involved: severities deliberately disagree with the detector rule (≥ 25 % cao, ≥ 15 % trung bình, < 15 % not raised): #1 −18,7 % is shown Cao (rule: trung bình), #5 −10,3 %, #8 −6,8 % and #10 −12,4 % would not be raised at all. List header "Danh sách cảnh báo (12)"; footer "Hiển thị 1 – 8 trên 12 cảnh báo", pages 1 2, "Số dòng/trang" 8; default sort Thời gian desc; "Cập nhật: 20/01/2025 10:30" is domain: `max(alerts.last_detected_at)` of the org, with alert #1 `last_detected_at` = 20/01/2025 10:30 VN [03:30Z] (its `detected_at` stays 09:24), so no summary row is needed.
 
-New alert types needed (decision 6): `inverter_offline` "Mất kết nối inverter", `high_temperature` "Nhiệt độ cao", `scheduled_maintenance` "Bảo trì định kỳ" (existing `output_drop` "Sản lượng giảm"). Per-type `detail` (structured, used by the 02 "type (detail)" cell): `output_drop {dropPercent}`, `inverter_offline {deviceCode, durationMinutes, exceeds?}`, `high_temperature {temperatureC, thresholdC}`, `scheduled_maintenance {dueInDays}`. `alerts.device_id` is NOT NULL today, so site-level alerts (#4) use the site's INV-01 (open question Q3).
+New alert types needed (decision 6): `inverter_offline` "Mất kết nối inverter", `high_temperature` "Nhiệt độ cao", `scheduled_maintenance` "Bảo trì định kỳ" (existing `output_drop` "Sản lượng giảm"). Per-type `detail` (structured, used by the 02 "type (detail)" cell): `output_drop {dropPercent}`, `inverter_offline {deviceCode, durationMinutes, exceeds?}`, `high_temperature {temperatureC, thresholdC}`, `scheduled_maintenance {dueInDays}`. `alerts.device_id` becomes nullable (F1 #66, decided Q3): site-level alert #4 has no device; "> 15 phút" on #2 is `detail.exceeds = true`.
 
 | # | detected_at VN [UTC] | Công trình | Device | Loại | Chi tiết (02 cell, copied literally) | Mức độ | status | seen_at | Page / source |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | 20/01/2025 09:24 [02:24Z] | NM ĐMT Long An 1 | INV-02 | output_drop | (−18,7% so với TB 7 ngày) | Cao | mo | null | 02 p1 (selected row), 07 |
-| 2 | 20/01/2025 08:57 [01:57Z] | Kho lạnh Bình Dương | INV-03 | inverter_offline | (INV-03, > 15 phút) | Trung bình | mo | null | 02 p1, 07 |
+| 2 | 20/01/2025 08:57 [01:57Z] | Kho lạnh Bình Dương | INV-03 | inverter_offline (`exceeds: true`, `durationMinutes: 15`) | (INV-03, > 15 phút) | Trung bình | mo | null | 02 p1, 07 |
 | 3 | 19/01/2025 16:12 [09:12Z] | Nhà máy Cần Thơ | INV-01 | high_temperature | (78°C, vượt ngưỡng) | Trung bình | mo | null | 02 p1, 07 |
-| 4 | 19/01/2025 10:05 [03:05Z] | Trang trại Tây Ninh | INV-01 | scheduled_maintenance | (còn 3 ngày) | Thấp | mo | 20/01 08:00 | 02 p1, 07 |
+| 4 | 19/01/2025 10:05 [03:05Z] | Trang trại Tây Ninh | — (null) | scheduled_maintenance | (còn 3 ngày) | Thấp | mo | 20/01 08:00 | 02 p1, 07 |
 | 5 | 18/01/2025 14:26 [07:26Z] | NM ĐMT Long An 1 | INV-02 | output_drop | (−10,3% so với TB 7 ngày) | Trung bình | mo | 19/01 08:00 | 02 p1 |
 | 6 | 18/01/2025 09:18 [02:18Z] | Kho lạnh Bình Dương | INV-01 | high_temperature | (72°C, tiệm cận ngưỡng) | Thấp | da_xu_ly | 18/01 10:00 | 02 p1 |
 | 7 | 17/01/2025 15:40 [08:40Z] | NM ĐMT Long An 1 | INV-07 | inverter_offline | (INV-07, 5 phút) | Thấp | mo | 18/01 08:00 | 02 p1 |
@@ -249,7 +260,7 @@ Right panel "Phân tích sự cố", chip "AI hỗ trợ". `[authored · F4d · 
 | Field | Value |
 |---|---|
 | Summary header | "NM ĐMT Long An 1" · "Sản lượng giảm bất thường" · chip "Cao" · "20/01/2025 09:24" · "Giảm 18,7% so với mức trung bình 7 ngày" |
-| `cause_code` | `inverter_string_loss` (nearest existing `CAUSE_CODES`; there is no soiling code, open question Q8) |
+| `cause_code` | `soiling` ("Bám bẩn tấm pin"; added to shared `CAUSE_CODES` by F1, decided Q8) |
 | `cause` ("Nguyên nhân chính") | Hiệu suất một nhóm chuỗi (string) giảm do bụi bẩn bám trên bề mặt tấm pin. |
 | `confidence` | 0.860 → "Độ tin cậy 86%" |
 | `evidence_summary` (narrative, doc-icon paragraph) | AI phân tích dữ liệu sản lượng theo chuỗi, bức xạ và hình ảnh gần nhất, phát hiện nhóm chuỗi S3–S4 (khu vực phía Tây) có hiệu suất thấp hơn ~20–24% so với các chuỗi còn lại trong 24 giờ qua. Không ghi nhận lỗi phần cứng hay cảnh báo inverter. |
@@ -293,7 +304,7 @@ Users with role TECHNICIAN in DTSOLAR (demo values; password = the demo password
 - **Board** (header range): non-completed tickets whose `created_at` is in the range, plus completed tickets whose `completed_at` is in the range. Column counts therefore 6 / 12 / 4 / 38 = 60.
 - Event model per ticket: `created` (toStatus `moi_tao`) at `created_at`, `assigned` at the same instant, then one `status_changed` per later transition (`moi_tao → dang_xu_ly → cho_khach_xac_nhan → hoan_thanh`); `completed_at` = the `hoan_thanh` event time; `updated_at` = last event time unless the table gives an explicit value. Tickets are inserted directly (not via `create()`); `ticket_sequences(day, last_value)` is seeded with the highest sequence per creation day (20/01/2025 → 78, so the next ticket created live is BT-250120-0079).
 
-**Deviation from "62 tickets"** (open question Q4): previous completed = 32 needs 32 tickets whose `completed_at` falls in 07–13/01, and those cannot also be the 38 completed in 14–20/01. The set is therefore **94 rows = 62 + 32 older completed**. Nothing on screen changes: the 32 are outside the board range and inside no visible count except the previous "Hoàn thành" figure.
+**Deviation from "62 tickets"** (accepted, Q4; supersedes R4's 62): previous completed = 32 needs 32 tickets whose `completed_at` falls in 07–13/01, and those cannot also be the 38 completed in 14–20/01. The set is therefore **94 rows = 62 + 32 older completed**. Nothing on screen changes: the 32 are outside the board range and inside no visible count except the previous "Hoàn thành" figure.
 
 | Group | Rows | Definition | Appears in |
 |---|---|---|---|
@@ -329,7 +340,7 @@ Visible overdue side effect: BT-250114-0031 and BT-250114-0032 sit in "Chờ kh�
 
 ### 7.4 The 12 visible cards `[authored · F4d · 05]`
 
-The date on a card is the due date for the first three columns and the completion date for "Hoàn thành". Texts literal (including "IV-0x" in issue text; devices stay INV-0x). All 12 must be the first three of their column under the board's default order, which this spec fixes as **`updated_at desc, id desc`** with the explicit `updated_at` values below; every hidden card has an earlier `updated_at` (its last event time), checked in the generator. (Open question Q5: the screenshot shows no single natural sort key.)
+The date on a card is the due date for the first three columns and the completion date for "Hoàn thành". Texts literal (including "IV-0x" in issue text; devices stay INV-0x). All 12 must be the first three of their column under the board's default order, which this spec fixes as **`updated_at desc, id desc`** with the explicit `updated_at` values below; every hidden card has an earlier `updated_at` (its last event time), checked in the generator. (Decided, Q5.)
 
 | Col | Code | Prio | Công trình | Vấn đề | Người phụ trách | Card date | updated_at VN |
 |---|---|---|---|---|---|---|---|
@@ -458,7 +469,7 @@ The digits of the Chờ and Hoàn thành codes are read from the screenshot by e
 | Thông tin chung | Công trình NM ĐMT Long An 1; Vấn đề "Inverter INV-02 ngừng hoạt động (mất kết nối)"; Người phụ trách Phạm Quốc Duy; Hạn xử lý "20/01/2025 (Hôm nay)" in red (due == today, not overdue); Trạng thái chip "Đang xử lý" |
 | Thông tin khách hàng | Khách hàng "Công ty CP DT Solar Long An"; Liên hệ "Anh Trần Quốc Bảo – 0912 345 678"; Email "bao.tran@dtsolar.com.vn" (customer KH-0009, section 2.3, through the ticket's site Long An 1) |
 | Checklist công việc (3/5) | ✓ Kiểm tra cảnh báo và log inverter · ✓ Kiểm tra nguồn DC (điện áp, dòng) · ✓ Kiểm tra nguồn AC và CB · ☐ Xử lý nguyên nhân (khởi động lại / thay thế) · ☐ Kiểm tra vận hành sau xử lý (≥ 30 phút) |
-| Ghi chú | "Đã kiểm tra log: lỗi mất truyền thông. Đang thay cáp mạng và kiểm tra lại kết nối với SCADA." Counter drawn "93/500"; the literal text is 92 characters (open question Q7: stored literally, counter shows 92/500) |
+| Ghi chú | "Đã kiểm tra log: lỗi mất truyền thông. Đang thay cáp mạng và kiểm tra lại kết nối với SCADA." Counter drawn "93/500"; the literal text is 92 characters (decided, Q7: stored literally, the counter shows the real length, a 1–2 character deviation from the mock) |
 | Tệp đính kèm (2) | two `files` rows with `entity_type = 'ticket'`, `entity_id` = this ticket (needs the `ticket` registration of the core file-link registry, gap 05-15, a core issue, not this one): `BT-250116-0043-log-inverter-INV-02.txt` (text/plain), `BT-250116-0043-anh-hien-truong.jpg` (image/jpeg); small demo contents, file names invented (the design hides them) |
 | Footer | split button "Cập nhật trạng thái" |
 | Alert link | `alert_id` = alert #9 of section 6 (INV-02 mất kết nối, detected 16/01 09:10, ticket created 09:24) |
@@ -467,24 +478,24 @@ Every other ticket gets a one-line `notes` (or none) and a 5-item default checkl
 
 ## 8. `demo_screen_summaries` rows (the full list)
 
-Columns: **screen · metric key · scope · range key · value JSON**. Organisation scope = the DTSOLAR organization id; site scope = site `long-an-1`. Rows exist only for DTSOLAR (`demo_now` set), are consulted only when the request is the default range of the row's range key, and make the response carry `authored: true`. Numbers use `.` as the JSON decimal; the UI formats vi-VN.
+Columns: **screen · metric key · scope · range (exact window) · value JSON · why authored**. Organisation scope = the DTSOLAR organization id; site scope = site `long-an-1`. Rows exist only for DTSOLAR (`demo_now` set). A row is served only on an exact window match (section 4: the request's resolved `[from, to)` in Vietnam days equals the row's `range` on both bounds); the response then carries `authored: true`. Numbers use `.` as the JSON decimal; the UI formats vi-VN. A row is kept only where a same-scope domain figure conflicts or no domain model exists (S2); derivable figures stay domain.
 
-| Row | screen | metric key | scope | range key | value JSON |
-|---|---|---|---|---|---|
-| S1 | dashboard | `production.series` | org | `7d` | `{"days":["2025-01-14","2025-01-15","2025-01-16","2025-01-17","2025-01-18","2025-01-19","2025-01-20"],"mwh":[52.1,55.3,56.7,58.9,60.1,61.5,61.2],"prPct":[85.4,86.8,86.4,88.0,89.5,89.8,90.5],"totalMwh":405.8,"previousTotalMwh":382.1,"deltaPct":6.2}` |
-| S2 | dashboard | `siteStatus.labels` | org | `7d` | `{"dang_hoat_dong":"82,3","giam_hieu_suat":"12,7","su_co":"5,0"}` (counts stay domain) |
-| S3 | dashboard | `kpi.openIncidents` | org | `7d` | `{"value":7,"previous":11,"delta":-4,"deltaPct":-36.4}` |
-| S4 | dashboard | `ai.suggestion` | org | `7d` | `{"siteName":"NM ĐMT Long An 1","headline":"Công trình NM ĐMT Long An 1 đang có dấu hiệu giảm hiệu suất.","body":"Sản lượng 7 ngày gần nhất thấp hơn 18,7% so với mức trung bình của 4 tuần trước (61,8 MWh/ngày). Hiệu suất (PR) ở mức 78,4%, thấp hơn ngưỡng thông thường (~86–90%).","recommendation":"Kiểm tra, vệ sinh tấm pin và rà soát inverter (đặc biệt INV-02) trong 1–2 ngày tới."}` |
-| S5 | customers | `kpi.active` | org | `7d` | `{"value":113,"previous":107,"delta":6,"deltaPct":5.6}` |
-| S7 | monitoring | `site.header` | site `long-an-1` | `day` | `{"capacityKwp":86240,"connection":"connected","connectionLabel":"Đang kết nối"}` (vendor "Sungrow", province "Long An", country "Việt Nam" stay domain) |
-| S8 | monitoring | `kpi.today` | site `long-an-1` | `day` | `{"powerMwp":61.2,"powerDeltaMwp":2.8,"powerDeltaPct":4.8,"energyMwh":405.8,"energyDeltaPct":6.2,"energyDeltaLabel":"so với hôm qua","prPct":78.4,"prDeltaPoints":1.3,"inverterTempC":52.6,"inverterTempNote":"Ổn định (trung bình)"}` |
-| S9 | monitoring | `curve.day` | site `long-an-1` | `day` | `{"unit":"MWp","hours":["05:00","06:00","07:00","08:00","09:00","10:00","11:00","12:00","13:00","14:00","15:00","16:00","17:00","18:00"],"values":[0.0,5.8,17.3,32.0,44.0,51.0,58.0,61.2,57.4,51.6,35.6,20.0,5.8,0.4],"totalMwh":405.8,"deltaPct":6.2,"compareDate":"2025-01-19","tooltip":{"hour":"12:00","powerMwp":61.2,"prPct":78.4}}` |
-| S10 | monitoring | `weather` | site `long-an-1` | `day` | `{"tempC":32,"condition":"Ít mây","humidityPct":62,"windMs":3.2,"windDir":"ĐB","irradianceWm2":728}` |
-| S11 | monitoring | `events.recent` | site `long-an-1` | `day` | the 4 events of section 5 as `[{"at":"2025-01-20T05:36:00Z","tone":"ok","title":"Hệ thống hoạt động ổn định","text":"Công suất đạt 61,2 MWp, PR 78,4%."}, {"at":"2025-01-20T03:15:00Z","tone":"warn","title":"Nhiệt độ inverter cao","text":"INV-02: 74 °C (ngưỡng cảnh báo 75 °C). Đang theo dõi."}, {"at":"2025-01-20T01:57:00Z","tone":"info","title":"Kết nối lại thiết bị","text":"INV-03 đã kết nối trở lại sau 2 phút mất kết nối."}, {"at":"2025-01-19T22:32:00Z","tone":"ok","title":"Bắt đầu phát điện","text":"Hệ thống bắt đầu phát điện lúc 05:32, công suất 0,6 MWp."}]` |
-| S12 | monitoring | `inverters.featured` | site `long-an-1` | `day` | `[{"code":"INV-01","label":"String 1","status":"khoe_manh","voltageV":1103.4,"currentA":94.8,"tempC":51.9},{"code":"INV-02","label":"String 2","status":"canh_bao_nhe","voltageV":1101.9,"currentA":95.6,"tempC":74.0},{"code":"INV-03","label":"String 3","status":"khoe_manh","voltageV":1104.7,"currentA":93.9,"tempC":52.3}]` |
-| S13 | alerts | `lastDetectionAt` | org | `default` | `{"at":"2025-01-20T03:30:00Z"}` (20/01/2025 10:30 VN) |
+Range keys: `W7` = `2025-01-14..2025-01-20`, `D20` = `2025-01-20..2025-01-20`.
 
-12 rows (the number S6 is intentionally unused: the /monitoring list has no design). Rows S1–S5 are owned by F4c except S5 (F4b seeds, F4c serves); S7–S12 F4c; S13 F4d. Range keys: `7d` (14–20/01), `day` (2025-01-20), `default`. Anything not listed above is computed from domain rows, including every non-default range.
+| Row | screen | metric key | scope | range | value JSON | Why authored (same-scope conflict) |
+|---|---|---|---|---|---|---|
+| S1 | dashboard | `production.series` | org | W7 | `{"days":["2025-01-14","2025-01-15","2025-01-16","2025-01-17","2025-01-18","2025-01-19","2025-01-20"],"mwh":[52.1,55.3,56.7,58.9,60.1,61.5,61.2],"prPct":[85.4,86.8,86.4,88.0,89.5,89.8,90.5],"totalMwh":405.8,"previousTotalMwh":382.1,"deltaPct":6.2}` | org telemetry exists only for the named sites, and the 20/01 bar is a full day while demo_now is 12:45: the domain org series for W7 differs |
+| S2 | dashboard | `siteStatus.labels` | org | W7 | `{"dang_hoat_dong":"82,3","giam_hieu_suat":"12,7","su_co":"5,0"}` (counts stay domain) | domain 8/158 = 5,06 % rounds to 5,1, the card draws 5,0 |
+| S3 | dashboard | `kpi.openIncidents.previous` | org | W7 | `{"previous":11}` (current 7 stays domain) | domain previous = 0 (no pre-window alert seeded) vs the drawn -4 / -36,4 % |
+| S4 | dashboard | `ai.suggestion` | org | W7 | `{"siteName":"NM ĐMT Long An 1","headline":"Công trình NM ĐMT Long An 1 đang có dấu hiệu giảm hiệu suất.","body":"Sản lượng 7 ngày gần nhất thấp hơn 18,7% so với mức trung bình của 4 tuần trước (61,8 MWh/ngày). Hiệu suất (PR) ở mức 78,4%, thấp hơn ngưỡng thông thường (~86–90%).","recommendation":"Kiểm tra, vệ sinh tấm pin và rà soát inverter (đặc biệt INV-02) trong 1–2 ngày tới."}` | no dashboard-level analysis model exists; its Long An 1 figures (61,8 MWh/day, 7-day vs 4-week baseline) conflict with the same site's analysis #1 (24 h, 7-day mean) and 06 day total (S7) |
+| S5 | customers | `kpi.active.previous` | org | W7 | `{"previous":107}` (current 113 stays domain) | domain previous = 109 (new rows 1, 2, 3, 5 active) vs the drawn +6; no status-history table |
+| S6 | monitoring | `site.header.capacityKwp` | site `long-an-1` | D20 | `{"capacityKwp":86240}` | domain capacity of Long An 1 is 5.200 kWp (C1) |
+| S7 | monitoring | `kpi.today` | site `long-an-1` | D20 | `{"powerMwp":61.2,"powerDeltaMwp":2.8,"powerDeltaPct":4.8,"energyMwh":405.8,"energyDeltaPct":6.2,"energyDeltaLabel":"so với hôm qua","prPct":78.4,"prDeltaPoints":1.3,"inverterTempC":52.6,"inverterTempNote":"Ổn định (trung bình)"}` | domain site is 5,2 MWp (61,2 MWp impossible) and a day total of 405,8 MWh cannot exist at 12:45 |
+| S8 | monitoring | `curve.day` | site `long-an-1` | D20 | `{"unit":"MWp","hours":["05:00","06:00","07:00","08:00","09:00","10:00","11:00","12:00","13:00","14:00","15:00","16:00","17:00","18:00"],"values":[0.0,5.8,17.3,32.0,44.0,51.0,58.0,61.2,57.4,51.6,35.6,20.0,5.8,0.4],"totalMwh":405.8,"deltaPct":6.2,"compareDate":"2025-01-19","tooltip":{"hour":"12:00","powerMwp":61.2,"prPct":78.4}}` | same as S7, and the curve runs past demo_now |
+| S9 | monitoring | `weather` | site `long-an-1` | D20 | `{"tempC":32,"condition":"Ít mây","humidityPct":62,"windMs":3.2,"windDir":"ĐB","irradianceWm2":728}` | **explicit S2 exception**: there is no weather domain model; F7 serves simulated weather and reads this row for demo orgs |
+| S10 | monitoring | `events.recent` | site `long-an-1` | D20 | the 4 events of section 5 as `[{"at":"2025-01-20T05:36:00Z","tone":"ok","title":"Hệ thống hoạt động ổn định","text":"Công suất đạt 61,2 MWp, PR 78,4%."}, {"at":"2025-01-20T03:15:00Z","tone":"warn","title":"Nhiệt độ inverter cao","text":"INV-02: 74 °C (ngưỡng cảnh báo 75 °C). Đang theo dõi."}, {"at":"2025-01-20T01:57:00Z","tone":"info","title":"Kết nối lại thiết bị","text":"INV-03 đã kết nối trở lại sau 2 phút mất kết nối."}, {"at":"2025-01-19T22:32:00Z","tone":"ok","title":"Bắt đầu phát điện","text":"Hệ thống bắt đầu phát điện lúc 05:32, công suất 0,6 MWp."}]` | no event/timeline model is planned; the texts quote 61,2 MWp / PR 78,4 % which conflict with the domain site |
+
+10 rows. Removed from the earlier draft because they are derivable: current open incidents (domain count), current active customers (domain count), site connection status (domain), the three featured inverters (telemetry samples at 20/01/2025 12:30 VN [05:30Z]) and the alert list "Cập nhật" time (`last_detected_at`). Rows S1–S5 are served by F4c (S5 seeded by F4b), S6–S10 by F4c. Anything not listed is computed from domain rows, including every non-matching window.
 
 ## 9. Projects/add defaults: design 01
 
@@ -492,7 +503,7 @@ The form defaults are UI state, not seed data, except the two lookups that must 
 
 | Figure | Value | Tag · owner |
 |---|---|---|
-| Tên công trình | "NM ĐMT Long An 2" (collides with the seeded site `long-an-2` of the same name; the add flow must not treat the default as a duplicate, open question Q9) | UI default |
+| Tên công trình | "NM ĐMT Long An 2" (decided, Q9: F4b renames the seeded `long-an-2` to "NM ĐMT Long An 3", so saving this default creates a new, unique site) | UI default |
 | Khách hàng | "Công ty CP Năng Lượng Long An" must exist as an option: KH-0001, capitalisation updated | domain · F4b |
 | Địa chỉ | "Xã Tân Lập, Huyện Thủ Thừa, Tỉnh Long An" | UI default |
 | Loại hệ thống | "Điện mặt trời áp mái" | UI default (shared enum) |
@@ -510,33 +521,34 @@ The form defaults are UI state, not seed data, except the two lookups that must 
 
 | # | Contradiction | Resolution |
 |---|---|---|
-| C1 | 86,24 MWp is the org total (07) and the capacity of Long An 1 (06) | org total = domain Σ of 158 sites (section 3); Long An 1 domain capacity 5.200 kWp, the 06 chip is **S7** |
-| C2 | 405,8 MWh is a 7-day sum (07) and one day's site total (06) | 07 = **S1** (+ domain none); 06 = **S8/S9**, different scopes, different rows |
+| C1 | 86,24 MWp is the org total (07) and the capacity of Long An 1 (06) | org total = domain Σ of 158 sites (section 3); Long An 1 domain capacity 5.200 kWp, the 06 chip is **S6** |
+| C2 | 405,8 MWh is a 7-day sum (07) and one day's site total (06) | 07 = **S1** (+ domain none); 06 = **S7/S8**, different scopes, different rows |
 | C3 | the 20/01 bar (07) and the 06 curve run to 18:00 while demo_now is 12:45 | authored rows; any other range or day computes from telemetry up to demo_now |
-| C4 | PR 78,4 % (06, 07 AI text) vs a PR line of ≈ 85–90 % (07) | the line is **S1**, 78,4 % is **S4/S8/S9**; they never render on the same widget |
+| C4 | the dashboard PR line (≈ 85–90 %, org, 14–20/01) and PR 78,4 % (Long An 1, 06 and its AI text) | not a same-scope conflict: independently authored scoped values (org series **S1** vs site PR **S7/S8**); both literal |
 | C5 | donut 8 / 158 = 5,06 % drawn as 5,0 % | labels **S2** |
-| C6 | 07 AI text: 18,7 % below 61,8 MWh/day vs S1 (405,8 / 7 = 58,0, 6,2 % below) | text copied literally (**S4**) |
+| C6 | the 07 AI text (Long An 1: 18,7 % below 61,8 MWh/day) and the org 7-day series | not a same-scope conflict (site text vs org series); the text is copied literally (**S4**); it conflicts only with the same site's 06 day total, which is why it is authored |
 | C7 | customers active +6 while total +5 | **S5** |
 | C8 | 06 "Inverter: Sungrow" vs seed Huawei for Long An 1 | domain: vendor = Sungrow |
 | C9 | 02 analysis says no inverter alert; 07 AI text and 06 mention INV-02 (74 °C, "Cảnh báo nhẹ"); ticket 0043 says INV-02 is offline while 06 shows it connected | texts literal in each place; no reconciliation attempted |
-| C10 | 62 tickets (issue) vs previous completed 32 | 94 rows, section 7.2 (Q4) |
+| C10 | 62 tickets (issue) vs previous completed 32 | 94 rows, section 7.2 (accepted, Q4) |
 | C11 | Chờ cards due 18/01 and 19/01 are overdue under strict `due < today` | accepted: they are 2 of the 4 overdue |
-| C12 | note counters 93/500 and 68/500 vs literal 92 and 66 characters | literal text stored (Q7) |
+| C12 | note counters 93/500 and 68/500 vs literal 92 and 66 characters | literal text stored (accepted, Q7) |
 | C13 | 04 lists "Kho lạnh Bình Dương", "Nhà máy Cần Thơ", "Trang trại Tây Ninh" as customers; 02/05/07 use the same names as sites | separate customer and site records with the same display name |
 
-## 11. Coverage and open questions
+## 11. Coverage and decisions
 
 **Coverage by design** (every visible number lands in a section above): 07 → 4, 3.1, 6; 04 → 2, 3; 05 → 7; 06 → 5; 02 → 6; 01 → 9. **Explicitly out of scope** (UI/layout figures, not fixture data): axis ranges and tick values, chart colours, map tile and zoom, checklist ticks on 01, pagination controls beyond the totals, sidebar art, 03 (demo script, not a screen), the bell/tenant dropdown contents beyond the count and the org name.
 
-**Could not place exactly (estimates, ±):** the 7-point PR series (S1, ±0,5 pt), the 13 intermediate curve values (S9, ±1 MWp), the digits of the Chờ and Hoàn thành ticket codes (est.). No figure is unplaced.
+**Could not place exactly (estimates, ±):** the 7-point PR series (S1, ±0,5 pt), the 13 intermediate curve values (S8, ±1 MWp), the digits of the Chờ and Hoàn thành ticket codes (est.). No figure is unplaced.
 
-**Open questions**
-- Q1: the customers default sort must become `created_at desc` for demo orgs (today `name`); page-1 order cannot come from `name`. Owner: the 04 parity issue.
-- Q2: the "Anh" salutation is stored inside `contact_name`, not `contact_title` as the #73 text suggests, because design 04 shows the role "Giám đốc kỹ thuật" under the same kind of contact.
-- Q3: `alerts.device_id` NOT NULL vs site-level `scheduled_maintenance` (spec uses INV-01); `inverter_offline` "> 15 phút" needs an `exceeds` flag or a pre-rendered detail text in the detail JSON.
-- Q4: 94 tickets instead of 62 (section 7.2).
-- Q5: board order = `updated_at desc` with authored `updated_at` (section 7.4); alternative is a per-column sort the screenshot does not justify.
-- Q6: two existing site capacities change (Tây Ninh 1.800 → 600, Tây Ninh 2 1.500 → 600) and sites are re-parented (kho lạnh, Cần Thơ, Đồng Nai, Bình Thuận); needed for 86,24 MWp and the page-1 totals.
-- Q7: stored note text is literal; counters in the mock are off by 1–2 characters.
-- Q8: no soiling `cause_code` exists; `inverter_string_loss` reused for the fixture analysis.
-- Q9: the projects/add default name equals the seeded `long-an-2` site name.
+**Decisions (Lead answers, 2026-12-10), all folded into the sections above**
+- Q1: customers default sort = `created_at desc` for all orgs (2.2).
+- Q2: salutation "Anh" in a separate column added by F2 #67; `contact_name` stays the bare name (2.2, 2.3). Open naming point: the existing `contact_title` column holds the role.
+- Q3: `alerts.device_id` nullable (F1 #66); "> 15 phút" = `detail.exceeds: true` (6).
+- Q4: 94 tickets accepted, R4's 62 superseded (7.2).
+- Q5: board order = `updated_at desc`, explicit seed timestamps (7.4).
+- Q6: capacity re-basing and re-parenting accepted; Long An 1 vendor Sungrow (3.2).
+- Q7: note counters show the real length of the literal text; 1–2 character deviation from the mock (7.6, 9).
+- Q8: `soiling` cause code added by F1 and used by the fixture analysis (6.1).
+- Q9: F4b renames the seeded `long-an-2` to "NM ĐMT Long An 3" (3.2, 9).
+- Overdue "Chờ khách xác nhận" cards BT-250114-0031/0032 count as overdue (7.3).
