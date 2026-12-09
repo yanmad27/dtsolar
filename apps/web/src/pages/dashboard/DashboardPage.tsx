@@ -71,7 +71,7 @@ export function DashboardPage() {
               {data.recentAlerts.map((a) => (
                 <tr key={a.id} className="border-t border-slate-100">
                   <td className="py-2 font-medium">{a.plantName}</td>
-                  <td><span className={`rounded-full px-2 py-0.5 text-xs ${sevColor[a.severity]}`}>{sevLabel[a.severity]}</span></td>
+                  <td><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${sevColor[a.severity]}`}>{sevLabel[a.severity]}</span></td>
                   <td>{a.description}</td>
                   <td>{new Date(a.occurredAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' })}</td>
                 </tr>
