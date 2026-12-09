@@ -20,6 +20,8 @@ export interface AppEnv {
   db: { host: string; port: number; name: string; user: string; password: string };
   /** Redis must stay on a private network; `password`/`tls` are for managed or shared Redis. */
   redis: { host: string; port: number; password?: string; tls: boolean };
+  /** BullMQ key prefix and realtime channel suffix; isolates processes that share one Redis but use different databases. */
+  queuePrefix: string;
   jwtSecret: string;
   accessTtlSeconds: number;
   refreshTtlDays: number;
@@ -82,6 +84,13 @@ function parseLogLevel(v: string | undefined): AppEnv['logLevel'] {
   return t as AppEnv['logLevel'];
 }
 
+function parseQueuePrefix(v: string | undefined, dbName: string): string {
+  const t = v?.trim();
+  const prefix = t || `helio-${dbName}`;
+  if (!/^[A-Za-z0-9_.-]{1,100}$/.test(prefix)) throw new Error('QUEUE_PREFIX (or DB_NAME when it is unset) may only contain letters, digits, "_", "." and "-" (max 100)');
+  return prefix;
+}
+
 export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
   const need = (k: string): string => {
     const v = e[k];
@@ -105,6 +114,7 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
       host: e.REDIS_HOST ?? '127.0.0.1', port: Number(e.REDIS_PORT ?? 6379),
       password: e.REDIS_PASSWORD?.trim() || undefined, tls: (e.REDIS_TLS ?? 'false').trim() === 'true',
     },
+    queuePrefix: parseQueuePrefix(e.QUEUE_PREFIX, need('DB_NAME')),
     jwtSecret,
     accessTtlSeconds: Number(e.JWT_EXPIRES_IN_SECONDS ?? 900),
     refreshTtlDays: Number(e.REFRESH_TTL_DAYS ?? 7),

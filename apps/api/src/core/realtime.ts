@@ -26,6 +26,9 @@ export abstract class RealtimeEmitter {
 /** Redis pub/sub channel carrying worker → API realtime messages. */
 export const REALTIME_CHANNEL = 'dt:realtime:org-events:v1';
 
+/** Per-prefix channel: an API only relays events published by workers that share its queue prefix (same database). */
+export const realtimeChannel = (queuePrefix: string): string => `${REALTIME_CHANNEL}:${queuePrefix}`;
+
 export interface RealtimeBusMessage<K extends RealtimeEventName = RealtimeEventName> {
   organizationId: string;
   event: K;

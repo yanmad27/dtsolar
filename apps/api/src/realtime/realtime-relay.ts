@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import Redis from 'ioredis';
 import { AppConfig } from '../config/config.module';
 import { redisOptions } from '../config/redis';
-import { decodeBusMessage, REALTIME_CHANNEL } from '../core/realtime';
+import { decodeBusMessage, realtimeChannel } from '../core/realtime';
 import { RealtimeService } from './realtime.service';
 
 /**
@@ -32,7 +32,7 @@ export class RealtimeRelay implements OnModuleInit, OnModuleDestroy {
     });
     sub.on('message', (_channel, raw) => this.deliver(raw));
     // Not awaited: the command is queued until Redis is reachable, then ioredis re-issues it after every reconnect.
-    sub.subscribe(REALTIME_CHANNEL).then(
+    sub.subscribe(realtimeChannel(this.cfg.queuePrefix)).then(
       () => { this.subscribedOnce = true; },
       (e: Error) => this.log.error(`subscribe failed: ${e.message}`),
     );

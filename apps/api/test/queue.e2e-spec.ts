@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import { QueueEvents } from 'bullmq';
+import Redis from 'ioredis';
+import { purgeOwnQueueKeys } from './helpers';
 import { loadEnv, readEnv } from '../src/config/env';
 import { currentContext } from '../src/core/request-context';
 import { QueueProcessor, QueueProducer, type JobHandler } from '../src/core/queue';
@@ -37,7 +39,7 @@ describe('core queue base', () => {
   let events: QueueEvents;
   beforeAll(async () => {
     await processor.onModuleInit();
-    events = new QueueEvents(QUEUE, { connection: { host: env.redis.host, port: env.redis.port } });
+    events = new QueueEvents(QUEUE, { connection: { host: env.redis.host, port: env.redis.port }, prefix: env.queuePrefix });
     await events.waitUntilReady();
   });
   afterAll(async () => {
@@ -45,6 +47,9 @@ describe('core queue base', () => {
     await events.close();
     await processor.onModuleDestroy();
     await producer.onModuleDestroy();
+    const raw = new Redis({ host: env.redis.host, port: env.redis.port });
+    await purgeOwnQueueKeys(raw, env.queuePrefix);
+    raw.disconnect();
   });
   const wait = async (id: string) => (await producer.q().getJob(id))!.waitUntilFinished(events, 15000);
 

@@ -7,7 +7,7 @@ import { JwtService } from '@nestjs/jwt';
 import { DataSource } from 'typeorm';
 import { loadEnv } from '../src/config/env';
 import { runSeed } from '../src/database/seeds/seed';
-import { RealtimeEmitter, REALTIME_CHANNEL, decodeBusMessage } from '../src/core/realtime';
+import { RealtimeEmitter, realtimeChannel, decodeBusMessage } from '../src/core/realtime';
 import { RealtimeService } from '../src/realtime/realtime.service';
 import Redis from 'ioredis';
 import { readEnv } from '../src/config/env';
@@ -96,11 +96,11 @@ describe('socket.io /realtime', () => {
     expect(seenA).toEqual([{ message: 'for-A' }]);
     expect(seenB).toEqual([{ message: 'for-B' }]);
     // malformed / non-decimal org ids on the bus are dropped, never broadcast
-    const { redis } = readEnv();
+    const { redis, queuePrefix } = readEnv();
     const raw = new Redis({ host: redis.host, port: redis.port });
-    await raw.publish(REALTIME_CHANNEL, '{not json');
-    await raw.publish(REALTIME_CHANNEL, JSON.stringify({ organizationId: '*', event: 'realtime.ping', payload: { message: 'leak' } }));
-    await raw.publish(REALTIME_CHANNEL, JSON.stringify({ organizationId: orgA, event: 'realtime.ping', payload: { message: 'ok' } }));
+    await raw.publish(realtimeChannel(queuePrefix), '{not json');
+    await raw.publish(realtimeChannel(queuePrefix), JSON.stringify({ organizationId: '*', event: 'realtime.ping', payload: { message: 'leak' } }));
+    await raw.publish(realtimeChannel(queuePrefix), JSON.stringify({ organizationId: orgA, event: 'realtime.ping', payload: { message: 'ok' } }));
     await new Promise((r) => setTimeout(r, 500));
     raw.disconnect();
     expect(seenA).toHaveLength(2);

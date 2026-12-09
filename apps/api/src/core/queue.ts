@@ -34,7 +34,7 @@ export const DEFAULT_JOB_OPTIONS: JobsOptions = {
   removeOnFail: 500,
 };
 
-const connectionOf = (env: Pick<AppEnv, 'redis'>) => redisOptions(env.redis);
+const connectionOf = (env: Pick<AppEnv, 'redis' | 'queuePrefix'>) => redisOptions(env.redis);
 
 export interface EnqueueOptions extends Omit<JobsOptions, 'jobId'> {
   /** Verified caller: the job runs for this user's organization. */
@@ -46,8 +46,8 @@ export interface EnqueueOptions extends Omit<JobsOptions, 'jobId'> {
 /** Producer side (API process). Extend with the queue name and typed `enqueueXxx` methods. */
 export abstract class QueueProducer implements OnModuleDestroy {
   protected readonly queue: Queue;
-  protected constructor(queueName: string, env: Pick<AppEnv, 'redis'>) {
-    this.queue = new Queue(queueName, { connection: connectionOf(env), defaultJobOptions: DEFAULT_JOB_OPTIONS });
+  protected constructor(queueName: string, env: Pick<AppEnv, 'redis' | 'queuePrefix'>) {
+    this.queue = new Queue(queueName, { connection: connectionOf(env), prefix: env.queuePrefix, defaultJobOptions: DEFAULT_JOB_OPTIONS });
     this.queue.on('error', () => undefined);
   }
   protected async enqueue<T extends object>(jobName: string, data: T, opts: EnqueueOptions = {}): Promise<string> {
@@ -87,16 +87,16 @@ export abstract class QueueProcessor implements OnModuleInit, OnModuleDestroy {
   protected readonly schedules: JobSchedule[] = [];
   private worker?: Worker;
   private scheduler?: Queue;
-  protected constructor(private readonly env: Pick<AppEnv, 'redis'>) {}
+  protected constructor(private readonly env: Pick<AppEnv, 'redis' | 'queuePrefix'>) {}
 
   async onModuleInit() {
     const connection = connectionOf(this.env);
-    this.worker = new Worker(this.queueName, (job) => this.run(job as Job<JobData>), { connection, concurrency: this.concurrency });
+    this.worker = new Worker(this.queueName, (job) => this.run(job as Job<JobData>), { connection, prefix: this.env.queuePrefix, concurrency: this.concurrency });
     this.worker.on('completed', (j) => this.log.log(`job ${j.name}#${j.id} completed`));
     this.worker.on('failed', (j, e) => this.log.error(`job ${j?.name}#${j?.id} failed (attempt ${j?.attemptsMade}/${j?.opts.attempts ?? 1}): ${e.message}`));
     this.worker.on('error', (e) => this.log.error(e.message));
     if (this.schedules.length) {
-      this.scheduler = new Queue(this.queueName, { connection, defaultJobOptions: DEFAULT_JOB_OPTIONS });
+      this.scheduler = new Queue(this.queueName, { connection, prefix: this.env.queuePrefix, defaultJobOptions: DEFAULT_JOB_OPTIONS });
       this.scheduler.on('error', () => undefined);
       for (const s of this.schedules) {
         await this.scheduler.upsertJobScheduler(s.id, { pattern: s.pattern, ...s.repeat }, { name: s.jobName, data: s.data ?? {} });
