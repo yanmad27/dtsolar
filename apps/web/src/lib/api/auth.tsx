@@ -1,14 +1,14 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { AuthResponse, LoginBody, UserDto } from '../contract';
+import type { AuthResponse, LoginRequest, UserDto } from '@dt/shared';
 import { api, bumpGeneration, refreshSession, setAccessToken, subscribeSession } from './client';
 
 type Status = 'loading' | 'authed' | 'anon';
 interface AuthCtx {
   status: Status;
   user: UserDto | null;
-  login: (b: LoginBody) => Promise<void>;
+  login: (b: LoginRequest) => Promise<void>;
   logout: () => Promise<void>;
 }
 const Ctx = createContext<AuthCtx | null>(null);
@@ -30,7 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => subscribeSession(null);
   }, [apply]);
 
-  const login = useCallback(async (b: LoginBody) => {
+  const login = useCallback(async (b: LoginRequest) => {
     const r = await api<AuthResponse>('/auth/login', { method: 'POST', body: JSON.stringify(b) });
     bumpGeneration();
     setAccessToken(r.accessToken);

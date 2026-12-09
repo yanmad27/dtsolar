@@ -1,4 +1,4 @@
-import type { ApiError, AuthResponse } from '../contract';
+import type { ErrorBody, AuthResponse } from '@dt/shared';
 
 const BASE = '/api/v1';
 
@@ -17,7 +17,7 @@ export class HttpError extends Error {
 }
 
 async function toError(res: Response): Promise<HttpError> {
-  const body = (await res.json().catch(() => ({}))) as Partial<ApiError>;
+  const body = (await res.json().catch(() => ({}))) as Partial<ErrorBody>;
   const msg = Array.isArray(body.message) ? body.message.join(', ') : body.message;
   return new HttpError(res.status, msg ?? res.statusText);
 }
