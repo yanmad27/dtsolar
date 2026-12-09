@@ -19,7 +19,7 @@ import type {
 import type { ListResponse, SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, SiteEventsSummary } from '@dt/shared';
 import { SEARCH_MIN_LENGTH } from '@dt/shared';
 import type { AlertSeenResponse, NotificationsResponse, SearchResponse } from '@dt/shared';
-import type { ChecklistItem, TicketDetailDto, TicketDto, TicketListResponse, TicketStatus } from '@dt/shared';
+import type { ChangeTicketStatusInput, ChecklistItem, CreateTechnicianInput, CreateTechnicianResponse, CreateTicketInput, TechnicianDto, UpdateTicketInput, TicketDetailDto, TicketDto, TicketListResponse, TicketStatus } from '@dt/shared';
 import { api, HttpError } from './client';
 
 /** `range` = `toApiRange()` of the selected window (`from` inclusive, `to` exclusive); none = the API's default 7 VN days. */
@@ -365,5 +365,47 @@ export const useChangeTicketStatus = (id: string) => {
   return useMutation({
     mutationFn: (v: { status: TicketStatus; note?: string }) => api<TicketDto>(`/tickets/${id}/status`, json('POST', v)),
     onSettled: () => invalidateTickets(qc),
+  });
+};
+
+// ---- Maintenance create / assign / kebab actions (D6b-3) ----
+const invalidateTicketsAndAlerts = (qc: ReturnType<typeof useQueryClient>) =>
+  Promise.all([invalidateTickets(qc), qc.invalidateQueries({ queryKey: ['alerts'] }), qc.invalidateQueries({ queryKey: ['alert'] })]);
+
+/** POST /tickets (manual or from an alert; idempotent per alert: an open ticket comes back unchanged). */
+export const useCreateTicket = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: CreateTicketInput) => api<TicketDto>('/tickets', json('POST', v)),
+    onSuccess: () => invalidateTicketsAndAlerts(qc),
+  });
+};
+
+/** PATCH /tickets/:id for any ticket id given at call time (kebab menu on a card). */
+export const useUpdateTicketById = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...v }: { id: string } & UpdateTicketInput) => api<TicketDto>(`/tickets/${id}`, json('PATCH', v)),
+    onSettled: () => invalidateTickets(qc),
+  });
+};
+
+/** POST /tickets/:id/status for any ticket id given at call time. Completing resolves the alert, so alerts refresh too. */
+export const useChangeTicketStatusById = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...v }: { id: string } & ChangeTicketStatusInput) => api<TicketDto>(`/tickets/${id}/status`, json('POST', v)),
+    onSettled: () => invalidateTicketsAndAlerts(qc),
+  });
+};
+
+export const useTechnicians = () => useQuery({ queryKey: ['technicians'], queryFn: () => api<TechnicianDto[]>('/technicians') });
+
+/** POST /technicians: the response carries the one-time temporary password. */
+export const useCreateTechnician = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: CreateTechnicianInput) => api<CreateTechnicianResponse>('/technicians', json('POST', v)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['technicians'] }),
   });
 };
