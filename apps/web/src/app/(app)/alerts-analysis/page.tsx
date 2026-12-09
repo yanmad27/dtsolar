@@ -121,6 +121,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
   const showPanel = !!selected;
   const canAnalyze = usePermission(AlertPermission.ANALYZE);
   const canWrite = usePermission(AlertPermission.WRITE);
+  const detectSiteId = f.siteId || sites.data?.items[0]?.id || '';
   return (
     <div className="space-y-4">
       <PageHeader title="Cảnh báo & phân tích" />
@@ -138,7 +139,18 @@ function AlertsAnalysis({ now }: { now: Date }) {
           {!showPanel ? (
             alertId && direct.isError ? <ErrorState message="Không tìm thấy cảnh báo." onRetry={() => router.replace('/alerts-analysis')} />
               : list.isPending || (alertId && direct.isPending) ? <LoadingSkeleton lines={6} />
-              : <Card title="Phân tích sự cố" icon={<Sparkles size={18} />}><EmptyState title="Chưa có cảnh báo" description="Không có cảnh báo để phân tích." /></Card>
+              : <Card title="Phân tích sự cố" icon={<Sparkles size={18} />}>
+                <EmptyState
+                  title="Chưa có cảnh báo"
+                  description={canWrite ? 'Không có cảnh báo để phân tích. Bấm “Chạy phát hiện” để quét sản lượng công trình.' : 'Không có cảnh báo để phân tích.'}
+                  action={canWrite ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <Button loading={detect.isPending} disabled={!detectSiteId} onClick={() => doDetect(detectSiteId)}>Chạy phát hiện</Button>
+                      {detect.isPending && <span role="status" className="text-xs text-muted">Đang chạy phát hiện…</span>}
+                    </div>
+                  ) : undefined}
+                />
+              </Card>
           ) : (
             <AnalysisPanel
               alert={selected} simulatedBadge={!demo}
@@ -162,7 +174,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
                 </>
               )}
               body={analyses.isPending ? <LoadingSkeleton lines={4} /> : analyses.isError ? <ErrorState message="Không tải được phân tích." onRetry={() => void analyses.refetch()} /> : shown ? <AnalysisBody a={shown} /> : (
-                <EmptyState title="Chưa có phân tích" description="Bấm “Phân tích” để chạy phân tích nguyên nhân gốc." />
+                <EmptyState title="Chưa có phân tích" description="Mở menu ⋮ ở đầu bảng phân tích và chọn “Phân tích” để chạy phân tích nguyên nhân gốc." />
               )}
               headerMenu={(
                 <>

@@ -34,7 +34,7 @@ let detectPending = false;
 let denied: string[] = [];
 const mut = () => ({ mutate: vi.fn(), isPending: false });
 vi.mock('@/lib/api/hooks', () => ({
-  useSites: () => q({ items: [] }),
+  useSites: () => q({ items: [{ id: '3', name: 'Site 3' }] }),
   useAlerts: (f: unknown) => { lastFilters(f); return { ...q({ items: alerts, total: alerts.length, lastDetectionAt: '2025-01-20T03:30:00Z' }), isFetching: false }; },
   useAlert: () => q(undefined),
   useAlertAnalyses: (id: string) => ({ ...q({ items: id ? [mkAnalysis(id)] : [], total: 1 }), isSuccess: true }),
@@ -155,6 +155,27 @@ describe('alerts-analysis page', () => {
       await openMenu();
       fireEvent.click(screen.getByRole('menuitem', { name: 'Chạy phát hiện' }));
       expect(toastFn).toHaveBeenCalledWith(expect.objectContaining({ title: 'Không chạy được phát hiện', tone: 'error' }));
+    });
+  });
+  describe('zero alerts', () => {
+    it('shows "Chạy phát hiện" in the empty card and fires detect for the first site', async () => {
+      alerts = [];
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      fireEvent.click(screen.getByRole('button', { name: 'Chạy phát hiện' }));
+      expect(detectMutate).toHaveBeenCalledWith('3', expect.any(Object));
+    });
+    it('shows the pending status while detecting', async () => {
+      alerts = []; detectPending = true;
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      expect(screen.getByRole('status').textContent).toContain('Đang chạy phát hiện');
+    });
+    it('hides the button without write permission', async () => {
+      alerts = []; denied = [AlertPermission.WRITE];
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      expect(screen.queryByRole('button', { name: 'Chạy phát hiện' })).toBeNull();
     });
   });
 });
