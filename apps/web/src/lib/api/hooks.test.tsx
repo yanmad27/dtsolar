@@ -49,3 +49,10 @@ describe('useSiteMonitoring', () => {
     expect(api).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('alertQuery', () => {
+  it('omits empty filters and keeps paging', async () => {
+    const { alertQuery } = await import('./hooks');
+    expect(alertQuery({ siteId: '', type: '', severity: 'cao', status: '', page: 2, pageSize: 8 })).toBe('page=2&pageSize=8&severity=cao');
+  });
+});

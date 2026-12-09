@@ -8,7 +8,7 @@ const PAGE_SIZE = 10;
 const formatCapacity = (kwp: number) => (kwp >= 1000 ? formatMWp(kwp / 1000) : `${formatNumber(kwp, 2)} kWp`);
 
 const columns: Column<SiteDto>[] = [
-  { key: 'name', header: 'Công trình', sortable: true, cell: (s) => <LinkButton href={`/sites/${s.id}/monitoring`} variant="ghost" size="sm">{s.name}</LinkButton> },
+  { key: 'name', header: 'Công trình', cell: (s) => <LinkButton href={`/sites/${s.id}/monitoring`} variant="ghost" size="sm">{s.name}</LinkButton> },
   { key: 'vendor', header: 'Hãng inverter', cell: (s) => (s.connectorVendor ? <Badge tone="info">{CONNECTOR_VENDOR_LABELS[s.connectorVendor]}</Badge> : '—') },
   { key: 'capacityKwp', header: 'Công suất', align: 'right', cell: (s) => formatCapacity(s.capacityKwp) },
   { key: 'status', header: 'Trạng thái', cell: (s) => <StatusBadge kind="site" value={s.status} /> },
