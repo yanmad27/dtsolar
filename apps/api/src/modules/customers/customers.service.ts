@@ -95,7 +95,7 @@ export class CustomersService extends TenantCrudService<Customer> {
   }
 
   /**
-   * KPI cards. current = live (non-deleted) customers created up to the org's now. previous = customers that existed
+   * KPI cards. current = customers that existed at as_of = min(window end, org now). previous = customers that existed
    * at the start of the 7 VN-day window ending today (created before it, not yet deleted). No status history exists, so
    * previous "active" approximates with the CURRENT status of those customers (later status changes are not reversed).
    */
@@ -106,23 +106,31 @@ export class CustomersService extends TenantCrudService<Customer> {
     let since = localDayStart(addDays(today, -6));
     let until = localDayStart(addDays(today, 1));
     if (w.from && w.to) {
-      if (!isValidDate(w.from) || !isValidDate(w.to) || w.to <= w.from) throw appError('VALIDATION', 'Khoảng thời gian không hợp lệ');
-      since = localDayStart(w.from); until = localDayStart(w.to);
+      const bound = (v: string): Date => {
+        if (!isValidDate(v.slice(0, 10))) throw appError('VALIDATION', 'Ngày không hợp lệ');
+        const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? localDayStart(v) : new Date(v);
+        if (Number.isNaN(d.getTime())) throw appError('VALIDATION', 'Ngày không hợp lệ');
+        return d;
+      };
+      since = bound(w.from); until = bound(w.to);
+      if (until <= since) throw appError('VALIDATION', 'Khoảng thời gian không hợp lệ');
     }
+    const asOf = new Date(Math.min(until.getTime(), now.getTime())); // snapshot instant: min(window end, org now)
     // R2: the authored "previous active" applies to the org's default W7 window only
     const authoredPrev = (await this.demo.isDefaultW7Window(u.organizationId, since, until))
       ? await this.demo.find<{ previous?: number }>(u.organizationId, 'customers', 'kpi.active.previous', 'org', 'W7') : null;
-    const cur = 'c.deleted_at IS NULL AND c.created_at <= :now';
+    const cur = 'c.created_at <= :asOf AND (c.deleted_at IS NULL OR c.deleted_at > :asOf)';
     const prev = 'c.created_at < :since AND (c.deleted_at IS NULL OR c.deleted_at >= :since)';
+    const inWin = 'c.deleted_at IS NULL AND c.created_at >= :since AND c.created_at < :until AND c.created_at <= :asOf';
     const isDn = "c.type = 'doanh_nghiep'";
     const isAct = "c.status = 'active'";
     const r = await this.queryOwned(u, (qb) => qb.withDeleted()
       .select(`SUM(${cur})`, 'total').addSelect(`SUM(${cur} AND ${isDn})`, 'enterprise').addSelect(`SUM(${cur} AND ${isAct})`, 'active')
       .addSelect(`SUM(${prev})`, 'pTotal').addSelect(`SUM(${prev} AND ${isDn})`, 'pEnterprise').addSelect(`SUM(${prev} AND ${isAct})`, 'pActive')
-      .addSelect('SUM(c.deleted_at IS NULL AND c.created_at >= :since AND c.created_at < :until)', 'nTotal')
-      .addSelect(`SUM(c.deleted_at IS NULL AND c.created_at >= :since AND c.created_at < :until AND ${isDn})`, 'nEnterprise')
-      .addSelect(`SUM(c.deleted_at IS NULL AND c.created_at >= :since AND c.created_at < :until AND ${isAct})`, 'nActive')
-      .setParameters({ now, since, until })).getRawOne<Record<string, string | null>>();
+      .addSelect(`SUM(${inWin})`, 'nTotal')
+      .addSelect(`SUM(${inWin} AND ${isDn})`, 'nEnterprise')
+      .addSelect(`SUM(${inWin} AND ${isAct})`, 'nActive')
+      .setParameters({ asOf, since, until })).getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(r?.[k] ?? 0);
     const kpi = (c: string, p: string, authored?: number): CustomerKpi => {
       const current = n(c); const previous = authored ?? n(p); const delta = current - previous;

@@ -174,6 +174,36 @@ describe('customers summary KPIs', () => {
   });
 });
 
+describe('customers summary window', () => {
+  it('web instant window matches W7; current is taken at min(window end, now); nothing after org now is counted', async () => {
+    const a = await signup();
+    await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', ['2025-01-20 05:45:00', a.org]); // 12:45 VN
+    const mkAt = async (name: string, createdAt: string) => {
+      const id = await mk(a.token, { name });
+      await ds.query('UPDATE customers SET created_at = ? WHERE id = ?', [createdAt, id]);
+    };
+    await mkAt('Old', '2024-12-01 00:00:00');
+    await mkAt('Jan 10', '2025-01-10 03:00:00');
+    await mkAt('Jan 19', '2025-01-19 03:00:00');
+    await mkAt('Later today (after demo_now)', '2025-01-20 08:00:00'); // 15:00 VN, same VN day, after org now
+    await ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'customers', 'kpi.active.previous', 'org', 'W7', ?)", [a.org, JSON.stringify({ previous: 1 })]);
+
+    // the exact pair the web sends for "7 ngày qua"
+    const w7 = (await list(a.token, '?from=2025-01-13T17:00:00.000Z&to=2025-01-20T17:00:00.000Z').expect(200)).body.summary;
+    expect(w7.kpis.active).toMatchObject({ current: 3, previous: 1, authored: true });
+    expect(w7).toMatchObject({ total: 3, newLast7Days: { total: 1 } }); // legacy counts capped at org now too
+    expect(w7.kpis.total).toMatchObject({ current: 3, previous: 2, authored: false });
+    expect((await list(a.token).expect(200)).body.summary.kpis.active.authored).toBe(true); // default window = same
+
+    // past window 07/01–13/01 (VN): as_of = window end → neither Jan 19 nor later counts
+    const past = (await list(a.token, '?from=2025-01-06T17:00:00.000Z&to=2025-01-13T17:00:00.000Z').expect(200)).body.summary;
+    expect(past.kpis.total).toMatchObject({ current: 2, previous: 1, authored: false });
+    expect(past.newLast7Days.total).toBe(1);
+    expect(past.total).toBe(2);
+    await list(a.token, '?from=2025-01-13T17:00:00.000Z&to=2025-01-13T17:00:00.000Z').expect(400);
+  });
+});
+
 describe('GET /customers/:id', () => {
   it('returns contact fields and a sites summary without drafts; cross-tenant 404', async () => {
     const a = await signup(); const b = await signup();
