@@ -55,6 +55,8 @@ export interface DataTableProps<T> {
   rowActionsHeader?: string;
   /** Footer noun: "Hiển thị a – b trên N <noun>" (default "dòng"). */
   noun?: string;
+  /** Overrides the whole footer range text (e.g. "Hiển thị 1–10 trong 126 khách hàng"). Receives raw numbers. Default unchanged. */
+  formatRange?: (from: number, to: number, total: number) => ReactNode;
   /** Rows-per-page choices (e.g. alerts [8,20,50]); renders a "<n> / trang" select. Default none for unchanged callers. */
   pageSizeOptions?: readonly number[];
   /** Size is controlled only when both `pageSize` and this callback are given; otherwise the table keeps the choice itself (callback still fires). An external `pageSize` change resets to page 1. */
@@ -249,7 +251,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
       {body}
       {showFooter && (
         <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2 text-sm text-muted">
-          <span>Hiển thị {formatNumber(range.from)} – {formatNumber(range.to)} trên {formatNumber(total)} {p.noun ?? 'dòng'}</span>
+          <span>{p.formatRange ? p.formatRange(range.from, range.to, total) : <>Hiển thị {formatNumber(range.from)} – {formatNumber(range.to)} trên {formatNumber(total)} {p.noun ?? 'dòng'}</>}</span>
           <div className="flex flex-wrap items-center gap-1">
             {p.pageSizeOptions && p.pageSizePosition !== 'after' && (
               <select aria-label="Số dòng mỗi trang" value={pageSize} onChange={(e) => setSize(Number(e.target.value))} className="h-8 rounded-control border border-line bg-surface px-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
