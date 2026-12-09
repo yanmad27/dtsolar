@@ -1,0 +1,60 @@
+import type { ApiError, AuthResponse } from '../contract';
+
+const BASE = '/api/v1';
+
+// Access token lives in module memory only (never localStorage / cookies readable by JS).
+let accessToken: string | null = null;
+let onSession: ((r: AuthResponse | null) => void) | null = null;
+let refreshing: Promise<AuthResponse | null> | null = null;
+
+export const getAccessToken = () => accessToken;
+export const setAccessToken = (t: string | null) => { accessToken = t; };
+/** AuthProvider registers here to learn about refreshed / lost sessions. */
+export const subscribeSession = (fn: typeof onSession) => { onSession = fn; };
+
+export class HttpError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+async function toError(res: Response): Promise<HttpError> {
+  const body = (await res.json().catch(() => ({}))) as Partial<ApiError>;
+  const msg = Array.isArray(body.message) ? body.message.join(', ') : body.message;
+  return new HttpError(res.status, msg ?? res.statusText);
+}
+
+/** Single-flight refresh: concurrent callers share one request (refresh token rotates). */
+export function refreshSession(): Promise<AuthResponse | null> {
+  refreshing ??= (async () => {
+    try {
+      const res = await fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include' });
+      if (!res.ok) throw new HttpError(res.status, res.statusText);
+      const data = (await res.json()) as AuthResponse;
+      accessToken = data.accessToken;
+      onSession?.(data);
+      return data;
+    } catch {
+      accessToken = null;
+      onSession?.(null);
+      return null;
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
+}
+
+function send(path: string, init: RequestInit): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (init.body) headers.set('Content-Type', 'application/json');
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+  return fetch(`${BASE}${path}`, { ...init, headers, credentials: 'include' });
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let res = await send(path, init);
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    if (await refreshSession()) res = await send(path, init); // retry exactly once
+  }
+  if (!res.ok) throw await toError(res);
+  return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+}
