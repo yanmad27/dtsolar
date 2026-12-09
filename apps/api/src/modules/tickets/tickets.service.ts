@@ -27,6 +27,8 @@ import type { ChangeStatusDto, CreateTicketDto, ListTicketsQuery, UpdateTicketDt
 
 const NOT_FOUND = 'Không tìm thấy phiếu bảo trì';
 const ASSIGNABLE_ROLES: string[] = [RoleCode.OWNER, RoleCode.MANAGER, RoleCode.TECHNICIAN];
+/** `NNNN` has 4 digits: at most this many tickets per organization per local day. */
+const MAX_PER_DAY = 9999;
 const TECH_ONLY_ASSIGNED = 'Kỹ thuật viên chỉ được cập nhật phiếu được giao cho mình';
 /** Fields a TECHNICIAN may edit on an assigned ticket. */
 const TECH_FIELDS = new Set(['notes', 'checklist']);
@@ -156,6 +158,8 @@ export class TicketsService extends TenantCrudService<Ticket> {
     const day = localDate.slice(2, 4) + localDate.slice(5, 7) + localDate.slice(8, 10);
     await m.query('INSERT INTO `ticket_sequences` (`organization_id`, `day`, `last_value`) VALUES (?, ?, LAST_INSERT_ID(1)) ON DUPLICATE KEY UPDATE `last_value` = LAST_INSERT_ID(`last_value` + 1)', [org, day]);
     const n = Number((await m.query('SELECT LAST_INSERT_ID() AS n'))[0].n);
+    // Rolled back with the creating transaction, so the counter keeps its last valid value (no gap, no 5-digit code).
+    if (n > MAX_PER_DAY) throw appError('CONFLICT', `Đã đạt giới hạn ${MAX_PER_DAY} phiếu bảo trì trong ngày`);
     return `BT-${day}-${String(n).padStart(4, '0')}`;
   }
 

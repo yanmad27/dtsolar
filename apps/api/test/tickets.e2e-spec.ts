@@ -6,7 +6,7 @@ import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import {
-  ROLE_PERMISSIONS, RoleCode, TICKET_STATUSES, TICKET_TRANSITIONS,
+  ROLE_PERMISSIONS, RoleCode, TICKET_STATUSES,
   type AlertAnalysisDto, type AlertDto, type CreateTechnicianResponse, type DetectResult, type TicketDetailDto, type TicketDto, type TicketStatus,
 } from '@dt/shared';
 import { AppModule } from '../src/app.module';
@@ -122,6 +122,8 @@ afterAll(async () => {
 
 describe('technicians', () => {
   it('OWNER creates a TECHNICIAN in its own org; the temporary password works once and is only in that response', async () => {
+    const raw = await http.post('/api/v1/technicians').set(bearer(A.token)).send({ fullName: 'Cache', email: 'cache@pb.vn' }).expect(201);
+    expect(raw.headers['cache-control']).toBe('no-store');
     expect(techA.temporaryPassword).toMatch(/^[A-Za-z0-9]{12}$/);
     expect(techA.technician).toMatchObject({ isActive: true, openTickets: 0 });
     const [u] = await ds.query('SELECT u.organization_id o, u.password_hash h, r.code c FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?', [techA.technician.id]);
@@ -218,6 +220,15 @@ describe('create from an alert (idempotent)', () => {
     expect((await mkTicket(A)).code).toMatch(/^BT-260615-\d{4}$/);
   });
 
+  it('the 10 000th ticket of a day is refused (409) and the counter stays at 9999', async () => {
+    const t = await signup();
+    await ds.query("INSERT INTO ticket_sequences (organization_id, `day`, `last_value`) VALUES (?, '260615', 9999)", [t.org]);
+    const r = await post(t.token, '/tickets', { siteId: t.site.id, title: 'Quá giới hạn' }).expect(409);
+    expect(r.body.message).toBe('Đã đạt giới hạn 9999 phiếu bảo trì trong ngày');
+    expect(Number((await ds.query("SELECT `last_value` v FROM ticket_sequences WHERE organization_id = ? AND `day` = '260615'", [t.org]))[0].v)).toBe(9999);
+    expect(await count('tickets WHERE organization_id = ?', [t.org])).toBe(0);
+  });
+
   it('validates the body: a site or an alert is required, a title when there is no alert, ids, dates, analysis without alert', async () => {
     await post(A.token, '/tickets', { title: 'Thiếu công trình' }).expect(400);
     await post(A.token, '/tickets', { siteId: A.site.id }).expect(400);
@@ -277,12 +288,21 @@ describe('references are verified to the caller org', () => {
 
 describe('status transitions (server-validated, Vietnamese 409)', () => {
   it('the full matrix: exactly the allowed moves succeed, every other pair is 409', async () => {
-    for (const from of TICKET_STATUSES) {
-      for (const to of TICKET_STATUSES) {
+    // Independent literal (does not import TICKET_TRANSITIONS): from -> allowed targets.
+    const ALLOWED: Record<string, string[]> = {
+      moi_tao: ['dang_xu_ly'],
+      dang_xu_ly: ['cho_khach_xac_nhan'],
+      cho_khach_xac_nhan: ['dang_xu_ly', 'hoan_thanh'],
+      hoan_thanh: [],
+    };
+    const STATES = ['moi_tao', 'dang_xu_ly', 'cho_khach_xac_nhan', 'hoan_thanh'] as TicketStatus[];
+    expect(STATES).toEqual([...TICKET_STATUSES]);
+    for (const from of STATES) {
+      for (const to of STATES) {
         const t = await mkTicket(A, { assigneeId: techA.technician.id });
         await setStatus(t.id, from);
         const res = await post(A.token, `/tickets/${t.id}/status`, { status: to, note: 'ghi chú' });
-        if (TICKET_TRANSITIONS[from].includes(to)) expect([from, to, res.status]).toEqual([from, to, 200]);
+        if (ALLOWED[from].includes(to)) expect([from, to, res.status]).toEqual([from, to, 200]);
         else {
           expect([from, to, res.status]).toEqual([from, to, 409]);
           expect(res.body.message).toMatch(/Phiếu|Không thể/);
@@ -339,6 +359,12 @@ describe('status transitions (server-validated, Vietnamese 409)', () => {
     expect((await http.get(`/api/v1/alerts/${alert.id}`).set(bearer(t.token)).expect(200)).body.status).toBe('da_xu_ly');
     expect((await detail(t.token, tk.id)).alert).toMatchObject({ status: 'da_xu_ly' });
     await post(t.token, '/tickets', { alertId: alert.id }).expect(409);
+    // Detection really runs again after completion (cooldown is 0 in this suite).
+    const again = (await http.post(`/api/v1/sites/${t.site.id}/detect`).set(bearer(t.token)).expect(200)).body as DetectResult;
+    expect(again.created).toEqual([]);
+    expect((await http.get(`/api/v1/alerts/${alert.id}`).set(bearer(t.token)).expect(200)).body.status).toBe('da_xu_ly');
+    expect(await count('tickets WHERE alert_id = ? AND status <> ?', [alert.id, 'hoan_thanh'])).toBe(0);
+    expect(await count('tickets WHERE alert_id = ?', [alert.id])).toBe(1);
     const [row] = await ds.query('SELECT open_alert_id o FROM tickets WHERE id = ?', [tk.id]);
     expect(row.o).toBeNull();
   });
