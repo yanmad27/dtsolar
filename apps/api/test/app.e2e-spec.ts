@@ -28,6 +28,7 @@ const tokenOf = async (org: string, email: string) => (await login(org, email)).
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
 beforeAll(async () => {
+  process.env.AUTH_REFRESH_GRACE_SECONDS = '0'; // strict replay semantics; grace is covered by auth-grace.e2e-spec.ts
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = mod.createNestApplication();
   setupApp(app);

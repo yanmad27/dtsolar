@@ -26,6 +26,8 @@ export interface AppEnv {
   throttleLimit: number;
   /** Per-IP/min limit on POST /auth/refresh (separate bucket from login/signup). */
   refreshThrottleLimit: number;
+  /** Seconds the immediately-previous refresh token stays usable after rotation (0 = off, max 60). */
+  refreshGraceSeconds: number;
   /** Organization codes public signup may not claim (upper-case). */
   signupReservedCodes: string[];
   /** Express 'trust proxy' value; false = ignore X-Forwarded-For. */
@@ -46,6 +48,14 @@ function parseTrustProxy(v: string | undefined): boolean | number | string {
   if (t === 'true') return true;
   if (/^\d+$/.test(t)) return Number(t);
   return t; // 'loopback' or a comma-separated CIDR list
+}
+
+function boundedInt(e: NodeJS.ProcessEnv, key: string, dflt: number, min: number, max: number): number {
+  const raw = e[key];
+  if (raw === undefined || raw.trim() === '') return dflt;
+  const n = Number(raw.trim());
+  if (!/^\d+$/.test(raw.trim()) || n < min || n > max) throw new Error(`${key} must be an integer ${min}-${max}, got "${raw}"`);
+  return n;
 }
 
 function positiveInt(e: NodeJS.ProcessEnv, key: string, dflt: number): number {
@@ -102,6 +112,7 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     signupReservedCodes: (e.SIGNUP_RESERVED_CODES ?? 'DTSOLAR,DEMO2,ADMIN,SYSTEM,DEMO,ROOT,API').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean),
     throttleLimit: positiveInt(e, 'AUTH_THROTTLE_LIMIT', 10),
     refreshThrottleLimit: positiveInt(e, 'AUTH_REFRESH_THROTTLE_LIMIT', 60),
+    refreshGraceSeconds: boundedInt(e, 'AUTH_REFRESH_GRACE_SECONDS', 15, 0, 60),
     corsOrigin: (e.CORS_ORIGIN ?? 'http://localhost:3000').split(',').map((s) => s.trim()),
     storageRoot: e.STORAGE_ROOT?.trim() ? resolve(e.STORAGE_ROOT.trim()) : resolve(homedir(), '.dt-energy/storage'),
     purgeRetentionDays: positiveInt(e, 'PURGE_RETENTION_DAYS', 7),
