@@ -18,14 +18,14 @@ const uniq = () => `MF${Date.now().toString(36)}${Math.random().toString(36).sli
 const DEMO_NOW = '2025-01-20 05:45:00'; // 20/01/2025 12:45 VN
 
 interface Tenant { code: string; token: string; org: string; site: string; devices: string[] }
-async function mkTenant(demoNow: string | null, tag: string): Promise<Tenant> {
+async function mkTenant(demoNow: string | null, tag: string, count = 4): Promise<Tenant> {
   const code = uniq(); created.push(code);
   const res = await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty GS', organizationCode: code, fullName: 'Chủ', email: 'o@gs.vn', password: 'matkhau123' }).expect(201);
   const token = res.body.accessToken as string;
   const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
   if (demoNow) await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', [demoNow, org]);
   const customer = (await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'Khách GS' }).expect(201)).body.id as string;
-  const devices = [1, 2, 3, 4].map((i) => ({ type: 'inverter', vendor: 'growatt', serial: `${tag}-INV-0${i}`, ratedKw: 50 }));
+  const devices = Array.from({ length: count }, (_, k) => k + 1).map((i) => ({ type: 'inverter', vendor: 'growatt', serial: `${tag}-INV-${String(i).padStart(2, '0')}`, ratedKw: 50 }));
   const site = (await http.post('/api/v1/sites').set(bearer(token)).send({ customerId: customer, name: `Site ${tag}`, capacityKwp: 100, connectorVendor: 'growatt', devices }).expect(201)).body as { id: string; devices: { id: string; serial: string }[] };
   const ids = [...site.devices].sort((a, b) => a.serial.localeCompare(b.serial)).map((d) => d.id);
   return { code, token, org, site: site.id, devices: ids };
@@ -66,7 +66,7 @@ async function fixture(t: Tenant): Promise<void> {
   await wx(t, '2025-01-20T05:50:00Z', 1, 99, 1, 9, 99);
 }
 
-let A: Tenant; let B: Tenant; let C: Tenant; let D: Tenant;
+let A: Tenant; let B: Tenant; let C: Tenant; let D: Tenant; let E: Tenant; let F: Tenant;
 const sum = (t: Tenant, q: Record<string, string>) => http.get(`/api/v1/sites/${t.site}/monitoring/summary`).query(q).set(bearer(t.token));
 
 beforeAll(async () => {
@@ -78,8 +78,12 @@ beforeAll(async () => {
   ds = app.get(DataSource);
   http = request(app.getHttpServer());
   A = await mkTenant(DEMO_NOW, 'FA'); B = await mkTenant(null, 'FB'); C = await mkTenant(DEMO_NOW, 'FC'); D = await mkTenant(null, 'FD');
+  E = await mkTenant(DEMO_NOW, 'FE', 12); F = await mkTenant(DEMO_NOW, 'FF');
   await fixture(A);
   await fixture(C);
+  await fixture(F);
+  // E: 12 inverters all above the temperature threshold -> 12 temperature_high + 1 generation_start = 13 events in one day (more than the legacy 8 cap)
+  await samples(E, E.devices.map((_, d): Row => [d, '2025-01-20T04:00:00Z', 10, 2, 1000, 90, 80]));
 });
 
 afterAll(async () => {
@@ -278,5 +282,42 @@ describe('authored (R2) figures', () => {
     const d = (await sum(C, {}).expect(200)).body as SiteDaySummaryDto;
     expect(d.capacityKwp).toEqual({ value: 100, authored: false });
     expect(d.power.authored).toBe(true);
+  });
+});
+
+describe('events paging never drops events', () => {
+  it('13 events in one day: pages of 5 -> 5/5/3, total 13, newest first, no truncation', async () => {
+    const get = async (page: number) => (await http.get(`/api/v1/sites/${E.site}/events`).query({ page, pageSize: 5 }).set(bearer(E.token)).expect(200)).body as ListResponse<SiteEventDto>;
+    const [p1, p2, p3] = [await get(1), await get(2), await get(3)];
+    expect([p1.total, p1.items.length, p2.items.length, p3.items.length]).toEqual([13, 5, 5, 3]);
+    const all = [...p1.items, ...p2.items, ...p3.items];
+    expect(all.filter((e) => e.type === 'temperature_high')).toHaveLength(12);
+    expect(all.filter((e) => e.type === 'generation_start')).toHaveLength(1);
+    expect(new Set(all.map((e) => e.detail)).size).toBe(13); // no duplicates across pages
+    expect((await get(4)).items).toHaveLength(0);
+  });
+});
+
+describe('malformed authored rows fall back to domain data (200, authored:false)', () => {
+  const put = (key: string, value: unknown) => ds.query(
+    "INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'monitoring', ?, ?, 'D20', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [F.org, key, F.site, JSON.stringify(value)]);
+  it('S8 {} / bad hour string, S10 [null] / {}, S7 / S9 / S6 wrong types', async () => {
+    await put('curve.day', {});
+    await put('events.recent', [null]);
+    await put('kpi.today', { powerMwp: 'x' });
+    await put('weather', []);
+    await put('site.header.capacityKwp', { capacityKwp: -1 });
+    let d = (await sum(F, {}).expect(200)).body as SiteDaySummaryDto;
+    expect([d.curve.authored, d.power.authored, d.energy.authored, d.weather?.authored, d.capacityKwp.authored]).toEqual([false, false, false, false, false]);
+    expect(d.energy.value).toBe(25.5);
+    let e = (await http.get(`/api/v1/sites/${F.site}/events`).set(bearer(F.token)).expect(200)).body as ListResponse<SiteEventDto, SiteEventsSummary>;
+    expect(e.summary?.authored).toBe(false);
+    expect(e.total).toBe(3);
+    await put('curve.day', { hours: ['99:xx'], values: [1], totalMwh: 1, deltaPct: 1, compareDate: '2025-01-19' });
+    await put('events.recent', {});
+    d = (await sum(F, {}).expect(200)).body as SiteDaySummaryDto;
+    expect(d.curve.authored).toBe(false);
+    e = (await http.get(`/api/v1/sites/${F.site}/events`).set(bearer(F.token)).expect(200)).body as ListResponse<SiteEventDto, SiteEventsSummary>;
+    expect([e.summary?.authored, e.total]).toEqual([false, 3]);
   });
 });

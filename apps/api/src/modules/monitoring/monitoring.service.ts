@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type {
@@ -15,6 +15,7 @@ import { envelope, resolvePage, type PageQuery } from '../../core/pagination';
 import { DemoSummariesService } from '../demo-summaries/demo-summaries.service';
 import { windDirectionAt } from '../telemetry/sim-model';
 import { resolveDayWindow } from './monitoring-window';
+import { parseCapacity, parseCurve, parseEvents, parseToday, parseWeather } from './authored-shapes';
 import {
   addDays, daysBetween, SLOT_HOURS, isValidDate, localDateOf, localDayStart, localHHmm, monthEnd, monthStart, sqlDateTime, yearEnd, yearStart,
 } from '../telemetry/time';
@@ -55,6 +56,7 @@ const conditionOf = (cloud: number) => (cloud < 20 ? 'Nắng' : cloud < 40 ? 'Í
 export class MonitoringService extends TenantCrudService<Site> {
   protected readonly notFoundMessage = 'Không tìm thấy công trình';
   protected readonly alias = 's';
+  private readonly log = new Logger(MonitoringService.name);
   constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly clock: Clock, private readonly demo: DemoSummariesService) { super(repo); }
 
   private q<T = Record<string, unknown>>(sql: string, params: unknown[]): Promise<T[]> { return this.repo.manager.query(sql, params) as Promise<T[]>; }
@@ -95,10 +97,14 @@ export class MonitoringService extends TenantCrudService<Site> {
   }
 
   /** Authored (R2) value: only for an org WITH demo_now, only when `day` is the org-now VN day, only on an exact `day..day` row of this site. */
-  private async authored<T>(org: string, siteId: string, day: string, metricKey: string): Promise<T | null> {
+  private async authored<T>(org: string, siteId: string, day: string, metricKey: string, parse: (v: unknown) => T | null): Promise<T | null> {
     const demoNow = await this.clock.demoNow(org);
     if (!demoNow || localDateOf(demoNow) !== day) return null;
-    return this.demo.find<T>(org, 'monitoring', metricKey, siteId, dayRangeKey(day));
+    const raw = await this.demo.find<unknown>(org, 'monitoring', metricKey, siteId, dayRangeKey(day));
+    if (raw === null) return null;
+    const v = parse(raw);
+    if (v === null) this.log.warn(`Ignoring malformed authored monitoring value ${metricKey} (org ${org}, site ${siteId}, ${day})`);
+    return v; // invalid = absent: the caller serves domain data
   }
 
   /** When "current" values (weather, inverter table, temperature) are read: now for today/month/year, noon for a past day, none for a future day. */
@@ -278,10 +284,10 @@ export class MonitoringService extends TenantCrudService<Site> {
     const [weather, inverters] = await Promise.all([ref ? this.weatherAt(ctx, ref) : null, this.invertersAt(ctx, period, ref)]);
     const temps = inverters.map((i) => i.temperatureC).filter((t): t is number => t !== null);
     const [aCap, aKpi, aCurve, aWx] = await Promise.all([
-      this.authored<{ capacityKwp: number }>(org, site.id, day, 'site.header.capacityKwp'),
-      this.authored<{ powerMwp: number; powerDeltaMwp: number; powerDeltaPct: number; energyMwh: number; energyDeltaPct: number; energyDeltaLabel: string }>(org, site.id, day, 'kpi.today'),
-      this.authored<{ hours: string[]; values: number[]; totalMwh: number; deltaPct: number; compareDate: string; tooltip?: { hour: string; prPct: number } }>(org, site.id, day, 'curve.day'),
-      this.authored<{ tempC: number; condition: string; humidityPct: number; windMs: number; windDir: string; irradianceWm2: number }>(org, site.id, day, 'weather'),
+      this.authored(org, site.id, day, 'site.header.capacityKwp', parseCapacity),
+      this.authored(org, site.id, day, 'kpi.today', parseToday),
+      this.authored(org, site.id, day, 'curve.day', parseCurve),
+      this.authored(org, site.id, day, 'weather', parseWeather),
     ]);
     const k = parts.kpis;
     const kw = (mw: number) => round(mw * 1000, 3);
@@ -329,7 +335,7 @@ export class MonitoringService extends TenantCrudService<Site> {
     const summary: SiteEventsSummary = { from: w.from.toISOString(), to: w.to.toISOString(), authored: false, simulated: true };
     let all: SiteEventDto[] = [];
     const authored = w.days === 1
-      ? await this.authored<{ at: string; tone: string; title: string; text: string }[]>(org, site.id, w.firstDay, 'events.recent') : null;
+      ? await this.authored(org, site.id, w.firstDay, 'events.recent', parseEvents) : null;
     if (authored) {
       summary.authored = true;
       const sev: Record<string, MonitoringEventSeverity> = { ok: 'ok', warn: 'warning', warning: 'warning', info: 'info', crit: 'critical', critical: 'critical' };
@@ -339,10 +345,10 @@ export class MonitoringService extends TenantCrudService<Site> {
       for (let d = w.firstDay; d <= w.lastDay && d <= today; d = addDays(d, 1)) {
         const inv = d === today ? await this.invertersAt(ctx, { range: 'day', key: d, from: d, to: d }, now) : [];
         const sevOf = (s: MonitoringEvent['severity']): MonitoringEventSeverity => (s === 'success' ? 'ok' : s);
-        for (const e of await this.events(ctx, d, inv, 200)) all.push({ at: e.at, type: e.type, severity: sevOf(e.severity), title: e.title, detail: e.detail, authored: false });
+        for (const e of await this.events(ctx, d, inv, Number.POSITIVE_INFINITY)) all.push({ at: e.at, type: e.type, severity: sevOf(e.severity), title: e.title, detail: e.detail, authored: false });
       }
     }
-    all.sort((a, b) => b.at.localeCompare(a.at));
+    all.sort((a, b) => b.at.localeCompare(a.at) || a.title.localeCompare(b.title) || a.detail.localeCompare(b.detail)); // total order: stable pages
     return envelope(all.slice((page - 1) * pageSize, page * pageSize), all.length, page, pageSize, summary);
   }
 
