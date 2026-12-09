@@ -1,0 +1,27 @@
+# helio-hub API contract v1 (Lead-owned; change only via Lead)
+
+Official stack (set by the product owner): Next.js/React web (port 3000), NestJS + TypeORM + mysql2 API (port 3001, global prefix /api/v1), MySQL 8 (utf8mb4, UTC), Redis + BullMQ + separate worker process, socket.io, local file storage outside source tree, JWT + refresh, RBAC, multi-tenant. PM2 + Nginx (/ -> :3000, /api/ -> :3001, /socket.io/ upgrade). AI = stub behind an interface in Nest (Python later).
+
+Repo layout: apps/api (Nest; also src/worker.ts entry), apps/web (Next App Router), packages/shared (`@dt/shared`: DTO types, enums, permission codes, Vietnamese labels; compiled to dist so the compiled Nest app and worker resolve it without tsx). docker-compose.yml (mysql:8, redis:7). Vietnamese UI.
+
+IDs: BIGINT UNSIGNED in DB, serialized as decimal STRINGS in all DTOs.
+
+Auth:
+- POST /api/v1/auth/login  body {organizationCode, email, password}
+  -> 200 {accessToken, expiresIn (seconds), user: UserDto}; also sets refresh cookie.
+- POST /api/v1/auth/refresh  (reads cookie) -> 200 {accessToken, expiresIn, user}; rotates cookie.
+- POST /api/v1/auth/logout   -> 204; revokes refresh token family, clears cookie.
+- GET  /api/v1/auth/me (Bearer) -> UserDto
+- UserDto = {id, organizationId, organizationCode, organizationName, email, fullName, role: RoleCode, permissions: PermissionCode[]}
+- Access token: JWT (HS256, secret from env, ~15 min) sent as `Authorization: Bearer`. Web keeps it in memory only.
+- Refresh token: opaque random, httpOnly cookie `dt_refresh`, Path=/api/v1/auth, SameSite=Lax, Secure in production, ~7 days. Stored hashed (sha256) in refresh_tokens with family_id; rotation on every refresh; presenting a revoked/rotated token revokes the whole family (replay). Web performs single-flight refresh on 401, then retries once; on failure -> /login.
+- Demo login: organizationCode DTSOLAR, admin@dtsolar.vn / demo123 (demo values, not secrets; seed only).
+Tenancy: organizationId comes ONLY from the verified JWT, never from the request body/query. A tenant guard sets request.tenant; repositories filter by organization_id. Cross-tenant access -> 404.
+RBAC: roles are tenant-scoped rows (organization_id, code, name, permissions JSON of PermissionCode). Seeded role codes: OWNER, MANAGER, TECHNICIAN, VIEWER. @RequirePermissions(...) decorator + guard; missing -> 403.
+Errors: JSON {statusCode, error, message, details?}.
+Health: GET /api/v1/health -> {status:'ok'|'degraded', db:'up'|'down', redis:'up'|'down'} (no auth).
+Dashboard (transitional, ported in-memory demo seed, flagged as simulated): GET /api/v1/dashboard (Bearer) -> DashboardData as defined today in packages/domain (kpis, 7-day production+PR, plant status counts, recent alerts, aiSuggestion) PLUS `simulated: true`.
+AI: POST /api/v1/alerts/:id/analysis (Bearer) -> RootCauseAnalysis (ported stub; `alert-la1-output-drop` still works as the demo id until alerts move into MySQL).
+Files: GET /api/v1/files/:id/download (Bearer; permission + org check) — web downloads via authenticated fetch -> blob, never a plain link.
+
+Schema conventions: tables snake_case, entities PascalCase, props camelCase; PK BIGINT UNSIGNED AUTO_INCREMENT; TenantEntity base (organizationId, createdBy, updatedBy, createdAt, updatedAt, deletedAt soft delete) for business tables; `organizations` is NOT a TenantEntity (id, code unique, name, timestamps, deletedAt). Tenant indexes start with organization_id; users unique (organization_id, email). synchronize:false; migrations are the only schema truth; seeds idempotent.

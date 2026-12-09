@@ -32,13 +32,14 @@ export interface SeedData {
   alerts: Alert[]; tickets: MaintenanceTicket[]; technicians: Technician[];
 }
 
-// API response / request shapes shared by api and web.
+// Transitional demo shapes (in-memory seed, flagged simulated).
 export interface DashboardData {
   today: string;
   kpis: { customers: number; plants: number; capacityMwp: number; openIncidents: number };
   production: { date: string; energyMwh: number; prPercent: number }[];
   totalEnergyMwh: number;
   plantStatus: { hoat_dong: number; giam_hieu_suat: number; su_co: number };
+  simulated: true;
   recentAlerts: (Alert & { plantName?: string; plantSlug?: string })[];
   aiSuggestion: { alertId: string; plantSlug: string; headline: string; detail: string; recommendation: string };
 }

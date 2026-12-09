@@ -1,3 +1,5 @@
+> **Stack migration in progress — official stack: Next.js / NestJS + TypeORM + MySQL + Redis/BullMQ; see docs/api-contract.md; Fastify/Vite sections below are obsolete.**
+
 # helio-hub — DT ENERGY AI
 
 Vietnamese web app for a solar EPC/O&M company (tenant **DTSOLAR**), built for the HT Techfest hackathon final demo.
