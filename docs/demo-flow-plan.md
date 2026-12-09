@@ -1,6 +1,6 @@
-# Demo-flow plan (Lead-owned; adopted after plan review 3)
+# Demo-flow plan
 
-Sequential slices, one writable Peer each on main, Codex review (+ security review for auth/tenant-reference/mutation-heavy slices) before push, push per accepted slice:
+Sequential slices, pushed per accepted slice:
 D1 signup/session + minimal real dashboard
 D2 customers (MySQL) + /customers screen
 D3 sites/devices/connectors (multi-vendor mocked) + /projects, /projects/add

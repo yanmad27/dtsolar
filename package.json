@@ -1,6 +1,7 @@
 {
   "name": "helio-hub",
   "private": true,
+  "license": "UNLICENSED",
   "version": "0.1.0",
   "type": "module",
   "workspaces": [
