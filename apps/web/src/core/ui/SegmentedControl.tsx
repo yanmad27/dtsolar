@@ -40,7 +40,7 @@ export function SegmentedControl<T extends string = string>({ options, value, on
           <button key={o.value} type="button" role="radio" aria-checked={on} data-value={o.value} disabled={o.disabled} tabIndex={o.value === tabStop ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={cn('inline-flex items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50', focusRing,
-              on ? 'bg-brand-600 text-white' : 'text-muted hover:bg-slate-100')}>
+              on ? 'border border-brand-600/40 bg-brand-50 text-brand-700' : 'border border-transparent text-muted hover:bg-slate-100')}>
             {o.icon && <span aria-hidden className="[&>svg]:size-4">{o.icon}</span>}{o.label}
           </button>
         );

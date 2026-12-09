@@ -199,3 +199,33 @@ describe('review fixes', () => {
     expect(screen.getAllByRole('radio').map((r) => [r.getAttribute('aria-checked'), r.tabIndex])).toEqual([['false', -1], ['true', 0]]);
   });
 });
+
+describe('review round 3', () => {
+  it('Tab past the last focusable closes the DateRangePicker popover', async () => {
+    const user = userEvent.setup();
+    render(<DateRangePicker now={NOW} value={presetValue('7d', NOW)} onChange={() => {}} />);
+    await user.click(screen.getByRole('button', { name: /7 ngày qua/ }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    await user.tab();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('Shift+Tab from the first focusable closes it', async () => {
+    const user = userEvent.setup();
+    render(<DateRangePicker now={NOW} value={presetValue('7d', NOW)} onChange={() => {}} />);
+    await user.click(screen.getByRole('button', { name: /7 ngày qua/ }));
+    (screen.getByText('7 ngày qua', { selector: 'button[aria-pressed]' }) as HTMLElement).focus();
+    await user.tab({ shift: true });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('PageUp/PageDown clamp at min and max', () => {
+    render(<DatePickerCalendar value="2025-01-15" min="2025-01-10" max="2025-02-20" onSelect={() => {}} />);
+    const grid = screen.getByRole('grid');
+    const focused = () => document.activeElement?.getAttribute('data-date');
+    fireEvent.keyDown(grid, { key: 'PageUp' });
+    expect(focused()).toBe('2025-01-10');
+    fireEvent.keyDown(grid, { key: 'PageDown' });
+    expect(focused()).toBe('2025-02-10');
+    fireEvent.keyDown(grid, { key: 'PageDown' });
+    expect(focused()).toBe('2025-02-20');
+  });
+});
