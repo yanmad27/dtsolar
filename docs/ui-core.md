@@ -136,3 +136,27 @@ Imported from `@/core`. All strings Vietnamese. Network goes through the API cli
 - The entity type must be registered server-side (`FileLinkRegistry`); the feature using the component registers it (e.g. F2 registers `ticket`).
 
 Core's `core/files` uses the shared API transport from `lib/api/client`; it is the only `lib/api` import allowed in core besides the auth session reader.
+
+
+
+## Realtime (`core/realtime`, #65)
+socket.io client for the API gateway namespace `/realtime`. Server contract (unchanged): handshake `auth: { token: <access JWT> }`; the server joins `org:<id>` from the JWT, so the client never sends an org id. The server disconnects a socket at token `exp`.
+
+- `<RealtimeProvider enabled sessionKey getToken onUnauthorized onGiveUp? invalidations?>` — core may not import `lib/api`, so `components/Providers.tsx` wires it (`enabled = status === 'authed'`, `sessionKey = user?.id`, `getToken = getAccessToken`, `onUnauthorized = refreshSession`). One `RealtimeClient` (one socket) per tab; connects while `enabled`, reconnects when `sessionKey` changes (a stable identity such as the user id, NOT the token or user object: a token refresh does not recycle the socket; the auth callback re-reads the token on every attempt), disconnects on logout/unmount.
+- Authorization recovery (`unauthorized` handshake or server disconnect at token expiry) is serialized (one in flight), with exponential backoff + jitter (≈1s, 2s, 4s… cap 30s). A thrown `onUnauthorized` is a transient failure and backs off again. `onUnauthorized` resolving `null` (refresh returned no session) counts as "no new token" and backs off too. After 4 consecutive failures it stops: `client.down` / `useRealtime().down` becomes true (REST keeps working; realtime never logs the user out — REST 401 handling owns the session). The budget resets only on a socket `connect` or when `enabled` flips (login/logout), never on a key/token change. No token → no refresh and `connect()` is a no-op.
+- `useOrgEvent<T>(eventName, handler)` — subscribes for the component's lifetime; always calls the latest handler; nothing after unmount.
+- `useRealtime()` → `{ client, connected }` (e.g. for a "live" indicator).
+- Same-origin connection: Next rewrites `/socket.io` and `/socket.io/*` to `API_ORIGIN` (engine.io-client always requests `/socket.io/` and the API only answers that form, so `next.config.mjs` sets `skipTrailingSlashRedirect: true`. This is **global**: `/login/` is served (200) instead of 308 → `/login`; `/api/...` is proxied unchanged. Checked manually; no per-path option exists in Next 15); nginx routes it in production.
+- Event payloads are untrusted hints (server-controlled shape, no runtime validation): treat them as a trigger to refetch, narrow with a type guard before using fields.
+- No socket → nothing breaks; queries keep their normal fetch/refetch behaviour.
+
+### Invalidation contract
+Every event invalidates query-key **prefixes** (`['tickets']` also refreshes `['tickets', filters]`). Core defaults (`defaultInvalidations`):
+
+| Event | Query keys |
+|---|---|
+| `ticket.created` | `tickets`, `ticket-summary`, `dashboard` |
+| `ticket.updated`, `ticket.status_changed` | `tickets`, `ticket`, `ticket-summary`, `dashboard` |
+| `alert.updated` | `alerts`, `alert`, `alert-analyses`, `dashboard` |
+
+Roots `alerts`, `alert`, `alert-analyses`, `dashboard` match `lib/api/hooks.ts` today (a test checks it); `tickets`, `ticket`, `ticket-summary` are the reserved ticket roots (hooks land with D6a/D6b — use exactly these). Features extend without editing core: `registerInvalidations({ 'x.y': [['my-key']] })` (returns an unregister fn) or `<RealtimeProvider invalidations={...}>`. Feature queries should use the key roots above (`['tickets', filters]`, `['ticket', id]`, `['ticket-summary']`).

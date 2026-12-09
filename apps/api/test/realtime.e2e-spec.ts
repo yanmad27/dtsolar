@@ -48,6 +48,18 @@ describe('socket.io /realtime', () => {
     expect(await outcome(connect({ token: 'garbage' }))).toBe('error:unauthorized');
   });
 
+  it('rejects a refresh token and a JWT without the access-token claims', async () => {
+    const login = await fetch(`${url}/api/v1/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ organizationCode: 'DTSOLAR', email: 'admin@dtsolar.vn', password: 'demo123' }) });
+    const refresh = /dt_refresh=([^;]+)|refresh[^=]*=([^;]+)/.exec(login.headers.get('set-cookie') ?? '');
+    const rt = refresh?.[1] ?? refresh?.[2];
+    expect(rt).toBeTruthy();
+    expect(await outcome(connect({ token: rt }))).toBe('error:unauthorized');
+    const jwt = app.get(JwtService);
+    for (const claims of [{}, { sub: '1' }, { org: '1' }, { sub: '1', org: 'x', role: 'OWNER', perms: [] }, { sub: '1', org: '1' }]) {
+      expect(await outcome(connect({ token: await jwt.signAsync(claims, { expiresIn: 60 }) }))).toBe('error:unauthorized');
+    }
+  });
+
   it('accepts a valid JWT and delivers org-room events only to that org', async () => {
     const a = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
     const b = await loginToken(app, 'DEMO2', 'admin@demo2.vn');

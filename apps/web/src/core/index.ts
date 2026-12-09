@@ -50,3 +50,8 @@ export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from
 export { FileUpload, type FileUploadProps } from './files/FileUpload';
 export { AttachmentList, attachmentsKey, type AttachmentListProps } from './files/AttachmentList';
 export { validateFile, formatBytes, uploadFile, downloadFile, listFiles, deleteFile, DEFAULT_MAX_BYTES, type FileTarget, type UploadOptions } from './files/filesApi';
+
+
+
+// Realtime socket.io client (#65)
+export * from './realtime';
