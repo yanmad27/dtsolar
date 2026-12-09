@@ -1,14 +1,15 @@
 'use client';
 import { use, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Droplets, Gauge, MapPin, RefreshCw, Sun, Thermometer, Wind, Zap, BarChart3 } from 'lucide-react';
+import { ArrowLeft, Droplets, Gauge, MapPin, RefreshCw, Sun, Thermometer, Wind, Zap, BarChart3 } from 'lucide-react';
 import { CONNECTOR_VENDOR_LABELS, MONITORING_RANGES, MonitoringPermission, type ConnectorVendor, type MonitoringInverter, type MonitoringRange } from '@dt/shared';
 import {
-  Badge, BarChart, Button, Can, Card, ComboChart, DataTable, DatePicker, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, StatCard, StatusBadge, Tabs, Text,
+  Badge, BarChart, Button, Can, Card, ComboChart, DataTable, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, StatCard, StatusBadge, Tabs, Text,
   formatDate, formatMWp, formatNumber, useToast, type Column,
 } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useSimulateTelemetry, useSiteMonitoring } from '@/lib/api/hooks';
-import { CHART_TITLES, EMPTY, INVERTER_STATUS, RANGE_LABELS, fmt, fmtDelta, fmtEnergy, shiftDate, toChartRows } from './helpers';
+import { DateField } from './DateField';
+import { CHART_TITLES, EMPTY, INVERTER_STATUS, RANGE_LABELS, fmt, fmtDelta, fmtEnergy, toChartRows } from './helpers';
 
 const eventTone = { info: 'info', warning: 'warning', success: 'success' } as const;
 const formatTime = (iso: string) => new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
@@ -51,17 +52,13 @@ export default function SiteMonitoringPage({ params }: { params: Promise<{ siteI
       <PageHeader
         title="Giám sát công trình"
         actions={
-          <div className="flex items-end gap-2">
-            <Button variant="secondary" aria-label="Kỳ trước" onClick={() => setDate(shiftDate(pickerValue, range, -1))}><ChevronLeft size={16} /></Button>
-            <DatePicker id="monitoring-date" label="Ngày" value={pickerValue} onChange={(v) => v && setDate(v)} />
-            <Button variant="secondary" aria-label="Kỳ sau" onClick={() => setDate(shiftDate(pickerValue, range, 1))}><ChevronRight size={16} /></Button>
-          </div>
+          <DateField committed={pickerValue} range={range} onCommit={setDate} />
         }
       />
       <Card>
         <div className="flex flex-wrap items-center gap-3">
           <LinkButton href="/monitoring" variant="ghost" size="sm"><ArrowLeft size={16} /> Danh sách</LinkButton>
-          <b className="text-lg">{d.site.name}</b>
+          <b>{d.site.name}</b>
           {d.site.province && <Badge tone="neutral"><MapPin size={12} /> {d.site.province}</Badge>}
           <Badge tone="neutral"><Zap size={12} /> {d.site.capacityKwp >= 1000 ? formatMWp(d.site.capacityKwp / 1000) : `${formatNumber(d.site.capacityKwp, 2)} kWp`}</Badge>
           {d.site.connectorVendor && <Badge tone="info">Inverter: {CONNECTOR_VENDOR_LABELS[d.site.connectorVendor as ConnectorVendor] ?? d.site.connectorVendor}</Badge>}
@@ -93,7 +90,7 @@ export default function SiteMonitoringPage({ params }: { params: Promise<{ siteI
               <EmptyState title={d.generating ? 'Đang tạo dữ liệu mô phỏng…' : 'Chưa có dữ liệu'} description={d.generating ? 'Dữ liệu sẽ hiển thị ngay khi tạo xong.' : 'Kỳ này chưa có dữ liệu vận hành.'} />
             ) : isDay ? (
               <ComboChart data={toChartRows(d.points)} xKey="label" title={CHART_TITLES.day} barUnit="W/m²" lineUnit="kW" height={300}
-                bars={[{ key: 'irradianceWm2', label: 'Bức xạ (W/m²)', color: '#fcd34d' }]} lines={[{ key: 'powerKw', label: 'Công suất (kW)' }]} />
+                bars={[{ key: 'irradianceWm2', label: 'Bức xạ (W/m²)' }]} lines={[{ key: 'powerKw', label: 'Công suất (kW)' }]} />
             ) : (
               <BarChart data={toChartRows(d.points)} xKey="label" title={CHART_TITLES[range]} unit="kWh" height={300} series={[{ key: 'energyKwh', label: 'Sản lượng (kWh)' }]} />
             )}
@@ -102,7 +99,7 @@ export default function SiteMonitoringPage({ params }: { params: Promise<{ siteI
         <div className="space-y-4">
           <Card title="Thời tiết tại công trình" badge={<Badge tone="warning">mô phỏng</Badge>}>
             {d.weather ? (
-              <div className="space-y-1 text-sm">
+              <div className="space-y-1">
                 <Text variant="headline">{formatNumber(d.weather.temperatureC, 1)} °C · {d.weather.condition}</Text>
                 <Text><Droplets size={14} className="inline" /> Độ ẩm: {formatNumber(d.weather.humidityPercent, 0)} %</Text>
                 <Text><Wind size={14} className="inline" /> Gió: {formatNumber(d.weather.windMs, 1)} m/s</Text>
@@ -115,7 +112,7 @@ export default function SiteMonitoringPage({ params }: { params: Promise<{ siteI
             {d.events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : (
               <ul className="space-y-2">
                 {d.events.map((e) => (
-                  <li key={`${e.at}-${e.type}-${e.title}`} className="text-sm">
+                  <li key={`${e.at}-${e.type}-${e.title}`}>
                     <div className="flex items-center gap-2"><Badge tone={eventTone[e.severity]}>{e.title}</Badge><Text variant="muted">{formatTime(e.at)}</Text></div>
                     <Text>{e.detail}</Text>
                   </li>

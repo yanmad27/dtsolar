@@ -29,3 +29,15 @@ describe('monitoring helpers', () => {
     expect(rows[0].powerKw).toBeNull();
   });
 });
+
+describe('chart mapping', () => {
+  it('preserves irradiance, energy and label per point', () => {
+    const rows = toChartRows([
+      { at: 'a', label: '12:00', powerKw: 61.2, energyKwh: 15.3, irradianceWm2: 728, prPercent: 78.4 },
+      { at: 'b', label: '12:15', powerKw: null, energyKwh: 0, irradianceWm2: null, prPercent: null },
+    ]);
+    expect(rows[0]).toEqual({ label: '12:00', powerKw: 61.2, irradianceWm2: 728, energyKwh: 15.3 });
+    expect(rows[1].irradianceWm2).toBeNull();
+    expect(rows[1].energyKwh).toBe(0);
+  });
+});

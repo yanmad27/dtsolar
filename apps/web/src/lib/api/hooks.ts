@@ -5,6 +5,7 @@
  * - Mutations invalidate the affected keys in `onSuccess`. Pages/components never call `fetch`/`api` directly.
  * - Core components take `data/loading/error/onRetry` props, wired from `query.data/isPending/error/refetch`.
  */
+import { useRef } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CustomerDto, CustomerInput, CustomerListResponse, CustomerStatus, CustomerType, DashboardData, RootCauseAnalysis } from '@dt/shared';
 import type {
@@ -82,16 +83,36 @@ export const useCreateSite = () => {
   });
 };
 
-export const useSiteMonitoring = (siteId: string, range: MonitoringRange, date: string) =>
-  useQuery({
+export const POLL_MS = 3000;
+export const EMPTY_WINDOW_MS = 30_000;
+const isTerminal = (e: unknown) => e instanceof HttpError && (e.status === 404 || e.status === 403);
+
+/**
+ * Polling policy for site monitoring (pure; unit-tested).
+ * - a terminal error (404/403) stops polling even when a cached `generating: true` is still present;
+ * - `generating` keeps polling; a new site with inverters but no samples polls for at most EMPTY_WINDOW_MS since its first empty response.
+ */
+export function monitoringPoll(data: SiteMonitoringDto | undefined, error: unknown, firstEmptyAt: number | undefined, now: number): { interval: number | false; firstEmptyAt: number | undefined } {
+  if (isTerminal(error)) return { interval: false, firstEmptyAt };
+  if (data?.generating) return { interval: POLL_MS, firstEmptyAt: undefined };
+  if (data && !data.hasData && data.inverters.length > 0) {
+    const first = firstEmptyAt ?? now;
+    return { interval: now - first < EMPTY_WINDOW_MS ? POLL_MS : false, firstEmptyAt: first };
+  }
+  return { interval: false, firstEmptyAt: undefined };
+}
+
+export const useSiteMonitoring = (siteId: string, range: MonitoringRange, date: string) => {
+  const firstEmpty = useRef<Map<string, number>>(new Map());
+  return useQuery({
     queryKey: ['monitoring', siteId, range, date],
-    retry: (n, e) => !(e instanceof HttpError && e.status === 404) && n < 2,
-    // While a scenario is being regenerated the values are incomplete: refetch until it settles.
-    // A brand-new site has devices but no samples until the worker finishes: poll briefly (≈30 s) instead of forever.
+    retry: (n, e) => !isTerminal(e) && n < 2,
     refetchInterval: (q) => {
-      const d = q.state.data;
-      if (d?.generating) return 3000;
-      return d && !d.hasData && d.inverters.length > 0 && q.state.dataUpdateCount < 10 ? 3000 : false;
+      const key = q.queryHash;
+      const r = monitoringPoll(q.state.data, q.state.error, firstEmpty.current.get(key), Date.now());
+      if (r.firstEmptyAt === undefined) firstEmpty.current.delete(key);
+      else firstEmpty.current.set(key, r.firstEmptyAt);
+      return r.interval;
     },
     queryFn: () => {
       const qs = new URLSearchParams({ range });
@@ -99,6 +120,7 @@ export const useSiteMonitoring = (siteId: string, range: MonitoringRange, date: 
       return api<SiteMonitoringDto>(`/sites/${siteId}/monitoring?${qs}`);
     },
   });
+};
 
 export const useSimulateTelemetry = (siteId: string) => {
   const qc = useQueryClient();

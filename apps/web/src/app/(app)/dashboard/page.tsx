@@ -2,7 +2,7 @@
 import { Sparkles } from 'lucide-react';
 import {
   Badge, Button, Card, ComboChart, DataTable, DonutChart, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, StatCard, StatusBadge, Text,
-  formatMWp, formatNumber, type Column,
+  colors, formatMWp, formatNumber, type Column,
 } from '@/core';
 import { useAnalysis, useDashboard } from '@/lib/api/hooks';
 
@@ -30,9 +30,9 @@ export default function DashboardPage() {
   const prevMwh = data.totalEnergyPrevMwh ?? null;
   const energyDelta = prevMwh !== null && prevMwh > 0 ? ((data.totalEnergyMwh - prevMwh) / prevMwh) * 100 : undefined;
   const pie = [
-    { name: 'Đang hoạt động', value: plantStatus.hoat_dong, color: '#16a34a' },
-    { name: 'Giảm hiệu suất', value: plantStatus.giam_hieu_suat, color: '#fbbf24' },
-    { name: 'Sự cố', value: plantStatus.su_co, color: '#ef4444' },
+    { name: 'Đang hoạt động', value: plantStatus.hoat_dong, color: colors.brand },
+    { name: 'Giảm hiệu suất', value: plantStatus.giam_hieu_suat, color: colors.severity.medium },
+    { name: 'Sự cố', value: plantStatus.su_co, color: colors.severity.high },
   ];
   const totalSites = pie.reduce((a, b) => a + b.value, 0);
   return (
@@ -50,7 +50,7 @@ export default function DashboardPage() {
           actions={noTelemetry ? undefined : <Text variant="muted">Tổng {formatNumber(data.totalEnergyMwh, 2)} MWh{energyDelta !== undefined ? ` (${energyDelta > 0 ? '+' : ''}${formatNumber(energyDelta, 1)}% so với 7 ngày trước)` : ''} · PR TB {data.prAvgPercent == null ? '—' : `${formatNumber(data.prAvgPercent, 1)}%`}</Text>}>
           {noTelemetry || production.length === 0 ? <EmptyState title="Chưa có dữ liệu sản lượng." description="Dữ liệu sẽ xuất hiện khi công trình có thiết bị và dữ liệu vận hành." /> : (
             <ComboChart data={production} xKey="date" xType="date" shortDate title="Sản lượng và PR" barUnit="MWh" lineUnit="%" height={280}
-              bars={[{ key: 'energyMwh', label: 'Sản lượng (MWh)', color: '#86efac' }]} lines={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} />
+              bars={[{ key: 'energyMwh', label: 'Sản lượng (MWh)' }]} lines={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} />
           )}
         </Card>
         <Card title="Trạng thái công trình">
