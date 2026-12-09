@@ -5,8 +5,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * connection_status = 'da_ket_noi' when a connector vendor is set, else 'chua_ket_noi'; inverter_count = live inverter devices
  * (NULL when none); system_type stays NULL (unknown). Draft sites use the existing `status` column ('ban_nhap', varchar(20)).
  */
-export class SiteProjectsAddModel1796812621956 implements MigrationInterface {
-  name = 'SiteProjectsAddModel1796812621956';
+export class SiteProjectsAddModel1796950000000 implements MigrationInterface {
+  name = 'SiteProjectsAddModel1796950000000';
   public async up(q: QueryRunner): Promise<void> {
     await q.query("ALTER TABLE `sites` ADD `system_type` VARCHAR(20) NULL, ADD `inverter_count` INT UNSIGNED NULL, ADD `connection_status` VARCHAR(20) NOT NULL DEFAULT 'chua_ket_noi', ADD `notes` VARCHAR(500) NULL");
     await q.query("UPDATE `sites` SET `connection_status` = 'da_ket_noi' WHERE `connector_vendor` IS NOT NULL");
