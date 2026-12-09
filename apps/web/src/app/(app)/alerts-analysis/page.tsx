@@ -122,14 +122,16 @@ function AlertsAnalysis({ now }: { now: Date }) {
   return (
     <div className="space-y-4">
       <PageHeader title="Cảnh báo & phân tích" />
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2">
+        <div className="flex flex-col [&>div]:flex [&>div]:flex-1 [&>div]:flex-col [&>div>.overflow-x-auto]:flex-1">
         <DataTable
           caption="Danh sách cảnh báo" columns={columns} rows={items} rowKey={(a) => a.id} density="compact" chevron sort={{ key: 'detectedAt', dir: order }} onSortChange={(s) => { setOrder(s?.dir === 'asc' ? 'asc' : s ? 'desc' : 'asc'); setF((c) => ({ ...c, page: 1 })); }} noun="cảnh báo"
           loading={list.isPending} error={list.isError ? 'Không tải được danh sách cảnh báo.' : undefined} onRetry={() => void list.refetch()}
-          emptyTitle="Chưa có cảnh báo." emptyDescription="Không có cảnh báo trong bộ lọc hiện tại." pageSize={pageSize} total={total} page={f.page} onPageChange={(page) => setF((c) => ({ ...c, page }))}
+          emptyTitle="Chưa có cảnh báo." emptyDescription="Không có cảnh báo trong bộ lọc hiện tại." pageSizePosition="after" pageSize={pageSize} total={total} page={f.page} onPageChange={(page) => setF((c) => ({ ...c, page }))}
           pageSizeOptions={TABLE_PAGE_SIZES.alerts.options} onPageSizeChange={(n) => { setPageSize(n); setF((c) => ({ ...c, page: 1 })); }}
           selectedKeys={selected ? [selected.id] : []} onRowClick={(a) => select(a.id)} filters={filters}
         />
+        </div>
         <div>
           {!showPanel ? (
             alertId && direct.isError ? <ErrorState message="Không tìm thấy cảnh báo." onRetry={() => router.replace('/alerts-analysis')} />
@@ -171,10 +173,10 @@ function AlertsAnalysis({ now }: { now: Date }) {
                     </Button>
                   </Can>
                   <Can permission={AlertPermission.ANALYZE}>
-                    <Button variant="ghost" size="md" loading={run.isPending} disabled={!analyses.isSuccess} onClick={() => doAnalyze(selected)}>{shown ? 'Phân tích lại' : 'Phân tích'}</Button>
+                    <Button variant="ghost" size="sm" loading={run.isPending} disabled={!analyses.isSuccess} onClick={() => doAnalyze(selected)}>{shown ? 'Phân tích lại' : 'Phân tích'}</Button>
                   </Can>
                   <Can permission={AlertPermission.WRITE}>
-                    <Button variant="ghost" size="md" loading={detect.isPending} onClick={() => doDetect(selected.siteId)}>Chạy phát hiện</Button>
+                    <Button variant="ghost" size="sm" loading={detect.isPending} onClick={() => doDetect(selected.siteId)}>Chạy phát hiện</Button>
                   </Can>
                 </>
               )}
