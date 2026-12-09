@@ -65,7 +65,7 @@ afterAll(async () => {
 
 const upload = (token: string, name = 'báo cáo.PDF', fields: Record<string, string> = {}) => {
   const r = request(app.getHttpServer()).post('/api/v1/files').set(bearer(token))
-    .field('module', fields.module ?? 'documents').field('entityType', fields.entityType ?? 'project');
+    .field('module', fields.module ?? 'documents').field('entityType', fields.entityType ?? 'customer');
   if (fields.entityId) r.field('entityId', fields.entityId);
   return r.attach('file', Buffer.from('hello helio'), { filename: name, contentType: 'application/pdf' });
 };
@@ -162,10 +162,11 @@ describe('file attachment helper (entity ownership)', () => {
     await upload(foreign.token, 'a.pdf', { entityType: 'customer', entityId: mine.customerId }).expect(404);
   });
 
-  it('unknown entityType with an entityId → 400; missing entity id → 404; no entityId stays an unlinked upload', async () => {
+  it('unknown entityType with an entityId → 400; missing entity id → 404; no entityId: only registered types', async () => {
     await upload(mine.token, 'a.pdf', { entityType: 'spaceship', entityId: mine.customerId }).expect(400);
     await upload(mine.token, 'a.pdf', { entityType: 'customer', entityId: '999999999' }).expect(404);
-    await upload(mine.token, 'a.pdf', { entityType: 'spaceship' }).expect(201);
+    await upload(mine.token, 'a.pdf', { entityType: 'spaceship' }).expect(400); // unregistered type is rejected even without entityId
+    await upload(mine.token, 'a.pdf', { entityType: 'customer' }).expect(201); // registered type, not linked yet
   });
 
   it('FileLinkService.link verifies both the file and the entity; registry rejects conflicting registrations', async () => {

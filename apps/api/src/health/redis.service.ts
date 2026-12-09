@@ -2,13 +2,14 @@ import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
 import Redis from 'ioredis';
 import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
+import { redisOptions } from '../config/redis';
 
 @Injectable()
 export class RedisService implements OnModuleDestroy {
   private readonly client: Redis;
   constructor(@Inject(APP_ENV) env: AppEnv) {
     this.client = new Redis({
-      host: env.redis.host, port: env.redis.port, lazyConnect: true, maxRetriesPerRequest: 1,
+      ...redisOptions(env.redis), lazyConnect: true, maxRetriesPerRequest: 1,
       connectTimeout: 1500, retryStrategy: () => null, enableOfflineQueue: false,
     });
     this.client.on('error', () => undefined);

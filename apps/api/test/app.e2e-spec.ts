@@ -133,7 +133,7 @@ describe('tenancy and RBAC', () => {
 describe('health, dashboard, AI', () => {
   it('GET /health is public and reports db + redis', async () => {
     const r = await http.get('/api/v1/health').expect(200);
-    expect(r.body).toEqual({ status: 'ok', db: 'up', redis: 'up' });
+    expect(r.body).toMatchObject({ status: 'ok', db: 'up', redis: 'up', realtime: expect.stringMatching(/^(ok|degraded)$/) });
   });
 
   it('dashboard is flagged simulated', async () => {

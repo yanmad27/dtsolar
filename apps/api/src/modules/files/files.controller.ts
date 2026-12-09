@@ -49,7 +49,8 @@ export class FilesController {
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1 } }))
   async upload(@CurrentUser() user: AuthUser, @Body() body: UploadFileDto, @UploadedFile() file?: UploadedBlob): Promise<FileDto> {
     if (!file) throw new BadRequestException('Thiếu tệp (trường "file")');
-    // A linked upload must point at an entity of the caller's org (unknown type → 400, foreign/missing → 404).
+    // entityType must be registered (400); with an entityId the entity must belong to the caller's org (foreign/missing → 404).
+    this.links.assertType(body.entityType);
     if (body.entityId) await this.links.assertLinkable(user, body.entityType, body.entityId);
     // busboy decodes multipart filenames as latin1; browsers send UTF-8 bytes.
     const originalName = Buffer.from(file.originalname || 'file', 'latin1').toString('utf8').replace(CONTROL_CHARS, '').slice(0, 255) || 'file';

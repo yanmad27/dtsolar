@@ -18,7 +18,8 @@ export interface AppEnv {
   nodeEnv: string;
   port: number;
   db: { host: string; port: number; name: string; user: string; password: string };
-  redis: { host: string; port: number };
+  /** Redis must stay on a private network; `password`/`tls` are for managed or shared Redis. */
+  redis: { host: string; port: number; password?: string; tls: boolean };
   jwtSecret: string;
   accessTtlSeconds: number;
   refreshTtlDays: number;
@@ -88,7 +89,10 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
       host: e.DB_HOST ?? '127.0.0.1', port: Number(e.DB_PORT ?? 3306),
       name: need('DB_NAME'), user: need('DB_USER'), password: need('DB_PASSWORD'),
     },
-    redis: { host: e.REDIS_HOST ?? '127.0.0.1', port: Number(e.REDIS_PORT ?? 6379) },
+    redis: {
+      host: e.REDIS_HOST ?? '127.0.0.1', port: Number(e.REDIS_PORT ?? 6379),
+      password: e.REDIS_PASSWORD?.trim() || undefined, tls: (e.REDIS_TLS ?? 'false').trim() === 'true',
+    },
     jwtSecret,
     accessTtlSeconds: Number(e.JWT_EXPIRES_IN_SECONDS ?? 900),
     refreshTtlDays: Number(e.REFRESH_TTL_DAYS ?? 7),

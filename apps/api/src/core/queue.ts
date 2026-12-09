@@ -1,6 +1,7 @@
 import { Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Job, Queue, Worker, type JobsOptions, type RepeatOptions } from 'bullmq';
 import type { AppEnv } from '../config/env';
+import { redisOptions } from '../config/redis';
 import type { AuthUser } from '../common/decorators';
 import { isDecimalId } from './validators';
 import { currentContext, runWithContext } from './request-context';
@@ -33,7 +34,7 @@ export const DEFAULT_JOB_OPTIONS: JobsOptions = {
   removeOnFail: 500,
 };
 
-const connectionOf = (env: Pick<AppEnv, 'redis'>) => ({ host: env.redis.host, port: env.redis.port });
+const connectionOf = (env: Pick<AppEnv, 'redis'>) => redisOptions(env.redis);
 
 export interface EnqueueOptions extends Omit<JobsOptions, 'jobId'> {
   /** Verified caller: the job runs for this user's organization. */

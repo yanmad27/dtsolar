@@ -8,6 +8,6 @@ import { RealtimeService } from './realtime.service';
 @Global()
 @Module({
   providers: [RealtimeGateway, RealtimeService, RealtimeRelay, { provide: RealtimeEmitter, useExisting: RealtimeService }],
-  exports: [RealtimeService, RealtimeEmitter],
+  exports: [RealtimeService, RealtimeEmitter, RealtimeRelay],
 })
 export class RealtimeModule {}

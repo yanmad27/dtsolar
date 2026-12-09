@@ -78,6 +78,9 @@ describe('realtime bus codec', () => {
   it('round-trips and rejects malformed messages', () => {
     const m = { organizationId: '12', event: 'realtime.ping' as const, payload: { message: 'x' } };
     expect(decodeBusMessage(encodeBusMessage(m))).toEqual(m);
-    for (const bad of ['', '{', 'null', '{"organizationId":"a","event":"e"}', '{"organizationId":"1"}', '{"organizationId":1,"event":"e"}']) expect(decodeBusMessage(bad)).toBeNull();
+    for (const ev of ['connect', 'disconnect', 'error', 'newListener', 'removeListener', 'connect_error', 'Upper', '1x', 'a b', 'x'.repeat(65), '']) {
+      expect(decodeBusMessage(JSON.stringify({ organizationId: '1', event: ev, payload: {} }))).toBeNull();
+    }
+    for (const bad of ['[]', '"str"', '', '{', 'null', '{"organizationId":"a","event":"e"}', '{"organizationId":"1"}', '{"organizationId":1,"event":"e"}']) expect(decodeBusMessage(bad)).toBeNull();
   });
 });

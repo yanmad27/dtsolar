@@ -34,11 +34,15 @@ export class FileLinkRegistry {
 export class FileLinkService {
   constructor(private readonly registry: FileLinkRegistry, private readonly ds: DataSource) {}
 
+  /** 400 unless `entityType` is registered (also for uploads that carry no entityId yet). */
+  assertType(entityType: string): void {
+    if (!this.registry.get(entityType)) throw appError('VALIDATION', `Loại đối tượng "${entityType}" không hỗ trợ đính kèm tệp`);
+  }
+
   /** 400 for an unregistered entityType; 404 when the entity is missing, malformed or belongs to another org. */
   async assertLinkable(user: Pick<AuthUser, 'organizationId'>, entityType: string, entityId: unknown): Promise<void> {
-    const entity = this.registry.get(entityType);
-    if (!entity) throw appError('VALIDATION', `Loại đối tượng "${entityType}" không hỗ trợ đính kèm tệp`);
-    await assertOwned(this.ds.manager, entity, entityId, user.organizationId, 'Không tìm thấy đối tượng để đính kèm');
+    this.assertType(entityType);
+    await assertOwned(this.ds.manager, this.registry.get(entityType)!, entityId, user.organizationId, 'Không tìm thấy đối tượng để đính kèm');
   }
 
   /** Re-point an existing file of the caller's org at an entity (after the same ownership check). */

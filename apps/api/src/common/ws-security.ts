@@ -13,6 +13,17 @@ const REQUIRED = [JwtAuthGuard, TenantGuard, PermissionsGuard];
  */
 export const SecureGateway = () => applyDecorators(UseGuards(...REQUIRED));
 
+/** True when the prototype or any ancestor declares a @SubscribeMessage handler (inherited handlers count). */
+function hasMessageHandlers(proto: object | null): boolean {
+  for (let p = proto; p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
+    for (const k of Object.getOwnPropertyNames(p)) {
+      const d = Object.getOwnPropertyDescriptor(p, k);
+      if (k !== 'constructor' && typeof d?.value === 'function' && Reflect.hasMetadata(MESSAGE_MAPPING_METADATA, d.value)) return true;
+    }
+  }
+  return false;
+}
+
 /** Boot-time check: a gateway with message handlers but without @SecureGateway() would be wide open, so refuse to start. */
 @Injectable()
 export class GatewayGuardCheck implements OnModuleInit {
@@ -21,9 +32,7 @@ export class GatewayGuardCheck implements OnModuleInit {
     for (const w of this.discovery.getProviders()) {
       const cls = w.metatype as (new () => object) | null;
       if (!cls || !Reflect.getMetadata(GATEWAY_METADATA, cls)) continue;
-      const proto = cls.prototype as Record<string, unknown>;
-      const hasHandlers = Object.getOwnPropertyNames(proto).some((k) => k !== 'constructor' && typeof proto[k] === 'function' && Reflect.hasMetadata(MESSAGE_MAPPING_METADATA, proto[k] as object));
-      if (!hasHandlers) continue;
+      if (!hasMessageHandlers(cls.prototype)) continue;
       const guards: unknown[] = Reflect.getMetadata(GUARDS_METADATA, cls) ?? [];
       if (!REQUIRED.every((g) => guards.includes(g))) {
         throw new Error(`${cls.name} has @SubscribeMessage handlers but is not decorated with @SecureGateway() (JWT + tenant + permission guards)`);

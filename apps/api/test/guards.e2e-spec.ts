@@ -142,5 +142,10 @@ describe('F2: a gateway with message handlers but without @SecureGateway() refus
     const check = (cls: unknown) => new GatewayGuardCheck({ getProviders: () => [{ metatype: cls }] } as never);
     expect(() => check(Unsafe).onModuleInit()).toThrow(/Unsafe.*@SecureGateway/);
     expect(() => check(TestMessageGateway).onModuleInit()).not.toThrow();
+    // inherited @SubscribeMessage handlers count too
+    class BaseHandlers { @SubscribeMessage('inherited') h() { return 1; } }
+    @WebSocketGateway({ namespace: '/sub' })
+    class Sub extends BaseHandlers {}
+    expect(() => check(Sub).onModuleInit()).toThrow(/Sub.*@SecureGateway/);
   });
 });

@@ -59,6 +59,8 @@ describe('core queue base', () => {
     await expect(producer.tenantJob({ organizationId: '1 OR 1' })).rejects.toThrow(/decimal/);
     const job = await producer.q().getJob(await producer.systemJob());
     expect(job!.data.organizationId).toBeUndefined();
+    // the handler for a system job that calls requireOrganizationId() fails with the explicit message
+    await expect(processor.run({ name: 't.system', id: '9', data: {} } as never)).rejects.toThrow('Job t.system needs an organizationId');
   });
 
   it('retries a transient failure with backoff until it succeeds', async () => {

@@ -34,12 +34,17 @@ export interface RealtimeBusMessage<K extends RealtimeEventName = RealtimeEventN
 
 export const encodeBusMessage = <K extends RealtimeEventName>(m: RealtimeBusMessage<K>): string => JSON.stringify(m);
 
-/** Parses and validates a bus message; anything malformed is dropped (null), never emitted. */
+/** Socket.IO / Node reserved names: emitting these can throw or spoof lifecycle events. */
+const RESERVED_EVENTS = new Set(['connect', 'connect_error', 'connection', 'disconnect', 'disconnecting', 'error', 'exception', 'newListener', 'removeListener']);
+const EVENT_NAME_RE = /^[a-z][a-z0-9_.:-]{0,63}$/;
+export const isValidEventName = (v: unknown): v is string => typeof v === 'string' && EVENT_NAME_RE.test(v) && !RESERVED_EVENTS.has(v);
+
+/** Parses and validates a bus message (envelope shape, decimal org id, allow-listed event name); anything else is dropped (null). */
 export function decodeBusMessage(raw: string): RealtimeBusMessage | null {
   try {
-    const m = JSON.parse(raw) as Partial<RealtimeBusMessage>;
-    if (!m || typeof m !== 'object' || !isDecimalId(m.organizationId) || typeof m.event !== 'string' || !m.event || m.event.length > 100) return null;
-    return { organizationId: m.organizationId as string, event: m.event, payload: m.payload as never };
+    const m = JSON.parse(raw) as Partial<RealtimeBusMessage> | null;
+    if (!m || typeof m !== 'object' || Array.isArray(m) || !isDecimalId(m.organizationId) || !isValidEventName(m.event)) return null;
+    return { organizationId: m.organizationId, event: m.event, payload: m.payload as never };
   } catch {
     return null;
   }
