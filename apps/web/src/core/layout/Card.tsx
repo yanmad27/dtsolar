@@ -4,7 +4,7 @@ import { cn } from '../cn';
 export type CardTone = 'default' | 'highlight' | 'green' | 'blue';
 
 const toneBox: Record<CardTone, string> = {
-  default: 'border-line bg-surface',
+  default: 'border-line-card bg-surface',
   highlight: 'border-brand-100 bg-brand-50',
   green: 'border-brand-100 bg-brand-50',
   blue: 'border-sev-low-bg bg-blue-50',
@@ -28,7 +28,7 @@ export interface CardProps {
 
 export function Card({ title, icon, badge, actions, tone = 'default', children, className, headerDivider }: CardProps) {
   return (
-    <section className={cn('rounded-card border p-5 shadow-card', toneBox[tone], className)}>
+    <section className={cn('rounded-[14px] border p-5 shadow-card', toneBox[tone], className)}>
       {(title || actions) && (
         <div className={cn('flex items-center justify-between gap-2', headerDivider ? '-mx-5 mb-4 border-b border-line px-5 pb-3' : 'mb-3')}>
           {title && (

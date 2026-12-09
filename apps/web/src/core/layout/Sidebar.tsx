@@ -28,10 +28,10 @@ export const isActiveRoute = (pathname: string, item: Pick<NavItem, 'to' | 'matc
 export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TAGLINE_LINES }: SidebarProps) {
   const pathname = usePathname();
   return (
-    <aside className="relative flex w-64 shrink-0 flex-col overflow-hidden bg-gradient-to-b from-[#0b2a3d] via-[#0f3d30] to-[#14532d] text-white lg:w-[258px]">
-      <div className="flex h-[78px] items-center gap-2.5 border-b border-white/10 px-6">
+    <aside className="sticky top-0 h-screen flex w-64 shrink-0 flex-col overflow-hidden bg-sidebar text-white lg:w-[258px]">
+      <div className="flex h-[78px] items-center gap-2 border-b border-sidebar-line px-5">
         <img src="/dt-logo.svg" alt="" width={44} height={30} />
-        <span className="text-[22px] font-bold tracking-tight">{brand}</span>
+        <span className="whitespace-nowrap text-[24px] font-extrabold tracking-tight">{brand}</span>
       </div>
       <nav aria-label="Điều hướng chính" className="mt-6 flex flex-col gap-1.5 px-3">
         {nav.map((item) => {
@@ -39,15 +39,15 @@ export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TA
           const active = isActiveRoute(pathname, item);
           return (
             <Link key={to} href={to} aria-current={active ? 'page' : undefined}
-              className={cn('flex h-[46px] items-center gap-3.5 rounded-lg px-3.5 text-base', focusRing, active ? 'bg-brand-600 font-semibold shadow-sm' : 'text-white/90 hover:bg-white/10')}>
-              <span aria-hidden="true" className="flex"><Icon size={22} strokeWidth={1.75} /></span> {label}
+              className={cn('flex h-[46px] items-center gap-3.5 rounded-lg px-3.5 text-[17.5px]', focusRing, active ? 'bg-gradient-to-b from-[#1f8a3b] to-[#1a9437] font-bold shadow-sm' : 'font-medium text-white/90 hover:bg-white/10')}>
+              <span aria-hidden="true" className="flex"><Icon size={28} strokeWidth={2} /></span> {label}
             </Link>
           );
         })}
       </nav>
       <div className="relative mt-auto h-[232px]">
-        <img src="/sidebar-art.jpg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover object-[50%_50%]" />
-        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-b from-[#0f3d30] from-0% via-[#0f3d30]/35 via-30% to-transparent to-60%" />
+        <img src="/sidebar-art.svg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover object-[50%_50%]" />
+        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-b from-sidebar from-0% via-sidebar/15 via-25% to-transparent to-45%" />
         <p className="absolute inset-x-0 top-7 px-6 text-[17px] italic leading-snug text-white" data-testid="sidebar-tagline">
           {taglineLines.map((l) => <span key={l} className="block">{l}</span>)}
         </p>

@@ -54,7 +54,7 @@ export function ShellSearchInput({ icon }: { icon: ReactNode }) {
   return (
     <label className="flex h-11 w-full max-w-[672px] items-center gap-2.5 rounded-control border border-line bg-surface px-3.5 text-muted shadow-sm focus-within:ring-2 focus-within:ring-brand-600">
       {icon}
-      <input key={controlled ? "c" : "u"} type="search" aria-label={c?.label ?? 'Tìm kiếm'} className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-muted" placeholder={c?.placeholder ?? DEFAULT_SEARCH_PLACEHOLDER} {...bind} />
+      <input key={controlled ? "c" : "u"} type="search" aria-label={c?.label ?? 'Tìm kiếm'} className="w-full bg-transparent text-base text-ink outline-none placeholder:text-muted" placeholder={c?.placeholder ?? DEFAULT_SEARCH_PLACEHOLDER} {...bind} />
     </label>
   );
 }

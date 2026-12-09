@@ -4,12 +4,12 @@ Import everything from `@/core`. Core never imports from `app/` or features and 
 
 ## Tokens
 Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css`); TS mirror in `core/tokens.ts` (`colors`) for charts.
-- Brand: `brand-50…900` (primary `brand-600` #16a34a; sidebar gradient `brand-800→900`).
+- Brand: `brand-50…900` (primary `brand-600` #16a34a; sidebar is navy `--color-sidebar` #112238, see #148 below).
 - Severity: `sev-high` (Cao, red), `sev-medium` (Trung bình, orange), `sev-low` (Thấp, blue), each with `-bg`.
 - Surfaces/text: `surface`, `page`, `line`, `ink`, `muted`. Radii `rounded-control`/`rounded-card`; shadows `shadow-card`/`shadow-pop`; font `font-sans` (Inter).
 
 ## Layout
-- `AppShell` — dark-green sidebar + top bar. Props: `nav`, `organizationName/Code`, `userName`, `onLogout`. `components/Shell.tsx` wires it to auth and the sidebar entries.
+- `AppShell` — navy sidebar + top bar. Props: `nav`, `organizationName/Code`, `userName`, `onLogout`. `components/Shell.tsx` wires it to auth and the sidebar entries.
 - `PageHeader({title, description?, actions?})`, `Card({title?, icon?, badge?, actions?, tone?:'default'|'highlight'})` (`highlight` = green AI-suggestion tint), `Text({variant:'headline'|'body'|'label'|'muted', lead?})` for card body typography.
 
 ## Primitives
@@ -74,7 +74,7 @@ All requests go through `api<T>()` (in-memory access token, single-flight refres
 `npm test -w @dt/web` — `src/core/core.test.tsx` renders primitives with `react-dom/server` (no extra deps); `core/composites.test.tsx` covers the composites (keyboard policy as a pure function); `core/dom.test.tsx` uses jsdom + Testing Library (`// @vitest-environment jsdom` per file) for Modal/Drawer focus, trap, scroll lock and DataTable page reconciliation.
 
 ## Visual foundations (#59)
-- Tokens (`core/tokens.css`): `--text-page-title` 32px (#122/#134), `--text-card-title` 18px, `--text-kpi` 28px, card radius 12px, softer card shadow; controls are 40px high (`Input`).
+- Tokens (`core/tokens.css`): `--text-page-title` 33px/800 (#148; was 32px/700), `--text-card-title` 18px, `--text-kpi` 28px, card radius 12px, softer card shadow; controls are 40px high (`Input`).
 - `Input({leadingIcon?})` — icon inside the field, left.
 - `Card({tone: 'default'|'green'|'blue'|'highlight', icon?, title, badge?, actions?})` — `green` (= `highlight`) AI tint, `blue` info tint; the icon takes the tone colour; 18px bold title, 20px padding.
 - `Badge({tone, icon?})`; `StatusBadge({kind, value, icon?=true})` with kinds `severity` (Cao ⚠ red / Trung bình ⓘ orange / Thấp ⓘ blue), `priority`, `ticket`, `site`, `customerStatus` (Đang hoạt động / Tạm ngừng), `customerType` (Doanh nghiệp building / Hộ sản xuất house). Icon keys live in `status.ts` (`StatusMeta.icon`).
@@ -124,7 +124,7 @@ Screens never call `new Date()` for business time. `useOrgNow()` (`lib/api/hooks
 - `SegmentedControl({options: {value, label, icon?}[], value, onChange, label})` — `radiogroup` of `aria-checked` radios; arrows move+select with wrap, Home/End jump, roving tabindex.
 
 ### AppShell, sidebar, top bar and slots (`core/layout`, K2b)
-- `AppShell({nav, onLogout, organizationName?, organizationCode?, userName?, brand?, taglineLines?, bell?, tenantExtra?})` — 258px sidebar (navy→green gradient, `public/dt-logo.svg` + wordmark, 44px rows, 22px outlined icons, solid `brand-600` active pill derived from the route, footer with a CC0 solar-farm photo (`public/sidebar-art.jpg`, see `public/CREDITS.md`) and the italic tagline `taglineLines`) and a 86px white top bar. `NavItem.icon` accepts any lucide icon; `SolarPanelIcon` (exported) covers "Công trình". The config lives in `components/Shell.tsx`.
+- `AppShell({nav, onLogout, organizationName?, organizationCode?, userName?, brand?, taglineLines?, bell?, tenantExtra?})` — 258px sidebar (flat navy #112238, `public/dt-logo.svg` + 24px extrabold wordmark, 46px rows, 17.5px labels, 28px icons, green-gradient bold active pill derived from the route, footer with a local solar illustration (`public/sidebar-art.svg`, see `public/CREDITS.md`) and the italic tagline `taglineLines`) and a 86px white top bar. `NavItem.icon` accepts any lucide icon; `SolarPanelIcon` (exported) covers "Công trình". The config lives in `components/Shell.tsx`.
 - **Search slot**: `useShellSearch({placeholder?, value?, onChange?, label?})` inside any page. Default placeholder `DEFAULT_SEARCH_PLACEHOLDER` ("Tìm kiếm khách hàng, công trình, thiết bị…"). Pass `value` + `onChange` to control the field (results are the page's/F3's business); the override is removed when the page unmounts. Without it the field is uncontrolled.
 - **Bell slot**: `bell={{count?, panel?, label?}}` — red badge when `count > 0` (hidden at 0, "9+" above 9; #136: 20 px circle, 12 px bold white digit, centred on the bell icon's top-right corner (`-right-0.5 -top-0.5` on the 40 px button); measured at 6× zoom on designs 02/04/05, previously 18 px / 11 px; aria-label `Thông báo (N chưa đọc)` unchanged); `panel` (node or `(close) => node`) is the Popover dropdown content (the feed belongs to P0 #77). With no `panel` the bell is a plain button.
 - **Tenant chip**: building icon + org code + chevron opens a Popover with the user name, org name, optional `tenantExtra` line (renders nothing by default; the R5 "mô phỏng" marker goes here) and "Đăng xuất". No user name or logout is visible in the bar itself.
@@ -208,3 +208,20 @@ Method: designs are ~1448×1086 screenshots (~86 px chrome). Chip, select and la
 | Stepper compact (05) | drawer ≈ 325 px, 4 steps; labels ≈ 11 px, timestamps ≈ 10 px, circles ≈ 24 px, all on one line | 28 px circles, 12 px labels; "Chờ xác nhận" wraps (32 px tall) in 300 px | `Stepper density="compact"`: `h-6 w-6` circles, 11 px nowrap labels, 10 px nowrap timestamps. At 300 px every label is 16 px tall (1 line), widest "Chờ xác nhận" 71 of 75 px. Default unchanged |
 
 Default rendering is unchanged for `Badge` md/sm, the DataTable footer and `Stepper`; the only default-visible change is `Button sm` nowrap (item 4, requested). Tests: `core/parity140.test.tsx`.
+
+## Shell and shared-component parity (#148)
+Measured on docs/design 07/01/02/04/06 at native 1448 px (05 is a different scale and was not used). Tokens in `core/tokens.css`:
+| Item | Design | Token / component |
+|---|---|---|
+| Sidebar | flat navy #112238 (06 #0f1f35, 01 #11243b; JPEG noise), 258 px wide, header divider #1c2c42 | `--color-sidebar`, `--color-sidebar-line` |
+| Active nav pill | green gradient #1f8a3b→#1a9437 (mid #1b9338), bold white 17.5px | `Sidebar` |
+| Nav label / icon / logo | 17.5px medium (ink widths 92/86/82 vs design 93/85/82); icons 28px box (≈23px ink), stroke 2; wordmark 24px extrabold | `Sidebar` |
+| Page background | #fcfdfe (five screens avg #fbfbfd–#fdfdfe) | `--color-page` |
+| Page title | 33px / 800 / #0f172a (ink width 383 vs 381) | `--text-page-title`, `PageHeader` |
+| Top-bar search | 24px magnifier, 16px text | `ShellSearchInput`, `TopBar` |
+| Card | 14px radius, 1px #eaedf1, soft shadow `0 2px 10px -2px rgb(15 23 42/.08)` | `Card`, `--color-line-card`, `--shadow-card` |
+| DataTable header | band #eef2f3, 14px bold ink | `--color-th-band`, `DataTable` |
+| Badge `sm`/`md` | design chip ≈26px tall, 13px bold (`sm`); `md`/`lg` weight is now semibold | `Badge` |
+| Pagination | active = solid `--color-pager` #0a8723 (design #0d8c26, darkened for ≥4.5:1 with white), 30px buttons, numbers borderless, prev/next bordered; a disabled prev/next is no longer faded (the design keeps it dark) | `DataTable` |
+| Select | plain `Select` and the page-size select are now `appearance-none` with a custom chevron (the design has no native arrows) | `Select`, `DataTable` |
+Unmeasured/approximate: sidebar photo (a local SVG replaces the CC0 photo; it is an illustration, not a pixel match). Card title icon size (~24px) is page-level (`icon` prop) and unchanged.

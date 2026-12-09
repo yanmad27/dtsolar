@@ -148,7 +148,7 @@ describe('DataTable compact density (#128)', () => {
   });
   it('Badge size sm', () => {
     render(<Badge size="sm">x</Badge>);
-    expect(screen.getByText('x').className).toContain('text-[11px]');
+    expect(screen.getByText('x').className).toContain('text-[13px]');
   });
 });
 

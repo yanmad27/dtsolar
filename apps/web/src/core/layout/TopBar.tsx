@@ -37,7 +37,7 @@ export function TopBar({ organizationName, organizationCode, userName, onLogout,
   );
   return (
     <header className="flex h-[78px] items-center gap-4 bg-surface px-7">
-      <div className="flex min-w-0 flex-1"><ShellSearchInput icon={<Search size={20} aria-hidden="true" />} /></div>
+      <div className="flex min-w-0 flex-1"><ShellSearchInput icon={<Search size={24} aria-hidden="true" />} /></div>
       {bell?.panel ? (
         <Popover align="end" label={bellLabel} trigger={(p) => bellButton(p)} panelClassName="w-80">{bell.panel}</Popover>
       ) : bellButton()}

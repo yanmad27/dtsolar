@@ -14,7 +14,7 @@ describe('core parity #140', () => {
     expect(html(<Badge size="lg">Cao</Badge>)).toContain('px-3 py-1.5 text-sm');
     expect(html(<StatusBadge kind="severity" value="high" size="lg" />)).toContain('py-1.5');
     expect(html(<Badge>x</Badge>)).toContain('px-2.5 py-0.5 text-xs');
-    expect(html(<Badge size="sm">x</Badge>)).toContain('text-[11px]');
+    expect(html(<Badge size="sm">x</Badge>)).toContain('text-[13px]');
   });
   it('pageSizeLabel: visible label names a plain-number select; default keeps "8 / trang"', () => {
     render(table({ pageSizeLabel: 'Số dòng/trang' }));

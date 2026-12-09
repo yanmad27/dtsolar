@@ -43,7 +43,10 @@ export function Select({ id, label, options, placeholder = 'Chọn...', error, h
   if (!leadingIcon && !inlineLabel && !renderValue) {
     return (
       <Field id={id} label={label} required={required} error={error} hint={hint}>
-        <select id={id} required={required} aria-invalid={error ? true : undefined} aria-describedby={described} className={cn(controlBase, className)} {...rest}>{opts}</select>
+        <div className="relative">
+          <select id={id} required={required} aria-invalid={error ? true : undefined} aria-describedby={described} className={cn(controlBase, 'appearance-none pr-9', className)} {...rest}>{opts}</select>
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+        </div>
       </Field>
     );
   }
