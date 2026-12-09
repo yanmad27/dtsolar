@@ -33,19 +33,19 @@ export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TA
         <img src="/dt-logo.svg" alt="" width={44} height={30} />
         <span className="whitespace-nowrap text-[24px] font-extrabold tracking-tight">{brand}</span>
       </div>
-      <nav aria-label="Điều hướng chính" className="mt-6 flex flex-col gap-1.5 px-3">
+      <nav aria-label="Điều hướng chính" className="mt-6 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-3 pb-3">
         {nav.map((item) => {
           const { to, label, icon: Icon } = item;
           const active = isActiveRoute(pathname, item);
           return (
             <Link key={to} href={to} aria-current={active ? 'page' : undefined}
-              className={cn('flex h-[46px] items-center gap-3.5 rounded-lg px-3.5 text-[17.5px]', focusRing, active ? 'bg-gradient-to-b from-[#1f8a3b] to-[#1a9437] font-bold shadow-sm' : 'font-medium text-white/90 hover:bg-white/10')}>
+              className={cn('flex h-[46px] items-center gap-3.5 rounded-lg px-3.5 text-[17.5px]', focusRing, active ? 'bg-gradient-to-b from-[#1b7f35] to-[#168036] font-bold shadow-sm' : 'font-medium text-white/90 hover:bg-white/10')}>
               <span aria-hidden="true" className="flex"><Icon size={28} strokeWidth={2} /></span> {label}
             </Link>
           );
         })}
       </nav>
-      <div className="relative mt-auto h-[232px]">
+      <div className="relative mt-auto h-[232px] shrink-0 [@media(max-height:800px)]:hidden">
         <img src="/sidebar-art.svg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover object-[50%_50%]" />
         <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-b from-sidebar from-0% via-sidebar/15 via-25% to-transparent to-45%" />
         <p className="absolute inset-x-0 top-7 px-6 text-[17px] italic leading-snug text-white" data-testid="sidebar-tagline">
