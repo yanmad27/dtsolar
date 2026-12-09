@@ -1,7 +1,7 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { CUSTOMER_STATUS_LABELS, CUSTOMER_STATUSES, CUSTOMER_TYPE_LABELS, CUSTOMER_TYPES, type CustomerDto, type CustomerInput } from '@dt/shared';
-import { Button, Drawer, Input, Select, Textarea, useToast } from '@/core';
+import { Badge, Button, Drawer, Input, Select, Textarea, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useCreateCustomer, useUpdateCustomer } from '@/lib/api/hooks';
 
@@ -16,6 +16,8 @@ const fromDto = (c: CustomerDto): Form => ({
 /** Client-side checks mirror the API rules so most mistakes are caught before the request. */
 function validate(f: Form): Partial<Record<keyof Form, string>> {
   const e: Partial<Record<keyof Form, string>> = {};
+  if (!f.type) e.type = 'Vui lòng chọn loại khách hàng';
+  if (!f.status) e.status = 'Vui lòng chọn trạng thái';
   if (!f.name.trim()) e.name = 'Tên khách hàng là bắt buộc';
   if (f.code.trim() && !/^[A-Za-z0-9._-]{1,30}$/.test(f.code.trim())) e.code = 'Mã chỉ gồm chữ, số, . _ - (tối đa 30 ký tự)';
   if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = 'Email không hợp lệ';
@@ -71,10 +73,10 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
         {field('name', 'Tên khách hàng', { required: true, placeholder: 'VD: Công ty CP ABC Solar' })}
         <div className="grid grid-cols-2 gap-3">
           {field('code', 'Mã khách hàng', { placeholder: 'Tự động nếu để trống' })}
-          <Select id="cf-type" label="Loại khách hàng" placeholder="Chọn loại" value={f.type} onChange={set('type')} options={CUSTOMER_TYPES.map((t) => ({ value: t, label: CUSTOMER_TYPE_LABELS[t] }))} />
+          <Select id="cf-type" label="Loại khách hàng" placeholder="Chọn loại" value={f.type} onChange={set('type')} error={errors.type} options={CUSTOMER_TYPES.map((t) => ({ value: t, label: CUSTOMER_TYPE_LABELS[t] }))} />
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Select id="cf-status" label="Trạng thái" placeholder="Chọn trạng thái" value={f.status} onChange={set('status')} options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
+          <Select id="cf-status" label="Trạng thái" placeholder="Chọn trạng thái" value={f.status} onChange={set('status')} error={errors.status} options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
           {field('taxCode', 'Mã số thuế')}
         </div>
         <div className="grid grid-cols-2 gap-3">{field('contactName', 'Người liên hệ')}{field('contactTitle', 'Chức danh')}</div>
@@ -82,7 +84,7 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
         {field('province', 'Khu vực (tỉnh/thành)', { placeholder: 'VD: Long An' })}
         {field('address', 'Địa chỉ')}
         {field('notes', 'Ghi chú', { area: true })}
-        {serverErr && <p role="alert" className="text-sm text-sev-high">{serverErr}</p>}
+        {serverErr && <Badge tone="danger" className="whitespace-normal" >{serverErr}</Badge>}
       </form>
     </Drawer>
   );

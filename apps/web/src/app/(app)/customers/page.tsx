@@ -56,7 +56,7 @@ export default function CustomersPage() {
   }
 
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', cell: (c) => <><b>{c.name}</b><span className="block text-xs text-muted">{c.code}</span></> },
+    { key: 'name', header: 'Tên khách hàng', cell: (c) => <><b>{c.name}</b><br /><small>{c.code}</small></> },
     { key: 'type', header: 'Loại', cell: (c) => <Badge tone={c.type === 'doanh_nghiep' ? 'info' : 'success'}>{CUSTOMER_TYPE_LABELS[c.type]}</Badge> },
     { key: 'province', header: 'Khu vực', cell: (c) => c.province ?? '—' },
     { key: 'siteCount', header: 'Số công trình', cell: (c) => formatNumber(c.siteCount || 0) },
@@ -114,7 +114,7 @@ export default function CustomersPage() {
         {selected && (
           <SidePanel title={selected.name} subtitle={<StatusChip s={selected.status} />}>
             <dl>
-              <DetailRow label="Người liên hệ">{selected.contactName ? <>{selected.contactName}{selected.contactTitle && <span className="block text-xs text-muted">{selected.contactTitle}</span>}</> : '—'}</DetailRow>
+              <DetailRow label="Người liên hệ">{selected.contactName ? <>{selected.contactName}{selected.contactTitle && <><br /><small>{selected.contactTitle}</small></>}</> : '—'}</DetailRow>
               <DetailRow label="Điện thoại">{selected.phone ?? '—'}</DetailRow>
               <DetailRow label="Email">{selected.email ?? '—'}</DetailRow>
               <DetailRow label="Khu vực">{selected.province ?? '—'}</DetailRow>

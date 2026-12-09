@@ -47,8 +47,8 @@ export default function DashboardPage() {
         <Card className="col-span-2" title={`Sản lượng điện 7 ngày — tổng ${formatNumber(data.totalEnergyMwh)} MWh`}>
           {production.length === 0 ? <EmptyState title="Chưa có dữ liệu sản lượng." /> : (
             <div className="space-y-2">
-              <BarChart data={production} xKey="date" xType="date" series={[{ key: 'energyMwh', label: 'Sản lượng (MWh)', color: '#86efac' }]} unit="MWh" height={160} />
-              <LineChart data={production} xKey="date" xType="date" series={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} unit="%" height={120} />
+              <BarChart data={production} xKey="date" xType="date" title="Sản lượng điện 7 ngày" series={[{ key: 'energyMwh', label: 'Sản lượng (MWh)', color: '#86efac' }]} unit="MWh" height={160} />
+              <LineChart data={production} xKey="date" xType="date" title="Hiệu suất PR 7 ngày" series={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} unit="%" height={120} />
             </div>
           )}
         </Card>
@@ -60,7 +60,7 @@ export default function DashboardPage() {
         </div>
         {ai ? (
           <Card title={aiTitle}>
-            <p className="font-semibold">{ai.headline}</p>
+            <p><b>{ai.headline}</b></p>
             <p className="mt-1 text-sm">{ai.detail}</p>
             <p className="mt-2 text-sm"><b>Khuyến nghị:</b> {ai.recommendation}</p>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -70,7 +70,7 @@ export default function DashboardPage() {
             {analysis.data && (
               <div className="mt-3 text-sm">
                 <p><b>Nguyên nhân:</b> {analysis.data.cause} ({analysis.data.confidencePct}%)</p>
-                <ul className="list-disc pl-5">{analysis.data.recommendedActions.map((r) => <li key={r}>{r}</li>)}</ul>
+                {analysis.data.recommendedActions.map((r) => <p key={r}>• {r}</p>)}
               </div>
             )}
           </Card>
