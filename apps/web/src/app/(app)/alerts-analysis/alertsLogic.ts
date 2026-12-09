@@ -1,5 +1,5 @@
-import type { AlertAnalysisDto, AlertDto, AnalysisWindow, DetectResult } from '@dt/shared';
-import { formatNumber, formatPercent } from '@/core';
+import type { AlertAnalysisDto, AnalysisWindow, DetectResult } from '@dt/shared';
+import { formatNumber, formatPercent, presetValue, toApiRange, type DateRangeValue } from '@/core';
 import { HttpError } from '@/lib/api/client';
 
 const UTC7_MS = 7 * 3600_000;
@@ -24,9 +24,19 @@ export function formatChange(pct: number | null | undefined): string {
 }
 export const formatMeasure = (v: number, unit: string): string => `${formatNumber(v, 2)} ${unit}`;
 
-/** Target of "Tạo phiếu bảo trì" (D6b enables it); carries the persisted analysis id. */
-export const ticketHref = (a: AlertDto, analysisId: string | null | undefined): string =>
-  `/maintenance?alertId=${encodeURIComponent(a.id)}${analysisId ? `&analysisId=${encodeURIComponent(analysisId)}` : ''}`;
+/** Where "Tạo phiếu bảo trì" lands: the (created or already open) ticket on the maintenance board. */
+export const maintenanceHref = (ticketId: string): string => `/maintenance?ticket=${encodeURIComponent(ticketId)}`;
+
+/** The analysed row: the `?alert=` one when present in the page, else the first row (auto-select); undefined for an empty list. */
+export function pickSelected<T extends { id: string }>(alertId: string, items: readonly T[]): T | undefined {
+  return items.find((a) => a.id === alertId) ?? (alertId ? undefined : items[0]);
+}
+
+export interface AlertFilterState { siteId: string; type: string; severity: string; range: DateRangeValue; page: number }
+/** Default filters (and the "Đặt lại bộ lọc" target): everything, last 7 VN days ending on the org's today, page 1. */
+export const initialFilters = (now: Date): AlertFilterState => ({ siteId: '', type: '', severity: '', range: presetValue('7d', now), page: 1 });
+/** UI range (inclusive end day) → the `from`/`to` query params (`to` exclusive, next VN midnight). */
+export const rangeParams = (r: DateRangeValue): { from: string; to: string } => toApiRange(r);
 
 /** True when a re-run returned a version that already existed ("Kết quả không đổi"). */
 export const isUnchangedRun = (result: AlertAnalysisDto, known: AlertAnalysisDto[]): boolean => known.some((a) => a.id === result.id);

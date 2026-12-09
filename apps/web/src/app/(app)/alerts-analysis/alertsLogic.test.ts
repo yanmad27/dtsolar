@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { AlertAnalysisDto, AlertDto, DetectResult } from '@dt/shared';
+import type { AlertAnalysisDto, DetectResult } from '@dt/shared';
 import { HttpError } from '@/lib/api/client';
 import {
-  analysisFailure, detectNotice, formatChange, formatConfidence, formatCoverage, formatDateTime, formatWindow, isUnchangedRun, ticketHref, vnRangeToInstants,
+  analysisFailure, detectNotice, formatChange, formatConfidence, formatCoverage, formatDateTime, formatWindow, initialFilters, isUnchangedRun, maintenanceHref, pickSelected, rangeParams, vnRangeToInstants,
 } from './alertsLogic';
 
 describe('formatters', () => {
@@ -22,9 +22,8 @@ describe('formatters', () => {
     expect(formatChange(2)).toBe('+2,0%');
     expect(formatChange(null)).toBe('–');
   });
-  it('builds the ticket link with the analysis id', () => {
-    expect(ticketHref({ id: '12' } as AlertDto, '34')).toBe('/maintenance?alertId=12&analysisId=34');
-    expect(ticketHref({ id: '12' } as AlertDto, null)).toBe('/maintenance?alertId=12');
+  it('links to the ticket on the maintenance board', () => {
+    expect(maintenanceHref('34')).toBe('/maintenance?ticket=34');
   });
 });
 
@@ -63,5 +62,26 @@ describe('vnRangeToInstants', () => {
   });
   it('ignores empty or invalid days', () => {
     expect(vnRangeToInstants('', 'x')).toEqual({ from: undefined, to: undefined });
+  });
+});
+
+describe('selection and filters', () => {
+  const rows = [{ id: '1' }, { id: '2' }];
+  it('auto-selects the first row, honours ?alert=, and does not guess for an id outside the page', () => {
+    expect(pickSelected('', rows)).toEqual({ id: '1' });
+    expect(pickSelected('2', rows)).toEqual({ id: '2' });
+    expect(pickSelected('9', rows)).toBeUndefined();
+    expect(pickSelected('', [])).toBeUndefined();
+  });
+  const NOW = new Date('2025-01-20T05:45:00Z'); // 20/01/2025 12:45 UTC+7
+  it('defaults to the 7 VN days ending today and sends them as from (inclusive) / to (exclusive)', () => {
+    const f = initialFilters(NOW);
+    expect(f.range).toMatchObject({ preset: '7d', from: '2025-01-14', to: '2025-01-20' });
+    expect(rangeParams(f.range)).toEqual({ from: '2025-01-13T17:00:00.000Z', to: '2025-01-20T17:00:00.000Z' });
+  });
+  it('reset returns every filter to its default, including the range and page', () => {
+    const dirty = { ...initialFilters(NOW), siteId: '3', type: 'output_drop', severity: 'cao', page: 3, range: { preset: 'custom' as const, from: '2025-01-01', to: '2025-01-02' } };
+    expect(dirty).not.toEqual(initialFilters(NOW));
+    expect(initialFilters(NOW)).toEqual({ siteId: '', type: '', severity: '', range: { preset: '7d', from: '2025-01-14', to: '2025-01-20' }, page: 1 });
   });
 });
