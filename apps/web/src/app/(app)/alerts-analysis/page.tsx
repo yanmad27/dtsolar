@@ -1,22 +1,22 @@
 'use client';
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Sparkles } from 'lucide-react';
+import { RefreshCw, RotateCcw, Sparkles } from 'lucide-react';
 import {
   ALERT_SEVERITIES, ALERT_SEVERITY_LABELS, ALERT_STATUS_LABELS, ALERT_STATUSES, ALERT_TYPE_LABELS, ALERT_TYPES, AlertPermission,
   type AlertAnalysisDto, type AlertDto, type AlertStatus, type AlertType, type Severity,
 } from '@dt/shared';
 import {
-  Badge, Button, Can, Card, DataTable, DetailRow, EmptyState, ErrorState, FilterBar, LoadingSkeleton, PageHeader, Select, SidePanel, StatusBadge, Text, useToast,
+  Badge, Button, Can, Card, DataTable, DatePicker, DetailRow, EmptyState, ErrorState, FilterBar, LoadingSkeleton, PageHeader, Select, SidePanel, StatusBadge, Text, useToast,
   formatNumber, type Column,
 } from '@/core';
 import { useAlert, useAlertAnalyses, useAlerts, useDetectSite, useMarkAlertSeen, useRunAlertAnalysis, useSites } from '@/lib/api/hooks';
 import {
-  analysisFailure, detectNotice, formatChange, formatConfidence, formatCoverage, formatDateTime, formatMeasure, formatWindow, isUnchangedRun, sinceDate,
-  ticketHref, TIME_PRESETS, type AnalysisFailure,
+  analysisFailure, detectNotice, formatChange, formatConfidence, formatCoverage, formatDateTime, formatMeasure, formatWindow, isUnchangedRun,
+  ticketHref, type AnalysisFailure,
 } from './alertsLogic';
 
-const PAGE_SIZE = 8;
+const PAGE_SIZES = [8, 20, 50];
 const opts = <T extends string>(ids: readonly T[], labels: Record<string, string>) => ids.map((v) => ({ value: v, label: labels[v] ?? v }));
 
 const columns: Column<AlertDto>[] = [
@@ -73,15 +73,16 @@ function AlertsAnalysis() {
   const [type, setType] = useState<AlertType | ''>('');
   const [severity, setSeverity] = useState<Severity | ''>('');
   const [status, setStatus] = useState<AlertStatus | ''>('');
-  const [preset, setPreset] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [page, setPage] = useState(1);
   const [version, setVersion] = useState<{ alertId: string; id: string } | null>(null);
   const [failure, setFailure] = useState<(AnalysisFailure & { alertId: string }) | null>(null);
   const [unchangedFor, setUnchangedFor] = useState('');
 
-  const from = useMemo(() => sinceDate(preset, new Date()), [preset]);
   const sites = useSites({ page: 1, pageSize: 100 });
-  const list = useAlerts({ siteId, type, severity, status, from, page, pageSize: PAGE_SIZE });
+  const list = useAlerts({ siteId, type, severity, status, from: fromDate || undefined, to: toDate || undefined, sort: 'detectedAt', page, pageSize });
   const inList = list.data?.items.find((a) => a.id === alertId);
   const direct = useAlert(inList ? '' : alertId);
   const selected: AlertDto | undefined = inList ?? direct.data;
@@ -95,7 +96,7 @@ function AlertsAnalysis() {
   const seen = useMarkAlertSeen();
 
   const select = (id: string) => router.replace(id ? `/alerts-analysis?alert=${encodeURIComponent(id)}` : '/alerts-analysis');
-  const reset = () => { setSiteId(''); setType(''); setSeverity(''); setStatus(''); setPreset(''); setPage(1); };
+  const reset = () => { setSiteId(''); setType(''); setSeverity(''); setStatus(''); setFromDate(''); setToDate(''); setPage(1); };
   const filter = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); };
   const detectSiteId = siteId || selected?.siteId || '';
 
@@ -122,11 +123,18 @@ function AlertsAnalysis() {
     <div className="space-y-4">
       <PageHeader title="Cảnh báo & phân tích" description="Phát hiện giảm sản lượng và phân tích nguyên nhân gốc dựa trên bằng chứng." actions={<Badge tone="warning">mô phỏng</Badge>} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Text variant="headline">Danh sách cảnh báo ({formatNumber(total)})</Text>
+            <div className="flex items-center gap-2">
+              <Text variant="muted">Cập nhật: {list.dataUpdatedAt ? formatDateTime(new Date(list.dataUpdatedAt).toISOString()) : '–'}</Text>
+              <Button variant="ghost" size="sm" aria-label="Làm mới" loading={list.isFetching} onClick={() => void list.refetch()}><RefreshCw size={14} aria-hidden="true" /></Button>
+            </div>
+          </div>
           <DataTable
-            caption={`Danh sách cảnh báo (${formatNumber(total)})`} columns={columns} rows={list.data?.items ?? []} rowKey={(a) => a.id}
+            caption="Danh sách cảnh báo" columns={columns} rows={list.data?.items ?? []} rowKey={(a) => a.id}
             loading={list.isPending} error={list.isError ? 'Không tải được danh sách cảnh báo.' : undefined} onRetry={() => void list.refetch()}
-            emptyTitle="Chưa có cảnh báo." emptyDescription="Chọn công trình và bấm “Chạy phát hiện”." pageSize={PAGE_SIZE} total={total} page={page} onPageChange={setPage}
+            emptyTitle="Chưa có cảnh báo." emptyDescription="Chọn công trình và bấm “Chạy phát hiện”." pageSize={pageSize} total={total} page={page} onPageChange={setPage}
             onRowClick={(a) => select(a.id)}
             filters={(
               <FilterBar>
@@ -135,14 +143,18 @@ function AlertsAnalysis() {
                 <Select id="f-type" label="Loại cảnh báo" placeholder="Tất cả loại" value={type} onChange={(e) => filter(setType)(e.target.value as AlertType | '')} options={opts(ALERT_TYPES, ALERT_TYPE_LABELS)} />
                 <Select id="f-sev" label="Mức độ" placeholder="Tất cả" value={severity} onChange={(e) => filter(setSeverity)(e.target.value as Severity | '')} options={opts(ALERT_SEVERITIES, ALERT_SEVERITY_LABELS)} />
                 <Select id="f-status" label="Trạng thái" placeholder="Tất cả" value={status} onChange={(e) => filter(setStatus)(e.target.value as AlertStatus | '')} options={opts(ALERT_STATUSES, ALERT_STATUS_LABELS)} />
-                <Select id="f-time" label="Thời gian" placeholder={false} value={preset} onChange={(e) => filter(setPreset)(e.target.value)} options={TIME_PRESETS.map((p) => ({ value: p.value, label: p.label }))} />
-                <Button variant="ghost" size="sm" onClick={reset}>Đặt lại</Button>
+                <DatePicker id="f-from" label="Từ ngày" value={fromDate} onChange={filter(setFromDate)} />
+                <DatePicker id="f-to" label="Đến ngày" value={toDate} onChange={filter(setToDate)} />
+                <Button variant="ghost" size="sm" onClick={reset}><RotateCcw size={14} aria-hidden="true" className="mr-1" />Đặt lại bộ lọc</Button>
                 <Can permission={AlertPermission.WRITE}>
                   <Button size="sm" loading={detect.isPending} disabled={!detectSiteId} title={detectSiteId ? undefined : 'Chọn công trình để chạy phát hiện'} onClick={() => doDetect(detectSiteId)}>Chạy phát hiện</Button>
                 </Can>
               </FilterBar>
             )}
           />
+          <div className="flex items-center justify-end gap-2">
+            <Select id="f-size" label="Số dòng/trang" placeholder={false} value={String(pageSize)} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} options={PAGE_SIZES.map((n) => ({ value: String(n), label: String(n) }))} />
+          </div>
         </div>
         <div>
           {!alertId ? (

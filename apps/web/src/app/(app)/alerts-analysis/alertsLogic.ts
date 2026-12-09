@@ -24,20 +24,6 @@ export function formatChange(pct: number | null | undefined): string {
 }
 export const formatMeasure = (v: number, unit: string): string => `${formatNumber(v, 2)} ${unit}`;
 
-export const TIME_PRESETS = [
-  { value: '', label: 'Tất cả thời gian', days: 0 },
-  { value: '1', label: '24 giờ qua', days: 1 },
-  { value: '7', label: '7 ngày qua', days: 7 },
-  { value: '30', label: '30 ngày qua', days: 30 },
-] as const;
-/** `from` (ISO date, UTC+7 calendar day) for a preset; undefined for "all". */
-export function sinceDate(preset: string, now: Date): string | undefined {
-  const days = TIME_PRESETS.find((p) => p.value === preset)?.days ?? 0;
-  if (!days) return undefined;
-  const d = new Date(now.getTime() + UTC7_MS - days * 86_400_000);
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
-}
-
 /** Target of "Tạo phiếu bảo trì" (D6b enables it); carries the persisted analysis id. */
 export const ticketHref = (a: AlertDto, analysisId: string | null | undefined): string =>
   `/maintenance?alertId=${encodeURIComponent(a.id)}${analysisId ? `&analysisId=${encodeURIComponent(analysisId)}` : ''}`;

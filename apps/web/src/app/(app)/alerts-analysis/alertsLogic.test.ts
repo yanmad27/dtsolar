@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AlertAnalysisDto, AlertDto, DetectResult } from '@dt/shared';
 import { HttpError } from '@/lib/api/client';
 import {
-  analysisFailure, detectNotice, formatChange, formatConfidence, formatCoverage, formatDateTime, formatWindow, isUnchangedRun, sinceDate, ticketHref,
+  analysisFailure, detectNotice, formatChange, formatConfidence, formatCoverage, formatDateTime, formatWindow, isUnchangedRun, ticketHref,
 } from './alertsLogic';
 
 describe('formatters', () => {
@@ -21,10 +21,6 @@ describe('formatters', () => {
     expect(formatChange(-18.7)).toBe('-18,7%');
     expect(formatChange(2)).toBe('+2,0%');
     expect(formatChange(null)).toBe('–');
-  });
-  it('computes the time-range start', () => {
-    expect(sinceDate('', new Date('2026-03-09T00:00:00Z'))).toBeUndefined();
-    expect(sinceDate('7', new Date('2026-03-09T00:00:00Z'))).toBe('2026-03-02');
   });
   it('builds the ticket link with the analysis id', () => {
     expect(ticketHref({ id: '12' } as AlertDto, '34')).toBe('/maintenance?alertId=12&analysisId=34');
