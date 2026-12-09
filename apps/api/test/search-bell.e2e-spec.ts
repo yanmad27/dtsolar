@@ -111,7 +111,7 @@ describe('GET /search', () => {
     for (const k of ['customers', 'sites', 'devices', 'tickets'] as const) expect(r[k]).toHaveLength(5);
     const site = (await search(A.token, `Site ${KEY} A`).expect(200)).body as SearchResponse;
     const hit = site.sites[0];
-    expect(hit).toEqual({ id: A.site, label: `Site ${KEY} A`, sublabel: null, href: `/sites/${A.site}/monitoring` });
+    expect(hit).toEqual({ id: A.site, label: `Site ${KEY} A`, sublabel: null, href: `/sites/${A.site}/monitoring`, draft: false });
     const dev = (await search(A.token, `SN-${KEY}-A`).expect(200)).body as SearchResponse;
     expect(dev.devices[0]).toMatchObject({ id: A.device, label: `SN-${KEY}-A`.toUpperCase(), href: `/sites/${A.site}/monitoring` });
     const cust = (await search(A.token, `${KEY} A0`).expect(200)).body as SearchResponse;
@@ -223,5 +223,15 @@ describe('hardening', () => {
     const r = (await search(A.token, `MOD-${KEY}`).expect(200)).body as SearchResponse;
     expect(r.devices).toHaveLength(1);
     expect(r.devices[0]).toMatchObject({ id: A.device, sublabel: `MOD-${KEY} · Site ${KEY} A` });
+  });
+
+  it('a draft site (and its device) stays in the results with draft: true', async () => {
+    const res = await http.post('/api/v1/sites').set(bearer(A.token)).send({ customerId: A.customer, name: `Nháp ${KEY}`, status: 'ban_nhap', devices: [{ type: 'inverter', vendor: 'growatt', serial: `SN-DRAFT-${KEY}`.toUpperCase() }] }).expect(201);
+    const r = (await search(A.token, `${KEY}`).query({ q: `Nháp ${KEY}` }).expect(200)).body as SearchResponse;
+    expect(r.sites).toEqual([{ id: res.body.id, label: `Nháp ${KEY}`, sublabel: null, href: `/sites/${res.body.id}/monitoring`, draft: true }]);
+    const d = (await search(A.token, `SN-DRAFT-${KEY}`).expect(200)).body as SearchResponse;
+    expect(d.devices).toHaveLength(1);
+    expect(d.devices[0]).toMatchObject({ draft: true, href: `/sites/${res.body.id}/monitoring` });
+    expect(r.customers.every((c) => c.draft === false)).toBe(true);
   });
 });

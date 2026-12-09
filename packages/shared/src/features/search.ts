@@ -9,6 +9,8 @@ export interface SearchHit {
   sublabel: string | null;
   /** Web route to open the hit. */
   href: string;
+  /** True for a draft site (`ban_nhap`) and for its devices; always false for customers and tickets. */
+  draft: boolean;
 }
 
 /** A section is `[]` when the caller lacks its read permission or nothing matched. */

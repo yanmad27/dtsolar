@@ -33,7 +33,7 @@ export class SearchService {
       .where('c.organizationId = :org', { org })
       .andWhere('(c.name LIKE :like OR c.code LIKE :like)', { like })
       .orderBy('c.name', 'ASC').addOrderBy('c.id', 'ASC').limit(N).getMany();
-    return rows.map((c) => ({ id: c.id, label: c.name, sublabel: join(c.code, c.province), href: `/customers/${c.id}` }));
+    return rows.map((c) => ({ id: c.id, label: c.name, sublabel: join(c.code, c.province), href: `/customers/${c.id}`, draft: false }));
   }
 
   private async sites(org: string, like: string): Promise<SearchHit[]> {
@@ -41,17 +41,17 @@ export class SearchService {
       .where('s.organizationId = :org', { org })
       .andWhere('(s.name LIKE :like OR s.code LIKE :like)', { like })
       .orderBy('s.name', 'ASC').addOrderBy('s.id', 'ASC').limit(N).getMany();
-    return rows.map((s) => ({ id: s.id, label: s.name, sublabel: join(s.code, s.province), href: `/sites/${s.id}/monitoring` }));
+    return rows.map((s) => ({ id: s.id, label: s.name, sublabel: join(s.code, s.province), href: `/sites/${s.id}/monitoring`, draft: s.status === 'ban_nhap' }));
   }
 
   private async devices(org: string, like: string): Promise<SearchHit[]> {
     const rows = await this.ds.getRepository(Device).createQueryBuilder('d')
       .innerJoin(Site, 's', 's.id = d.siteId AND s.organizationId = d.organizationId AND s.deletedAt IS NULL')
-      .select(['d.id AS id', 'd.serial AS serial', 'd.model AS model', 'd.vendor AS vendor', 'd.siteId AS siteId', 's.name AS siteName'])
+      .select(['d.id AS id', 'd.serial AS serial', 'd.model AS model', 'd.vendor AS vendor', 'd.siteId AS siteId', 's.name AS siteName', 's.status AS siteStatus'])
       .where('d.organizationId = :org', { org })
       .andWhere('(d.serial LIKE :like OR d.model LIKE :like)', { like })
-      .orderBy('d.serial', 'ASC').addOrderBy('d.id', 'ASC').limit(N).getRawMany<{ id: string; serial: string; model: string | null; vendor: string; siteId: string; siteName: string }>();
-    return rows.map((d) => ({ id: String(d.id), label: d.serial, sublabel: join(d.model ?? d.vendor, d.siteName), href: `/sites/${d.siteId}/monitoring` }));
+      .orderBy('d.serial', 'ASC').addOrderBy('d.id', 'ASC').limit(N).getRawMany<{ id: string; serial: string; model: string | null; vendor: string; siteId: string; siteName: string; siteStatus: string }>();
+    return rows.map((d) => ({ id: String(d.id), label: d.serial, sublabel: join(d.model ?? d.vendor, d.siteName), href: `/sites/${d.siteId}/monitoring`, draft: d.siteStatus === 'ban_nhap' }));
   }
 
   private async tickets(org: string, like: string): Promise<SearchHit[]> {
@@ -59,6 +59,6 @@ export class SearchService {
       .where('t.organizationId = :org', { org })
       .andWhere('(t.code LIKE :like OR t.title LIKE :like)', { like })
       .orderBy('t.createdAt', 'DESC').addOrderBy('t.id', 'DESC').limit(N).getMany();
-    return rows.map((t) => ({ id: t.id, label: t.code, sublabel: t.title, href: `/maintenance?ticket=${t.id}` }));
+    return rows.map((t) => ({ id: t.id, label: t.code, sublabel: t.title, href: `/maintenance?ticket=${t.id}`, draft: false }));
   }
 }
