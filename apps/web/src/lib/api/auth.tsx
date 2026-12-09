@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AuthResponse, LoginBody, UserDto } from '../contract';
-import { api, refreshSession, setAccessToken, subscribeSession } from './client';
+import { api, bumpGeneration, refreshSession, setAccessToken, subscribeSession } from './client';
 
 type Status = 'loading' | 'authed' | 'anon';
 interface AuthCtx {
@@ -32,11 +32,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (b: LoginBody) => {
     const r = await api<AuthResponse>('/auth/login', { method: 'POST', body: JSON.stringify(b) });
+    bumpGeneration();
     setAccessToken(r.accessToken);
     apply(r);
   }, [apply]);
 
   const logout = useCallback(async () => {
+    bumpGeneration();
     try { await api<void>('/auth/logout', { method: 'POST' }); } catch { /* clear locally anyway */ }
     setAccessToken(null);
     apply(null);

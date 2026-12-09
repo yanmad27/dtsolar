@@ -22,25 +22,39 @@ async function toError(res: Response): Promise<HttpError> {
   return new HttpError(res.status, msg ?? res.statusText);
 }
 
+/** Bump on login/logout: refresh results from an older generation are discarded. */
+let generation = 0;
+export function bumpGeneration() {
+  generation++;
+  refreshing = null; // never join a refresh started under an older session
+}
+
 /** Single-flight refresh: concurrent callers share one request (refresh token rotates). */
 export function refreshSession(): Promise<AuthResponse | null> {
-  refreshing ??= (async () => {
+  if (refreshing) return refreshing;
+  const gen = generation;
+  const self: { p?: Promise<AuthResponse | null> } = {};
+  const p = (async () => {
     try {
       const res = await fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include' });
       if (!res.ok) throw new HttpError(res.status, res.statusText);
       const data = (await res.json()) as AuthResponse;
+      if (gen !== generation) return null; // stale: a login/logout happened meanwhile
       accessToken = data.accessToken;
       onSession?.(data);
       return data;
     } catch {
+      if (gen !== generation) return null;
       accessToken = null;
       onSession?.(null);
       return null;
     } finally {
-      refreshing = null;
+      if (refreshing === self.p) refreshing = null;
     }
   })();
-  return refreshing;
+  self.p = p;
+  refreshing = p;
+  return p;
 }
 
 function send(path: string, init: RequestInit): Promise<Response> {
@@ -53,7 +67,13 @@ function send(path: string, init: RequestInit): Promise<Response> {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res = await send(path, init);
   if (res.status === 401 && !path.startsWith('/auth/')) {
-    if (await refreshSession()) res = await send(path, init); // retry exactly once
+    if (await refreshSession()) {
+      res = await send(path, init); // retry exactly once
+      if (res.status === 401) { // terminal: session is unusable, no further refresh
+        accessToken = null;
+        onSession?.(null);
+      }
+    }
   }
   if (!res.ok) throw await toError(res);
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, getAccessToken, setAccessToken } from './client';
+import { api, bumpGeneration, getAccessToken, refreshSession, setAccessToken, subscribeSession } from './client';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -27,5 +27,40 @@ describe('api client refresh-on-401', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(401, { statusCode: 401, error: 'Unauthorized', message: 'het han' })));
     await expect(api('/dashboard')).rejects.toThrow('het han');
     expect(getAccessToken()).toBeNull();
+  });
+
+  it('discards a stale refresh (401 or 200) that settles after login/logout', async () => {
+    for (const status of [401, 200]) {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const events: unknown[] = [];
+      subscribeSession((r) => events.push(r));
+      vi.stubGlobal('fetch', vi.fn(async () => {
+        await gate;
+        return status === 200 ? json(200, { accessToken: 'stale', expiresIn: 900, user: {} }) : json(401, {});
+      }));
+      const p = refreshSession();
+      bumpGeneration(); // login or logout happens while restore is in flight
+      setAccessToken('fresh');
+      release();
+      expect(await p).toBeNull();
+      expect(getAccessToken()).toBe('fresh');
+      expect(events).toHaveLength(0);
+      subscribeSession(null);
+    }
+  });
+
+  it('clears the session when the retried request is still 401, without refreshing again', async () => {
+    setAccessToken('old');
+    const events: unknown[] = [];
+    subscribeSession((r) => events.push(r));
+    const fetchMock = vi.fn(async (url: string) =>
+      url.endsWith('/auth/refresh') ? json(200, { accessToken: 'new', expiresIn: 900, user: {} }) : json(401, { message: 'no' }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(api('/dashboard')).rejects.toThrow('no');
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/auth/refresh'))).toHaveLength(1);
+    expect(getAccessToken()).toBeNull();
+    expect(events.at(-1)).toBeNull();
+    subscribeSession(null);
   });
 });

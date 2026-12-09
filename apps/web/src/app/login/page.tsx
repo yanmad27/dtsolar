@@ -39,7 +39,7 @@ export default function LoginPage() {
         <label className="block text-sm">Email<input className={input} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         <label className="block text-sm">Mật khẩu<input className={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <button disabled={busy} className="w-full rounded-lg bg-brand-600 py-2 font-semibold text-white disabled:opacity-60">{busy ? 'Đang đăng nhập...' : 'Đăng nhập'}</button>
+        <button disabled={busy || status === 'loading'} className="w-full rounded-lg bg-brand-600 py-2 font-semibold text-white disabled:opacity-60">{busy ? 'Đang đăng nhập...' : 'Đăng nhập'}</button>
       </form>
     </div>
   );
