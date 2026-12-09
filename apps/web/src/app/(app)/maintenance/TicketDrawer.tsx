@@ -77,7 +77,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
 
   return (
     <>
-      <SidePanel className="max-h-[calc(100vh-16rem)] min-h-[28rem]" title={<span className="flex items-center gap-2">{t.code}<StatusBadge kind="severity" value={t.priority} size="sm" /></span>} onClose={onClose}
+      <SidePanel className="h-full" title={<span className="flex items-center gap-2">{t.code}<StatusBadge kind="severity" value={t.priority} size="sm" /></span>} onClose={onClose}
         footer={next.length > 0 ? (
           <Menu label="Cập nhật trạng thái" items={menu} className="w-full"
             trigger={(p) => (

@@ -9,9 +9,9 @@ const DATE_COLOR = { normal: 'text-ink', none: 'text-muted', overdue: 'text-sev-
 export function TicketCard({ ticket: t, today, dense }: { ticket: TicketDto; today: string | null; /** Drawer open: narrow cards, so the chip drops its icon and the code never wraps. */ dense?: boolean }) {
   const d = cardDate(t, today);
   return (
-    <div className="space-y-2 p-3 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <span className={cn("whitespace-nowrap font-bold text-ink", dense && "text-[13px]")}>{t.code}</span>
+    <div className={cn("space-y-2 text-sm", dense ? "p-2.5" : "p-3")}>
+      <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-1">
+        <span className={cn("whitespace-nowrap font-bold text-ink", dense && "text-[11px] tracking-tight")}>{t.code}</span>
         <StatusBadge kind="severity" value={t.priority} icon={!dense} size="sm" className="shrink-0" />
       </div>
       <p className="flex items-center gap-2 font-semibold text-ink"><SolarPanelIcon size={16} /><span className="min-w-0 truncate">{t.siteName ?? '–'}</span></p>

@@ -1,5 +1,5 @@
 'use client';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Columns3, List, Plus } from 'lucide-react';
 import { Button, DateRangePicker, SegmentedControl, presetValue, toApiRange, useShellSearch, vnDateOf, type DateRangeValue } from '@/core';
@@ -15,6 +15,20 @@ const VIEWS = [
   { value: 'board' as const, label: 'Bảng Kanban', icon: <Columns3 /> },
   { value: 'list' as const, label: 'Danh sách', icon: <List /> },
 ];
+
+/** Drawer column: sticky, fills from its top edge to the viewport bottom (own scroll area, footer pinned). */
+function DrawerColumn({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [h, setH] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const fit = () => { const top = ref.current ? Math.max(ref.current.getBoundingClientRect().top, 16) : 16; setH(Math.max(window.innerHeight - top - 16, 360)); };
+    fit();
+    window.addEventListener('scroll', fit, { passive: true });
+    window.addEventListener('resize', fit);
+    return () => { window.removeEventListener('scroll', fit); window.removeEventListener('resize', fit); };
+  }, []);
+  return <div ref={ref} className="sticky top-4 w-[21rem] shrink-0" style={h ? { height: h } : undefined}>{children}</div>;
+}
 
 function Maintenance() {
   const params = useSearchParams();
@@ -56,7 +70,7 @@ function Maintenance() {
             ? <MaintenanceBoard filters={filters} summary={summary.data} today={today} selectedId={selectedId} onOpen={setSelectedId} />
             : <MaintenanceList filters={filters} today={today} selectedId={selectedId} onOpen={setSelectedId} />}
         </div>
-        {selectedId && <div className="sticky top-4 w-[21rem] shrink-0"><TicketDrawer ticketId={selectedId} today={today} onClose={() => setSelectedId(null)} /></div>}
+        {selectedId && <DrawerColumn><TicketDrawer ticketId={selectedId} today={today} onClose={() => setSelectedId(null)} /></DrawerColumn>}
       </div>
     </div>
   );
