@@ -12,7 +12,7 @@ Updated: 2026-12-09
 - Transitional demo endpoints (plants, tickets) serve in-memory data, flagged simulated ("mô phỏng").
 
 ## Next work — source of truth
-GitHub milestone **TECHFEST demo** (https://github.com/yanmad27/helio-hub/milestone/1) and its issues are the source of truth for remaining work; acceptance criteria live in the issues. `docs/demo-flow-plan.md` holds the binding cross-slice decisions. Rule: build the stable **core** first (`apps/api/src/core/**`, `apps/api/src/common/**`, `apps/api/src/database/migrations/helpers/**`, `apps/web/src/core/**`, `packages/shared/**`); features only use core, never modify it (missing capability → a separate `core` issue lands first).
+The demo milestone (https://github.com/yanmad27/helio-hub/milestone/1) and its issues are the source of truth for remaining work; acceptance criteria live in the issues. `docs/demo-flow-plan.md` holds the binding cross-slice decisions. Rule: build the stable **core** first (`apps/api/src/core/**`, `apps/api/src/common/**`, `apps/api/src/database/migrations/helpers/**`, `apps/web/src/core/**`, `packages/shared/**`); features only use core, never modify it (missing capability → a separate `core` issue lands first).
 
 Core (p0):
 - #1 C1 Backend core — data & HTTP conventions
