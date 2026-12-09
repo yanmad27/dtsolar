@@ -160,3 +160,21 @@ Every event invalidates query-key **prefixes** (`['tickets']` also refreshes `['
 | `alert.updated` | `alerts`, `alert`, `alert-analyses`, `dashboard` |
 
 Roots `alerts`, `alert`, `alert-analyses`, `dashboard` match `lib/api/hooks.ts` today (a test checks it); `tickets`, `ticket`, `ticket-summary` are the reserved ticket roots (hooks land with D6a/D6b — use exactly these). Features extend without editing core: `registerInvalidations({ 'x.y': [['my-key']] })` (returns an unregister fn) or `<RealtimeProvider invalidations={...}>`. Feature queries should use the key roots above (`['tickets', filters]`, `['ticket', id]`, `['ticket-summary']`).
+
+## Design scale (issue #122)
+
+Core tokens render at the mocks' scale at a 1448×1000 viewport. Metrics are mirrored in `scale` (`core/tokens.ts`) and `tokens.css`. Design values are read off `docs/design/01-projects-add.png`/`04`/`07` (1448 px wide); "before" is the main-branch CSS at 5e2b171, "after" was measured in Chromium at 1448×1000 (DTSOLAR data).
+
+| Metric | Design | App before | App after |
+|---|---|---|---|
+| Sidebar item pitch | 52 px | 50 px (h-11 + gap 6) | 52 px |
+| Page title | ≈32 px | 24 px | 32 px |
+| Card title | ≈20 px | 18 px | 20 px |
+| Body text | ≈15 px | 14 px | 15 px |
+| Label | ≈15 px | 14 px | 15 px |
+| Input height | ≈40 px | 40 px (text 14) | 40 px (text 15) |
+| Button height (md) | ≈42 px | 38 px | ≈42 px |
+| Card padding | ≈20 px | 20 px | 20 px |
+| Grid gap | ≈12 px | 24 px (feature pages) | token `--spacing-grid-gap` = 12 px; feature grids opt in |
+
+New optional props: `Card.headerDivider`, `DatePicker.leadingIcon` / `triggerInField`, `Select.renderValue`, `AreaChart.yTickStep` / `tooltipAbove`, `Timeline.ringDots`.

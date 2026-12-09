@@ -20,9 +20,11 @@ export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement
   leadingIcon?: ReactNode;
   /** Filter-bar variant: the label sits inside the control (`Trạng thái: Tất cả`) instead of above it. */
   inlineLabel?: boolean;
+  /** Custom rendering of the selected value (e.g. a green pill); the native select stays on top, transparent, for a11y. */
+  renderValue?: (option: SelectOption | undefined) => ReactNode;
 }
 
-export function Select({ id, label, options, placeholder = 'Chọn...', error, hint, required, className, leadingIcon, inlineLabel, ...rest }: SelectProps) {
+export function Select({ id, label, options, placeholder = 'Chọn...', error, hint, required, className, leadingIcon, inlineLabel, renderValue, ...rest }: SelectProps) {
   const current = rest.value ?? rest.defaultValue;
   const unmatched = placeholder === false && current !== undefined && !options.some((o) => o.value === String(current));
   const described = error || hint ? `${id}-msg` : undefined;
@@ -35,7 +37,7 @@ export function Select({ id, label, options, placeholder = 'Chọn...', error, h
       ))}
     </>
   );
-  if (!leadingIcon && !inlineLabel) {
+  if (!leadingIcon && !inlineLabel && !renderValue) {
     return (
       <Field id={id} label={label} required={required} error={error} hint={hint}>
         <select id={id} required={required} aria-invalid={error ? true : undefined} aria-describedby={described} className={cn(controlBase, className)} {...rest}>{opts}</select>
@@ -46,13 +48,18 @@ export function Select({ id, label, options, placeholder = 'Chọn...', error, h
   const chevron = <ChevronDown className="pointer-events-none size-4 shrink-0 text-muted" aria-hidden />;
   const select = (
     <select id={id} required={required} aria-invalid={error ? true : undefined} aria-describedby={described}
-      className={cn('min-w-0 flex-1 appearance-none bg-transparent py-2 text-sm text-ink focus-visible:outline-none disabled:cursor-not-allowed', inlineLabel ? 'pl-0' : '')} {...rest}>{opts}</select>
+      className={cn('min-w-0 flex-1 appearance-none bg-transparent py-2 text-[length:var(--text-body)] text-ink focus-visible:outline-none disabled:cursor-not-allowed', inlineLabel ? 'pl-0' : '', renderValue ? 'relative z-10 text-transparent' : '')} {...rest}>{opts}</select>
   );
   const shell = (
-    <div className={cn('flex h-10 items-center gap-2 rounded-control border border-line bg-surface px-3 focus-within:ring-2 focus-within:ring-brand-600 aria-[invalid=true]:border-sev-high', className)} aria-invalid={error ? true : undefined}>
+    <div className={cn('flex h-[42px] items-center gap-2 rounded-control border border-line bg-surface px-3 focus-within:ring-2 focus-within:ring-brand-600 aria-[invalid=true]:border-sev-high', className)} aria-invalid={error ? true : undefined}>
       {icon}
       {inlineLabel && <label htmlFor={id} className="shrink-0 text-sm text-muted">{label}:</label>}
-      {select}
+      {renderValue ? (
+        <div className="relative flex min-w-0 flex-1 items-center">
+          <span data-testid="select-value" className="pointer-events-none absolute inset-0 flex items-center">{renderValue(options.find((o) => o.value === String(current ?? '')))}</span>
+          {select}
+        </div>
+      ) : select}
       {chevron}
     </div>
   );
