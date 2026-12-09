@@ -1,0 +1,49 @@
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Bell, Building2, ChevronDown, ClipboardList, Home, LogOut, MonitorSmartphone, Search, Settings, Sun, TriangleAlert, Users, Wrench, BarChart3 } from 'lucide-react';
+import { setToken } from '../api/client';
+import { useMe } from '../api/hooks';
+
+const nav = [
+  { to: '/dashboard', label: 'Tổng quan', icon: Home },
+  { to: '/customers', label: 'Khách hàng', icon: Users },
+  { to: '/projects', label: 'Công trình', icon: ClipboardList },
+  { to: '/monitoring', label: 'Giám sát', icon: MonitorSmartphone },
+  { to: '/alerts-analysis', label: 'Cảnh báo', icon: TriangleAlert },
+  { to: '/maintenance', label: 'Bảo trì', icon: Wrench },
+  { to: '/reports', label: 'Báo cáo', icon: BarChart3 },
+  { to: '/settings', label: 'Cài đặt', icon: Settings },
+];
+
+export function Shell() {
+  const me = useMe();
+  const navigate = useNavigate();
+  return (
+    <div className="flex min-h-screen">
+      <aside className="flex w-64 shrink-0 flex-col bg-gradient-to-b from-brand-800 to-brand-900 text-white">
+        <div className="flex items-center gap-2 px-5 py-5 text-lg font-bold">
+          <Sun className="text-green-400" /> DT ENERGY AI
+        </div>
+        <nav className="flex flex-col gap-1 px-3">
+          {nav.map(({ to, label, icon: Icon }) => (
+            <NavLink key={to} to={to} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-4 py-2.5 text-sm ${isActive ? 'bg-brand-600 font-semibold' : 'text-green-50/80 hover:bg-white/10'}`}>
+              <Icon size={18} /> {label}
+            </NavLink>
+          ))}
+        </nav>
+        <p className="mt-auto p-5 text-sm italic text-green-100/80">Quản lý toàn diện hệ thống điện mặt trời với sức mạnh AI</p>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center gap-4 border-b border-slate-200 bg-white px-6 py-3">
+          <div className="flex flex-1 items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-slate-400">
+            <Search size={16} /> <input className="w-full bg-transparent text-sm outline-none" placeholder="Tìm kiếm khách hàng, công trình, thiết bị..." />
+          </div>
+          <button aria-label="Thông báo" className="relative p-2"><Bell size={20} /><span className="absolute right-0 top-0 rounded-full bg-red-500 px-1 text-[10px] text-white">3</span></button>
+          <div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium"><Building2 size={16} /> {me.data?.tenant.code ?? 'DTSOLAR'} <ChevronDown size={14} /></div>
+          <span className="text-sm">{me.data?.user.name}</span>
+          <button aria-label="Đăng xuất" className="p-2 text-slate-500" onClick={() => { setToken(null); navigate('/login'); }}><LogOut size={18} /></button>
+        </header>
+        <main className="flex-1 p-6"><Outlet /></main>
+      </div>
+    </div>
+  );
+}
