@@ -11,9 +11,26 @@ Updated: 2026-12-09
 - D2 done: `customers` table + `/api/v1/customers` CRUD (search/filter/pagination/KPI summary, soft delete, 409 on duplicate code, `customers:read|write` + migration for existing roles), DTSOLAR's 8 customers are real seeded rows, dashboard customer KPI is a real count for every org, web `/customers` per `docs/design/04-customers.png` (proof: `docs/design/proof/customers.png`, `customers-new-org.png`). Sites/capacity columns show 0 / "—" until D3.
 - Transitional demo endpoints (plants, tickets) serve in-memory data, flagged simulated ("mô phỏng").
 
-## Next steps (ordered)
-1. Demo flow (slices D2-D7 in `docs/demo-flow-plan.md`): landing ✔ → signup ✔ → create customer ✔ → add site (capacity, inverter brand, serial; multi-vendor connectors Huawei FusionSolar, Growatt, Deye, Sungrow mocked behind a connector interface) → site monitoring day/month/year charts on seeded telemetry → alert → AI analysis (evidence + confidence) → maintenance ticket + technician → track to completion.
-2. Impact-metrics view (typed, real DTSOLAR numbers replace mocks, label "mô phỏng").
+## Next work — source of truth
+GitHub milestone **TECHFEST demo** (https://github.com/yanmad27/helio-hub/milestone/1) and its issues are the source of truth for remaining work; acceptance criteria live in the issues. `docs/demo-flow-plan.md` holds the binding cross-slice decisions. Rule: build the stable **core** first (`apps/api/src/core/**`, `apps/api/src/common/**`, `apps/api/src/database/migrations/helpers/**`, `apps/web/src/core/**`, `packages/shared/**`); features only use core, never modify it (missing capability → a separate `core` issue lands first).
+
+Core (p0):
+- #1 C1 Backend core — data & HTTP conventions
+- #2 C2 Backend core — infrastructure helpers (config, logging, queues, realtime, file linkage)
+- #3 C3 UI core — tokens, layout, primitives
+- #4 C4 UI core — composites, data pattern, component catalog
+- #5 C5 Refactor dashboard and customers onto UI core
+- #6 C6 Core enforcement — lint import boundaries, CI core-guard + CODEOWNERS check
+
+Features (in order):
+- #7 D3 Sites, devices and multi-vendor connectors (+ /projects, /projects/add) — p0
+- #8 D4 Telemetry ingestion + site monitoring day/month/year + dashboard aggregates — p0
+- #9 D5 Detection + alerts + evidence-based AI analysis + /alerts-analysis — p0
+- #10 D6 Tickets + technician provisioning + kanban/history + realtime; remove src/demo — p0
+- #11 D7 Impact metrics (/reports) — p1
+- #12 Final end-to-end demo acceptance run — p0
+
+Known limits / follow-ups (p2): #13 throttle store → Redis · #14 two-tab refresh logout · #15 uploads (memory/quota/delete/scan) · #16 orphan file sweeper · #17 socket.io Redis adapter · #18 deploy verification (nginx -t, PM2, backup drill) · #19 tinyint migration diff · #20 Playwright in repo · #21 customers polish · #22 seed date anchor.
 
 ## Known residuals
 - Auth throttle storage is in-memory (per PM2 instance, not shared).
