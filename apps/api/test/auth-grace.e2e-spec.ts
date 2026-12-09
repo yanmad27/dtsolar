@@ -146,24 +146,52 @@ describe('refresh grace: concurrency and edges (default window)', () => {
     for (let i = 0; i < 8; i++) {
       const a = await t.login();
       const b = cookieOf(await t.refresh(a).expect(200));
-      const res = await Promise.all([
+      const [r1, l1, r2, l2] = await Promise.all([
         t.refresh(a).then((x) => x), t.http.post('/api/v1/auth/logout').set('Cookie', b).then((x) => x),
         t.refresh(b).then((x) => x), t.http.post('/api/v1/auth/logout').set('Cookie', a).then((x) => x),
       ]);
+      expect(l1.status).toBe(204);
+      expect(l2.status).toBe(204);
+      const returned = [r1, r2].filter((r) => r.status === 200).map(cookieOf); // a 200 without a cookie throws
       expect(await live(a)).toBe(0);
       expect(await dtsolarLive()).toBe(0);
-      for (const f of res.filter((r) => r.status === 200 && r.headers['set-cookie']).map(cookieOf)) await t.refresh(f).expect(401);
+      for (const f of returned) await t.refresh(f).expect(401);
+    }
+  });
+
+  it('grace refresh completes, then logout: the token grace returned is dead (b, controlled)', async () => {
+    const a = await t.login();
+    await t.refresh(a).expect(200);
+    const c = cookieOf(await t.refresh(a).expect(200)); // grace hit
+    expect(await live(c)).toBe(1);
+    await t.http.post('/api/v1/auth/logout').set('Cookie', c).expect(204);
+    expect(await live(c)).toBe(0);
+    await t.refresh(c).expect(401);
+    await t.refresh(a).expect(401);
+  });
+
+  it('two concurrent uses of the current (live) token: both succeed, one live token remains', async () => {
+    for (let i = 0; i < 6; i++) {
+      const a = await t.login();
+      const res = await Promise.all([t.refresh(a).then((x) => x), t.refresh(a).then((x) => x)]);
+      expect(res.map((r) => r.status)).toEqual([200, 200]);
+      const cookies = res.map(cookieOf);
+      expect(await live(a)).toBe(1);
+      expect(await dtsolarLive()).toBe(0);
+      expect(cookies[0]).not.toBe(cookies[1]);
     }
   });
 
   it('user deactivated, previous token inside the window -> 401 and family revoked', async () => {
     const a = await t.login();
     const b = cookieOf(await t.refresh(a).expect(200));
-    await t.ds.query("UPDATE users SET is_active = 0 WHERE email = 'admin@dtsolar.vn'");
+    const where = "email = 'admin@dtsolar.vn' AND organization_id = (SELECT id FROM organizations WHERE code = 'DTSOLAR')";
+    const orig = (await t.ds.query(`SELECT is_active FROM users WHERE ${where}`))[0].is_active;
+    await t.ds.query(`UPDATE users SET is_active = 0 WHERE ${where}`);
     try {
       await t.refresh(a).expect(401);
     } finally {
-      await t.ds.query("UPDATE users SET is_active = 1 WHERE email = 'admin@dtsolar.vn'");
+      await t.ds.query(`UPDATE users SET is_active = ? WHERE ${where}`, [orig]);
     }
     await t.refresh(b).expect(401);
     expect(await live(a)).toBe(0);
