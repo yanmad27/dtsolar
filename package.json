@@ -15,7 +15,7 @@
     "db:migrate": "npm run build -w @dt/shared && npm run migration:run -w @dt/api",
     "db:seed": "npm run build -w @dt/shared && npm run seed -w @dt/api",
     "build": "npm run build -w @dt/shared && npm run build -w @dt/api && npm run build -w @dt/web",
-    "lint": "eslint .",
+    "lint": "eslint . && node tools/lint-fixtures/check-boundaries.mjs",
     "typecheck": "npm run build -w @dt/shared && npm run typecheck -w @dt/shared -w @dt/api -w @dt/web",
     "test": "npm run build -w @dt/shared && npm run test -w @dt/api -w @dt/web"
   },
