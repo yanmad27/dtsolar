@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, resolve } from 'node:path';
 import { config as loadDotenv } from 'dotenv';
 
 /** Loads .env from cwd or the repo root (npm workspaces run with cwd=apps/api). Real env wins. */
@@ -26,6 +27,9 @@ export interface AppEnv {
   trustProxy: boolean | number | string;
   corsOrigin: string[];
   cookieSecure: boolean;
+  /** Absolute root for uploaded files; must be outside the source tree. */
+  storageRoot: string;
+  purgeRetentionDays: number;
 }
 
 function parseTrustProxy(v: string | undefined): boolean | number | string {
@@ -36,12 +40,22 @@ function parseTrustProxy(v: string | undefined): boolean | number | string {
   return t; // 'loopback' or a comma-separated CIDR list
 }
 
+function positiveInt(e: NodeJS.ProcessEnv, key: string, dflt: number): number {
+  const raw = e[key];
+  if (raw === undefined || raw.trim() === '') return dflt;
+  if (!/^\d+$/.test(raw.trim()) || Number(raw) < 1 || !Number.isSafeInteger(Number(raw))) {
+    throw new Error(`${key} must be a positive integer, got "${raw}"`);
+  }
+  return Number(raw);
+}
+
 export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
   const need = (k: string): string => {
     const v = e[k];
     if (!v) throw new Error(`Missing env ${k} (copy .env.example to .env)`);
     return v;
   };
+  if (e.STORAGE_ROOT?.trim() && !isAbsolute(e.STORAGE_ROOT.trim())) throw new Error('STORAGE_ROOT must be an absolute path');
   const nodeEnv = e.NODE_ENV ?? 'development';
   const jwtSecret = need('JWT_SECRET');
   if (nodeEnv === 'production' && (jwtSecret.length < 32 || /dev|change|secret|placeholder|example|password|test/i.test(jwtSecret))) {
@@ -59,8 +73,10 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     accessTtlSeconds: Number(e.JWT_EXPIRES_IN_SECONDS ?? 900),
     refreshTtlDays: Number(e.REFRESH_TTL_DAYS ?? 7),
     trustProxy: parseTrustProxy(e.TRUST_PROXY),
-    throttleLimit: Number(e.AUTH_THROTTLE_LIMIT ?? 10),
+    throttleLimit: positiveInt(e, 'AUTH_THROTTLE_LIMIT', 10),
     corsOrigin: (e.CORS_ORIGIN ?? 'http://localhost:3000').split(',').map((s) => s.trim()),
+    storageRoot: e.STORAGE_ROOT?.trim() ? resolve(e.STORAGE_ROOT.trim()) : resolve(homedir(), '.dt-energy/storage'),
+    purgeRetentionDays: positiveInt(e, 'PURGE_RETENTION_DAYS', 7),
     cookieSecure: (e.COOKIE_SECURE ?? String(nodeEnv === 'production')) === 'true',
   };
 }
