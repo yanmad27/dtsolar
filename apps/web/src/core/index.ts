@@ -25,7 +25,7 @@ export { Popover, computePlacement, type PopoverProps, type PopoverTriggerProps,
 export { Menu, SplitButton, type MenuItem, type MenuProps, type SplitButtonProps } from './overlay/Menu';
 export { FormField, type ControlProps } from './ui/FormField';
 export { StatCard, formatSigned, type StatCardProps, type StatTone } from './data/StatCard';
-export { DataTable, FilterBar, type Column, type DataTableProps } from './data/DataTable';
+export { DataTable, FilterBar, FilterField, type Column, type DataTableProps } from './data/DataTable';
 export { sortRows, paginate, pageCount, nextSort, compareValues, type SortState, type SortDir } from './data/tableLogic';
 export { Timeline, type TimelineItem } from './ui/Timeline';
 export { Stepper, type Step, type StepState } from './ui/Stepper';

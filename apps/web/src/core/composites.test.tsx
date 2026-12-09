@@ -73,7 +73,7 @@ describe('DataTable', () => {
   it('paginates and shows pager', () => {
     const out = html(<DataTable caption="Ds" columns={cols} rows={rows} rowKey={(r) => r.id} pageSize={2} defaultPage={2} />);
     expect(names(out)).toEqual(['Cường', 'Dũng']);
-    expect(out).toContain('Trang 2 / 3');
+    expect(out).toContain('Hiển thị 3 – 4 trên 5 dòng');
     expect(paginate(rows, 99, 2).map((r) => r.id)).toEqual(['5']);
   });
   it('renders row actions, filters, loading, empty and error states', () => {

@@ -1,8 +1,8 @@
 'use client';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, RotateCcw } from 'lucide-react';
+import { pageRange, pageWindow } from '@dt/shared';
 import { cn } from '../cn';
-import { Button } from '../ui/Button';
 import { EmptyState, ErrorState } from '../feedback/states';
 import { formatNumber } from '../format';
 import { nextSort, pageCount, paginate, sortRows, type SortState } from './tableLogic';
@@ -42,21 +42,83 @@ export interface DataTableProps<T> {
   onPageChange?: (page: number) => void;
   sort?: SortState | null;
   onSortChange?: (s: SortState | null) => void;
+  /** `compact` = single-line rows (~34px). Default `comfortable` (unchanged). */
+  density?: 'comfortable' | 'compact';
+  /** Adds a checkbox column with select-all (selects the rows shown). Opt-in. */
+  selectable?: boolean;
+  /** Controlled selection (row keys). Omit for uncontrolled. */
+  selectedKeys?: string[];
+  onSelectionChange?: (keys: string[]) => void;
+  /** Trailing chevron column (›) for navigable rows. Opt-in. */
+  chevron?: boolean;
+  /** Header of the `rowActions` column (default "Thao tác"). */
+  rowActionsHeader?: string;
+  /** Footer noun: "Hiển thị a – b trên N <noun>" (default "dòng"). */
+  noun?: string;
+  /** Rows-per-page choices (e.g. alerts [8,20,50]); renders a "<n> / trang" select. Default none for unchanged callers. */
+  pageSizeOptions?: readonly number[];
+  /** Size is controlled only when both `pageSize` and this callback are given; otherwise the table keeps the choice itself (callback still fires). An external `pageSize` change resets to page 1. */
+  onPageSizeChange?: (size: number) => void;
+  /** Rows-per-page select before (default, design 04) or after the page buttons. */
+  pageSizePosition?: 'before' | 'after';
 }
 
-/** Filters row: put Inputs/Selects as children; `onReset` adds "Xóa bộ lọc". */
-export function FilterBar({ children, onReset }: { children: ReactNode; onReset?: () => void }) {
+/** A labelled filter control for custom (non-core) controls: label above, control below. */
+export function FilterField({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
   return (
-    <div role="search" className="flex flex-wrap items-end gap-3 border-b border-line p-3">
+    <div className="flex flex-col gap-1">
+      <label htmlFor={htmlFor} className="text-xs font-medium text-muted">{label}</label>
       {children}
-      {onReset && <Button variant="ghost" size="sm" onClick={onReset}>Xóa bộ lọc</Button>}
     </div>
   );
 }
 
+/**
+ * Filters area: children are the first row (core Inputs/Selects already carry labels above);
+ * `rows` adds further rows. `onReset` shows the green "Đặt lại bộ lọc" link-button (`resetLabel` to override).
+ */
+export function FilterBar({ children, rows, onReset, resetLabel = 'Đặt lại bộ lọc' }: { children?: ReactNode; rows?: ReactNode[]; onReset?: () => void; resetLabel?: string }) {
+  const rowCls = 'flex flex-wrap items-end gap-3';
+  return (
+    <div role="search" className="flex flex-col gap-3 border-b border-line p-3">
+      <div className={rowCls}>
+        {children}
+        {onReset && !rows?.length && <ResetLink onReset={onReset} label={resetLabel} />}
+      </div>
+      {rows?.map((r, i) => (
+        <div key={i} className={rowCls}>
+          {r}
+          {onReset && i === rows.length - 1 && <ResetLink onReset={onReset} label={resetLabel} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ResetLink({ onReset, label }: { onReset: () => void; label: string }) {
+  return (
+    <button type="button" onClick={onReset} className="inline-flex items-center gap-1.5 rounded-control px-2 py-2 text-sm font-medium text-brand-600 hover:text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+      <RotateCcw className="h-4 w-4" aria-hidden="true" />
+      {label}
+    </button>
+  );
+}
+
+const pageBtn = 'inline-flex h-8 min-w-8 items-center justify-center rounded-control border px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:cursor-not-allowed disabled:opacity-40';
+
 export function DataTable<T>(p: DataTableProps<T>) {
   const { columns, rows, rowKey, caption, error, onRetry, rowActions, onRowClick } = p;
-  const pageSize = p.pageSize ?? 10;
+  const [sizeLocal, setSizeLocal] = useState<number | null>(null);
+  const sizeControlled = !!p.onPageSizeChange && p.pageSize !== undefined;
+  // An external `pageSize` change wins over a size the user picked locally.
+  const [propSize, setPropSize] = useState(p.pageSize);
+  if (propSize !== p.pageSize) { setPropSize(p.pageSize); setSizeLocal(null); }
+  const pageSize = (sizeControlled ? p.pageSize : sizeLocal ?? p.pageSize) ?? p.pageSizeOptions?.[0] ?? 10;
+  const compact = p.density === 'compact';
+  const cellPad = compact ? 'px-3 py-1.5' : 'px-3 py-2';
+  const [selLocal, setSelLocal] = useState<string[]>([]);
+  const selected = p.selectedKeys ?? selLocal;
+  const setSelected = (keys: string[]) => { setSelLocal(keys); p.onSelectionChange?.(keys); };
   const server = p.total !== undefined;
   const [sortLocal, setSortLocal] = useState<SortState | null>(p.defaultSort ?? null);
   const [pageLocal, setPageLocal] = useState(p.defaultPage ?? 1);
@@ -68,7 +130,19 @@ export function DataTable<T>(p: DataTableProps<T>) {
   // Controlled mode: the parent's page is out of range (e.g. total shrank). Ask it to move to the last valid page, once per value.
   const outOfRange = server && !!p.onPageChange && requested > pages;
   const reconciled = useRef<number | null>(null);
+  const prevSize = useRef(pageSize);
+  // One coordinated page decision per render: a size change sends page 1 (and wins over the out-of-range reconcile);
+  // otherwise an out-of-range controlled page is moved to the last valid page, once per value.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally runs every render; guarded by refs, sets state only on a size change
   useEffect(() => {
+    const sizeChanged = prevSize.current !== pageSize;
+    prevSize.current = pageSize;
+    if (sizeChanged) {
+      reconciled.current = outOfRange ? pages : null;
+      setPageLocal(1);
+      if (p.page !== undefined && p.page !== 1) p.onPageChange?.(1);
+      return;
+    }
     if (!outOfRange) { reconciled.current = null; return; }
     if (reconciled.current === pages) return;
     reconciled.current = pages;
@@ -83,7 +157,16 @@ export function DataTable<T>(p: DataTableProps<T>) {
   };
   const loading = p.loading || outOfRange; // stale rows are hidden while the parent reconciles the page
   const shown = server ? rows : paginate(sortRows(rows, sort, getVal), page, pageSize);
-  const colCount = columns.length + (rowActions ? 1 : 0);
+  const colCount = columns.length + (rowActions ? 1 : 0) + (p.selectable ? 1 : 0) + (p.chevron ? 1 : 0);
+  const shownKeys = shown.map(rowKey);
+  const selectedShown = shownKeys.filter((k) => selected.includes(k));
+  const allSelected = shownKeys.length > 0 && selectedShown.length === shownKeys.length;
+  const toggleAll = () => setSelected(allSelected ? selected.filter((k) => !shownKeys.includes(k)) : [...selected, ...shownKeys.filter((k) => !selected.includes(k))]);
+  const toggleRow = (k: string) => setSelected(selected.includes(k) ? selected.filter((x) => x !== k) : [...selected, k]);
+  const setSize = (n: number) => { setSizeLocal(n); p.onPageSizeChange?.(n); };
+  const showFooter = !error && total > 0 && (total > pageSize || !!p.pageSizeOptions);
+  const range = pageRange(page, pageSize, total);
+  const checkCls = 'block size-4 rounded border-line accent-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600';
 
   let body: ReactNode;
   if (error) body = <ErrorState message={typeof error === 'string' ? error : undefined} onRetry={onRetry} />;
@@ -94,16 +177,21 @@ export function DataTable<T>(p: DataTableProps<T>) {
     <div className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
       {p.filters}
       <div className="overflow-x-auto">
-        <table className="w-full text-sm" aria-busy={loading || undefined}>
+        <table className="w-full border-separate border-spacing-0 text-sm" aria-busy={loading || undefined}>
           <caption className="sr-only">{caption}</caption>
-          <thead className="bg-slate-50 text-left text-xs uppercase text-muted">
+          <thead className="bg-slate-50 text-left text-xs font-semibold text-muted">
             <tr>
+              {p.selectable && (
+                <th scope="col" className={cn(cellPad, 'w-10')}>
+                  <input type="checkbox" aria-label="Chọn tất cả" className={checkCls} checked={allSelected} ref={(el) => { if (el) el.indeterminate = selectedShown.length > 0 && !allSelected; }} onChange={toggleAll} disabled={shownKeys.length === 0} />
+                </th>
+              )}
               {columns.map((c) => {
                 const active = sort?.key === c.key;
                 return (
-                  <th key={c.key} scope="col" aria-sort={active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cn('px-3 py-2 font-medium', c.align === 'right' && 'text-right', c.className)}>
+                  <th key={c.key} scope="col" aria-sort={active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cn(cellPad, 'font-semibold', c.align === 'right' && 'text-right', c.className)}>
                     {c.sortable ? (
-                      <button type="button" onClick={() => setSort(nextSort(sort, c.key))} className="inline-flex items-center gap-1 uppercase hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+                      <button type="button" onClick={() => setSort(nextSort(sort, c.key))} className="inline-flex items-center gap-1 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
                         {c.header}
                         {active ? (sort!.dir === 'asc' ? <ArrowUp className="h-3 w-3" aria-hidden="true" /> : <ArrowDown className="h-3 w-3" aria-hidden="true" />) : <ChevronsUpDown className="h-3 w-3 opacity-50" aria-hidden="true" />}
                       </button>
@@ -111,35 +199,73 @@ export function DataTable<T>(p: DataTableProps<T>) {
                   </th>
                 );
               })}
-              {rowActions && <th scope="col" className="px-3 py-2 text-right font-medium">Thao tác</th>}
+              {rowActions && <th scope="col" className={cn(cellPad, 'text-right font-semibold')}>{p.rowActionsHeader ?? 'Thao tác'}</th>}
+              {p.chevron && <th scope="col" className="w-8"><span className="sr-only">Chi tiết</span></th>}
             </tr>
           </thead>
           <tbody>
             {loading && Array.from({ length: Math.min(pageSize, 5) }, (_, i) => (
-              <tr key={`sk${i}`} data-skeleton-row className="border-t border-line">
-                <td colSpan={colCount} className="px-3 py-3"><div className="h-4 animate-pulse rounded bg-slate-200" /></td>
+              <tr key={`sk${i}`} data-skeleton-row>
+                <td colSpan={colCount} className={cn(cellPad, 'border-t border-line', !compact && 'py-3')}><div className="h-4 animate-pulse rounded bg-slate-200" /></td>
               </tr>
             ))}
-            {!loading && !error && shown.map((row) => (
-              <tr key={rowKey(row)} onClick={onRowClick ? () => onRowClick(row) : undefined} className={cn('border-t border-line', onRowClick && 'cursor-pointer hover:bg-slate-50')}>
-                {columns.map((c) => (
-                  <td key={c.key} className={cn('px-3 py-2', c.align === 'right' && 'text-right', c.className)}>
+            {!loading && !error && shown.map((row) => {
+              const k = rowKey(row);
+              const isSel = selected.includes(k);
+              const idx = shownKeys.indexOf(k);
+              const prevSel = idx > 0 && selected.includes(shownKeys[idx - 1]);
+              const nextSel = idx < shownKeys.length - 1 && selected.includes(shownKeys[idx + 1]);
+              const tdB = cn('border-t', isSel || prevSel ? 'border-transparent' : 'border-line');
+              const sh = (first: boolean, last: boolean): CSSProperties | undefined => {
+                if (!isSel) return undefined;
+                const g = '#16a34a';
+                const parts = [!prevSel && `inset 0 1px 0 0 ${g}`, !nextSel && `inset 0 -1px 0 0 ${g}`, first && `inset 1px 0 0 0 ${g}`, last && `inset -1px 0 0 0 ${g}`].filter(Boolean);
+                return {
+                  boxShadow: parts.join(','),
+                  borderTopLeftRadius: first && !prevSel ? 8 : 0, borderBottomLeftRadius: first && !nextSel ? 8 : 0,
+                  borderTopRightRadius: last && !prevSel ? 8 : 0, borderBottomRightRadius: last && !nextSel ? 8 : 0,
+                };
+              };
+              return (
+              <tr key={k} aria-selected={p.selectable ? isSel : undefined} onClick={onRowClick ? () => onRowClick(row) : undefined} className={cn(onRowClick && 'cursor-pointer hover:bg-slate-50', isSel && 'bg-brand-50')}>
+                {p.selectable && (
+                  <td className={cn(cellPad, tdB)} style={sh(true, false)} onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" aria-label={`Chọn dòng ${k}`} className={checkCls} checked={isSel} onChange={() => toggleRow(k)} />
+                  </td>
+                )}
+                {columns.map((c, ci) => (
+                  <td key={c.key} style={sh(!p.selectable && ci === 0, !rowActions && !p.chevron && ci === columns.length - 1)} className={cn(cellPad, tdB, compact && 'whitespace-nowrap', c.align === 'right' && 'text-right', c.className)}>
                     {c.cell ? c.cell(row) : String((row as Record<string, unknown>)[c.key] ?? '–')}
                   </td>
                 ))}
-                {rowActions && <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}><div className="flex justify-end gap-1">{rowActions(row)}</div></td>}
+                {rowActions && <td style={sh(false, !p.chevron)} className={cn(cellPad, tdB, 'text-right')} onClick={(e) => e.stopPropagation()}><div className="flex justify-end gap-1">{rowActions(row)}</div></td>}
+                {p.chevron && <td style={sh(false, true)} className={cn(tdB, 'w-8 pr-2 text-muted')}><ChevronRight className="h-4 w-4" aria-hidden="true" /></td>}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
       {body}
-      {!error && total > pageSize && (
-        <nav aria-label="Phân trang" className="flex items-center justify-between gap-2 border-t border-line px-3 py-2 text-xs text-muted">
-          <span>Trang {formatNumber(page)} / {formatNumber(pages)} · {formatNumber(total)} dòng</span>
-          <div className="flex gap-2">
-            <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Trước</Button>
-            <Button variant="secondary" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Sau</Button>
+      {showFooter && (
+        <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2 text-sm text-muted">
+          <span>Hiển thị {formatNumber(range.from)} – {formatNumber(range.to)} trên {formatNumber(total)} {p.noun ?? 'dòng'}</span>
+          <div className="flex flex-wrap items-center gap-1">
+            {p.pageSizeOptions && p.pageSizePosition !== 'after' && (
+              <select aria-label="Số dòng mỗi trang" value={pageSize} onChange={(e) => setSize(Number(e.target.value))} className="h-8 rounded-control border border-line bg-surface px-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+                {(p.pageSizeOptions.includes(pageSize) ? p.pageSizeOptions : [pageSize, ...p.pageSizeOptions]).map((n) => <option key={n} value={n}>{n} / trang</option>)}
+              </select>
+            )}
+            <button type="button" aria-label="Trang trước" className={cn(pageBtn, 'border-line')} disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></button>
+            {pageWindow(page, pages).map((it, i) => it === 'ellipsis'
+              ? <span key={`e${i}`} className="px-1" aria-hidden="true">…</span>
+              : <button key={it} type="button" aria-label={`Trang ${it}`} aria-current={it === page ? 'page' : undefined} onClick={() => setPage(it)} className={cn(pageBtn, it === page ? 'border-brand-600 bg-brand-600 text-white' : 'border-line text-ink hover:bg-slate-50')}>{formatNumber(it)}</button>)}
+            <button type="button" aria-label="Trang sau" className={cn(pageBtn, 'border-line')} disabled={page >= pages} onClick={() => setPage(page + 1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
+            {p.pageSizeOptions && p.pageSizePosition === 'after' && (
+              <select aria-label="Số dòng mỗi trang" value={pageSize} onChange={(e) => setSize(Number(e.target.value))} className="ml-2 h-8 rounded-control border border-line bg-surface px-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+                {(p.pageSizeOptions.includes(pageSize) ? p.pageSizeOptions : [pageSize, ...p.pageSizeOptions]).map((n) => <option key={n} value={n}>{n} / trang</option>)}
+              </select>
+            )}
           </div>
         </nav>
       )}
