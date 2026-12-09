@@ -84,7 +84,7 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
         {field('province', 'Khu vực (tỉnh/thành)', { placeholder: 'VD: Long An' })}
         {field('address', 'Địa chỉ')}
         {field('notes', 'Ghi chú', { area: true })}
-        {serverErr && <Badge tone="danger" className="whitespace-normal" >{serverErr}</Badge>}
+        {serverErr && <div role="alert"><Badge tone="danger" className="whitespace-normal">{serverErr}</Badge></div>}
       </form>
     </Drawer>
   );
