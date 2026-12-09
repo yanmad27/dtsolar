@@ -8,7 +8,7 @@ import { CustomerIcon, StatusChip, contactDisplay } from './customerUi';
 function Row({ icon, label, big, children }: { icon: React.ReactNode; label: string; big?: boolean; children: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 border-b border-line/60 py-2.5 text-sm last:border-0">
-      <dt className="flex shrink-0 items-center gap-2 whitespace-nowrap text-muted"><span aria-hidden="true" className="[&>svg]:h-4 [&>svg]:w-4">{icon}</span>{label}</dt>
+      <dt className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-muted"><span aria-hidden="true" className="[&>svg]:h-4 [&>svg]:w-4">{icon}</span>{label}</dt>
       <dd className={big ? 'text-right text-lg font-bold text-ink' : 'text-right font-semibold text-ink'}>{children}</dd>
     </div>
   );
@@ -19,7 +19,7 @@ export function CustomerDetailPanel({ customer: c, canWrite, onEdit, onDelete }:
   const contact = contactDisplay(c);
   return (
     <SidePanel
-      title={<span className="flex items-center gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-100"><CustomerIcon c={c} className="h-6 w-6 text-brand-700" /></span><span className="whitespace-normal break-words leading-tight">{c.name}</span></span>}
+      title={<span className="flex items-center gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-100"><CustomerIcon c={c} className="h-6 w-6 shrink-0 text-brand-700" /></span><span className="whitespace-nowrap">{c.name}</span></span>}
       chips={<StatusChip s={c.status} />}
       actions={canWrite ? <Menu label="Thao tác khách hàng" items={[
         { label: 'Sửa', icon: <SquarePen className="h-4 w-4" />, onSelect: onEdit },
@@ -29,7 +29,7 @@ export function CustomerDetailPanel({ customer: c, canWrite, onEdit, onDelete }:
     >
       <dl>
         <Row icon={<User />} label="Người liên hệ">
-          {contact ? <><span className="font-bold">{contact}</span>{c.contactTitle && <><small className="block font-normal text-muted">{c.contactTitle}</small></>}</> : '—'}
+          {contact ? <><span className="whitespace-nowrap font-bold">{contact}</span>{c.contactTitle && <><small className="block font-normal text-muted">{c.contactTitle}</small></>}</> : '—'}
         </Row>
         <Row icon={<Phone />} label="Điện thoại">{c.phone ?? '—'}</Row>
         <Row icon={<Mail />} label="Email">{c.email ?? '—'}</Row>

@@ -64,7 +64,7 @@ export default function CustomersPage() {
 
   const px = 'px-1! whitespace-nowrap';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', sortable: true, className: `${px} max-w-44`, cell: (c) => <span className="flex items-center gap-2"><CustomerIcon c={c} /><b className="truncate" title={c.name}>{c.name}</b></span> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'px-1! min-w-48 whitespace-normal', cell: (c) => <span className="flex max-w-[12.5rem] items-center gap-2"><CustomerIcon c={c} /><b>{c.name}</b></span> },
     { key: 'type', header: 'Loại', sortable: true, className: px, cell: (c) => <TypeBadge t={c.type} /> },
     { key: 'province', header: 'Khu vực', sortable: true, className: px, cell: (c) => c.province ?? '—' },
     { key: 'siteCount', header: 'Số công trình', align: 'right', className: px, cell: (c) => formatNumber(c.siteCount || 0) },
@@ -76,7 +76,7 @@ export default function CustomersPage() {
     <div className="space-y-4">
       <h1 className="text-3xl font-bold text-ink">Khách hàng</h1>
       <div className="grid grid-cols-3 gap-4">
-        <KpiCard label="Tổng khách hàng" kpi={kpis?.total} icon={<Users size={26} />} tone="bg-brand-100 text-brand-700" />
+        <KpiCard label="Tổng khách hàng" period kpi={kpis?.total} icon={<Users size={26} />} tone="bg-brand-100 text-brand-700" />
         <KpiCard label="Khách hàng doanh nghiệp" kpi={kpis?.enterprise} icon={<Building2 size={26} />} tone="bg-sev-low-bg text-sev-low" />
         <KpiCard label="Đang hoạt động" kpi={kpis?.active} icon={<Zap size={26} />} tone="bg-brand-100 text-brand-700" />
       </div>
@@ -93,7 +93,7 @@ export default function CustomersPage() {
         </FilterBar>
       </div>
       {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} /> : (
-      <div className="grid grid-cols-[minmax(0,1fr)_272px] items-start gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_296px] items-start gap-2 [&_table]:text-[12.5px]">
         <DataTable
           caption="Khách hàng"
           columns={columns}
@@ -105,7 +105,6 @@ export default function CustomersPage() {
           emptyTitle={filtered ? 'Không có khách hàng nào khớp bộ lọc.' : 'Chưa có khách hàng nào.'}
           emptyDescription={filtered ? undefined : canWrite ? 'Bấm “Thêm khách hàng” để bắt đầu.' : undefined}
           selectable
-          density="compact"
           noun="khách hàng"
           pageSize={pageSize}
           pageSizeOptions={PAGE_SIZES}

@@ -1,9 +1,13 @@
-import { Building2, Factory, Home, Snowflake, Sprout } from 'lucide-react';
+import { Building2, Clock, Factory, Home, Snowflake, Sprout } from 'lucide-react';
 import { CUSTOMER_STATUS_LABELS, CUSTOMER_TYPE_LABELS, type CustomerDto, type CustomerStatus, type CustomerType } from '@dt/shared';
 import { Badge } from '@/core';
 
 export function StatusChip({ s }: { s: CustomerStatus }) {
-  return <Badge tone={s === 'active' ? 'success' : 'warning'}>{s === 'active' ? '●' : '○'} {CUSTOMER_STATUS_LABELS[s]}</Badge>;
+  return (
+    <Badge tone={s === 'active' ? 'success' : 'warning'}>
+      {s === 'active' ? '●' : <Clock className="mr-0.5 inline h-3 w-3" aria-hidden="true" />} {CUSTOMER_STATUS_LABELS[s]}
+    </Badge>
+  );
 }
 
 export function TypeBadge({ t }: { t: CustomerType }) {

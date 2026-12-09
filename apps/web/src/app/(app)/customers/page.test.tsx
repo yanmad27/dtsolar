@@ -52,7 +52,7 @@ describe('customers list', () => {
     expect(screen.getByText('+5 (+4,1%)')).toBeTruthy();
     expect(screen.getByText('+6 (+5,6%)')).toBeTruthy();
     expect(screen.getAllByText('▲').length).toBe(3);
-    expect(screen.getAllByText('so với 7 ngày trước').length).toBe(3);
+    expect(screen.getAllByText('so với 7 ngày trước').length).toBe(1); // first card only (design 04)
     expect(lastList()).toContain('from=2025-01-13T17%3A00%3A00.000Z');
     expect(lastList()).toContain('to=2025-01-20T17%3A00%3A00.000Z');
   });
