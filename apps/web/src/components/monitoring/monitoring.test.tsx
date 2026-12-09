@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { SiteDaySummaryDto, SiteEventDto } from '@dt/shared';
 import { DayNavigator } from '@/core';
 import { SiteHeaderCard } from './SiteHeaderCard';
-import { DayKpis, DevicesCard, EventsCard, energyDelta, powerDelta, prDelta } from './DayView';
+import { DayKpis, DevicesCard, EventsCard, eventItems, energyDelta, powerDelta, prDelta } from './DayView';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(cleanup);
@@ -73,5 +73,17 @@ describe('error states and connection chip', () => {
     expect(screen.getByText('Đang kết nối')).toBeTruthy();
     rerender(<SiteHeaderCard site={site} capacityKwp={1000} />);
     expect(screen.queryByText(/kết nối/)).toBeNull();
+  });
+
+  it('boxes the newest event and every warning/critical; info and older ok are unboxed', () => {
+    const ev = (severity: string, i: number) => ({ at: `2025-01-20T0${i}:00:00Z`, type: 't', title: `E${i}`, detail: 'x', severity }) as unknown as SiteEventDto;
+    const boxed = (list: SiteEventDto[]) => eventItems(list).map((it) => {
+      const { container } = render(<>{it.title}</>);
+      const v = container.querySelector('[data-boxed]')?.getAttribute('data-boxed');
+      cleanup();
+      return v === 'true';
+    });
+    expect(boxed([ev('ok', 4), ev('warning', 3), ev('info', 2), ev('ok', 1)])).toEqual([true, true, false, false]);
+    expect(boxed([ev('ok', 4), ev('info', 3), ev('warning', 1)])).toEqual([true, false, true]);
   });
 });

@@ -16,13 +16,17 @@ const SEVERITY: Record<MonitoringEventSeverity, { tone: Tone; icon: typeof Check
 };
 
 /** Timeline items for site events (shared by the card and the full list). */
+export function isBoxedEvent(severity: MonitoringEventSeverity, index: number): boolean {
+  return index === 0 || severity === 'warning' || severity === 'critical';
+}
+
 export function eventItems(events: SiteEventDto[]): TimelineItem[] {
   return events.map((e, i) => {
     const s = SEVERITY[e.severity];
     const Icon = s.icon;
     return {
       id: `${e.at}-${e.type}-${i}`, date: eventDate(e.at), time: eventTime(e.at), tone: s.tone,
-      title: <span className="flex items-center gap-2"><Icon size={22} className={s.color} aria-hidden />{e.title}</span>,
+      title: <span data-boxed={isBoxedEvent(e.severity, i)} className="flex items-center gap-2"><Icon size={22} className={s.color} aria-hidden />{e.title}</span>,
       body: e.detail,
     };
   });
@@ -41,12 +45,21 @@ export function prDelta(pr: SiteDaySummaryDto['pr']): KpiDelta | null {
   return { trend: trendOf(pr.deltaPoints), text: `${signed(pr.deltaPoints)} điểm %` };
 }
 
+/** Solid three-bar glyph of the design-06 "Sản lượng hôm nay" tile. */
+function BarsGlyph() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <rect x="3" y="12" width="5" height="9" rx="1.2" /><rect x="9.5" y="3" width="5" height="18" rx="1.2" /><rect x="16" y="8" width="5" height="13" rx="1.2" />
+    </svg>
+  );
+}
+
 export function DayKpis({ d, demo }: { d: SiteDaySummaryDto; demo: boolean }) {
   const sim = !demo;
   return (
     <div className="grid grid-cols-4 gap-5">
       <KpiCard label="Công suất hiện tại" value={fmtMwp(d.power.value)} icon={<Zap size={24} fill="currentColor" />} tone="green" delta={powerDelta(d.power)} simulated={sim} />
-      <KpiCard label="Sản lượng hôm nay" value={fmtMwh(d.energy.value)} icon={<BarChart3 size={24} strokeWidth={3.5} />} tone="blue" delta={energyDelta(d.energy)} simulated={sim} />
+      <KpiCard label="Sản lượng hôm nay" value={fmtMwh(d.energy.value)} icon={<BarsGlyph />} tone="blue" delta={energyDelta(d.energy)} simulated={sim} />
       <KpiCard label="PR" value={fmtPct(d.pr.percent)} icon={<Layers size={24} fill="currentColor" fillOpacity={0.3} />} tone="teal" delta={prDelta(d.pr)} simulated={sim} />
       <KpiCard label="Nhiệt độ inverter" value={d.inverterTemp.meanC === null ? DASH : `${formatNumber(d.inverterTemp.meanC, 1)} °C`} icon={<Thermometer size={24} fill="currentColor" fillOpacity={0.35} />} tone="red" note={tempNote(d.inverterTemp.meanC)} simulated={sim} />
     </div>
@@ -59,7 +72,7 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
   return (
     <Card className={CARD_TIGHT}
       title={<>Đường cong sản lượng trong ngày <Info size={16} className="text-muted" aria-label="Công suất theo giờ của công trình" /></>}
-      headerDivider icon={<BarChart3 size={20} />} badge={demo ? undefined : <Badge tone="warning">mô phỏng</Badge>}
+      icon={<BarChart3 size={20} />} badge={demo ? undefined : <Badge tone="warning">mô phỏng</Badge>}
       actions={(
         <div className="text-right text-sm">
           <div>Tổng: <b className="text-base">{fmtMwh(c.totalKwh)}</b></div>
@@ -68,8 +81,8 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
       )}
     >
       {rows.length === 0 ? <EmptyState title="Chưa có dữ liệu" description="Ngày này chưa có dữ liệu vận hành." /> : (
-        <div role="group" aria-label="Đường cong công suất trong ngày" className={DESIGN_CHART}>
-          <AreaChart title="" data={rows} xKey="label" series={{ key: 'powerMw', label: 'Công suất' }} yAxisTitle="Công suất (MWp)" valueUnit="MWp" markers height={224} yTickStep={10} tooltipAbove
+        <div role="group" aria-label="Đường cong công suất trong ngày" className={`${DESIGN_CHART} -mt-2`}>
+          <AreaChart title="" data={rows} xKey="label" series={{ key: 'powerMw', label: 'Công suất' }} yAxisTitle="Công suất (MWp)" valueUnit="MWp" markers height={221} yTickStep={10} yMax={80} yAxisTitleSize={13} tooltipRich tooltipPlacement="right"
             tooltipExtra={[{ key: 'pr', label: 'PR', unit: '%' }]} />
           <p className="mt-1 flex items-center justify-center gap-2 text-sm text-brand-700"><span aria-hidden className="inline-flex items-center"><span className="h-0.5 w-4 bg-brand-600" /><span className="-mx-1 size-2.5 rounded-full border-2 border-brand-600 bg-white" /><span className="h-0.5 w-4 bg-brand-600" /></span>Công suất (MWp)</p>
         </div>
