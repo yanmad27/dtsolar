@@ -1,23 +1,32 @@
 # Stack decision record
 
-Status: accepted (hackathon, HT Techfest final demo). Non-goals: pixel-perfect UI, real FusionSolar integration, real LLM, production auth, deploy.
+Status: accepted. **Official stack set by the product owner**, replacing the earlier hackathon choice (Vite + Fastify + in-memory, `@helio/domain`). Binding API contract: `docs/api-contract.md`.
 
-| Choice | Why |
+| Area | Choice |
 |---|---|
-| npm workspaces monorepo | One install/one repo; `@helio/domain` shared by api and web with no publishing step. |
-| `@helio/domain` (types, seed, analyzer interface) | Single source of truth for types, so UI and API cannot drift. |
-| Fastify 5 + TypeScript (`tsx watch`, port 3001) | High-throughput Node backend that shares TS types with the UI via the domain package; fast to iterate. |
-| In-memory deterministic seed data | Zero infrastructure and a reproducible demo (same numbers every run). Resets on restart. |
-| Mock bearer auth | Enough for tenant login in the demo; production auth is a non-goal. |
-| Vite + React 19 SPA (port 5173, proxy `/api` → 3001) | Fast HMR, light runtime; no SSR needed for an authenticated dashboard. |
-| Tailwind v4 | Fast styling to approximate the mockups. |
-| React Router | Route set matches the mockup URLs. |
-| TanStack Query | Caching and request dedupe; mutations invalidate lists (e.g. ticket created → kanban refresh). |
-| Recharts, lucide-react | Charts (bar+line, donut, area) and icons used in the mockups. |
-| `RootCauseAnalyzer` interface + `StubRootCauseAnalyzer` | AI behind an interface: the stub returns canned, deterministic analysis now; a real LLM implementation drops in later without touching routes/UI. |
-| Vite pinned to `^7` | Matches the Vitest version in use. |
-| Vitest | Same tooling as Vite, one `npm test`. |
+| Monorepo | npm workspaces: `apps/api`, `apps/web`, `packages/shared` (`@dt/shared`, compiled to `dist`) |
+| Web | Next.js 15 (App Router) / React 19, port 3000; TanStack Query, Tailwind, Recharts, lucide-react |
+| API | NestJS 11 + TypeORM 0.3 (mysql2), port 3001, prefix `/api/v1` |
+| Database | MySQL 8 (InnoDB, utf8mb4, UTC); `synchronize:false`, migrations only, idempotent seeds |
+| Queue / cache | Redis 7 + BullMQ; separate worker process (`src/worker.ts`) |
+| Realtime | WebSocket via socket.io |
+| Files | Local storage outside the source tree; `files` metadata table; path `storage/organizations/{orgId}/{module}/{yyyy}/{mm}/{uuid}.ext`; download only via `GET /api/v1/files/:id/download` (JWT + permission + org check) |
+| Auth | JWT access token (in-memory on web) + httpOnly refresh cookie with rotation; RBAC; multi-tenant (`organizationId` from JWT only) |
+| Process / edge | PM2 (`dt-energy-web`, `dt-energy-api` cluster, `dt-energy-worker` single fork) + Nginx |
+| AI | Stub behind `RootCauseAnalyzer` in Nest now; Python service later |
+
+History: Vite + Fastify + in-memory seed (hackathon prototype) was superseded by the product owner's stack above.
+
+## Conventions
+Tables snake_case, entities PascalCase, props camelCase; PK BIGINT UNSIGNED AUTO_INCREMENT (strings in DTOs); `TenantEntity` base for business tables; tenant indexes start with `organization_id`; telemetry indexes `(device_id, recorded_at)`, `(site_id, recorded_at)`, `(organization_id, recorded_at)`.
+
+## Deploy
+- Run migrations **once per release before `pm2 reload`** (`npm run migration:run` in `apps/api`); never on cluster start (concurrent instances race).
+- Behind Nginx set `TRUST_PROXY=1` (or `loopback`) so the auth throttle keys on the real client IP; never `true` on an exposed API.
+- Install `deploy/nginx/dt-energy-proxy-headers.conf` into `/etc/nginx/snippets/`; site config in `deploy/nginx/dt-energy.conf` (`/` → :3000, `/api/` → :3001, `/socket.io/` upgrade). `nginx -t` has not been run.
+- socket.io under PM2 cluster needs sticky sessions, or websocket-only transport plus the Redis adapter (**undecided**).
+- Env file lives outside the repo (`DT_ENV_FILE`, default `/etc/dt-energy/.env`). Backups: `docs/backup.md`.
 
 ## Consequences
-- State is lost on API restart; seeds must contain everything the demo needs (incl. the `long-an-1` output-drop alert).
-- No persistence, no real device data; time series are generated deterministically.
+- Infra required for dev and tests: `npm run db:up` (MySQL + Redis).
+- The in-memory demo module (`apps/api/src/demo`) is transitional until customers/sites/alerts/tickets move into MySQL.

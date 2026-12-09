@@ -1,6 +1,6 @@
 # Product spec — DT ENERGY AI
 
-Vietnamese UI. Shell on every screen: dark-green sidebar (logo, Tổng quan, Khách hàng, Công trình, Giám sát, Cảnh báo, Bảo trì, Báo cáo, Cài đặt, tagline), top bar (global search "Tìm kiếm khách hàng, công trình, thiết bị...", bell with unread count, tenant switcher "DTSOLAR"). Screenshots in `docs/design/`. Reference date in mocks: 20/01/2025.
+Vietnamese UI on the official stack (Next.js web, NestJS API under `/api/v1`; see `docs/stack.md`, `docs/api-contract.md`). Endpoint names below are logical; paths are relative to `/api/v1`, and demo-data endpoints are transitional/simulated. Shell on every screen: dark-green sidebar (logo, Tổng quan, Khách hàng, Công trình, Giám sát, Cảnh báo, Bảo trì, Báo cáo, Cài đặt, tagline), top bar (global search "Tìm kiếm khách hàng, công trình, thiết bị...", bell with unread count, tenant switcher "DTSOLAR"). Screenshots in `docs/design/`. Reference date in mocks: 20/01/2025.
 
 ## Bối cảnh & định vị / Context & positioning
 - **Competition:** DT ENERGY AI competes in the clean-energy/green-economy group (group 7, 6 projects) of the Hà Tĩnh 2026 innovative startup competition (TECHFEST Hà Tĩnh). The founder runs DTSOLAR (solar EPC/O&M), the pilot customer; the product grows from real operational pain.
@@ -15,7 +15,7 @@ Vietnamese UI. Shell on every screen: dark-green sidebar (logo, Tổng quan, Kh�
 - **Demo quality ranks highest:** a working live MVP of the 7-step demo beats breadth.
 
 ## Login `/login`
-Tenant + email + password; demo `DTSOLAR` / admin@dtsolar.vn / demo123. Data: `POST /auth/login`, `GET /me`. (No mockup.)
+Organization code + email + password; demo `DTSOLAR` / admin@dtsolar.vn / demo123. Data: `POST /auth/login`, `POST /auth/refresh`, `GET /auth/me`. Landing `/` and company signup precede login. (No mockup.)
 
 ## Dashboard `/dashboard` — "Tổng quan doanh nghiệp" (07)
 Purpose: demo step 2, portfolio overview.
@@ -62,7 +62,7 @@ Data: `GET /customers`.
 ## Add project `/projects/add` — "Thêm công trình" (01)
 `/projects` = plant list (no mockup; table of plants linking to monitoring).
 - Form "Thông tin cơ bản": tên, khách hàng (select), địa chỉ, loại hệ thống (điện mặt trời áp mái…), công suất kWp, ngày vận hành, hãng inverter, số lượng inverter, trạng thái kết nối, ghi chú (500 ký tự).
-- "Kết nối dữ liệu": adapter select (Huawei FusionSolar) with info note — UI only, no real integration.
+- "Kết nối dữ liệu": connector select (Huawei FusionSolar, Growatt, Deye, Sungrow; mocked behind a connector interface) with info note — UI only, no real integration.
 - Right: map card "Vị trí công trình" (static placeholder OK), checklist "Thông tin cần chuẩn bị".
 - Buttons: Lưu công trình, Lưu nháp, Hủy.
 Data: `GET /customers` (select), `GET /plants`; save may be mock (verify).
