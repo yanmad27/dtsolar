@@ -9,21 +9,25 @@ import { AlertSeenState } from '../../database/entities/alert-seen-state.entity'
 import { Alert } from '../../database/entities/alert.entity';
 import { Site } from '../../database/entities/site.entity';
 
+/** Alerts of a soft-deleted site are invisible (same rule as AlertsService). */
+const ACTIVE_SITE = 's.id = a.siteId AND s.organizationId = a.organizationId AND s.deletedAt IS NULL';
+
 @Injectable()
 export class NotificationsService {
   constructor(@InjectDataSource() private readonly ds: DataSource, private readonly clock: Clock) {}
 
   private unseen(u: AuthUser): Promise<number> {
     return this.ds.getRepository(Alert).createQueryBuilder('a')
-      .leftJoin(AlertSeenState, 'x', 'x.alertId = a.id AND x.userId = :uid', { uid: u.userId })
+      .innerJoin(Site, 's', ACTIVE_SITE)
+      .leftJoin(AlertSeenState, 'x', 'x.organizationId = a.organizationId AND x.alertId = a.id AND x.userId = :uid', { uid: u.userId })
       .where('a.organizationId = :org AND a.status = :open AND x.id IS NULL', { org: u.organizationId, open: 'mo' })
       .getCount();
   }
 
   async list(u: AuthUser): Promise<NotificationsResponse> {
     const rows = await this.ds.getRepository(Alert).createQueryBuilder('a')
-      .leftJoin(Site, 's', 's.id = a.siteId AND s.organizationId = a.organizationId')
-      .leftJoin(AlertSeenState, 'x', 'x.alertId = a.id AND x.userId = :uid', { uid: u.userId })
+      .innerJoin(Site, 's', ACTIVE_SITE)
+      .leftJoin(AlertSeenState, 'x', 'x.organizationId = a.organizationId AND x.alertId = a.id AND x.userId = :uid', { uid: u.userId })
       .select(['a.id AS id', 'a.type AS type', 'a.severity AS severity', 'a.title AS title', 'a.siteId AS siteId', 's.name AS siteName', 'a.detectedAt AS detectedAt', 'x.id AS seenId'])
       .where('a.organizationId = :org AND a.status = :open', { org: u.organizationId, open: 'mo' })
       .orderBy('a.detectedAt', 'DESC').addOrderBy('a.id', 'DESC').limit(NOTIFICATIONS_LIMIT)
@@ -39,12 +43,14 @@ export class NotificationsService {
 
   /** Idempotent. An alert of another org (or a missing one) is a 404. */
   async markSeen(u: AuthUser, id: string): Promise<AlertSeenResponse> {
-    const alert = /^\d+$/.test(id) ? await this.ds.getRepository(Alert).findOne({ where: { id, organizationId: u.organizationId } }) : null;
+    const alert = /^\d+$/.test(id)
+      ? await this.ds.getRepository(Alert).createQueryBuilder('a').innerJoin(Site, 's', ACTIVE_SITE).where('a.id = :id AND a.organizationId = :org', { id, org: u.organizationId }).getOne()
+      : null;
     if (!alert) throw appError('NOT_FOUND', 'Không tìm thấy cảnh báo');
     const repo = this.ds.getRepository(AlertSeenState);
     const seenAt = await this.clock.now(u.organizationId);
     await repo.createQueryBuilder().insert().values({ organizationId: u.organizationId, userId: u.userId, alertId: alert.id, seenAt }).orIgnore().execute();
-    const row = await repo.findOneOrFail({ where: { userId: u.userId, alertId: alert.id } });
+    const row = await repo.findOneOrFail({ where: { organizationId: u.organizationId, userId: u.userId, alertId: alert.id } });
     return { id: alert.id, seen: true, seenAt: row.seenAt.toISOString(), unseenCount: await this.unseen(u) };
   }
 }

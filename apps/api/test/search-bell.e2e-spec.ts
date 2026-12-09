@@ -180,3 +180,48 @@ describe('notifications bell', () => {
     expect((await bell(A.token)).unseenCount).toBe(6);
   });
 });
+
+describe('hardening', () => {
+  it('alerts on a soft-deleted site disappear from the bell and cannot be marked seen', async () => {
+    const C = await signup();
+    C.customer = await mkCustomer(C, 'Khách xóa');
+    const s = await mkSite(C, 'Site sẽ xóa', `SN-DEL-${KEY}`.toUpperCase());
+    C.site = s.id; C.device = s.devices[0].id;
+    const keep = await mkAlert(C, 0);
+    const gone = await mkAlert(C, 1);
+    expect((await bell(C.token)).unseenCount).toBe(2);
+    const s2 = await mkSite(C, 'Site giữ', `SN-KEEP-${KEY}`.toUpperCase());
+    await ds.query('UPDATE alerts SET site_id = ?, device_id = ? WHERE id = ?', [s2.id, s2.devices[0].id, keep]);
+    await http.delete(`/api/v1/sites/${C.site}`).set(bearer(C.token)).expect(204);
+    const r = await bell(C.token);
+    expect(r.unseenCount).toBe(1);
+    expect(r.items.map((i) => i.id)).toEqual([keep]);
+    await http.post(`/api/v1/alerts/${gone}/seen`).set(bearer(C.token)).expect(404);
+  });
+
+  it('matches `_` and `\\` literally', async () => {
+    const tag = `lit${Math.random().toString(36).slice(2, 6)}`;
+    await mkCustomer(A, `${tag}_x`);
+    await mkCustomer(A, `${tag}\\y`);
+    await mkCustomer(A, `${tag}Zx`);
+    const us = (await search(A.token, `${tag}_x`).expect(200)).body as SearchResponse;
+    expect(us.customers.map((c) => c.label)).toEqual([`${tag}_x`]);
+    const bs = (await search(A.token, `${tag}\\y`).expect(200)).body as SearchResponse;
+    expect(bs.customers.map((c) => c.label)).toEqual([`${tag}\\y`]);
+  });
+
+  it('403 without alerts:read on the bell and on seen', async () => {
+    await ds.query("UPDATE roles SET permissions = JSON_ARRAY('dashboard:read') WHERE organization_id = ? AND code = ?", [A.org, RoleCode.VIEWER]);
+    const email = (await ds.query('SELECT u.email e FROM users u JOIN roles r ON r.id = u.role_id WHERE u.organization_id = ? AND r.code = ? LIMIT 1', [A.org, RoleCode.VIEWER]))[0].e;
+    const t = (await http.post('/api/v1/auth/login').send({ organizationCode: A.code, email, password: 'demo123' }).expect(200)).body.accessToken as string;
+    await http.get('/api/v1/notifications').set(bearer(t)).expect(403);
+    await http.post(`/api/v1/alerts/${alertsA[1]}/seen`).set(bearer(t)).expect(403);
+  });
+
+  it('finds a device by model, sublabel carries the site name', async () => {
+    await ds.query('UPDATE devices SET model = ? WHERE id = ?', [`MOD-${KEY}`, A.device]);
+    const r = (await search(A.token, `MOD-${KEY}`).expect(200)).body as SearchResponse;
+    expect(r.devices).toHaveLength(1);
+    expect(r.devices[0]).toMatchObject({ id: A.device, sublabel: `MOD-${KEY} · Site ${KEY} A` });
+  });
+});
