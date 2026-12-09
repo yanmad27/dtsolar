@@ -2,18 +2,30 @@
 
 Updated: 2026-12-09
 
-- Docs, CLAUDE.md, design screenshots: done.
-- Code skeleton (domain/api/web): being built by another peer in parallel (verify state with `git log`).
+## Done (skeleton)
+- Domain (`@helio/domain`): types, deterministic seed (today = 2026-12-09, 10 plants across Huawei/Sungrow/SolarEdge/Growatt/SMA), `RootCauseAnalyzer` + stub.
+- API: auth, dashboard, customers, plants, timeseries, alerts, `POST /alerts/:id/analysis`, tickets (`GET`, `POST`, `PATCH`), technicians. Smoke tests incl. ticket create → assign → `hoan_thanh`.
+- Web: shell (green sidebar, topbar), login, dashboard, placeholder routes; ticket query/mutation hooks in `src/api/hooks.ts` (no UI yet).
+- Proof of shell: `docs/design/proof/dashboard.png`.
 
-## Next work (priority = demo path)
-1. Login + app shell (sidebar, topbar with tenant DTSOLAR, search, bell).
-2. `/dashboard` (KPIs, 7-day chart, status donut, recent alerts, AI suggestion).
-3. `/sites/long-an-1/monitoring` (KPIs, day curve, weather, events, inverter table).
-4. `/alerts-analysis` with AI root-cause panel (`POST /alerts/:id/analysis`) and "Tạo phiếu bảo trì".
-5. `/maintenance` kanban + detail drawer, create ticket + assign technician, status updates to `hoan_thanh`.
-6. `/customers`, `/projects/add` (static-ish forms), then `/projects`, `/monitoring`, `/reports`, `/settings` as placeholders.
-7. Rehearse the 7-step demo end to end; fix seed numbers.
+## Next steps (follow the 7-step demo)
+1. Login → dashboard polish.
+2. `/sites/long-an-1/monitoring` (KPIs, day curve, weather, events, inverter table).
+3. Output-drop alert `alert-la1-output-drop` surfaced in dashboard/monitoring.
+4. `/alerts-analysis`: AI root cause with evidence + confidence; "Tạo phiếu bảo trì".
+5. Create ticket + assign technician (`POST /tickets`) in `/maintenance`.
+6. Kanban to completion (`PATCH /tickets/:id`: Mới tạo → … → Hoàn thành) + detail drawer.
+7. Multi-vendor `DataAdapter` interface + mocked vendors (FusionSolar, SEMS, Solarman, Growatt, Deye, Sungrow), plants spread across them.
+8. Impact-metrics view/endpoint: typed `ImpactMetrics` in `@helio/domain`, mock values replaceable by real DTSOLAR numbers (label "mô phỏng").
+9. Then `/customers`, `/projects/add`, other placeholders; rehearse the demo end to end.
 
-## Known mockup quirks
-- Site monitoring shows capacity 86,24 MWp (equals portfolio total on dashboard); pick a plausible per-plant capacity in seed and don't treat the mockup number as binding.
-- Mockup dates are 14–20/01/2025; seed "today" = 20/01/2025.
+## Readiness roadmap
+Now: UI prototype with simulated data → Next: complete business workflows + inverter data integration → Then: pilot at DTSOLAR measuring KPIs → Then: trial customers + paid validation.
+
+## Known limits
+- Dashboard `aiSuggestion` is hardcoded in the API.
+- Web bundle > 500 kB (no code splitting).
+- No Playwright e2e.
+- Ticket changes are in memory; lost on API restart.
+- Monitoring mockup shows 86,24 MWp for one plant (equals portfolio total); seed uses plausible per-plant capacity instead.
+- Mockup dates are 14–20/01/2025; code anchors on 2026-12-09.

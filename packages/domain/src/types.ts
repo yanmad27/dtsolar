@@ -24,7 +24,7 @@ export interface RootCauseAnalysis {
 export interface Technician { id: string; name: string; phone: string; area: string }
 export interface MaintenanceTicket {
   id: string; plantId: string; alertId?: string; title: string; status: TicketStatus;
-  technicianId?: string; createdAt: string; dueAt: string; severity: Severity;
+  technicianId?: string; createdAt: string; dueAt: string; severity: Severity; note?: string;
 }
 export interface SeedData {
   tenant: Tenant; users: User[]; customers: Customer[]; plants: Plant[]; inverters: Inverter[];

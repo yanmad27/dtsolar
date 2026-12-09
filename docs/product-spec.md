@@ -1,6 +1,18 @@
 # Product spec — DT ENERGY AI
 
-Vietnamese UI. Shell on every screen: dark-blue sidebar (logo, Tổng quan, Khách hàng, Công trình, Giám sát, Cảnh báo, Bảo trì, Báo cáo, Cài đặt, tagline), top bar (global search "Tìm kiếm khách hàng, công trình, thiết bị...", bell with unread count, tenant switcher "DTSOLAR"). Screenshots in `docs/design/`. Reference date in mocks: 20/01/2025.
+Vietnamese UI. Shell on every screen: dark-green sidebar (logo, Tổng quan, Khách hàng, Công trình, Giám sát, Cảnh báo, Bảo trì, Báo cáo, Cài đặt, tagline), top bar (global search "Tìm kiếm khách hàng, công trình, thiết bị...", bell with unread count, tenant switcher "DTSOLAR"). Screenshots in `docs/design/`. Reference date in mocks: 20/01/2025.
+
+## Bối cảnh & định vị / Context & positioning
+- **Competition:** DT ENERGY AI competes in the clean-energy/green-economy group (group 7, 6 projects) of the Hà Tĩnh 2026 innovative startup competition (TECHFEST Hà Tĩnh). The founder runs DTSOLAR (solar EPC/O&M), the pilot customer; the product grows from real operational pain.
+- **Tagline:** "Một nền tảng – Quản lý toàn bộ vòng đời công trình điện mặt trời." **Brand:** "Khởi nguồn từ thực tiễn – Đổi mới bằng công nghệ – Phát triển vì tương lai xanh."
+- **Differentiator:** vendor apps (Huawei FusionSolar, SEMS Portal, Solarman, Growatt, Deye, Sungrow) only monitor devices, one vendor each. DT ENERGY AI is a vertical SaaS for running a whole solar business: customers, plants, devices, operating data from multiple vendor platforms in one place, alerts, after-sales maintenance. The data-adapter layer must be visibly multi-vendor (adapter interface + several mocked vendors).
+- **Lifecycle:** tư vấn → khảo sát → báo giá → lắp đặt → vận hành/giám sát → hậu mãi/bảo trì, one project record across all stages. Guidance: add a lifecycle stage field on plant/project; only operation + maintenance are built now.
+- **Three innovation pillars:** (1) end-to-end data across the lifecycle; (2) multi-vendor inverter integration in one vertical platform; (3) AI moving O&M from reactive to proactive detection and guided handling.
+- **Customers:** solar EPC/O&M businesses; decision makers are owners and operations managers.
+- **Pricing (B2B SaaS, future plan/billing screen):** 500.000–1.500.000đ per business/month + 30.000–80.000đ per site/month + setup, integration and AI services.
+- **Judges' likely questions the demo must answer:** how it differs from FusionSolar/SEMS/Solarman; what the AI actually does (explainable root cause with evidence and confidence); why a business pays; how many real systems tested; what if vendors copy it.
+- **Evidence > feature count:** impact view KPIs — businesses surveyed and pain-point rates, systems managed, monitoring platforms replaced, staff time saved, incidents detected, cost saved. Mock values now, typed so real DTSOLAR numbers replace them. Mark simulated data "mô phỏng" in UI.
+- **Demo quality ranks highest:** a working live MVP of the 7-step demo beats breadth.
 
 ## Login `/login`
 Tenant + email + password; demo `DTSOLAR` / admin@dtsolar.vn / demo123. Data: `POST /auth/login`, `GET /me`. (No mockup.)

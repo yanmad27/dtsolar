@@ -2,8 +2,12 @@ import Fastify, { type FastifyServerOptions } from 'fastify';
 import cors from '@fastify/cors';
 import {
   buildSeed, StubRootCauseAnalyzer, TODAY,
-  type RootCauseAnalyzer, type SeedData,
+  type MaintenanceTicket, type RootCauseAnalyzer, type SeedData, type Severity, type TicketStatus,
 } from '@helio/domain';
+
+const STATUSES: TicketStatus[] = ['moi_tao', 'dang_xu_ly', 'cho_khach_xac_nhan', 'hoan_thanh'];
+const SEVERITIES: Severity[] = ['cao', 'trung_binh', 'thap'];
+const dayPlus = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 // Documented demo credentials (not secrets).
 const DEMO = { tenant: 'DTSOLAR', email: 'admin@dtsolar.vn', password: 'demo123' };
@@ -98,6 +102,35 @@ export function buildApp(opts: FastifyServerOptions = {}, analyzer: RootCauseAna
       return analyzer.analyze(alert, { plant: plantOf(alert.plantId) });
     });
     r.get('/tickets', async () => data.tickets.map(withPlant));
+    r.post<{ Body: { alertId?: string; plantSlug?: string; title?: string; technicianId?: string; priority?: string } }>('/tickets', async (req, reply) => {
+      const b = req.body ?? {};
+      const plant = data.plants.find((p) => p.slug === b.plantSlug);
+      if (!plant) return reply.code(404).send({ error: 'Không tìm thấy công trình' });
+      if (!b.title?.trim()) return reply.code(400).send({ error: 'Thiếu tiêu đề phiếu' });
+      const alert = b.alertId ? data.alerts.find((a) => a.id === b.alertId) : undefined;
+      if (b.alertId && !alert) return reply.code(404).send({ error: 'Không tìm thấy cảnh báo' });
+      if (b.technicianId && !data.technicians.some((t) => t.id === b.technicianId)) return reply.code(404).send({ error: 'Không tìm thấy kỹ thuật viên' });
+      if (b.priority && !SEVERITIES.includes(b.priority as Severity)) return reply.code(400).send({ error: 'Mức ưu tiên không hợp lệ' });
+      const ticket: MaintenanceTicket = {
+        id: `tk-${String(data.tickets.length + 1).padStart(3, '0')}`,
+        plantId: plant.id, alertId: alert?.id, title: b.title.trim(), status: 'moi_tao',
+        technicianId: b.technicianId, createdAt: `${TODAY}T09:00:00+07:00`, dueAt: dayPlus(TODAY, 2),
+        severity: (b.priority as Severity | undefined) ?? alert?.severity ?? 'trung_binh',
+      };
+      data.tickets.push(ticket);
+      return reply.code(201).send(withPlant(ticket));
+    });
+    r.patch<{ Params: { id: string }; Body: { status?: string; technicianId?: string; note?: string } }>('/tickets/:id', async (req, reply) => {
+      const t = data.tickets.find((x) => x.id === req.params.id);
+      if (!t) return reply.code(404).send({ error: 'Không tìm thấy phiếu bảo trì' });
+      const b = req.body ?? {};
+      if (b.status !== undefined && !STATUSES.includes(b.status as TicketStatus)) return reply.code(400).send({ error: 'Trạng thái không hợp lệ' });
+      if (b.technicianId !== undefined && !data.technicians.some((x) => x.id === b.technicianId)) return reply.code(404).send({ error: 'Không tìm thấy kỹ thuật viên' });
+      if (b.status !== undefined) t.status = b.status as TicketStatus;
+      if (b.technicianId !== undefined) t.technicianId = b.technicianId;
+      if (b.note !== undefined) t.note = b.note;
+      return withPlant(t);
+    });
     r.get('/technicians', async () => data.technicians);
   }, { prefix: '/api' });
 

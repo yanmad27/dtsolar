@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
-import type { Alert, RootCauseAnalysis, Tenant, User } from '@helio/domain';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Alert, MaintenanceTicket, RootCauseAnalysis, Severity, TicketStatus, Technician, Tenant, User } from '@helio/domain';
 import { api } from './client';
 
 export interface DashboardData {
@@ -18,3 +18,23 @@ export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api<{ use
 export const useDashboard = () => useQuery({ queryKey: ['dashboard'], queryFn: () => api<DashboardData>('/dashboard') });
 export const useAnalysis = () =>
   useMutation({ mutationFn: (alertId: string) => api<RootCauseAnalysis>(`/alerts/${alertId}/analysis`, { method: 'POST' }) });
+
+export type TicketView = MaintenanceTicket & { plantName?: string; plantSlug?: string };
+export const useTickets = () => useQuery({ queryKey: ['tickets'], queryFn: () => api<TicketView[]>('/tickets') });
+export const useTechnicians = () => useQuery({ queryKey: ['technicians'], queryFn: () => api<Technician[]>('/technicians') });
+export const useCreateTicket = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { alertId?: string; plantSlug: string; title: string; technicianId?: string; priority?: Severity }) =>
+      api<TicketView>('/tickets', { method: 'POST', body: JSON.stringify(b) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['tickets'] }),
+  });
+};
+export const useUpdateTicket = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...b }: { id: string; status?: TicketStatus; technicianId?: string; note?: string }) =>
+      api<TicketView>(`/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(b) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['tickets'] }),
+  });
+};

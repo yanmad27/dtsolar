@@ -15,6 +15,7 @@ Status: accepted (hackathon, HT Techfest final demo). Non-goals: pixel-perfect U
 | TanStack Query | Caching and request dedupe; mutations invalidate lists (e.g. ticket created → kanban refresh). |
 | Recharts, lucide-react | Charts (bar+line, donut, area) and icons used in the mockups. |
 | `RootCauseAnalyzer` interface + `StubRootCauseAnalyzer` | AI behind an interface: the stub returns canned, deterministic analysis now; a real LLM implementation drops in later without touching routes/UI. |
+| Vite pinned to `^7` | Matches the Vitest version in use. |
 | Vitest | Same tooling as Vite, one `npm test`. |
 
 ## Consequences
