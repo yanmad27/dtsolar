@@ -5,7 +5,7 @@
  * - Mutations invalidate the affected keys in `onSuccess`. Pages/components never call `fetch`/`api` directly.
  * - Core components take `data/loading/error/onRetry` props, wired from `query.data/isPending/error/refetch`.
  */
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MeDto } from '@dt/shared';
 import type { CustomerDetailDto, CustomerDto, CustomerInput, CustomerListResponse, CustomerStatus, CustomerType, DashboardData, RootCauseAnalysis } from '@dt/shared';
@@ -17,6 +17,8 @@ import type {
   AlertAnalysisDto, AlertDto, AlertListResponse, AlertStatus, AlertType, DetectResult, Severity, UpdateAlertInput,
 } from '@dt/shared';
 import type { ListResponse, SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, SiteEventsSummary } from '@dt/shared';
+import { SEARCH_MIN_LENGTH } from '@dt/shared';
+import type { AlertSeenResponse, NotificationsResponse, SearchResponse } from '@dt/shared';
 import { api, HttpError } from './client';
 
 export const useDashboard = () => useQuery({ queryKey: ['dashboard'], queryFn: () => api<DashboardData>('/dashboard') });
@@ -256,3 +258,36 @@ export const useSiteEvents = (siteId: string, date: string, page: number, pageSi
     retry: (n, e) => !isTerminal(e) && n < 2,
     queryFn: () => api<ListResponse<SiteEventDto, SiteEventsSummary>>(`/sites/${siteId}/events?page=${page}&pageSize=${pageSize}${date ? `&date=${date}` : ''}`),
   });
+/** True when the org has a demo clock (`demo_now`, R5): screens hide their per-widget "mô phỏng" badges for such orgs. Unknown (loading) counts as false. */
+export function useIsDemoOrg(): boolean {
+  const q = useQuery({ queryKey: ['me'], queryFn: () => api<MeDto>('/auth/me'), staleTime: 60_000, refetchInterval: 60_000 });
+  return q.data?.demoNow != null;
+}
+
+export function useDebouncedValue<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
+}
+
+/** Global search (`GET /search?q=`); idle below the 2-character minimum. */
+export const useSearch = (q: string) => {
+  const term = q.trim();
+  return useQuery({
+    queryKey: ['search', term],
+    enabled: term.length >= SEARCH_MIN_LENGTH,
+    queryFn: () => api<SearchResponse>(`/search?${new URLSearchParams({ q: term })}`),
+  });
+};
+
+/** Bell feed (`GET /notifications`). Key root `notifications`; refetches on window focus (also invalidated by realtime alert events). */
+export const useNotifications = () =>
+  useQuery({ queryKey: ['notifications'], queryFn: () => api<NotificationsResponse>('/notifications'), refetchOnWindowFocus: true, staleTime: 30_000 });
+
+export const useMarkNotificationSeen = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<AlertSeenResponse>(`/alerts/${id}/seen`, { method: 'POST' }),
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ['notifications'] }); },
+  });
+};

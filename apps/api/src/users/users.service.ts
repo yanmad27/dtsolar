@@ -24,7 +24,9 @@ export class UsersService {
 
   async me(a: AuthUser): Promise<MeDto> {
     const user = await this.get(a.organizationId, a.userId);
-    return { ...user, orgNow: (await this.clock.now(a.organizationId)).toISOString() };
+    const demo = await this.clock.demoNow(a.organizationId);
+    const now = demo ?? (await this.clock.now(a.organizationId));
+    return { ...user, orgNow: now.toISOString(), demoNow: demo ? demo.toISOString() : null };
   }
 
   async list(organizationId: string): Promise<UserDto[]> {
