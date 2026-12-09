@@ -1,8 +1,7 @@
 'use client';
-import { useRouter } from 'next/navigation';
 import { Sparkles } from 'lucide-react';
 import {
-  Badge, BarChart, Button, Card, DataTable, DonutChart, EmptyState, ErrorState, LineChart, LoadingSkeleton, PageHeader, StatCard, StatusBadge,
+  Badge, Button, Card, ComboChart, DataTable, DonutChart, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, StatCard, StatusBadge, Text,
   formatMWp, formatNumber, type Column,
 } from '@/core';
 import { useAnalysis, useDashboard } from '@/lib/api/hooks';
@@ -16,10 +15,9 @@ const alertColumns: Column<Alert>[] = [
   { key: 'occurredAt', header: 'Thời gian', cell: (a) => new Date(a.occurredAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }) },
 ];
 
-const aiTitle = <span className="flex items-center gap-2"><Sparkles size={18} /> Gợi ý phân tích <Badge tone="success">AI</Badge></span>;
+const aiCard = { tone: 'highlight' as const, icon: <Sparkles size={18} />, title: 'Gợi ý phân tích', badge: <Badge tone="success">AI</Badge> };
 
 export default function DashboardPage() {
-  const router = useRouter();
   const { data, isLoading, error, refetch } = useDashboard();
   const analysis = useAnalysis();
   if (isLoading) return <LoadingSkeleton lines={6} />;
@@ -46,36 +44,34 @@ export default function DashboardPage() {
       <div className="grid grid-cols-3 gap-4">
         <Card className="col-span-2" title={`Sản lượng điện 7 ngày — tổng ${formatNumber(data.totalEnergyMwh)} MWh`}>
           {production.length === 0 ? <EmptyState title="Chưa có dữ liệu sản lượng." /> : (
-            <div className="space-y-2">
-              <BarChart data={production} xKey="date" xType="date" title="Sản lượng điện 7 ngày" series={[{ key: 'energyMwh', label: 'Sản lượng (MWh)', color: '#86efac' }]} unit="MWh" height={160} />
-              <LineChart data={production} xKey="date" xType="date" title="Hiệu suất PR 7 ngày" series={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} unit="%" height={120} />
-            </div>
+            <ComboChart data={production} xKey="date" xType="date" shortDate title="Sản lượng và PR" barUnit="MWh" lineUnit="%" height={280}
+              bars={[{ key: 'energyMwh', label: 'Sản lượng (MWh)', color: '#86efac' }]} lines={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} />
           )}
         </Card>
-        <Card title="Trạng thái công trình"><DonutChart data={pie} height={220} /></Card>
+        <Card title="Trạng thái công trình"><DonutChart title="Tỷ lệ theo trạng thái" data={pie} height={220} /></Card>
       </div>
       <div className="grid grid-cols-3 gap-4">
         <div className="col-span-2">
           <DataTable caption="Cảnh báo gần đây" columns={alertColumns} rows={data.recentAlerts} rowKey={(a) => a.id} emptyTitle="Chưa có cảnh báo." />
         </div>
         {ai ? (
-          <Card title={aiTitle}>
-            <p><b>{ai.headline}</b></p>
-            <p className="mt-1 text-sm">{ai.detail}</p>
-            <p className="mt-2 text-sm"><b>Khuyến nghị:</b> {ai.recommendation}</p>
+          <Card {...aiCard}>
+            <Text variant="headline">{ai.headline}</Text>
+            <Text className="mt-1">{ai.detail}</Text>
+            <Text className="mt-2" lead="Khuyến nghị:">{ai.recommendation}</Text>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" loading={analysis.isPending} onClick={() => analysis.mutate(ai.alertId)}>Phân tích nguyên nhân</Button>
-              {ai.siteId && <Button size="sm" variant="ghost" onClick={() => router.push(`/sites/${ai.siteId}/monitoring`)}>Xem công trình →</Button>}
+              {ai.siteId && <LinkButton size="sm" variant="ghost" href={`/sites/${ai.siteId}/monitoring`}>Xem công trình →</LinkButton>}
             </div>
             {analysis.data && (
-              <div className="mt-3 text-sm">
-                <p><b>Nguyên nhân:</b> {analysis.data.cause} ({analysis.data.confidencePct}%)</p>
-                {analysis.data.recommendedActions.map((r) => <p key={r}>• {r}</p>)}
+              <div className="mt-3">
+                <Text lead="Nguyên nhân:">{analysis.data.cause} ({analysis.data.confidencePct}%)</Text>
+                {analysis.data.recommendedActions.map((r) => <Text key={r}>• {r}</Text>)}
               </div>
             )}
           </Card>
         ) : (
-          <Card title={aiTitle}><EmptyState title="Chưa có gợi ý" description="AI sẽ phân tích khi công trình có dữ liệu vận hành." /></Card>
+          <Card {...aiCard}><EmptyState title="Chưa có gợi ý" description="AI sẽ phân tích khi công trình có dữ liệu vận hành." /></Card>
         )}
       </div>
     </div>

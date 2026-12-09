@@ -73,10 +73,10 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
         {field('name', 'Tên khách hàng', { required: true, placeholder: 'VD: Công ty CP ABC Solar' })}
         <div className="grid grid-cols-2 gap-3">
           {field('code', 'Mã khách hàng', { placeholder: 'Tự động nếu để trống' })}
-          <Select id="cf-type" label="Loại khách hàng" placeholder="Chọn loại" value={f.type} onChange={set('type')} error={errors.type} options={CUSTOMER_TYPES.map((t) => ({ value: t, label: CUSTOMER_TYPE_LABELS[t] }))} />
+          <Select id="cf-type" label="Loại khách hàng" placeholder={false} value={f.type} onChange={set('type')} error={errors.type} options={CUSTOMER_TYPES.map((t) => ({ value: t, label: CUSTOMER_TYPE_LABELS[t] }))} />
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Select id="cf-status" label="Trạng thái" placeholder="Chọn trạng thái" value={f.status} onChange={set('status')} error={errors.status} options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
+          <Select id="cf-status" label="Trạng thái" placeholder={false} value={f.status} onChange={set('status')} error={errors.status} options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
           {field('taxCode', 'Mã số thuế')}
         </div>
         <div className="grid grid-cols-2 gap-3">{field('contactName', 'Người liên hệ')}{field('contactTitle', 'Chức danh')}</div>

@@ -25,8 +25,11 @@ export type PermissionGrants = Partial<Record<Exclude<RoleCode, RoleCode.OWNER>,
 const registered = new Set<string>();
 const granted: Record<string, Set<string>> = { MANAGER: new Set(), TECHNICIAN: new Set(), VIEWER: new Set() };
 
-/** Register a feature's permission codes and the roles that get them. Returns `codes` for typed use. */
-export function definePermissions<C extends Record<string, string>>(codes: C, grants: PermissionGrants): C {
+/** A permission value returned by `definePermissions` (literal type + brand): typos in plain strings do not satisfy it. */
+export type RegisteredPermission = string & { readonly __registeredPermission: true };
+
+/** Register a feature's permission codes and the roles that get them. Returns `codes` with literal, branded value types. */
+export function definePermissions<const C extends Record<string, string>>(codes: C, grants: PermissionGrants): { readonly [K in keyof C]: C[K] & RegisteredPermission } {
   for (const c of Object.values(codes)) registered.add(c);
   for (const [role, perms] of Object.entries(grants)) {
     for (const p of perms ?? []) {
@@ -34,7 +37,7 @@ export function definePermissions<C extends Record<string, string>>(codes: C, gr
       granted[role].add(p);
     }
   }
-  return codes;
+  return codes as { readonly [K in keyof C]: C[K] & RegisteredPermission };
 }
 
 export const allPermissions = (): string[] => [...registered];

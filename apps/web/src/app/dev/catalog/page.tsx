@@ -4,7 +4,7 @@ import { PermissionCode } from '@dt/shared';
 import { Zap } from 'lucide-react';
 import { useAuth } from '@/lib/api/auth';
 import {
-  BarChart, Badge, Button, Card, Checkbox, DataTable, DatePicker, DetailRow, DonutChart, Drawer, EmptyState, ErrorState, FilterBar, FormField, Input, LineChart, LoadingSkeleton,
+  BarChart, ComboChart, LinkButton, Text, Badge, Button, Card, Checkbox, DataTable, DatePicker, DetailRow, DonutChart, Drawer, EmptyState, ErrorState, FilterBar, FormField, Input, LineChart, LoadingSkeleton,
   Modal, PageHeader, Select, SidePanel, StatCard, StatusBadge, Tabs, Textarea, ToastProvider, useToast, formatDate, formatKWh, formatMWp, formatNumber, formatPercent, type Column,
 } from '@/core';
 
@@ -43,6 +43,7 @@ function Catalog() {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <StatCard label="Tổng công suất" value={formatMWp(86.24)} delta={4.2} deltaLabel="so với tháng trước" icon={<Zap className="h-4 w-4" />} />
           <StatCard label="Cảnh báo mở" value={formatNumber(12)} delta={-8} simulated />
+          <StatCard label="Khách hàng mới" value={formatNumber(24)} deltaAbs={3} deltaLabel="trong 7 ngày qua" />
           <StatCard label="Hiệu suất" value={formatPercent(87.5)} />
           <StatCard label="Đang tải" value="" loading />
         </div>
@@ -60,7 +61,7 @@ function Catalog() {
       </Section>
       <Section title="Nút, nhãn, tab">
         <div className="mb-3 flex flex-wrap gap-2">
-          <Button>Chính</Button><Button variant="secondary">Phụ</Button><Button variant="danger">Xóa</Button><Button variant="ghost">Ẩn</Button><Button loading>Lưu</Button>
+          <Button>Chính</Button><Button variant="secondary">Phụ</Button><Button variant="danger">Xóa</Button><Button variant="ghost">Ẩn</Button><Button loading>Lưu</Button><LinkButton href="/dashboard" variant="secondary">Liên kết</LinkButton>
           <Badge tone="success">Hoạt động</Badge><Badge tone="warning">mô phỏng</Badge><StatusBadge kind="severity" value="cao" /><StatusBadge kind="ticket" value="cho_khach_xac_nhan" />
         </div>
         <Tabs items={[{ id: 'a', label: 'Tổng quan' }, { id: 'b', label: 'Lịch sử' }]} value={tab} onChange={setTab} />
@@ -90,6 +91,9 @@ function Catalog() {
         <Modal open={modal} onClose={() => setModal(false)} title="Xác nhận xóa" footer={<><Button variant="secondary" onClick={() => setModal(false)}>Hủy</Button><Button variant="danger" onClick={() => setModal(false)}>Xóa</Button></>}>Bạn có chắc muốn xóa khách hàng này?</Modal>
         <Drawer open={drawer} onClose={() => setDrawer(false)} title="Thêm khách hàng"><Input id="d-name" label="Tên" /></Drawer>
       </Section>
+      <Section title="Thẻ nhấn mạnh (AI)">
+        <Card tone="highlight" title="Gợi ý phân tích" badge={<Badge tone="success">AI</Badge>}><Text variant="headline">Sản lượng giảm</Text><Text lead="Khuyến nghị:">Kiểm tra inverter.</Text></Card>
+      </Section>
       <Section title="Trạng thái">
         <div className="grid gap-3 md:grid-cols-3">
           <EmptyState description="Hãy thêm bản ghi đầu tiên" action={<Button size="sm">Thêm mới</Button>} />
@@ -101,6 +105,7 @@ function Catalog() {
         <div className="grid gap-4 md:grid-cols-2">
           <LineChart title="Sản lượng theo ngày" unit="kWh" data={series} xKey="d" xType="date" series={[{ key: 'kwh', label: 'Thực tế' }, { key: 'kwh2', label: 'Dự báo' }]} simulated />
           <BarChart title="Sản lượng theo ngày" unit="kWh" data={series} xKey="d" xType="date" series={[{ key: 'kwh', label: 'Thực tế' }]} simulated />
+          <ComboChart title="Sản lượng và PR" barUnit="kWh" lineUnit="%" data={series.map((r, i) => ({ ...r, pr: 80 + i }))} xKey="d" xType="date" shortDate bars={[{ key: 'kwh', label: 'Sản lượng' }]} lines={[{ key: 'pr', label: 'PR' }]} simulated />
           <DonutChart title="Cảnh báo theo mức độ" simulated data={[{ name: 'Cao', value: 3, color: '#dc2626' }, { name: 'Trung bình', value: 7, color: '#ea580c' }, { name: 'Thấp', value: 12, color: '#2563eb' }]} />
         </div>
       </Section>

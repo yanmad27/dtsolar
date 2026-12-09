@@ -6,10 +6,9 @@ import {
   type CustomerDto, type CustomerStatus, type CustomerType,
 } from '@dt/shared';
 import {
-  Badge, Button, DataTable, DetailRow, FilterBar, Input, PageHeader, Select, SidePanel, StatCard, formatMWp, formatNumber, useToast,
+  Badge, Button, DataTable, DetailRow, FilterBar, Input, PageHeader, Select, SidePanel, StatCard, formatMWp, formatNumber, usePermission, useToast,
   type Column,
 } from '@/core';
-import { useAuth } from '@/lib/api/auth';
 import { useCustomers, useDeleteCustomer } from '@/lib/api/hooks';
 import { CustomerForm } from './CustomerForm';
 
@@ -19,12 +18,8 @@ function StatusChip({ s }: { s: CustomerStatus }) {
   return <Badge tone={s === 'active' ? 'success' : 'warning'}>{s === 'active' ? '●' : '○'} {CUSTOMER_STATUS_LABELS[s]}</Badge>;
 }
 
-const delta = (n: number) => <Badge tone={n > 0 ? 'success' : 'neutral'}>{n > 0 ? `▲ +${formatNumber(n)}` : '—'} trong 7 ngày qua</Badge>;
-
 export default function CustomersPage() {
-  const { user } = useAuth();
-  // core's Can/usePermission only accept the base PermissionCode enum; feature permission strings need a core fix (proposed issue).
-  const canWrite = !!user?.permissions.includes(CustomerPermission.WRITE);
+  const canWrite = usePermission(CustomerPermission.WRITE);
   const { toast } = useToast();
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
@@ -59,8 +54,8 @@ export default function CustomersPage() {
     { key: 'name', header: 'Tên khách hàng', cell: (c) => <><b>{c.name}</b><br /><small>{c.code}</small></> },
     { key: 'type', header: 'Loại', cell: (c) => <Badge tone={c.type === 'doanh_nghiep' ? 'info' : 'success'}>{CUSTOMER_TYPE_LABELS[c.type]}</Badge> },
     { key: 'province', header: 'Khu vực', cell: (c) => c.province ?? '—' },
-    { key: 'siteCount', header: 'Số công trình', cell: (c) => formatNumber(c.siteCount || 0) },
-    { key: 'capacityMwp', header: 'Công suất', cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
+    { key: 'siteCount', header: 'Số công trình', align: 'right', cell: (c) => formatNumber(c.siteCount || 0) },
+    { key: 'capacityMwp', header: 'Công suất', align: 'right', cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
     { key: 'status', header: 'Trạng thái', cell: (c) => <StatusChip s={c.status} /> },
   ];
 
@@ -79,9 +74,9 @@ export default function CustomersPage() {
       <PageHeader title="Khách hàng" actions={canWrite ? <Button onClick={() => setForm({})}><Plus size={16} /> Thêm khách hàng</Button> : undefined} />
       {sum && (
         <div className="grid grid-cols-3 gap-4">
-          <StatCard label="Tổng khách hàng" value={<>{formatNumber(sum.total)} {delta(sum.newLast7Days.total)}</>} icon={<Users size={20} />} />
-          <StatCard label="Khách hàng doanh nghiệp" value={<>{formatNumber(sum.enterprise)} {delta(sum.newLast7Days.enterprise)}</>} icon={<Building2 size={20} />} />
-          <StatCard label="Đang hoạt động" value={<>{formatNumber(sum.active)} {delta(sum.newLast7Days.active)}</>} icon={<Zap size={20} />} />
+          <StatCard label="Tổng khách hàng" value={formatNumber(sum.total)} deltaAbs={sum.newLast7Days.total} deltaLabel="trong 7 ngày qua" icon={<Users size={20} />} />
+          <StatCard label="Khách hàng doanh nghiệp" value={formatNumber(sum.enterprise)} deltaAbs={sum.newLast7Days.enterprise} deltaLabel="trong 7 ngày qua" icon={<Building2 size={20} />} />
+          <StatCard label="Đang hoạt động" value={formatNumber(sum.active)} deltaAbs={sum.newLast7Days.active} deltaLabel="trong 7 ngày qua" icon={<Zap size={20} />} />
         </div>
       )}
       <div className="grid grid-cols-[1fr_320px] items-start gap-4">

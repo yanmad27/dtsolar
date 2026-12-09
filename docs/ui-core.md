@@ -10,10 +10,10 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
 
 ## Layout
 - `AppShell` — dark-green sidebar + top bar. Props: `nav`, `organizationName/Code`, `userName`, `onLogout`. `components/Shell.tsx` wires it to auth and the sidebar entries.
-- `PageHeader({title, description?, actions?})`, `Card({title?, actions?})`.
+- `PageHeader({title, description?, actions?})`, `Card({title?, icon?, badge?, actions?, tone?:'default'|'highlight'})` (`highlight` = green AI-suggestion tint), `Text({variant:'headline'|'body'|'label'|'muted', lead?})` for card body typography.
 
 ## Primitives
-`Button` (primary/secondary/danger/ghost, sm/md, `loading`), `Input`, `Textarea`, `Select` (`options`, `placeholder`), `Checkbox`, `DatePicker` (masked dd/MM/yyyy text input, ISO value in/out, native picker button; helpers `formatDateVi`/`parseDateVi`), `Badge`, `StatusBadge({kind:'severity'|'ticket'|'site', value})`, `Tabs` (controlled, arrow-key navigation).
+`Button` (primary/secondary/danger/ghost, sm/md, `loading`), `LinkButton({href, variant?, size?})` (button-styled Next `Link` for navigation), `Input`, `Textarea`, `Select` (`options`, `placeholder`; `placeholder={false}` renders no empty option for required selects that always hold a value; an empty/unmatched controlled value shows a hidden disabled "Chọn..." so nothing is silently selected), `Checkbox`, `DatePicker` (masked dd/MM/yyyy text input, ISO value in/out, native picker button; helpers `formatDateVi`/`parseDateVi`), `Badge` (never wraps; pass `whitespace-normal` for long text), `StatusBadge({kind:'severity'|'ticket'|'site', value})`, `Tabs` (controlled, arrow-key navigation).
 - Text fields take `id` + `label` (always labelled), optional `error` (`aria-invalid`, `role=alert`) and `hint`.
 - Status maps live in `core/status.ts` (`ticketStatus`, `siteStatus`, `severityStatus`); unknown values fall back to a neutral badge with the raw value.
 - Focus rings on every interactive element; all built-in copy is Vietnamese.
@@ -22,7 +22,7 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
 `formatNumber(n, digits=0)` → `1.000,00`; `formatMWp(86.24)` → `86,24 MWp`; `formatKWh(1250.5)` → `1.250,5 kWh`; `formatPercent(87.5)` → `87,5%`; `formatDate('2026-03-09' | Date)` → `09/03/2026` (ISO text is not timezone-shifted). Null/NaN/invalid → `–`.
 
 ## Data display
-- `StatCard({label, value, delta?, deltaLabel?, icon?, simulated?, loading?})` — KPI card; pass a pre-formatted `value`.
+- `StatCard({label, value, delta? (percent), deltaAbs? (absolute, "+N" + deltaLabel; shown when no percent delta), deltaLabel?, icon?, simulated?, loading?})` — KPI card; pass a pre-formatted `value`.
 - `DataTable({caption, columns, rows, rowKey, loading?, error?, onRetry?, filters?, rowActions?, onRowClick?, pageSize?, defaultSort?, defaultPage?})` with `Column {key, header, cell?, sortable?, sortValue?, align?}`. Client mode sorts (Vietnamese collation, stable, asc→desc→none) and paginates. Server mode: pass `total`, `page`, `onPageChange` (and `sort`/`onSortChange`); rows are shown as given. Has loading skeleton rows, `EmptyState`, `ErrorState` (retry).
 ```tsx
 <DataTable caption="Khách hàng" columns={cols} rows={q.data?.items ?? []} rowKey={(r) => r.id}
@@ -42,10 +42,10 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
 `EmptyState`, `ErrorState({message?, onRetry?})` ("Thử lại"), `LoadingSkeleton({lines?, variant?})`. Toasts: wrap the tree in `ToastProvider` (not yet mounted globally; mount it where needed or in `Providers`), then `const { toast } = useToast(); toast({title, description?, tone:'success'|'error'|'info', durationMs?})`. Live region, auto-dismiss 5 s.
 
 ## Charts (Recharts, data via props only)
-`LineChart` / `BarChart({data, xKey, series:[{key,label,color?}], xType:'date'|'category', title?, unit?, simulated?, height?})`, `DonutChart({data:[{name,value,color?}], …})`. Ticks/tooltips use vi-VN numbers and dd/MM/yyyy dates (`chartFormat`). `simulated` shows a "mô phỏng" badge.
+`LineChart` / `BarChart({data, xKey, series:[{key,label,color?}], xType:'date'|'category', shortDate? (dd/MM ticks), title (**required** on every chart; contract change from #27), simulated?, height?})`, `ComboChart({data, xKey, bars, lines, barUnit?, lineUnit?, title, …})` (axes labelled with their units; tooltip appends each series' unit) (bars on the left Y axis, lines on the right), `DonutChart({title, data:[{name,value,color?}], …})`. Ticks/tooltips use vi-VN numbers and dd/MM/yyyy dates (`chartFormat`). `simulated` shows a "mô phỏng" badge.
 
 ## Permission-aware rendering
-`usePermission(code | code[], 'all'|'any')` and `<Can permission fallback?>` read `useAuth().user.permissions`. Convenience only — the API enforces.
+`usePermission(code | code[]` (base `PermissionCode` or a value returned by `definePermissions`, e.g. `CustomerPermission.WRITE`; `definePermissions` keeps literal + branded types, so plain strings/typos fail typecheck), 'all'|'any')` and `<Can permission fallback?>` read `useAuth().user.permissions`. Convenience only — the API enforces.
 
 ## Data pattern (`src/lib/api`)
 All requests go through `api<T>()` (in-memory access token, single-flight refresh, `HttpError`). One TanStack Query hook per resource in `hooks.ts` (`['resource', filters]` keys, `keepPreviousData` for lists, mutations invalidate affected keys). Pages never call `fetch`; core components receive `data/loading/error/onRetry` as props.
