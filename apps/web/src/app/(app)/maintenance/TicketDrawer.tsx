@@ -14,15 +14,15 @@ const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ?
 
 function Section({ title, icon, children }: { title?: string; icon?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="border-t border-line py-3 first:border-0 first:pt-0">
-      {title && <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink">{icon}{title}</h3>}
+    <section className="border-t border-line py-1.5 first:border-0 first:pt-0">
+      {title && <h3 className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-ink">{icon}{title}</h3>}
       {children}
     </section>
   );
 }
 function Row({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-2 py-1 text-xs">
+    <div className="flex items-start gap-2 py-px text-xs">
       <span className="mt-0.5 shrink-0 text-muted [&>svg]:h-3.5 [&>svg]:w-3.5" aria-hidden="true">{icon}</span>
       <dt className="w-24 shrink-0 text-muted">{label}</dt>
       <dd className="min-w-0 flex-1 font-medium text-ink">{children}</dd>
@@ -99,8 +99,8 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
               </button>
             )} />
         ) : <p className="w-full text-center text-xs text-muted">{t.status === 'hoan_thanh' ? 'Phiếu đã hoàn thành, không thể đổi trạng thái' : 'Bạn không có quyền đổi trạng thái phiếu này'}</p>}>
-        <div className="space-y-1">
-          <Stepper steps={stepperSteps(t)} className="pb-3" />
+        <div className="space-y-0.5 [&_li]:gap-1">
+          <Stepper steps={stepperSteps(t)} className="pb-1" />
           {error && <p role="alert" className="flex items-start gap-1.5 rounded-md bg-red-50 px-2.5 py-2 text-xs text-sev-high"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{error}</p>}
           <Section title="Thông tin chung">
             <dl>
@@ -119,10 +119,10 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
             </dl>
           </Section>
           <Section>
-            <Checklist title="Checklist công việc" items={items} onChange={toggle} strikeDone={false} readOnly={!mayWork || items.length === 0 || update.isPending} />
+            <div className="[&_li]:py-0 [&_label]:text-xs [&_ul]:space-y-0.5"><Checklist title="Checklist công việc" items={items} onChange={toggle} strikeDone={false} readOnly={!mayWork || items.length === 0 || update.isPending} /></div>
           </Section>
           <Section>
-            <Textarea id="ticket-notes" label="Ghi chú" className="text-xs" rows={3} limit={TICKET_NOTES_MAX} readOnly={!mayWork} value={noteValue} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} />
+            <Textarea id="ticket-notes" label="Ghi chú" className="text-xs [&_textarea]:py-1 [&_textarea]:text-xs" rows={2} limit={TICKET_NOTES_MAX} readOnly={!mayWork} value={noteValue} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} />
           </Section>
           <AttachmentList entityType="ticket" entityId={t.id} upload={{ module: 'tickets' }} />
         </div>

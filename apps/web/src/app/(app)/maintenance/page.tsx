@@ -32,7 +32,7 @@ function DrawerColumn({ children }: { children: React.ReactNode }) {
     window.addEventListener('resize', fit);
     return () => { window.removeEventListener('scroll', fit); window.removeEventListener('resize', fit); };
   }, []);
-  return <div ref={ref} className="sticky top-4 w-[20rem] shrink-0" style={h ? { height: h } : undefined}>{children}</div>;
+  return <div ref={ref} className="sticky top-4 w-[20rem] shrink-0 [&>aside]:rounded-r-none [&>aside]:border-r-0" style={h ? { height: h } : undefined}>{children}</div>;
 }
 
 function Maintenance() {
@@ -74,7 +74,7 @@ function Maintenance() {
           <Can permission={PermissionCode.TICKETS_WRITE}>{canManageTickets(user) && <Button onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Tạo phiếu bảo trì</Button>}</Can>
         </div>
       </div>
-      <div className="flex items-start gap-3">
+      <div className={`flex items-start gap-3 ${selectedId ? '-mr-6' : ''}`}>
         <div className="min-w-0 flex-1 space-y-5">
           <TicketKpis summary={summary.data} days={range ? rangeDays(range) : 7} thisWeek={!!range && !!today && range.preset === '7d' && range.to === today}
             loading={!range || summary.isPending} error={summary.isError} onRetry={() => void summary.refetch()} compact={!!selectedId} />
