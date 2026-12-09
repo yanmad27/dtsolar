@@ -6,3 +6,8 @@ export class UploadFileDto {
   @IsString() @Matches(/^[a-z0-9_-]{1,50}$/) entityType: string;
   @IsOptional() @Matches(/^\d{1,20}$/) entityId?: string;
 }
+
+export class ListFilesQueryDto {
+  @IsString() @Matches(/^[a-z0-9_-]{1,50}$/) entityType: string;
+  @Matches(/^\d{1,20}$/) entityId: string;
+}

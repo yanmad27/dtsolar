@@ -46,3 +46,7 @@ export { DateRangePicker, presetValue, rangeValueLabel, type DateRangePickerProp
 export { DayNavigator, type DayNavigatorProps } from './ui/DayNavigator';
 export { Checklist, checklistProgress, type ChecklistItem, type ChecklistProps } from './ui/Checklist';
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from './ui/SegmentedControl';
+// Files: upload + attachment list (#63)
+export { FileUpload, type FileUploadProps } from './files/FileUpload';
+export { AttachmentList, attachmentsKey, type AttachmentListProps } from './files/AttachmentList';
+export { validateFile, formatBytes, uploadFile, downloadFile, listFiles, deleteFile, DEFAULT_MAX_BYTES, type FileTarget, type UploadOptions } from './files/filesApi';

@@ -186,4 +186,70 @@ describe('file attachment helper (entity ownership)', () => {
     expect(() => reg.register('customer', File as never)).toThrow(/already registered/);
     expect(() => reg.register('Bad Type', Customer)).toThrow(/invalid entityType/);
   });
+  describe('list / delete by entity', () => {
+    const list = (token: string | null, qs: string) => {
+      const r = request(app.getHttpServer()).get(`/api/v1/files?${qs}`);
+      return token ? r.set(bearer(token)) : r;
+    };
+    const noPerms = () => app.get(JwtService).signAsync({ sub: '1', org: mine.orgId, orgCode: 'X', role: 'NONE', perms: [] });
+
+    it('lists own entity files (newest first); another org entity → 404; unknown type → 400; no token → 401; no permission → 403', async () => {
+      const a = await upload(mine.token, 'a.pdf', { entityType: 'customer', entityId: mine.customerId }).expect(201);
+      const b = await upload(mine.token, 'b.pdf', { entityType: 'customer', entityId: mine.customerId }).expect(201);
+      const ok = await list(mine.token, `entityType=customer&entityId=${mine.customerId}`).expect(200);
+      expect(ok.body.total).toBe(ok.body.items.length);
+      expect(ok.body.items.slice(0, 2).map((f: { id: string }) => f.id)).toEqual([b.body.id, a.body.id]);
+      expect(ok.body.items[0]).toMatchObject({ originalName: 'b.pdf', entityType: 'customer', entityId: mine.customerId });
+      expect(ok.body.items[0].relativePath).toBeUndefined();
+      expect((await list(mine.token, 'entityType=customer&entityId=999999999').expect(404)).body.statusCode).toBe(404);
+      await list(mine.token, `entityType=customer&entityId=${foreign.customerId}`).expect(404);
+      await list(foreign.token, `entityType=customer&entityId=${mine.customerId}`).expect(404);
+      await list(mine.token, `entityType=spaceship&entityId=${mine.customerId}`).expect(400);
+      await list(mine.token, 'entityType=customer').expect(400);
+      await list(null, `entityType=customer&entityId=${mine.customerId}`).expect(401);
+      await list(await noPerms(), `entityType=customer&entityId=${mine.customerId}`).expect(403);
+    });
+
+    it('delete: own file → 204 and gone from list/download; foreign → 404; viewer / no token → 403/401', async () => {
+      const up = await upload(mine.token, 'd.pdf', { entityType: 'customer', entityId: mine.customerId }).expect(201);
+      const url = `/api/v1/files/${up.body.id}`;
+      await request(app.getHttpServer()).delete(url).expect(401);
+      await request(app.getHttpServer()).delete(url).set(bearer(viewer)).expect(403);
+      await request(app.getHttpServer()).delete(url).set(bearer(foreign.token)).expect(404);
+      await request(app.getHttpServer()).delete('/api/v1/files/abc').set(bearer(mine.token)).expect(404);
+      await request(app.getHttpServer()).delete(url).set(bearer(mine.token)).expect(204);
+      await request(app.getHttpServer()).delete(url).set(bearer(mine.token)).expect(404);
+      await request(app.getHttpServer()).get(`${url}/download`).set(bearer(mine.token)).expect(404);
+      const ids = (await list(mine.token, `entityType=customer&entityId=${mine.customerId}`).expect(200)).body.items.map((f: { id: string }) => f.id);
+      expect(ids).not.toContain(up.body.id);
+    });
+
+    it('delete rules: unlinked files only by the uploader; orphaned linked files stay deletable', async () => {
+      const jwt = app.get(JwtService);
+      const user2 = await jwt.signAsync({ sub: '2', org: mine.orgId, orgCode: 'X', role: 'OWNER', perms: allPermissions() });
+      const unlinked = await upload(mine.token, 'u.pdf', { entityType: 'customer' }).expect(201);
+      await request(app.getHttpServer()).delete(`/api/v1/files/${unlinked.body.id}`).set(bearer(user2)).expect(404);
+      await request(app.getHttpServer()).delete(`/api/v1/files/${unlinked.body.id}`).set(bearer(mine.token)).expect(204);
+      const ds = app.get(DataSource);
+      const c = await ds.getRepository(Customer).save({ organizationId: mine.orgId, code: 'ORPH', name: 'Orphan' });
+      const linked = await upload(mine.token, 'o.pdf', { entityType: 'customer', entityId: c.id }).expect(201);
+      await ds.getRepository(Customer).softDelete({ id: c.id });
+      await request(app.getHttpServer()).delete(`/api/v1/files/${linked.body.id}`).set(bearer(user2)).expect(204);
+    });
+
+    it('per-entity canAccess hook gates upload link, list, download and delete (404)', async () => {
+      let allow = true;
+      app.get(FileLinkRegistry).register('guarded', Customer, { canAccess: () => allow });
+      const up = await upload(mine.token, 'g.pdf', { entityType: 'guarded', entityId: mine.customerId }).expect(201);
+      const q = `entityType=guarded&entityId=${mine.customerId}`;
+      await list(mine.token, q).expect(200);
+      allow = false;
+      await list(mine.token, q).expect(404);
+      await upload(mine.token, 'g2.pdf', { entityType: 'guarded', entityId: mine.customerId }).expect(404);
+      await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(mine.token)).expect(404);
+      await request(app.getHttpServer()).delete(`/api/v1/files/${up.body.id}`).set(bearer(mine.token)).expect(404);
+      allow = true;
+      await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(mine.token)).expect(200);
+    });
+  });
 });

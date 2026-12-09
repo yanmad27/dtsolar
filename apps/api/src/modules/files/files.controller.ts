@@ -1,25 +1,21 @@
 import {
-  BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Res, StreamableFile, UploadedFile, UseInterceptors,
+  BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Response } from 'express';
 import { Repository } from 'typeorm';
-import { PermissionCode } from '@dt/shared';
+import { FILE_MAX_BYTES, PermissionCode, type FileDto } from '@dt/shared';
 import { CurrentUser, RequirePermissions, type AuthUser } from '../../common/decorators';
 import { FileLinkService } from '../../core/file-links';
 import { File } from '../../database/entities/file.entity';
 import { FileStorageService } from './file-storage.service';
-import { UploadFileDto } from './files.dto';
+import { ListFilesQueryDto, UploadFileDto } from './files.dto';
 
 interface UploadedBlob { originalname: string; mimetype: string; size: number; buffer: Buffer }
 
-export const MAX_FILE_BYTES = 50 * 1024 * 1024;
-
-export interface FileDto {
-  id: string; module: string; entityType: string; entityId: string | null;
-  originalName: string; mimeType: string; fileSize: string; createdAt: string;
-}
+export const MAX_FILE_BYTES = FILE_MAX_BYTES;
+export type { FileDto };
 
 const toDto = (f: File): FileDto => ({
   id: f.id, module: f.module, entityType: f.entityType, entityId: f.entityId,
@@ -69,12 +65,42 @@ export class FilesController {
     }
   }
 
+  /** Files linked to one entity. 400 unregistered type; 404 when the entity is missing or belongs to another org. */
+  @Get()
+  @RequirePermissions(PermissionCode.FILES_READ)
+  async list(@CurrentUser() user: AuthUser, @Query() q: ListFilesQueryDto): Promise<{ items: FileDto[]; total: number }> {
+    await this.links.assertLinkable(user, q.entityType, q.entityId);
+    const [rows, total] = await this.repo.findAndCount({
+      where: { organizationId: user.organizationId, entityType: q.entityType, entityId: q.entityId },
+      order: { createdAt: 'DESC', id: 'DESC' }, take: 200,
+    });
+    return { items: rows.map(toDto), total };
+  }
+
+  /** Soft-deletes a file linked to an entity of the caller's org (the stored blob is kept for recovery). */
+  @Delete(':id')
+  @HttpCode(204)
+  @RequirePermissions(PermissionCode.FILES_WRITE)
+  async remove(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<void> {
+    if (!/^\d{1,20}$/.test(id)) throw new NotFoundException('Không tìm thấy tệp');
+    const f = await this.repo.findOne({ where: { id, organizationId: user.organizationId } });
+    if (!f) throw new NotFoundException('Không tìm thấy tệp');
+    // Unlinked files: only the uploader. Linked files: any files:write user of the org, subject to the entity's canAccess
+    // rule only (an orphan whose entity is gone stays deletable, otherwise it could never be cleaned up).
+    if (f.entityId) await this.links.assertAccess(user, f.entityType, f.entityId);
+    else if (f.uploadedBy !== user.userId) throw new NotFoundException('Không tìm thấy tệp');
+    f.updatedBy = user.userId;
+    await this.repo.save(f);
+    await this.repo.softDelete({ id: f.id, organizationId: user.organizationId });
+  }
+
   @Get(':id/download')
   @RequirePermissions(PermissionCode.FILES_READ)
   async download(@CurrentUser() user: AuthUser, @Param('id') id: string, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
     if (!/^\d{1,20}$/.test(id)) throw new NotFoundException('Không tìm thấy tệp');
     const f = await this.repo.findOne({ where: { id, organizationId: user.organizationId } });
     if (!f) throw new NotFoundException('Không tìm thấy tệp');
+    if (f.entityId) await this.links.assertAccess(user, f.entityType, f.entityId);
     let stream;
     try {
       stream = await this.storage.open(f.relativePath);
