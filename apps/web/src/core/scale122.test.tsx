@@ -50,6 +50,16 @@ describe('design scale (#122)', () => {
     fireEvent.change(getByRole('combobox'), { target: { value: 'b' } });
     expect(getByTestId('select-value').textContent).toBe('B');
   });
+  it('uncontrolled Select without defaultValue shows the picked option', () => {
+    const { getByRole, getByTestId } = render(<Select id="n" label="TT" options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} renderValue={(o) => <i>{o?.label ?? 'trống'}</i>} />);
+    expect(getByTestId('select-value').textContent).toBe('trống');
+    fireEvent.change(getByRole('combobox'), { target: { value: 'b' } });
+    expect(getByTestId('select-value').textContent).toBe('B');
+  });
+  it('Select with placeholder={false} seeds the first option', () => {
+    const { getByTestId } = render(<Select id="p" label="TT" placeholder={false} options={[{ value: 'a', label: 'A' }]} renderValue={(o) => <i>{o?.label}</i>} />);
+    expect(getByTestId('select-value').textContent).toBe('A');
+  });
   it('AreaChart accepts step and tooltipAbove', () => {
     expect(html(<AreaChart title="t" xKey="h" data={[{ h: '1', v: 3 }]} series={{ key: 'v', label: 'v' }} yTickStep={10} tooltipAbove />)).toContain('aria-label="t"');
   });

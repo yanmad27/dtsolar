@@ -26,8 +26,9 @@ export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement
 }
 
 export function Select({ id, label, options, placeholder = 'Chọn...', error, hint, required, className, leadingIcon, inlineLabel, renderValue, ...rest }: SelectProps) {
-  const [inner, setInner] = useState(rest.defaultValue === undefined ? '' : String(rest.defaultValue));
-  const current = rest.value ?? (rest.defaultValue === undefined ? undefined : inner);
+  // Mirrors the native initial selection: defaultValue, else '' (placeholder option) or the first option.
+  const [inner, setInner] = useState(rest.defaultValue !== undefined ? String(rest.defaultValue) : placeholder === false ? (options[0]?.value ?? '') : '');
+  const current = rest.value ?? inner;
   const unmatched = placeholder === false && current !== undefined && !options.some((o) => o.value === String(current));
   const described = error || hint ? `${id}-msg` : undefined;
   const opts = (
