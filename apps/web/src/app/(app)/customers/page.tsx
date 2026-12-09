@@ -1,36 +1,43 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Building2, Eye, Pencil, Plus, Trash2, Users, Zap } from 'lucide-react';
+import Link from 'next/link';
+import { Building2, Eye, Pencil, Plus, Search, Users, Zap } from 'lucide-react';
 import {
   CUSTOMER_STATUS_LABELS, CUSTOMER_STATUSES, CUSTOMER_TYPE_LABELS, CUSTOMER_TYPES, CustomerPermission,
   type CustomerDto, type CustomerStatus, type CustomerType,
 } from '@dt/shared';
 import {
-  Badge, Button, DataTable, DetailRow, FilterBar, Input, PageHeader, Select, SidePanel, StatCard, formatMWp, formatNumber, usePermission, useToast,
-  type Column,
+  Button, DataTable, ErrorState, FilterBar, Input, Menu, Select, formatMWp, formatNumber, resolvePreset, toApiRange, usePermission, useToast,
+  type Column, type SortState,
 } from '@/core';
-import { useCustomers, useDeleteCustomer } from '@/lib/api/hooks';
-import { CustomerForm } from './CustomerForm';
+import { HttpError } from '@/lib/api/client';
+import { useCustomers, useDeleteCustomer, useOrgNow } from '@/lib/api/hooks';
+import { CustomerDetailPanel } from '@/components/customers/CustomerDetailPanel';
+import { KpiCard } from '@/components/customers/KpiCard';
+import { CustomerForm } from '@/components/customers/CustomerForm';
+import { CustomerIcon, StatusChip, TypeBadge, sortParam } from '@/components/customers/customerUi';
 
-const PAGE_SIZE = 10;
-
-function StatusChip({ s }: { s: CustomerStatus }) {
-  return <Badge tone={s === 'active' ? 'success' : 'warning'}>{s === 'active' ? '●' : '○'} {CUSTOMER_STATUS_LABELS[s]}</Badge>;
-}
+const PAGE_SIZES = [10, 20, 50] as const;
 
 export default function CustomersPage() {
   const canWrite = usePermission(CustomerPermission.WRITE);
   const { toast } = useToast();
+  const { now, ready, error: clockError, refetch: retryClock } = useOrgNow();
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<CustomerStatus | ''>('');
   const [type, setType] = useState<CustomerType | ''>('');
+  const [sort, setSort] = useState<SortState | null>(null);
+  const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [saved, setSaved] = useState<CustomerDto | null>(null);
   const [form, setForm] = useState<{ customer?: CustomerDto } | null>(null);
   const del = useDeleteCustomer();
-  const { data, isLoading, error, refetch } = useCustomers({ q, status, type, page, pageSize: PAGE_SIZE });
+  const range = ready && now ? toApiRange(resolvePreset('7d', now)) : undefined;
+  const { data, isLoading, error, refetch } = useCustomers({
+    q, status, type, sort: sortParam(sort), page, pageSize, from: range?.from, to: range?.to, enabled: ready,
+  });
 
   useEffect(() => { // debounce search
     const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 300);
@@ -40,86 +47,86 @@ export default function CustomersPage() {
   const items = data?.items ?? [];
   const selected = items.find((c) => c.id === selectedId) ?? (saved && saved.id === selectedId ? saved : null) ?? items[0] ?? null;
   const total = data?.total ?? 0;
-  const sum = data?.summary;
+  const kpis = data?.summary.kpis;
   const filtered = !!(q || status || type);
 
   async function remove(c: CustomerDto) {
     if (!window.confirm(`Xóa khách hàng "${c.name}"?`)) return;
-    await del.mutateAsync(c.id);
-    setSelectedId(null);
-    toast({ title: 'Đã xóa khách hàng', tone: 'success' });
+    try {
+      await del.mutateAsync(c.id);
+      setSelectedId(null);
+      toast({ title: 'Đã xóa khách hàng', tone: 'success' });
+    } catch (e) {
+      toast({ title: 'Không xóa được khách hàng', description: e instanceof HttpError ? e.message : 'Vui lòng thử lại.', tone: 'error' });
+    }
   }
+  function reset() { setSearch(''); setQ(''); setStatus(''); setType(''); setPage(1); }
 
+  const px = 'px-1! whitespace-nowrap';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', cell: (c) => <><b>{c.name}</b><br /><small>{c.code}</small></> },
-    { key: 'type', header: 'Loại', cell: (c) => <Badge tone={c.type === 'doanh_nghiep' ? 'info' : 'success'}>{CUSTOMER_TYPE_LABELS[c.type]}</Badge> },
-    { key: 'province', header: 'Khu vực', cell: (c) => c.province ?? '—' },
-    { key: 'siteCount', header: 'Số công trình', align: 'right', cell: (c) => formatNumber(c.siteCount || 0) },
-    { key: 'capacityMwp', header: 'Công suất', align: 'right', cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
-    { key: 'status', header: 'Trạng thái', cell: (c) => <StatusChip s={c.status} /> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'px-1! min-w-48 whitespace-normal', cell: (c) => <span className="flex max-w-[12.5rem] items-center gap-2"><CustomerIcon c={c} /><b>{c.name}</b></span> },
+    { key: 'type', header: 'Loại', sortable: true, className: px, cell: (c) => <TypeBadge t={c.type} /> },
+    { key: 'province', header: 'Khu vực', sortable: true, className: px, cell: (c) => c.province ?? '—' },
+    { key: 'siteCount', header: 'Số công trình', align: 'right', className: px, cell: (c) => formatNumber(c.siteCount || 0) },
+    { key: 'capacity', header: 'Công suất', sortable: true, align: 'right', className: px, cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
+    { key: 'status', header: 'Trạng thái', className: px, cell: (c) => <StatusChip s={c.status} /> },
   ];
-
-  const filters = (
-    <FilterBar>
-      <Input id="cust-search" label="Tìm kiếm" placeholder="Tìm theo tên, mã hoặc số điện thoại..." value={search} onChange={(e) => setSearch(e.target.value)} />
-      <Select id="cust-status" label="Trạng thái" placeholder="Tất cả" value={status} onChange={(e) => { setStatus(e.target.value as CustomerStatus | ''); setPage(1); }}
-        options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
-      <Select id="cust-type" label="Loại khách hàng" placeholder="Tất cả" value={type} onChange={(e) => { setType(e.target.value as CustomerType | ''); setPage(1); }}
-        options={CUSTOMER_TYPES.map((t) => ({ value: t, label: CUSTOMER_TYPE_LABELS[t] }))} />
-    </FilterBar>
-  );
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Khách hàng" actions={canWrite ? <Button onClick={() => setForm({})}><Plus size={16} /> Thêm khách hàng</Button> : undefined} />
-      {sum && (
-        <div className="grid grid-cols-3 gap-4">
-          <StatCard label="Tổng khách hàng" value={formatNumber(sum.total)} deltaAbs={sum.newLast7Days.total} deltaLabel="trong 7 ngày qua" icon={<Users size={20} />} />
-          <StatCard label="Khách hàng doanh nghiệp" value={formatNumber(sum.enterprise)} deltaAbs={sum.newLast7Days.enterprise} deltaLabel="trong 7 ngày qua" icon={<Building2 size={20} />} />
-          <StatCard label="Đang hoạt động" value={formatNumber(sum.active)} deltaAbs={sum.newLast7Days.active} deltaLabel="trong 7 ngày qua" icon={<Zap size={20} />} />
-        </div>
-      )}
-      <div className="grid grid-cols-[1fr_320px] items-start gap-4">
+      <h1 className="text-3xl font-bold text-ink">Khách hàng</h1>
+      <div className="grid grid-cols-3 gap-4">
+        <KpiCard label="Tổng khách hàng" period kpi={kpis?.total} icon={<Users size={26} />} tone="bg-brand-100 text-brand-700" />
+        <KpiCard label="Khách hàng doanh nghiệp" kpi={kpis?.enterprise} icon={<Building2 size={26} />} tone="bg-sev-low-bg text-sev-low" />
+        <KpiCard label="Đang hoạt động" kpi={kpis?.active} icon={<Zap size={26} />} tone="bg-brand-100 text-brand-700" />
+      </div>
+      <div className="[&>div]:border-0 [&>div]:p-0">
+        <FilterBar onReset={filtered ? reset : undefined}>
+          <div className="min-w-64 flex-1 [&_label]:sr-only">
+            <Input id="cust-search" label="Tìm kiếm" leadingIcon={<Search />} placeholder="Tìm theo tên khách hàng..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <Select id="cust-status" label="Trạng thái" inlineLabel placeholder="Tất cả" value={status} onChange={(e) => { setStatus(e.target.value as CustomerStatus | ''); setPage(1); }}
+            options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
+          <Select id="cust-type" label="Loại khách hàng" inlineLabel placeholder="Tất cả" value={type} onChange={(e) => { setType(e.target.value as CustomerType | ''); setPage(1); }}
+            options={CUSTOMER_TYPES.map((t) => ({ value: t, label: CUSTOMER_TYPE_LABELS[t] }))} />
+          {canWrite && <Button onClick={() => setForm({})}><Plus size={16} /> Thêm khách hàng</Button>}
+        </FilterBar>
+      </div>
+      {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} /> : (
+      <div className="grid grid-cols-[minmax(0,1fr)_296px] items-start gap-2 [&_table]:text-[12.5px]">
         <DataTable
           caption="Khách hàng"
           columns={columns}
           rows={items}
           rowKey={(c) => c.id}
-          loading={isLoading}
-          error={!!error || (!isLoading && !data) ? 'Không tải được danh sách khách hàng.' : false}
+          loading={isLoading || !ready}
+          error={!!error || (ready && !isLoading && !data) ? 'Không tải được danh sách khách hàng.' : false}
           onRetry={() => void refetch()}
           emptyTitle={filtered ? 'Không có khách hàng nào khớp bộ lọc.' : 'Chưa có khách hàng nào.'}
           emptyDescription={filtered ? undefined : canWrite ? 'Bấm “Thêm khách hàng” để bắt đầu.' : undefined}
-          filters={filters}
-          pageSize={PAGE_SIZE}
+          selectable
+          noun="khách hàng"
+          pageSize={pageSize}
+          pageSizeOptions={PAGE_SIZES}
+          onPageSizeChange={(n) => { setPageSize(n); setPage(1); }}
           total={total}
           page={page}
           onPageChange={setPage}
+          sort={sort}
+          onSortChange={(s) => { setSort(s); setPage(1); }}
           onRowClick={(c) => setSelectedId(c.id)}
+          rowActionsHeader="Hành động"
           rowActions={(c) => (
             <>
-              <Button size="sm" variant="ghost" aria-label="Xem" onClick={() => setSelectedId(c.id)}><Eye size={16} /></Button>
-              {canWrite && <>
-                <Button size="sm" variant="ghost" aria-label="Sửa" onClick={() => setForm({ customer: c })}><Pencil size={16} /></Button>
-                <Button size="sm" variant="ghost" aria-label="Xóa" onClick={() => void remove(c)}><Trash2 size={16} /></Button>
-              </>}
+              <Link href={`/customers/${c.id}`} aria-label={`Xem ${c.name}`} className="rounded p-1 text-muted hover:bg-slate-100"><Eye size={16} /></Link>
+              {canWrite && <button type="button" aria-label={`Sửa ${c.name}`} onClick={() => setForm({ customer: c })} className="rounded p-1 text-muted hover:bg-slate-100"><Pencil size={16} /></button>}
+              {canWrite && <Menu label={`Thêm thao tác ${c.name}`} items={[{ label: 'Xóa', danger: true, onSelect: () => void remove(c) }]} />}
             </>
           )}
         />
-        {selected && (
-          <SidePanel title={selected.name} subtitle={<StatusChip s={selected.status} />}>
-            <dl>
-              <DetailRow label="Người liên hệ">{selected.contactName ? <>{selected.contactName}{selected.contactTitle && <><br /><small>{selected.contactTitle}</small></>}</> : '—'}</DetailRow>
-              <DetailRow label="Điện thoại">{selected.phone ?? '—'}</DetailRow>
-              <DetailRow label="Email">{selected.email ?? '—'}</DetailRow>
-              <DetailRow label="Khu vực">{selected.province ?? '—'}</DetailRow>
-              <DetailRow label="Tổng số công trình">{formatNumber(selected.siteCount)}</DetailRow>
-              <DetailRow label="Tổng công suất">{selected.capacityMwp === null ? '—' : formatMWp(selected.capacityMwp)}</DetailRow>
-            </dl>
-            {canWrite && <Button variant="secondary" className="mt-4 w-full" onClick={() => setForm({ customer: selected })}>Xem chi tiết khách hàng →</Button>}
-          </SidePanel>
-        )}
+        {selected && <CustomerDetailPanel customer={selected} canWrite={canWrite} onEdit={() => setForm({ customer: selected })} onDelete={() => void remove(selected)} />}
       </div>
+      )}
       {form && <CustomerForm customer={form.customer} onClose={() => setForm(null)} onSaved={(c) => { setSaved(c); setSelectedId(c.id); setForm(null); }} />}
     </div>
   );

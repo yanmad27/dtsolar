@@ -1,0 +1,59 @@
+'use client';
+import { useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { ArrowLeft, Pencil } from 'lucide-react';
+import { CONNECTOR_VENDOR_LABELS, CustomerPermission, SITE_STATUS_LABELS, type ConnectorVendor, type SiteStatus } from '@dt/shared';
+import { Badge, Button, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, PageHeader, formatMWp, formatNumber, usePermission, type Column } from '@/core';
+import { HttpError } from '@/lib/api/client';
+import { useCustomer } from '@/lib/api/hooks';
+import { CustomerForm } from '@/components/customers/CustomerForm';
+import { StatusChip, TypeBadge, contactDisplay } from '@/components/customers/customerUi';
+
+type SiteRow = { id: string; name: string; capacityKwp: number; connectorVendor: string | null; status: string };
+
+function Info({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div><dt className="text-xs text-muted">{label}</dt><dd className="mt-0.5 text-sm font-medium text-ink">{children}</dd></div>;
+}
+
+export default function CustomerDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const canWrite = usePermission(CustomerPermission.WRITE);
+  const { data: c, isPending, error, refetch } = useCustomer(id ?? null);
+  const [editing, setEditing] = useState(false);
+  const back = <Link href="/customers" className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline"><ArrowLeft size={16} /> Danh sách khách hàng</Link>;
+
+  if (isPending) return <div className="space-y-4">{back}<LoadingSkeleton lines={6} /></div>;
+  if (error instanceof HttpError && error.status === 404) return <div className="space-y-4">{back}<EmptyState title="Không tìm thấy khách hàng" description="Khách hàng không tồn tại hoặc đã bị xóa." /></div>;
+  if (error || !c) return <div className="space-y-4">{back}<ErrorState message="Không tải được thông tin khách hàng." onRetry={() => void refetch()} /></div>;
+
+  const contact = contactDisplay(c);
+  const columns: Column<SiteRow>[] = [
+    { key: 'name', header: 'Tên công trình', cell: (s) => <Link href={`/sites/${s.id}/monitoring`} className="font-medium text-brand-700 hover:underline">{s.name}</Link> },
+    { key: 'capacityKwp', header: 'Công suất', align: 'right', cell: (s) => formatMWp(s.capacityKwp / 1000) },
+    { key: 'connectorVendor', header: 'Nhà cung cấp', cell: (s) => (s.connectorVendor ? CONNECTOR_VENDOR_LABELS[s.connectorVendor as ConnectorVendor] ?? s.connectorVendor : '—') },
+    { key: 'status', header: 'Trạng thái', cell: (s) => <Badge>{SITE_STATUS_LABELS[s.status as SiteStatus] ?? s.status}</Badge> },
+  ];
+
+  return (
+    <div className="space-y-4">
+      {back}
+      <PageHeader title={c.name} description={c.code} actions={canWrite ? <Button variant="secondary" onClick={() => setEditing(true)}><Pencil size={16} /> Sửa</Button> : undefined} />
+      <div className="flex gap-2"><StatusChip s={c.status} /><TypeBadge t={c.type} /></div>
+      <Card title="Thông tin liên hệ">
+        <dl className="grid grid-cols-3 gap-4">
+          <Info label="Người liên hệ">{contact ?? '—'}{c.contactTitle && <><br /><small className="font-normal text-muted">{c.contactTitle}</small></>}</Info>
+          <Info label="Điện thoại">{c.phone ?? '—'}</Info>
+          <Info label="Email">{c.email ?? '—'}</Info>
+          <Info label="Khu vực">{c.province ?? '—'}</Info>
+          <Info label="Địa chỉ">{c.address ?? '—'}</Info>
+          <Info label="Mã số thuế">{c.taxCode ?? '—'}</Info>
+        </dl>
+      </Card>
+      <Card title={`Công trình (${formatNumber(c.sites.total)} · ${formatMWp(c.sites.capacityMwp)})`}>
+        <DataTable caption="Công trình của khách hàng" columns={columns} rows={c.sites.items} rowKey={(s) => s.id} emptyTitle="Khách hàng chưa có công trình." />
+      </Card>
+      {editing && <CustomerForm customer={c} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />}
+    </div>
+  );
+}

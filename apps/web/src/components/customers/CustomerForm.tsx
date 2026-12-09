@@ -5,11 +5,11 @@ import { Badge, Button, Drawer, Input, Select, Textarea, useToast } from '@/core
 import { HttpError } from '@/lib/api/client';
 import { useCreateCustomer, useUpdateCustomer } from '@/lib/api/hooks';
 
-type Form = Record<'code' | 'name' | 'type' | 'status' | 'contactName' | 'contactTitle' | 'phone' | 'email' | 'taxCode' | 'province' | 'address' | 'notes', string>;
+type Form = Record<'code' | 'name' | 'type' | 'status' | 'contactName' | 'contactSalutation' | 'contactTitle' | 'phone' | 'email' | 'taxCode' | 'province' | 'address' | 'notes', string>;
 
-const blank: Form = { code: '', name: '', type: 'doanh_nghiep', status: 'active', contactName: '', contactTitle: '', phone: '', email: '', taxCode: '', province: '', address: '', notes: '' };
+const blank: Form = { code: '', name: '', type: 'doanh_nghiep', status: 'active', contactName: '', contactSalutation: '', contactTitle: '', phone: '', email: '', taxCode: '', province: '', address: '', notes: '' };
 const fromDto = (c: CustomerDto): Form => ({
-  code: c.code, name: c.name, type: c.type, status: c.status, contactName: c.contactName ?? '', contactTitle: c.contactTitle ?? '',
+  code: c.code, name: c.name, type: c.type, status: c.status, contactName: c.contactName ?? '', contactSalutation: c.contactSalutation ?? '', contactTitle: c.contactTitle ?? '',
   phone: c.phone ?? '', email: c.email ?? '', taxCode: c.taxCode ?? '', province: c.province ?? '', address: c.address ?? '', notes: c.notes ?? '',
 });
 
@@ -22,9 +22,14 @@ function validate(f: Form): Partial<Record<keyof Form, string>> {
   if (f.code.trim() && !/^[A-Za-z0-9._-]{1,30}$/.test(f.code.trim())) e.code = 'Mã chỉ gồm chữ, số, . _ - (tối đa 30 ký tự)';
   if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = 'Email không hợp lệ';
   if (f.phone.trim() && !/^[0-9 +().-]{6,30}$/.test(f.phone.trim())) e.phone = 'Số điện thoại không hợp lệ';
+  for (const [k, [n, label]] of Object.entries(MAX) as [keyof Form, [number, string]][]) if (!e[k] && f[k].trim().length > n) e[k] = `${label} tối đa ${n} ký tự`;
   return e;
 }
 
+const MAX: Partial<Record<keyof Form, [number, string]>> = {
+  code: [30, 'Mã'], name: [200, 'Tên khách hàng'], taxCode: [20, 'Mã số thuế'], contactName: [120, 'Tên người liên hệ'], contactSalutation: [30, 'Xưng hô'],
+  contactTitle: [120, 'Chức danh'], phone: [30, 'Số điện thoại'], email: [200, 'Email'], address: [300, 'Địa chỉ'], province: [100, 'Khu vực'], notes: [2000, 'Ghi chú'],
+};
 const FORM_ID = 'customer-form';
 
 export function CustomerForm({ customer, onClose, onSaved }: { customer?: CustomerDto; onClose: () => void; onSaved: (c: CustomerDto) => void }) {
@@ -45,7 +50,7 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
     if (Object.keys(errs).length) return;
     const body: CustomerInput = {
       name: f.name.trim(), type: f.type as CustomerInput['type'], status: f.status as CustomerInput['status'],
-      contactName: f.contactName, contactTitle: f.contactTitle, phone: f.phone, email: f.email, taxCode: f.taxCode,
+      contactName: f.contactName, contactSalutation: f.contactSalutation, contactTitle: f.contactTitle, phone: f.phone, email: f.email, taxCode: f.taxCode,
       province: f.province, address: f.address, notes: f.notes,
     };
     if (f.code.trim()) body.code = f.code.trim();
@@ -59,8 +64,8 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
   }
 
   const field = (k: keyof Form, label: string, props: { required?: boolean; placeholder?: string; area?: boolean } = {}) => props.area
-    ? <Textarea id={`cf-${k}`} label={label} rows={3} value={f[k]} onChange={set(k)} placeholder={props.placeholder} error={errors[k]} />
-    : <Input id={`cf-${k}`} label={label} required={props.required} value={f[k]} onChange={set(k)} placeholder={props.placeholder} error={errors[k]} />;
+    ? <Textarea id={`cf-${k}`} label={label} rows={3} value={f[k]} onChange={set(k)} placeholder={props.placeholder} error={errors[k]} maxLength={MAX[k]?.[0]} />
+    : <Input id={`cf-${k}`} label={label} required={props.required} value={f[k]} onChange={set(k)} placeholder={props.placeholder} error={errors[k]} maxLength={MAX[k]?.[0]} />;
 
   return (
     <Drawer
@@ -79,7 +84,7 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
           <Select id="cf-status" label="Trạng thái" placeholder={false} value={f.status} onChange={set('status')} error={errors.status} options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
           {field('taxCode', 'Mã số thuế')}
         </div>
-        <div className="grid grid-cols-2 gap-3">{field('contactName', 'Người liên hệ')}{field('contactTitle', 'Chức danh')}</div>
+        <div className="grid grid-cols-3 gap-3">{field('contactSalutation', 'Xưng hô', { placeholder: 'Anh / Chị' })}{field('contactName', 'Người liên hệ')}{field('contactTitle', 'Chức danh')}</div>
         <div className="grid grid-cols-2 gap-3">{field('phone', 'Điện thoại')}{field('email', 'Email')}</div>
         {field('province', 'Khu vực (tỉnh/thành)', { placeholder: 'VD: Long An' })}
         {field('address', 'Địa chỉ')}
