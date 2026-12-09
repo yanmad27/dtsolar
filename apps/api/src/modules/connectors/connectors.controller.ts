@@ -12,5 +12,9 @@ export class ConnectorsController {
   list(): ConnectorInfo[] { return this.registry.list().map((c) => c.describe()); }
 
   @Post('test') @HttpCode(200) @RequirePermissions(P.WRITE)
-  test(@Body() dto: TestConnectorDto): Promise<ConnectorTestResult> { return this.registry.get(dto.vendor)!.testConnection(dto.config); }
+  test(@Body() dto: TestConnectorDto): Promise<ConnectorTestResult> {
+    const connector = this.registry.require(dto.vendor); // 400 for an unregistered vendor
+    this.registry.assertConfig(dto.vendor, dto.config); // unknown/secret-looking keys -> 400
+    return connector.testConnection(dto.config);
+  }
 }

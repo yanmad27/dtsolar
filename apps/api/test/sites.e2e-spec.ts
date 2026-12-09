@@ -113,15 +113,20 @@ describe('sites CRUD', () => {
   });
 
   it('connector_config rejects secret-looking keys and non-scalar values (400)', async () => {
-    for (const k of ['password', 'apiToken', 'client_secret', 'accessKey', 'PASSWD', 'apikey']) {
-      await postSite(owner, site({ connectorVendor: 'deye', connectorConfig: { [k]: 'x' } })).expect(400);
-      await http.patch(`/api/v1/sites/${id}`).set(bearer(owner)).send({ connectorConfig: { stationId: '1', [k]: 'x' } }).expect(400);
+    for (const k of ['password', 'apiToken', 'client_secret', 'accessKey', 'PASSWD', 'apikey', 'раssword', 'pass\u200Bword', 'a'.repeat(65), 'psId\u0000', 'ｐｓＩｄ']) {
+      await postSite(owner, site({ connectorVendor: 'sungrow', connectorConfig: { [k]: 'x' } })).expect(400);
+      await http.patch(`/api/v1/sites/${id}`).set(bearer(owner)).send({ connectorConfig: { psId: '1', [k]: 'x' } }).expect(400);
     }
+    await postSite(owner, site({ connectorVendor: 'sungrow', connectorConfig: { unknownField: 'x' } })).expect(400); // not declared by the connector
+    await postSite(owner, site({ connectorVendor: 'sungrow', connectorConfig: { stationCode: 'x' } })).expect(400); // another vendor's field
+    await postSite(owner, site({ connectorConfig: { psId: '1' } })).expect(400); // config without a vendor
+    await http.patch(`/api/v1/sites/${id}`).set(bearer(owner)).send({ connectorVendor: 'deye' }).expect(400); // existing config no longer fits the new vendor
+    await postSite(owner, site({ connectorVendor: 'sungrow', connectorConfig: { psId: { a: 1 } } })).expect(400);
     await postSite(owner, site({ connectorConfig: { nested: { a: 1 } } })).expect(400);
     await postSite(owner, site({ connectorConfig: 'x' })).expect(400);
     await postSite(owner, site({ connectorConfig: [] })).expect(400);
-    const ok = await http.patch(`/api/v1/sites/${id}`).set(bearer(owner)).send({ connectorConfig: { stationCode: 'NE=2' }, connectorVendor: 'sungrow' }).expect(200);
-    expect(ok.body).toMatchObject({ connectorVendor: 'sungrow', connectorConfig: { stationCode: 'NE=2' } });
+    const ok = await http.patch(`/api/v1/sites/${id}`).set(bearer(owner)).send({ connectorConfig: { psId: 'PS-2' }, connectorVendor: 'sungrow' }).expect(200);
+    expect(ok.body).toMatchObject({ connectorVendor: 'sungrow', connectorConfig: { psId: 'PS-2' } });
     const cleared = await http.patch(`/api/v1/sites/${id}`).set(bearer(owner)).send({ connectorConfig: null, connectorVendor: null }).expect(200);
     expect(cleared.body).toMatchObject({ connectorVendor: null, connectorConfig: null });
   });
@@ -296,6 +301,11 @@ describe('connectors', () => {
     expect((await t({ psId: '9' }, 'sungrow').expect(200)).body.ok).toBe(true);
     await t({ stationCode: 'x', password: 'p' }).expect(400);
     await t({ stationCode: 'x', 'API-Token': 'p' }).expect(400);
+    await t({ stationCode: 'x', region: 'ap' }).expect(200); // a declared field is fine
+    await t({ unknown: 'x' }).expect(400);
+    await t({ 'раssword': 'p' }).expect(400);
+    await t({ ['stationCode\u200B']: 'p' }).expect(400);
+    await t({ ['k'.repeat(65)]: 'p' }).expect(400);
     await http.post('/api/v1/connectors/test').set(bearer(owner)).send({ vendor: 'abb', config: {} }).expect(400);
     await http.post('/api/v1/connectors/test').set(bearer(owner)).send({ vendor: 'deye' }).expect(400);
   });
@@ -386,5 +396,139 @@ describe('DTSOLAR seed, cutover and permissions', () => {
     const me = (await http.get('/api/v1/auth/me').set(bearer(t)).expect(200)).body;
     expect(JSON.stringify(me)).toContain('sites:write');
     await http.get('/api/v1/sites').set(bearer(t)).expect(200);
+  });
+});
+
+const org = async (code: string) => (await app.get(DataSource).query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id as string;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Runs `during` while a second connection holds a row lock; the HTTP request fired by `fire` must block until commit. */
+async function holdLock(table: 'customers' | 'sites', id: string, fire: () => PromiseLike<{ status: number }>, during: (q: (sql: string, p?: unknown[]) => Promise<unknown>) => Promise<void>) {
+  const qr = app.get(DataSource).createQueryRunner();
+  await qr.connect();
+  await qr.startTransaction();
+  try {
+    await qr.query(`SELECT id FROM ${table} WHERE id = ? FOR UPDATE`, [id]);
+    let settled = false;
+    const p = Promise.resolve(fire()).then((r) => { settled = true; return r; });
+    await sleep(500);
+    expect(settled).toBe(false); // the request is waiting on the parent row lock
+    await during((sql, params) => qr.query(sql, params));
+    await qr.commitTransaction();
+    return await p;
+  } catch (e) {
+    await qr.rollbackTransaction().catch(() => undefined);
+    throw e;
+  } finally {
+    await qr.release();
+  }
+}
+
+describe('parent/child integrity', () => {
+  const n = async (sql: string, p: unknown[]) => Number((await app.get(DataSource).query(sql, p))[0].n);
+  const mkSite = async (t: string, customerId: string, slug: string) => (await postSite(t, site({ customerId, slug })).expect(201)).body.id as string;
+
+  it('customer delete is blocked (409) while it has active sites, allowed after they are removed; everything stays consistent', async () => {
+    const t = await signup();
+    const c = await mkCustomer(t);
+    const s = (await postSite(t, site({ customerId: c, slug: 'cd-1', devices: [{ type: 'meter', vendor: 'deye', serial: serial() }] })).expect(201)).body;
+    const r = await http.delete(`/api/v1/customers/${c}`).set(bearer(t)).expect(409);
+    expect(r.body.message).toBe('Khách hàng còn công trình đang hoạt động');
+    expect((await http.get(`/api/v1/customers/${c}`).set(bearer(t)).expect(200)).body.siteCount).toBe(1);
+    expect((await http.get(`/api/v1/sites/${s.id}`).set(bearer(t)).expect(200)).body.customer.id).toBe(c);
+    expect((await http.get('/api/v1/sites').set(bearer(t)).expect(200)).body.items[0].customerName).toBe('KH site');
+    expect((await http.get(`/api/v1/sites/${s.id}/devices`).set(bearer(t)).expect(200)).body).toHaveLength(1);
+    expect((await http.get('/api/v1/dashboard').set(bearer(t)).expect(200)).body.kpis).toMatchObject({ customers: 1, plants: 1 });
+    await http.delete(`/api/v1/customers/${c}`).set(bearer(other)).expect(404); // foreign org: 404, not 409
+    await http.delete(`/api/v1/sites/${s.id}`).set(bearer(t)).expect(204);
+    await http.delete(`/api/v1/customers/${c}`).set(bearer(t)).expect(204);
+    await http.get(`/api/v1/customers/${c}`).set(bearer(t)).expect(404);
+    expect((await http.get('/api/v1/sites').set(bearer(t)).expect(200)).body.total).toBe(0);
+    expect((await http.get('/api/v1/dashboard').set(bearer(t)).expect(200)).body.kpis).toMatchObject({ customers: 0, plants: 0 });
+    await postSite(t, site({ customerId: c, slug: 'cd-2' })).expect(404); // deleted customer cannot get new sites
+  });
+
+  it('site create vs customer delete: the create waits on the customer lock and then 404s; no live site under a deleted customer', async () => {
+    const c = await mkCustomer(owner);
+    const res = await holdLock('customers', c, () => postSite(owner, site({ customerId: c, slug: 'race-1' })),
+      async (q) => { await q('UPDATE customers SET deleted_at = NOW(6) WHERE id = ?', [c]); });
+    expect(res.status).toBe(404);
+    expect(await n('SELECT COUNT(*) n FROM sites WHERE customer_id = ?', [c])).toBe(0);
+  });
+
+  it('customer delete vs site create: the delete takes the lock first, sees the committed site and returns 409', async () => {
+    const c = await mkCustomer(owner);
+    const orgId = await org(created[0]);
+    const res = await holdLock('customers', c, () => http.delete(`/api/v1/customers/${c}`).set(bearer(owner)),
+      async (q) => { await q("INSERT INTO sites (organization_id, customer_id, name, slug) VALUES (?, ?, 'Race', 'race-2')", [orgId, c]); });
+    expect(res.status).toBe(409);
+    expect(await n('SELECT COUNT(*) n FROM customers WHERE id = ? AND deleted_at IS NULL', [c])).toBe(1);
+    expect(await n('SELECT COUNT(*) n FROM sites WHERE customer_id = ? AND deleted_at IS NULL', [c])).toBe(1);
+  });
+
+  it('site reassign vs customer delete: the PATCH waits, then 404s and the site keeps its customer', async () => {
+    const c1 = await mkCustomer(owner);
+    const c2 = await mkCustomer(owner);
+    const sid = await mkSite(owner, c1, 'race-3');
+    const res = await holdLock('customers', c2, () => http.patch(`/api/v1/sites/${sid}`).set(bearer(owner)).send({ customerId: c2 }),
+      async (q) => { await q('UPDATE customers SET deleted_at = NOW(6) WHERE id = ?', [c2]); });
+    expect(res.status).toBe(404);
+    expect((await http.get(`/api/v1/sites/${sid}`).set(bearer(owner)).expect(200)).body.customerId).toBe(c1);
+  });
+
+  it('device create vs site delete: the create waits on the site lock and then 404s; no live device under a deleted site', async () => {
+    const sid = await mkSite(owner, cust, 'race-4');
+    const res = await holdLock('sites', sid, () => http.post(`/api/v1/sites/${sid}/devices`).set(bearer(owner)).send({ type: 'meter', vendor: 'deye', serial: serial() }),
+      async (q) => { await q('UPDATE sites SET deleted_at = NOW(6) WHERE id = ?', [sid]); await q('UPDATE devices SET deleted_at = NOW(6) WHERE site_id = ?', [sid]); });
+    expect(res.status).toBe(404);
+    expect(await n('SELECT COUNT(*) n FROM devices WHERE site_id = ?', [sid])).toBe(0);
+  });
+
+  it('site delete vs device create: the delete takes the site lock first and soft-deletes the committed device too', async () => {
+    const sid = await mkSite(owner, cust, 'race-5');
+    const orgId = await org(created[0]);
+    const res = await holdLock('sites', sid, () => http.delete(`/api/v1/sites/${sid}`).set(bearer(owner)),
+      async (q) => { await q("INSERT INTO devices (organization_id, site_id, type, vendor, serial) VALUES (?, ?, 'meter', 'deye', ?)", [orgId, sid, serial()]); });
+    expect(res.status).toBe(204);
+    expect(await n('SELECT COUNT(*) n FROM devices WHERE site_id = ? AND deleted_at IS NULL', [sid])).toBe(0);
+    expect(await n('SELECT COUNT(*) n FROM devices WHERE site_id = ?', [sid])).toBe(1);
+  });
+});
+
+describe('decimal capacity sums', () => {
+  it('are aggregated exactly in SQL (these float sums would drift to 14.999999999999998 kWp)', async () => {
+    expect(0.69 + 4.02 + 10.29).toBeLessThan(15); // float drift this test guards against: 15 kWp = 0.015 MWp must round to 0.02
+    const t = await signup();
+    const c = await mkCustomer(t);
+    for (const [i, kwp] of [0.69, 4.02, 10.29].entries()) await postSite(t, { customerId: c, name: `D${i}`, capacityKwp: kwp }).expect(201);
+    const list = (await http.get('/api/v1/sites').set(bearer(t)).expect(200)).body;
+    expect(list.summary.capacityMwp).toBe(0.02);
+    expect((await http.get(`/api/v1/customers/${c}`).set(bearer(t)).expect(200)).body).toMatchObject({ siteCount: 3, capacityMwp: 0.02 });
+    expect((await http.get('/api/v1/dashboard').set(bearer(t)).expect(200)).body.kpis.capacityMwp).toBe(0.02);
+  });
+});
+
+describe('seed repair', () => {
+  it('restores a missing seeded device, keeps soft-deleted ones deleted, and a rerun changes nothing', async () => {
+    const ds = app.get(DataSource);
+    const dtOrg = await org('DTSOLAR');
+    const cnt = async () => Number((await ds.query('SELECT COUNT(*) n FROM devices WHERE organization_id = ?', [dtOrg]))[0].n);
+    const snapshot = async () => JSON.stringify(await ds.query('SELECT id, serial, status, updated_at, deleted_at FROM devices WHERE organization_id = ? ORDER BY id', [dtOrg]));
+    const before = await cnt();
+    await ds.query("DELETE FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-1-DL-01'", [dtOrg]);
+    await ds.query("UPDATE devices SET deleted_at = NOW(6) WHERE organization_id = ? AND serial = 'LONG-AN-2-DL-01'", [dtOrg]);
+    await ds.query("UPDATE devices SET status = 'offline' WHERE organization_id = ? AND serial = 'LONG-AN-2-INV-01'", [dtOrg]); // user edit
+    try {
+      await runSeed(ds);
+      expect(await cnt()).toBe(before); // the hard-deleted row is back, the soft-deleted one was not duplicated
+      expect((await ds.query("SELECT deleted_at FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-1-DL-01'", [dtOrg]))[0].deleted_at).toBeNull();
+      expect((await ds.query("SELECT deleted_at FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-2-DL-01'", [dtOrg]))[0].deleted_at).not.toBeNull();
+      expect((await ds.query("SELECT status FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-2-INV-01'", [dtOrg]))[0].status).toBe('offline');
+      const snap = await snapshot();
+      await runSeed(ds);
+      expect(await snapshot()).toBe(snap);
+    } finally {
+      await ds.query("UPDATE devices SET deleted_at = NULL WHERE organization_id = ? AND serial = 'LONG-AN-2-DL-01'", [dtOrg]);
+      await ds.query("UPDATE devices SET status = 'online' WHERE organization_id = ? AND serial = 'LONG-AN-2-INV-01'", [dtOrg]);
+    }
   });
 });

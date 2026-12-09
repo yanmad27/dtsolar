@@ -27,37 +27,40 @@ const MODELS: Record<ConnectorVendor, string> = {
 const STATION_KEY: Record<ConnectorVendor, string> = { huawei_fusionsolar: 'stationCode', growatt: 'plantId', deye: 'stationId', sungrow: 'psId' };
 
 /**
- * Idempotent: a site is inserted once per (org, slug) and a device once per (org, serial) (soft-deleted rows count, so a
- * deleted demo row is never resurrected). Existing rows are never modified: later edits are kept.
+ * Idempotent and repairing. Per demo plant, in ONE transaction:
+ *  - soft-deleted customer or soft-deleted site -> skipped entirely (never resurrected);
+ *  - missing site -> inserted; existing active site -> left untouched (user edits are kept);
+ *  - every demo device whose serial has no row at all (soft-deleted rows count as present) is inserted, so a partly
+ *    seeded plant is completed on rerun without touching or resurrecting anything that exists.
  */
 export async function seedDtsolarSites(ds: DataSource, organizationId: string): Promise<void> {
-  const customers = ds.getRepository(Customer);
-  const sites = ds.getRepository(Site);
-  const devices = ds.getRepository(Device);
   const audit = { organizationId, createdBy: null, updatedBy: null };
   for (const [slug, name, ci, kwp, status, vendor, province, lat, lng, stage, station] of DTSOLAR_SITES) {
-    if (await sites.findOne({ where: { organizationId, slug }, withDeleted: true })) continue;
-    const customer = await customers.findOne({ where: { organizationId, code: `KH-${String(ci).padStart(4, '0')}` }, withDeleted: true });
-    if (!customer) continue;
-    const site = await sites.save(sites.create({
-      ...audit, customerId: customer.id, name, slug, code: `CT-${slug.toUpperCase()}`.slice(0, 30), province,
-      address: `${province}, Việt Nam`, latitude: String(lat), longitude: String(lng), capacityKwp: String(kwp),
-      commissioningDate: '2025-06-01', lifecycleStage: stage, status, connectorVendor: vendor, connectorConfig: { [STATION_KEY[vendor]]: station },
-    }));
-    const n = Math.max(2, Math.min(4, Math.round(kwp / 1500)));
-    const rows: [DeviceType, string, number | null, 'online' | 'offline' | 'warning'][] = [];
-    for (let k = 1; k <= n; k++) {
-      rows.push(['inverter', `INV-0${k}`, Math.round((kwp / n) * 10) / 10,
-        status === 'su_co' ? 'offline' : slug === 'long-an-1' && k === 2 ? 'warning' : 'online']);
-    }
-    rows.push(['datalogger', 'DL-01', null, status === 'su_co' ? 'offline' : 'online']);
-    for (const [type, suffix, ratedKw, dStatus] of rows) {
-      const serial = `${slug.toUpperCase()}-${suffix}`;
-      if (await devices.findOne({ where: { organizationId, serial }, withDeleted: true })) continue;
-      await devices.save(devices.create({
-        ...audit, siteId: site.id, type, vendor, model: type === 'inverter' ? MODELS[vendor] : 'SmartLogger', serial,
-        ratedKw: ratedKw === null ? null : String(ratedKw), status: dStatus,
+    await ds.transaction(async (m) => {
+      const customer = await m.findOne(Customer, { where: { organizationId, code: `KH-${String(ci).padStart(4, '0')}` } }); // active only
+      if (!customer) return;
+      let site = await m.findOne(Site, { where: { organizationId, slug }, withDeleted: true });
+      if (site?.deletedAt) return;
+      site ??= await m.save(m.create(Site, {
+        ...audit, customerId: customer.id, name, slug, code: `CT-${slug.toUpperCase()}`.slice(0, 30), province,
+        address: `${province}, Việt Nam`, latitude: String(lat), longitude: String(lng), capacityKwp: String(kwp),
+        commissioningDate: '2025-06-01', lifecycleStage: stage, status, connectorVendor: vendor, connectorConfig: { [STATION_KEY[vendor]]: station },
       }));
-    }
+      const n = Math.max(2, Math.min(4, Math.round(kwp / 1500)));
+      const rows: [DeviceType, string, number | null, 'online' | 'offline' | 'warning'][] = [];
+      for (let k = 1; k <= n; k++) {
+        rows.push(['inverter', `INV-0${k}`, Math.round((kwp / n) * 10) / 10,
+          status === 'su_co' ? 'offline' : slug === 'long-an-1' && k === 2 ? 'warning' : 'online']);
+      }
+      rows.push(['datalogger', 'DL-01', null, status === 'su_co' ? 'offline' : 'online']);
+      for (const [type, suffix, ratedKw, dStatus] of rows) {
+        const serial = `${slug.toUpperCase()}-${suffix}`;
+        if (await m.findOne(Device, { where: { organizationId, serial }, withDeleted: true })) continue;
+        await m.save(m.create(Device, {
+          ...audit, siteId: site.id, type, vendor, model: type === 'inverter' ? MODELS[vendor] : 'SmartLogger', serial,
+          ratedKw: ratedKw === null ? null : String(ratedKw), status: dStatus,
+        }));
+      }
+    });
   }
 }

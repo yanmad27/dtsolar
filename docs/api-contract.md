@@ -52,6 +52,9 @@ Permissions: `sites:read|write`, `devices:read|write` (OWNER/MANAGER read+write;
 - `connectorConfig` is non-secret: a flat object of scalars (max 20 keys); keys matching `/pass|secret|token|key/i`, nested values or non-objects -> 400.
 - `site` and `device` are registered `FileLinkRegistry` entity types.
 - Cutover: demo `GET /plants`, `/plants/:slug`, `/plants/:slug/timeseries` are removed (404). `GET /dashboard` counts plants/capacity/status from `sites` for every org; for the DTSOLAR demo org `aiSuggestion.siteId` is the real decimal id of site `long-an-1` (the hint is dropped, never a slug, when that site is missing). `GET /customers` reports real `siteCount` / `capacityMwp` (MWp, 2 decimals; null with no sites). The remaining demo handlers (alerts, tickets, technicians) still read in-memory data keyed by plant slug (`plantSlug`) until D5/D6.
+- Customer `DELETE` returns 409 "Khách hàng còn công trình đang hoạt động" while it has active sites. Parent/child writes (site create/reassign, device create, site/customer delete) run in one transaction under a `SELECT … FOR UPDATE` lock on the parent row, so a delete and a concurrent create serialize.
+- `connectorConfig` keys must be declared by the vendor connector's `configFields` (unknown key, a key from another vendor, a config without a vendor -> 400); keys are NFKC-checked, max 64 chars, no control/zero-width/separator characters.
+- Later slices: site/device `status` become server-owned once telemetry/alerts land (D4/D5); clients must not rely on writing it.
 - Known limits: no FK constraints from `sites.customer_id` / `devices.site_id` (integrity is enforced in the service and tests); no telemetry (D4).
 
 ## Files

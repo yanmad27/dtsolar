@@ -9,6 +9,8 @@ import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Customer } from '../../database/entities/customer.entity';
 import { Device } from '../../database/entities/device.entity';
 import { Site } from '../../database/entities/site.entity';
+import { lockOwned } from '../../database/lock-owned';
+import { ConnectorRegistry } from '../connectors/connector.registry';
 import { DevicesService, toDeviceDto } from '../devices/devices.service';
 import type { CreateSiteDto, ListSitesQuery, UpdateSiteDto } from './sites.dto';
 
@@ -33,7 +35,7 @@ export class SitesService extends TenantCrudService<Site> {
   protected readonly duplicateMessage = 'Slug hoặc mã công trình đã tồn tại';
   protected readonly alias = 's';
 
-  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly devices: DevicesService) { super(repo); }
+  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly devices: DevicesService, private readonly connectors: ConnectorRegistry) { super(repo); }
 
   async list(u: AuthUser, q: ListSitesQuery): Promise<SiteListResponse> {
     const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
@@ -50,13 +52,15 @@ export class SitesService extends TenantCrudService<Site> {
   }
 
   async summary(u: AuthUser): Promise<SiteSummary> {
-    const rows = await this.queryOwned(u, (qb) => qb.select('s.status', 'status').addSelect('COUNT(*)', 'n').addSelect('SUM(s.capacity_kwp)', 'kwp').groupBy('s.status'))
-      .getRawMany<{ status: SiteStatus; n: string; kwp: string | null }>();
+    const rows = await this.queryOwned(u, (qb) => qb.select('s.status', 'status').addSelect('COUNT(*)', 'n').groupBy('s.status'))
+      .getRawMany<{ status: SiteStatus; n: string }>();
+    // Capacity is summed and rounded by MySQL (exact DECIMAL arithmetic), never by adding JS floats.
+    const tot = await this.queryOwned(u, (qb) => qb.select('COUNT(*)', 'n').addSelect('ROUND(COALESCE(SUM(s.capacity_kwp), 0) / 1000, 2)', 'mwp'))
+      .getRawOne<{ n: string; mwp: string }>();
     const byStatus: Record<SiteStatus, number> = { dang_hoat_dong: 0, giam_hieu_suat: 0, su_co: 0, ngung_hoat_dong: 0 };
-    let total = 0; let kwp = 0;
-    for (const r of rows) { byStatus[r.status] = Number(r.n); total += Number(r.n); kwp += Number(r.kwp ?? 0); }
+    for (const r of rows) byStatus[r.status] = Number(r.n);
     const dev = await this.repo.manager.getRepository(Device).count({ where: { organizationId: u.organizationId } });
-    return { total, capacityMwp: Math.round(kwp / 10) / 100, deviceCount: dev, byStatus };
+    return { total: Number(tot?.n ?? 0), capacityMwp: Number(tot?.mwp ?? 0), deviceCount: dev, byStatus };
   }
 
   /** Real id of a site of the caller's org by slug (null when absent). */
@@ -77,7 +81,7 @@ export class SitesService extends TenantCrudService<Site> {
 
   /** Site + all its devices in ONE transaction: any bad device (e.g. duplicate serial) rolls the whole site back. */
   async create(u: AuthUser, dto: CreateSiteDto): Promise<SiteDetailDto> {
-    const customer = await this.assertOwned(Customer, dto.customerId, u, NO_CUSTOMER);
+    this.connectors.assertConfig(dto.connectorVendor ?? null, dto.connectorConfig ?? null);
     const serials = (dto.devices ?? []).map((d) => d.serial);
     if (new Set(serials).size !== serials.length) throw appError('CONFLICT', 'Số serial thiết bị bị trùng trong yêu cầu');
     const explicitSlug = dto.slug;
@@ -85,6 +89,7 @@ export class SitesService extends TenantCrudService<Site> {
       const slug = explicitSlug ?? slugify(dto.name) + (attempt ? `-${attempt + 1}` : '');
       try {
         const id = await this.repo.manager.transaction(async (m) => {
+          const customer = await lockOwned(m, Customer, dto.customerId, u.organizationId, NO_CUSTOMER);
           const audit = { organizationId: u.organizationId, createdBy: u.userId, updatedBy: u.userId };
           const site = await m.save(m.create(Site, {
             ...audit, customerId: customer.id, name: dto.name, slug, code: dto.code ?? null, address: dto.address ?? null, province: dto.province ?? null,
@@ -115,23 +120,31 @@ export class SitesService extends TenantCrudService<Site> {
 
   async update(u: AuthUser, id: string, dto: UpdateSiteDto): Promise<SiteDetailDto> {
     const { customerId, name, slug, capacityKwp, lifecycleStage, status, latitude, longitude, ...optional } = dto; // required columns: null/undefined = unchanged
-    const patch: Partial<Site> = { ...optional } as Partial<Site>;
-    if (customerId) { await this.assertOwned(Customer, customerId, u, NO_CUSTOMER); patch.customerId = customerId; }
-    if (name) patch.name = name;
-    if (slug) patch.slug = slug;
-    if (capacityKwp !== undefined) patch.capacityKwp = String(capacityKwp);
-    if (lifecycleStage) patch.lifecycleStage = lifecycleStage;
-    if (status) patch.status = status;
-    if (latitude !== undefined) patch.latitude = latitude === null ? null : String(latitude);
-    if (longitude !== undefined) patch.longitude = longitude === null ? null : String(longitude);
-    await this.updateOwned(u, id, patch);
+    try {
+      await this.repo.manager.transaction(async (m) => {
+        const row = await lockOwned(m, Site, id, u.organizationId, this.notFoundMessage);
+        if (customerId) await lockOwned(m, Customer, customerId, u.organizationId, NO_CUSTOMER); // reassign: same parent lock as create/delete
+        const patch: Partial<Site> = Object.fromEntries(Object.entries(optional).filter(([, v]) => v !== undefined)) as Partial<Site>; // DTO fields default to undefined: never overwrite loaded values
+        if (customerId) patch.customerId = customerId;
+        if (name) patch.name = name;
+        if (slug) patch.slug = slug;
+        if (capacityKwp !== undefined) patch.capacityKwp = String(capacityKwp);
+        if (lifecycleStage) patch.lifecycleStage = lifecycleStage;
+        if (status) patch.status = status;
+        if (latitude !== undefined) patch.latitude = latitude === null ? null : String(latitude);
+        if (longitude !== undefined) patch.longitude = longitude === null ? null : String(longitude);
+        Object.assign(row, patch, { updatedBy: u.userId });
+        this.connectors.assertConfig(row.connectorVendor, row.connectorConfig); // effective vendor + config
+        await m.save(row);
+      });
+    } catch (e) { throw this.mapDup(e); }
     return this.get(u, id);
   }
 
-  /** Soft-deletes the site and its devices together. */
+  /** Soft-deletes the site and its devices together, under the site row lock (device create takes the same lock). */
   async remove(u: AuthUser, id: string): Promise<void> {
-    const site = await this.findOwned(u, id);
     await this.repo.manager.transaction(async (m) => {
+      const site = await lockOwned(m, Site, id, u.organizationId, this.notFoundMessage);
       await m.update(Device, { siteId: site.id, organizationId: u.organizationId }, { updatedBy: u.userId });
       await m.softDelete(Device, { siteId: site.id, organizationId: u.organizationId });
       await m.update(Site, { id: site.id, organizationId: u.organizationId }, { updatedBy: u.userId });

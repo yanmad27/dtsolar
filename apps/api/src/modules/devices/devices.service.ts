@@ -6,6 +6,7 @@ import type { AuthUser } from '../../common/decorators';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Device } from '../../database/entities/device.entity';
 import { Site } from '../../database/entities/site.entity';
+import { lockOwned } from '../../database/lock-owned';
 import type { CreateDeviceDto, UpdateDeviceDto } from './devices.dto';
 
 export const toDeviceDto = (d: Device): DeviceDto => ({
@@ -33,10 +34,19 @@ export class DevicesService extends TenantCrudService<Device> {
     return this.queryOwned(u, (qb) => qb.andWhere('d.site_id IN (:...siteIds)', { siteIds }).orderBy('d.type', 'ASC').addOrderBy('d.serial', 'ASC')).getMany();
   }
 
+  /** Validates the site and inserts the device in ONE transaction under the site row lock (site delete takes the same lock). */
   async create(u: AuthUser, siteId: string, dto: CreateDeviceDto): Promise<DeviceDto> {
-    await this.assertOwned(Site, siteId, u, 'Không tìm thấy công trình');
-    const { ratedKw, ...rest } = dto;
-    return toDeviceDto(await this.createOwned(u, { ...rest, siteId, ratedKw: ratedKw == null ? null : String(ratedKw) }));
+    try {
+      return await this.repo.manager.transaction(async (m) => {
+        const site = await lockOwned(m, Site, siteId, u.organizationId, 'Không tìm thấy công trình');
+        const { ratedKw, ...rest } = dto;
+        const row = await m.save(m.create(Device, {
+          ...rest, siteId: site.id, ratedKw: ratedKw == null ? null : String(ratedKw),
+          organizationId: u.organizationId, createdBy: u.userId, updatedBy: u.userId,
+        }));
+        return toDeviceDto(row);
+      });
+    } catch (e) { throw this.mapDup(e); }
   }
 
   async get(u: AuthUser, id: string): Promise<DeviceDto> {
