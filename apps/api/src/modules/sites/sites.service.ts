@@ -19,7 +19,7 @@ import type { CreateSiteDto, ListSitesQuery, UpdateSiteDto } from './sites.dto';
 
 const NO_CUSTOMER = 'Không tìm thấy khách hàng';
 const PUBLISH_LABELS: Record<(typeof SITE_PUBLISH_REQUIRED)[number], string> = {
-  address: 'Địa chỉ', systemType: 'Loại hệ thống', capacityKwp: 'Công suất', inverterCount: 'Số lượng inverter', connectorVendor: 'Hãng inverter',
+  address: 'Địa chỉ', systemType: 'Loại hệ thống', capacityKwp: 'Công suất', inverterCount: 'Số lượng inverter', connectorVendor: 'Hãng inverter', commissioningDate: 'Ngày vận hành',
 };
 const num = (v: string | null): number | null => (v === null ? null : Number(v));
 
@@ -67,7 +67,10 @@ export class SitesService extends TenantCrudService<Site> {
       .getRawOne<{ n: string; mwp: string }>();
     const byStatus: Record<SiteStatus, number> = { dang_hoat_dong: 0, giam_hieu_suat: 0, su_co: 0, ngung_hoat_dong: 0, ban_nhap: 0 };
     for (const r of rows) byStatus[r.status] = Number(r.n);
-    const dev = await this.repo.manager.getRepository(Device).count({ where: { organizationId: u.organizationId } });
+    // devices of live, non-draft sites only (soft-deleted/draft sites do not count)
+    const dev = Number((await this.repo.manager.getRepository(Device).createQueryBuilder('d')
+      .innerJoin(Site, 's', "s.id = d.site_id AND s.organization_id = d.organization_id AND s.deleted_at IS NULL AND s.status <> 'ban_nhap'")
+      .where('d.organization_id = :org', { org: u.organizationId }).select('COUNT(*)', 'n').getRawOne<{ n: string }>())?.n ?? 0);
     return { total: Number(tot?.n ?? 0), capacityMwp: Number(tot?.mwp ?? 0), deviceCount: dev, byStatus };
   }
 

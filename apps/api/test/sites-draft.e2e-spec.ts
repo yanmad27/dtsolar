@@ -7,7 +7,12 @@ import { SITE_CONNECTION_STATUS_LABELS, SITE_STATUS_LABELS, SITE_SYSTEM_TYPE_LAB
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
+import { Clock } from '../src/core/clock';
+import { AppConfig } from '../src/config/config.module';
+import { SiteProjectsAddModel1796950000000 } from '../src/database/migrations/1796950000000-SiteProjectsAddModel';
 import { runSeed } from '../src/database/seeds/seed';
+import { generateSite } from '../src/modules/telemetry/telemetry.generator';
+import { TelemetryProcessor } from '../src/modules/telemetry/telemetry.processor';
 import { bearer, loginToken } from './helpers';
 
 loadEnv();
@@ -107,9 +112,12 @@ describe('draft and publish', () => {
     const d = (await post(owner, { customerId: cust, name: 'Nháp 2', status: 'ban_nhap', capacityKwp: 800 }).expect(201)).body;
     const fail = await http.post(`/api/v1/sites/${d.id}/publish`).set(bearer(owner)).expect(400);
     expect(fail.body).toMatchObject({ statusCode: 400, error: 'Bad Request' });
-    for (const label of ['Địa chỉ', 'Loại hệ thống', 'Số lượng inverter', 'Hãng inverter']) expect(fail.body.message).toContain(label);
+    for (const label of ['Địa chỉ', 'Loại hệ thống', 'Số lượng inverter', 'Hãng inverter', 'Ngày vận hành']) expect(fail.body.message).toContain(label);
     expect(fail.body.message).not.toContain('Công suất');
     await http.patch(`/api/v1/sites/${d.id}`).set(bearer(owner)).send({ address: 'Long An', systemType: 'mat_dat', inverterCount: 4, connectorVendor: 'sungrow' }).expect(200);
+    const noDate = await http.post(`/api/v1/sites/${d.id}/publish`).set(bearer(owner)).expect(400);
+    expect(noDate.body.message).toBe('Thiếu thông tin bắt buộc: Ngày vận hành'); // only the date is missing
+    await http.patch(`/api/v1/sites/${d.id}`).set(bearer(owner)).send({ commissioningDate: '2025-01-20' }).expect(200);
     const ok = await http.post(`/api/v1/sites/${d.id}/publish`).set(bearer(owner)).expect(200);
     expect(ok.body).toMatchObject({ status: 'dang_hoat_dong', isDraft: false, systemType: 'mat_dat', connectorVendor: 'sungrow' });
     const ds = app.get(DataSource);
@@ -146,5 +154,69 @@ describe('GET /connectors', () => {
     expect(vendors).toEqual(expect.arrayContaining(['huawei_fusionsolar', 'sungrow', 'growatt', 'deye']));
     for (const c of res.body) { expect(c.optionLabel).toBeTruthy(); expect(c.infoText).toBeTruthy(); }
     await http.get('/api/v1/connectors').expect(401);
+  });
+});
+
+describe('drafts never enter operations', () => {
+  it('no telemetry, simulate, monitoring, detection or dashboard energy for a draft; normal after publish', async () => {
+    const ds = app.get(DataSource);
+    const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [created[0]]))[0].id);
+    const d = (await post(owner, {
+      customerId: cust, name: 'Nháp vận hành', status: 'ban_nhap', capacityKwp: 500, inverterCount: 2, address: 'Long An', systemType: 'ap_mai', connectorVendor: 'huawei_fusionsolar', commissioningDate: '2025-01-20',
+      devices: [{ type: 'inverter', vendor: 'huawei_fusionsolar', serial: `DR-${uniq()}-1` }, { type: 'inverter', vendor: 'huawei_fusionsolar', serial: `DR-${uniq()}-2` }],
+    }).expect(201)).body;
+    const samples = async () => Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE site_id = ?', [d.id]))[0].n);
+    const processor = new TelemetryProcessor(app.get(AppConfig), ds, app.get(Clock));
+
+    await processor.refreshAll(undefined, [org]); // scheduled refresh skips drafts (the org's other published sites are processed)
+    expect(await generateSite(ds, org, d.id)).toBeNull(); // generator takes no draft under the lock
+    expect(await samples()).toBe(0);
+    expect((await ds.query('SELECT COUNT(*) n FROM site_simulations WHERE site_id = ?', [d.id]))[0].n).toBe('0');
+    await http.post(`/api/v1/sites/${d.id}/telemetry/simulate`).set(bearer(owner)).send({}).expect(409);
+    await http.get(`/api/v1/sites/${d.id}/monitoring?range=day`).set(bearer(owner)).expect(404);
+    await http.post(`/api/v1/sites/${d.id}/detect`).set(bearer(owner)).expect(409);
+    const dash = (await http.get('/api/v1/dashboard').set(bearer(owner)).expect(200)).body;
+    expect(dash.production).toEqual([]);
+    expect(dash.totalEnergyMwh).toBe(0);
+    expect(dash.kpis.plants).toBe((await http.get('/api/v1/sites').set(bearer(owner)).expect(200)).body.summary.total);
+
+    await http.post(`/api/v1/sites/${d.id}/publish`).set(bearer(owner)).expect(200);
+    await processor.refreshAll(undefined, [org]);
+    expect(await samples()).toBeGreaterThan(0);
+    await http.get(`/api/v1/sites/${d.id}/monitoring?range=day`).set(bearer(owner)).expect(200);
+    await http.post(`/api/v1/sites/${d.id}/detect`).set(bearer(owner)).expect(200);
+  });
+});
+
+describe('summary deviceCount', () => {
+  it('counts devices of live, non-draft sites only', async () => {
+    const base = (await http.get('/api/v1/sites').set(bearer(other)).expect(200)).body.summary.deviceCount;
+    const c = (await post(other, { customerId: foreignCust, name: 'Nháp thiết bị', status: 'ban_nhap', devices: [{ type: 'inverter', vendor: 'deye', serial: `DC-${uniq()}` }] }).expect(201)).body;
+    expect((await http.get('/api/v1/sites').set(bearer(other)).expect(200)).body.summary.deviceCount).toBe(base);
+    await post(other, { customerId: foreignCust, name: 'Có thiết bị', capacityKwp: 10, devices: [{ type: 'inverter', vendor: 'deye', serial: `DC-${uniq()}` }] }).expect(201);
+    expect((await http.get('/api/v1/sites').set(bearer(other)).expect(200)).body.summary.deviceCount).toBe(base + 1);
+    await http.delete(`/api/v1/sites/${c.id}`).set(bearer(other)).expect(204);
+  });
+});
+
+describe('migration SiteProjectsAddModel down', () => {
+  it('refuses while a live draft exists, and reverts/re-applies without one', async () => {
+    const ds = app.get(DataSource);
+    const qr = ds.createQueryRunner();
+    const mig = new SiteProjectsAddModel1796950000000();
+    const d = (await post(owner, { customerId: cust, name: 'Nháp migration', status: 'ban_nhap' }).expect(201)).body;
+    const live = Number((await ds.query("SELECT COUNT(*) n FROM sites WHERE status = 'ban_nhap' AND deleted_at IS NULL"))[0].n);
+    await expect(mig.down(qr)).rejects.toThrow(`Cannot revert SiteProjectsAddModel: ${live} draft site(s)`);
+    expect(await ds.query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sites' AND COLUMN_NAME = 'notes'")).toHaveLength(1);
+    expect((await ds.query('SELECT status FROM sites WHERE id = ?', [d.id]))[0].status).toBe('ban_nhap'); // not promoted
+    await ds.query("UPDATE sites SET deleted_at = NOW(6) WHERE status = 'ban_nhap' AND deleted_at IS NULL");
+    await mig.down(qr);
+    try {
+      expect(await ds.query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sites' AND COLUMN_NAME IN ('notes','system_type','inverter_count','connection_status')")).toHaveLength(0);
+    } finally {
+      await mig.up(qr);
+      await qr.release();
+    }
+    expect(await ds.query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sites' AND COLUMN_NAME = 'notes'")).toHaveLength(1);
   });
 });

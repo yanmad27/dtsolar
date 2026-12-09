@@ -67,7 +67,7 @@ const DAILY_SQL = 'INSERT INTO `telemetry_daily` (`organization_id`,`site_id`,`d
 
 /** `SELECT … FOR UPDATE` on the site row, org-scoped; null when missing, foreign or soft-deleted. The ONLY lock generation takes (no deadlock order to get wrong). */
 async function lockSite(m: EntityManager, organizationId: string, siteId: string): Promise<Site | null> {
-  return m.getRepository(Site).createQueryBuilder('p').setLock('pessimistic_write').where('p.id = :id AND p.organization_id = :org', { id: siteId, org: organizationId }).getOne();
+  return m.getRepository(Site).createQueryBuilder('p').setLock('pessimistic_write').where("p.id = :id AND p.organization_id = :org AND p.status <> 'ban_nhap'", { id: siteId, org: organizationId }).getOne();
 }
 
 /**

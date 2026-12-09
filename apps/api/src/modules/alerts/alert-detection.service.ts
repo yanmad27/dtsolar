@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import type { DetectResult, DetectSkip, Severity } from '@dt/shared';
 import { AppConfig } from '../../config/config.module';
+import { appError } from '../../core/errors';
 import { assertOwned } from '../../core/tenant-crud.service';
 import { Alert } from '../../database/entities/alert.entity';
 import { Device } from '../../database/entities/device.entity';
@@ -45,7 +46,8 @@ export class AlertDetectionService {
 
   async detectSite(actor: DetectActor, siteId: string): Promise<DetectResult> {
     const org = actor.organizationId;
-    await assertOwned(this.ds.manager, Site, siteId, org, 'Không tìm thấy công trình');
+    const site = await assertOwned(this.ds.manager, Site, siteId, org, 'Không tìm thấy công trình');
+    if (site.status === 'ban_nhap') throw appError('CONFLICT', 'Công trình đang là bản nháp, chưa thể phát hiện cảnh báo');
     const key = `${org}:${siteId}`;
     const running = this.inflight.get(key);
     if (running) return running;

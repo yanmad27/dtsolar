@@ -141,6 +141,9 @@ export interface SiteInput {
   devices?: DeviceInput[];
 }
 
+/** Body of "Lưu nháp": only customerId + name are required, every other field is optional (status is forced to `ban_nhap`). */
+export type SiteDraftInput = Partial<Omit<SiteInput, 'status'>> & Pick<SiteInput, 'customerId' | 'name'>;
+
 export interface SiteSummary {
   total: number;
   capacityMwp: number;
@@ -151,7 +154,7 @@ export interface SiteSummary {
 export type SiteListResponse = ListResponse<SiteDto, SiteSummary> & { summary: SiteSummary };
 
 /** Fields a draft must have filled before `POST /sites/:id/publish` succeeds (capacityKwp must be > 0). */
-export const SITE_PUBLISH_REQUIRED = ['address', 'systemType', 'capacityKwp', 'inverterCount', 'connectorVendor'] as const;
+export const SITE_PUBLISH_REQUIRED = ['address', 'systemType', 'capacityKwp', 'inverterCount', 'connectorVendor', 'commissioningDate'] as const;
 
 export interface ConnectorInfo {
   vendor: ConnectorVendor;

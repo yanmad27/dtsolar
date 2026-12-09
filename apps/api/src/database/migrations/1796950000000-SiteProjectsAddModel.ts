@@ -14,7 +14,10 @@ export class SiteProjectsAddModel1796950000000 implements MigrationInterface {
     await q.query('UPDATE `sites` SET `inverter_count` = NULL WHERE `inverter_count` = 0');
   }
   public async down(q: QueryRunner): Promise<void> {
-    await q.query("UPDATE `sites` SET `status` = 'dang_hoat_dong' WHERE `status` = 'ban_nhap'");
+    // Never promote drafts to live sites: refuse while live drafts exist (publish or delete them first).
+    const [{ n }] = (await q.query("SELECT COUNT(*) AS n FROM `sites` WHERE `status` = 'ban_nhap' AND `deleted_at` IS NULL")) as { n: string }[];
+    if (Number(n) > 0) throw new Error(`Cannot revert SiteProjectsAddModel: ${n} draft site(s) (status 'ban_nhap') exist; publish or delete them first`);
+    await q.query("UPDATE `sites` SET `status` = 'dang_hoat_dong' WHERE `status` = 'ban_nhap'"); // only soft-deleted drafts remain: keep the old enum valid
     await q.query('ALTER TABLE `sites` DROP COLUMN `notes`, DROP COLUMN `connection_status`, DROP COLUMN `inverter_count`, DROP COLUMN `system_type`');
   }
 }
