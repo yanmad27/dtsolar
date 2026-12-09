@@ -8,6 +8,7 @@ import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import * as bcrypt from 'bcryptjs';
 import { runSeed } from '../src/database/seeds/seed';
+import { generateSite } from '../src/modules/telemetry/telemetry.generator';
 import { Organization } from '../src/database/entities/organization.entity';
 import { Role } from '../src/database/entities/role.entity';
 import { User } from '../src/database/entities/user.entity';
@@ -144,11 +145,32 @@ describe('health, dashboard, AI', () => {
     expect(r.body.kpis.plants).toBe(158);
     // 7-day window; the newest day may be missing right after the Vietnam-day rollover (depends on the wall clock), so 6..7
     const days = (r.body.production as { date: string }[]).map((d) => d.date);
-    // DTSOLAR's window follows its fixed demo_now (20/01/2025, F4b) while its telemetry is still simulated at real time until F4c
-    // re-anchors it: 0 days now, 6..7 once F4c lands. Only the shape is asserted here.
-    expect(days.length).toBeLessThanOrEqual(7);
-    expect([...days].sort()).toEqual(days);
-    expect(new Set(days).size).toBe(days.length);
+    // TODO F4c (#75): restore >= 6 days once telemetry is anchored on demo_now (DTSOLAR's window is 14-20/01/2025, its telemetry is at real time)
+    expect(days).toEqual([]);
+    expect((await http.get('/api/v1/dashboard').set(auth(t)).expect(200)).body.totalEnergyMwh).toBe(0);
+  });
+
+  it('an org WITHOUT demo_now with seeded telemetry still gets 6..7 production days', async () => {
+    const ds = app.get(DataSource);
+    const code = `PD${Date.now().toString(36)}`.toUpperCase();
+    const org = async () => String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
+    try {
+      const t = (await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty PD', organizationCode: code, fullName: 'Chủ', email: 'o@pd.vn', password: 'matkhau123' }).expect(201)).body.accessToken as string;
+      const customer = (await http.post('/api/v1/customers').set(auth(t)).send({ name: 'KH pd' }).expect(201)).body.id as string;
+      const site = (await http.post('/api/v1/sites').set(auth(t)).send({ customerId: customer, name: 'Site pd', capacityKwp: 300, connectorVendor: 'growatt',
+        devices: [{ type: 'inverter', vendor: 'growatt', serial: `PD-${code}`, ratedKw: 100 }] }).expect(201)).body.id as string;
+      await generateSite(ds, await org(), site, { now: new Date() });
+      const days = ((await http.get('/api/v1/dashboard').set(auth(t)).expect(200)).body.production as { date: string }[]).map((d) => d.date);
+      // 7-day window; the newest day may be missing right after the Vietnam-day rollover, so 6..7
+      expect(days.length).toBeGreaterThanOrEqual(6);
+      expect(days.length).toBeLessThanOrEqual(7);
+      expect([...days].sort()).toEqual(days);
+      expect(new Set(days).size).toBe(days.length);
+    } finally {
+      for (const tbl of ['telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'devices', 'sites', 'customers']) {
+        await ds.query(`DELETE FROM ${tbl} WHERE organization_id = (SELECT id FROM organizations WHERE code = ?)`, [code]).catch(() => undefined);
+      }
+    }
   });
 
   it('the stub AI handler is replaced by the real alerts API (docs: Alerts & analysis): fixture keys are not ids', async () => {

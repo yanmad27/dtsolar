@@ -45,7 +45,7 @@ const step: SeedStep = {
     }
 
     const ids = new Map(((await ds.query('SELECT id, slug, deleted_at FROM `sites` WHERE `organization_id` = ?', [organizationId])) as { id: string; slug: string; deleted_at: Date | null }[]).map((r) => [r.slug, r]));
-    const devs = new Map(((await ds.query('SELECT id, serial, vendor, model, rated_kw, deleted_at FROM `devices` WHERE `organization_id` = ?', [organizationId])) as Record<string, unknown>[]).map((d) => [d.serial as string, d]));
+    const devs = new Map(((await ds.query('SELECT id, serial, vendor, model, rated_kw, created_at, deleted_at FROM `devices` WHERE `organization_id` = ?', [organizationId])) as Record<string, unknown>[]).map((d) => [d.serial as string, d]));
     for (const s of sites.filter((x) => x.named)) {
       const row = ids.get(s.slug);
       if (!row || row.deleted_at) continue;
@@ -62,8 +62,12 @@ const step: SeedStep = {
           await ds.query('INSERT INTO `devices` (`organization_id`, `site_id`, `type`, `vendor`, `model`, `serial`, `rated_kw`, `status`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [organizationId, row.id, isInv ? 'inverter' : 'datalogger', s.vendor, model, serial, rated,
               DEVICE_STATUS[serial] ?? (s.status === 'su_co' ? 'offline' : 'online'), s.createdAt, s.createdAt]);
-        } else if (!cur.deleted_at && (cur.vendor !== s.vendor || cur.model !== model || (isInv && Number(cur.rated_kw) !== Number(rated)))) {
-          await ds.query('UPDATE `devices` SET `vendor` = ?, `model` = ?, `rated_kw` = ? WHERE `id` = ?', [s.vendor, model, rated, cur.id]);
+        } else if (!cur.deleted_at) {
+          // Backdating (spec 0) converges too: created_at = updated_at = the site's, written only when something differs (no-op re-run).
+          const ts = (cur.created_at as Date).getTime() !== s.createdAt.getTime();
+          if (ts || cur.vendor !== s.vendor || cur.model !== model || (isInv && Number(cur.rated_kw) !== Number(rated))) {
+            await ds.query('UPDATE `devices` SET `vendor` = ?, `model` = ?, `rated_kw` = ?, `created_at` = ?, `updated_at` = ? WHERE `id` = ?', [s.vendor, model, rated, s.createdAt, s.createdAt, cur.id]);
+          }
         }
       }
       for (const [serial, d] of devs) {
