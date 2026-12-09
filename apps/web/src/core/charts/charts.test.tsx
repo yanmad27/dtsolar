@@ -173,6 +173,13 @@ describe('chart parity (#61)', () => {
     const p = render(<AreaChart {...base} tooltipPlacement="right" />);
     expect(hover(p.container).getAttribute('data-placement')).toBe('right');
     p.unmount();
+    // right placement wins over tooltipAbove: legacy above classes absent
+    const both = render(<AreaChart {...base} tooltipAbove tooltipPlacement="right" />);
+    const bt = hover(both.container);
+    expect(bt.getAttribute('data-above')).toBeNull();
+    expect(bt.className).not.toContain('-translate-y-full');
+    expect(bt.className).not.toContain('-mt-3');
+    both.unmount();
     // y title size: label font size + wider axis
     const t = render(<AreaChart {...base} yAxisTitle="Công suất (MWp)" yAxisTitleSize={14} />);
     expect(t.container.querySelector('.recharts-label')?.getAttribute('font-size') ?? t.container.querySelector('.recharts-label')?.outerHTML).toContain('14');

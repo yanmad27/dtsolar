@@ -334,16 +334,18 @@ export function AreaChart({ data, xKey, series, secondary, xType = 'category', s
   const gid = `area-${useId().replace(/:/g, '')}`;
   const Tip = ({ active, payload, label, coordinate, viewBox }: AreaTipProps) => {
     if (!active || !payload?.length) return null;
-    const right = tooltipPlacement === 'right' && coordinate?.x !== undefined && coordinate?.y !== undefined && !!viewBox;
+    const rightWins = tooltipPlacement === 'right';
+    const above = tooltipAbove && !rightWins;
+    const right = rightWins && coordinate?.x !== undefined && coordinate?.y !== undefined && !!viewBox;
     const place = (el: HTMLDivElement | null) => {
       if (!el || !right || !viewBox) return;
       const pos = tooltipRightPosition({ pointX: coordinate!.x!, pointY: coordinate!.y!, width: el.offsetWidth, height: el.offsetHeight, plot: { left: viewBox.x ?? 0, top: viewBox.y ?? 0, width: viewBox.width ?? 0, height: viewBox.height ?? 0 } });
       el.style.left = `${pos.x}px`; el.style.top = `${pos.y}px`;
     };
     return (
-      <div ref={place} data-testid="area-tooltip" data-above={tooltipAbove ? 'true' : undefined} data-placement={right ? 'right' : undefined}
+      <div ref={place} data-testid="area-tooltip" data-above={above ? 'true' : undefined} data-placement={right ? 'right' : undefined}
         style={right ? { position: 'absolute', left: 0, top: 0, whiteSpace: 'nowrap' } : undefined}
-        className={`rounded-md border border-line bg-white px-3 py-2 text-sm shadow-md${tooltipAbove ? ' -translate-y-full -mt-3' : ''}`}>
+        className={`rounded-md border border-line bg-white px-3 py-2 text-sm shadow-md${above ? ' -translate-y-full -mt-3' : ''}`}>
         <div className="mb-1 font-semibold text-ink">{chartFormat.x(label, xType)}</div>
         {tooltipRich
           ? areaTooltipItems(payload[0].payload, series, valueUnit, tooltipExtra, secondary).map((t) => (
