@@ -193,3 +193,17 @@ Method: `docs/design/04/05/07*.png` are 1448×1086 screenshots (~86px browser ch
 | StatCard compact | 05 tiles ≈197×107px, delta one line ≈11px | wraps to 3 lines at ~180px | `density="compact"`: `p-3`, 36px icon, 13px label, `text-2xl` value, 11px nowrap delta, ellipsis + `title` tooltip |
 | Checklist | 05 shows ticked items muted, no strikethrough | always `line-through` | `strikeDone` (default `true`, unchanged); `false` drops it. Default kept because feature screens may rely on it |
 | Kanban compact | 05 columns ≈205px apart by ≈8px, cards ≈196px | `gap-3`, list `px-2` | `density="compact"`: `gap-2`, list `px-1.5`, header `px-2.5` (+≈5px per card; the rest of the 175→190px gap is the drawer width, a feature layout matter) |
+
+## Parity chips / pager / compact fit (issue #140)
+
+Method: designs are ~1448×1086 screenshots (~86 px chrome). Chip, select and label boxes read by scanning pixels with `sharp` (bounding box of the chip fill colour); "app" values from a throwaway harness page (not committed) in Chromium at 1448×1000, table container 822 px, DTSOLAR-like rows (checkbox, icon+name, sm chips, 3 icon actions). Screenshots: `/tmp/core140/`.
+
+| Item | Design measurement | Before | Now (opt-in) |
+|---|---|---|---|
+| Large chip | 02 header chip "Cao" 87×37 px, "AI hỗ trợ" 117×31 px (incl. icon); table chip "Cao" 65×25; Badge `md` = 20 px tall, 12 px text | no size above `md` | `Badge`/`StatusBadge` `size="lg"` = `px-3 py-1.5 text-sm` → 32 px tall (≈ AI chip 31; "Cao" 37 px can add `className="text-base py-2"`). `md`/`sm` untouched |
+| Pager page-size label | 02 footer: "Số dòng/trang" 13 px label + select 66×31 px showing plain "8" | select with "8 / trang" | `DataTable.pageSizeLabel="Số dòng/trang"`: visible `<label>` bound to the select (accessible name = the label), options plain numbers; honours `pageSizePosition`. Unset → the "8 / trang" select with `aria-label="Số dòng mỗi trang"` (unchanged) |
+| Compact header fit (04) | table 818 px wide, checkbox col ≈ 50 px to text start (ours 40 + 6 = 46), "Số công trình" header 76 px text | – | **No CSS change needed**: after #135 compact (`px-1.5`, checkbox `w-10`) the 822 px harness table holds all design-04 columns with "Số công trình" (hdr 95 px, 34 px = 1 line) and "Công ty TNHH Minh Long" (row 47 px = 1 line, no overflow). Width sweep: 822 / 800 px single-line; 780 px and below wrap. Comfortable density at 822 wraps (hdr 48 px, row 57 px), so compact is required. Slack ≈ 20 px; if the real /customers page is still short it is its own column content (actions/chip widths), not core padding |
+| Small button wrap | "Chạy phát hiện" wrapped in the ~560 px alerts panel | `sm` had no `whitespace-nowrap` | `Button`/`LinkButton` `sm` now `whitespace-nowrap`. Only effect on existing callers: sm labels no longer wrap (none intended to) |
+| Stepper compact (05) | drawer ≈ 325 px, 4 steps; labels ≈ 11 px, timestamps ≈ 10 px, circles ≈ 24 px, all on one line | 28 px circles, 12 px labels; "Chờ xác nhận" wraps (32 px tall) in 300 px | `Stepper density="compact"`: `h-6 w-6` circles, 11 px nowrap labels, 10 px nowrap timestamps. At 300 px every label is 16 px tall (1 line), widest "Chờ xác nhận" 71 of 75 px. Default unchanged |
+
+Default rendering is unchanged for `Badge` md/sm, the DataTable footer and `Stepper`; the only default-visible change is `Button sm` nowrap (item 4, requested). Tests: `core/parity140.test.tsx`.

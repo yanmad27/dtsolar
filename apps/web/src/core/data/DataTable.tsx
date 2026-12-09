@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, RotateCcw } from 'lucide-react';
 import { pageRange, pageWindow } from '@dt/shared';
 import { cn } from '../cn';
@@ -63,6 +63,8 @@ export interface DataTableProps<T> {
   onPageSizeChange?: (size: number) => void;
   /** Rows-per-page select before (default, design 04) or after the page buttons. */
   pageSizePosition?: 'before' | 'after';
+  /** Design 02 footer: renders a visible label (e.g. "Số dòng/trang") before a select of plain numbers (no "/ trang"). The select is named by this label. Default (unset) keeps the "8 / trang" select. */
+  pageSizeLabel?: string;
 }
 
 /** A labelled filter control for custom (non-core) controls: label above, control below. */
@@ -110,6 +112,7 @@ const pageBtn = 'inline-flex h-8 min-w-8 items-center justify-center rounded-con
 
 export function DataTable<T>(p: DataTableProps<T>) {
   const { columns, rows, rowKey, caption, error, onRetry, rowActions, onRowClick } = p;
+  const sizeId = useId();
   const [sizeLocal, setSizeLocal] = useState<number | null>(null);
   const sizeControlled = !!p.onPageSizeChange && p.pageSize !== undefined;
   // An external `pageSize` change wins over a size the user picked locally.
@@ -169,6 +172,19 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const showFooter = !error && total > 0 && (total > pageSize || !!p.pageSizeOptions);
   const range = pageRange(page, pageSize, total);
   const checkCls = 'block size-4 rounded border-line accent-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600';
+
+  const sizeSelect = (extra?: string) => {
+    const opts = p.pageSizeOptions!.includes(pageSize) ? p.pageSizeOptions! : [pageSize, ...p.pageSizeOptions!];
+    const cls = 'h-8 rounded-control border border-line bg-surface px-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600';
+    const label = p.pageSizeLabel;
+    const sel = (
+      <select id={label ? sizeId : undefined} aria-label={label ? undefined : 'Số dòng mỗi trang'} value={pageSize} onChange={(e) => setSize(Number(e.target.value))} className={cn(cls, !label && extra)}>
+        {opts.map((n) => <option key={n} value={n}>{label ? n : `${n} / trang`}</option>)}
+      </select>
+    );
+    if (!label) return sel;
+    return <span className={cn('inline-flex items-center gap-2', extra)}><label htmlFor={sizeId} className="whitespace-nowrap">{label}</label>{sel}</span>;
+  };
 
   let body: ReactNode;
   if (error) body = <ErrorState message={typeof error === 'string' ? error : undefined} onRetry={onRetry} />;
@@ -254,9 +270,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
           <span>{p.formatRange ? p.formatRange(range.from, range.to, total) : <>Hiển thị {formatNumber(range.from)} – {formatNumber(range.to)} trên {formatNumber(total)} {p.noun ?? 'dòng'}</>}</span>
           <div className="flex flex-wrap items-center gap-1">
             {p.pageSizeOptions && p.pageSizePosition !== 'after' && (
-              <select aria-label="Số dòng mỗi trang" value={pageSize} onChange={(e) => setSize(Number(e.target.value))} className="h-8 rounded-control border border-line bg-surface px-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
-                {(p.pageSizeOptions.includes(pageSize) ? p.pageSizeOptions : [pageSize, ...p.pageSizeOptions]).map((n) => <option key={n} value={n}>{n} / trang</option>)}
-              </select>
+              sizeSelect()
             )}
             <button type="button" aria-label="Trang trước" className={cn(pageBtn, 'border-line')} disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></button>
             {pageWindow(page, pages).map((it, i) => it === 'ellipsis'
@@ -264,9 +278,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
               : <button key={it} type="button" aria-label={`Trang ${it}`} aria-current={it === page ? 'page' : undefined} onClick={() => setPage(it)} className={cn(pageBtn, it === page ? 'border-brand-600 bg-brand-600 text-white' : 'border-line text-ink hover:bg-slate-50')}>{formatNumber(it)}</button>)}
             <button type="button" aria-label="Trang sau" className={cn(pageBtn, 'border-line')} disabled={page >= pages} onClick={() => setPage(page + 1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
             {p.pageSizeOptions && p.pageSizePosition === 'after' && (
-              <select aria-label="Số dòng mỗi trang" value={pageSize} onChange={(e) => setSize(Number(e.target.value))} className="ml-2 h-8 rounded-control border border-line bg-surface px-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
-                {(p.pageSizeOptions.includes(pageSize) ? p.pageSizeOptions : [pageSize, ...p.pageSizeOptions]).map((n) => <option key={n} value={n}>{n} / trang</option>)}
-              </select>
+              sizeSelect('ml-2')
             )}
           </div>
         </nav>
