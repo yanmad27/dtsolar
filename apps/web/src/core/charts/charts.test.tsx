@@ -11,7 +11,7 @@ afterEach(cleanup);
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AreaChart, type AreaChartProps, ComboChart, DonutChart, areaTooltipRows, comboBarLabel, donutLegendText, donutPercent } from '@/core';
+import { AreaChart, type AreaChartProps, ComboChart, DonutChart, areaTooltipRows, areaTooltipItems, comboBarLabel, donutLegendText, donutPercent } from '@/core';
 
 const data = [{ d: '2026-01-14', e: 52.1, p: 80 }, { d: '2026-01-15', e: 55.3, p: 82 }];
 const status = [{ name: 'Đang hoạt động', value: 130, color: '#16a34a' }, { name: 'Giảm hiệu suất', value: 20 }, { name: 'Sự cố', value: 8 }];
@@ -128,6 +128,39 @@ describe('chart parity (#61)', () => {
     fireEvent.mouseLeave(wrap);
     fireEvent.mouseMove(wrap, { clientX: 100, clientY: 120 });
     expect(container.querySelector('[data-testid="area-tooltip"]')?.textContent).toBe('11:00Công suất (MWp): 58 MWpDự báo: 50 MWpPR: 77 %');
+  });
+
+  it('area chart opt-ins (#143): yMax ticks, rich tooltip, title size, right placement; defaults unchanged', () => {
+    const rows = [{ h: '11:00', mw: 58 }, { h: '12:00', mw: 61.2 }, { h: '13:00', mw: 59 }];
+    const base = { title: 'A', xKey: 'h', data: rows, series: { key: 'mw', label: 'Công suất' }, valueUnit: 'MWp', height: 260 } as const;
+    const hover = (c: HTMLElement) => { const w = c.querySelector('.recharts-wrapper')!; fireEvent.mouseMove(w, { clientX: 350, clientY: 120 }); return c.querySelector('[data-testid="area-tooltip"]') as HTMLElement; };
+    const ticksOf = (c: HTMLElement) => [...c.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick-value')].map((t) => t.textContent);
+    // default path: plain rows, no rich/placement markers
+    const d = render(<AreaChart {...base} />);
+    const dt = hover(d.container);
+    expect(dt.textContent).toBe('12:00Công suất: 61,2 MWp');
+    expect(dt.querySelector('[data-testid="area-tooltip-row"]')).toBeNull();
+    expect(dt.getAttribute('data-placement')).toBeNull();
+    d.unmount();
+    // yMax + step: every tick to 80 renders even at small heights
+    const y = render(<AreaChart {...base} height={218} yMax={80} yTickStep={10} />);
+    expect(ticksOf(y.container)).toEqual(['0', '10', '20', '30', '40', '50', '60', '70', '80']);
+    y.unmount();
+    // rich tooltip
+    expect(areaTooltipItems(rows[1], base.series, 'MWp')).toEqual([{ label: 'Công suất', value: '61,2 MWp', color: expect.any(String) }]);
+    const r = render(<AreaChart {...base} tooltipRich />);
+    const rt = hover(r.container);
+    expect(rt.querySelectorAll('[data-testid="area-tooltip-dot"]').length).toBe(1);
+    expect(rt.querySelector('b')?.textContent).toBe('61,2 MWp');
+    r.unmount();
+    // right placement
+    const p = render(<AreaChart {...base} tooltipPlacement="right" />);
+    expect(hover(p.container).getAttribute('data-placement')).toBe('right');
+    p.unmount();
+    // y title size: label font size + wider axis
+    const t = render(<AreaChart {...base} yAxisTitle="Công suất (MWp)" yAxisTitleSize={14} />);
+    expect(t.container.querySelector('.recharts-label')?.getAttribute('font-size') ?? t.container.querySelector('.recharts-label')?.outerHTML).toContain('14');
+    expect(t.container.querySelector('.recharts-yAxis')?.innerHTML).toContain('width="60"');
   });
 
   it('regression: default donut and combo props render with the original geometry', () => {

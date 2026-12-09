@@ -37,7 +37,7 @@ export { Stepper, type Step, type StepState } from './ui/Stepper';
 // Demo clock / Vietnam-day utilities (#55)
 export * from './date';
 export { Kanban, type KanbanProps, type KanbanColumn, type KanbanTone } from './data/Kanban';
-export { LineChart, BarChart, ComboChart, comboTooltipFormatter, comboBarLabel, DonutChart, donutPercent, donutLegendText, AreaChart, areaTooltipRows, yTicks, xyTable, chartFormat, type Series, type XYChartProps, type ComboChartProps, type DonutDatum, type DonutChartProps, type AreaChartProps, type ChartTable } from './charts/charts';
+export { LineChart, BarChart, ComboChart, comboTooltipFormatter, comboBarLabel, DonutChart, donutPercent, donutLegendText, AreaChart, areaTooltipRows, areaTooltipItems, yTicks, xyTable, chartFormat, type Series, type XYChartProps, type ComboChartProps, type DonutDatum, type DonutChartProps, type AreaChartProps, type ChartTable } from './charts/charts';
 export { LocationMap, type LocationMapProps, type LocationMapMarker, type LatLng } from './map/LocationMap';
 
 // Form composites (#60)
