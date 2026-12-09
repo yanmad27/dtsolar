@@ -115,12 +115,15 @@ export class CustomersService extends TenantCrudService<Customer> {
       since = bound(w.from); until = bound(w.to);
       if (until <= since) throw appError('VALIDATION', 'Khoảng thời gian không hợp lệ');
     }
-    const asOf = new Date(Math.min(until.getTime(), now.getTime())); // snapshot instant: min(window end, org now)
+    // snapshot instants: current = min(until - 1ms, now) (the exclusive end is never counted, org now itself is);
+    // previous = rows created before min(since, now + 1ms) (capped at org now, so a future window gives delta 0)
+    const asOf = new Date(Math.min(until.getTime() - 1, now.getTime()));
+    const prevEnd = new Date(Math.min(since.getTime(), now.getTime() + 1));
     // R2: the authored "previous active" applies to the org's default W7 window only
     const authoredPrev = (await this.demo.isDefaultW7Window(u.organizationId, since, until))
       ? await this.demo.find<{ previous?: number }>(u.organizationId, 'customers', 'kpi.active.previous', 'org', 'W7') : null;
     const cur = 'c.created_at <= :asOf AND (c.deleted_at IS NULL OR c.deleted_at > :asOf)';
-    const prev = 'c.created_at < :since AND (c.deleted_at IS NULL OR c.deleted_at >= :since)';
+    const prev = 'c.created_at < :prevEnd AND (c.deleted_at IS NULL OR c.deleted_at >= :prevEnd)';
     const inWin = 'c.deleted_at IS NULL AND c.created_at >= :since AND c.created_at < :until AND c.created_at <= :asOf';
     const isDn = "c.type = 'doanh_nghiep'";
     const isAct = "c.status = 'active'";
@@ -130,7 +133,7 @@ export class CustomersService extends TenantCrudService<Customer> {
       .addSelect(`SUM(${inWin})`, 'nTotal')
       .addSelect(`SUM(${inWin} AND ${isDn})`, 'nEnterprise')
       .addSelect(`SUM(${inWin} AND ${isAct})`, 'nActive')
-      .setParameters({ asOf, since, until })).getRawOne<Record<string, string | null>>();
+      .setParameters({ asOf, prevEnd, since, until })).getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(r?.[k] ?? 0);
     const kpi = (c: string, p: string, authored?: number): CustomerKpi => {
       const current = n(c); const previous = authored ?? n(p); const delta = current - previous;

@@ -201,6 +201,18 @@ describe('customers summary window', () => {
     expect(past.newLast7Days.total).toBe(1);
     expect(past.total).toBe(2);
     await list(a.token, '?from=2025-01-13T17:00:00.000Z&to=2025-01-13T17:00:00.000Z').expect(400);
+
+    // a customer created exactly at the window's exclusive end is not counted in a historical window
+    await mkAt('Exactly at to', '2025-01-13 17:00:00');
+    const edge = (await list(a.token, '?from=2025-01-06T17:00:00.000Z&to=2025-01-13T17:00:00.000Z').expect(200)).body.summary;
+    expect(edge.kpis.total.current).toBe(2);
+    expect(edge.total).toBe(2);
+
+    // future window (Jan 22–28, org now 20/01): current = previous = count at now, delta 0, never negative
+    await mkAt('Jan 21', '2025-01-21 03:00:00'); // after org now: never counted anywhere
+    const fut = (await list(a.token, '?from=2025-01-21T17:00:00.000Z&to=2025-01-28T17:00:00.000Z').expect(200)).body.summary;
+    expect(fut.kpis.total).toMatchObject({ current: 4, previous: 4, delta: 0 });
+    expect(fut.kpis.active.authored).toBe(false);
   });
 });
 
