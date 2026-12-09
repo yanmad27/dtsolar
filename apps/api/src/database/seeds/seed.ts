@@ -3,12 +3,12 @@ import * as bcrypt from 'bcryptjs';
 import { DataSource } from 'typeorm';
 import { ROLE_LABELS, ROLE_PERMISSIONS, RoleCode } from '@dt/shared';
 import { buildDataSourceOptions } from '../data-source';
-import { Customer } from '../entities/customer.entity';
 import { Organization } from '../entities/organization.entity';
 import { Role } from '../entities/role.entity';
 import { User } from '../entities/user.entity';
-import { seedDtsolarAlerts } from './dtsolar-alerts';
-import { seedDtsolarSites, seedDtsolarTelemetry } from './dtsolar-sites';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { SeedStep } from './seed-step';
 
 const ORGS = [
   {
@@ -22,22 +22,10 @@ const ORGS = [
   },
   { code: 'DEMO2', name: 'Công ty Demo 2', users: [{ email: 'admin@demo2.vn', fullName: 'Admin Demo 2', role: RoleCode.OWNER }] },
 ];
-// DTSOLAR's demo customers (ported from the former in-memory demo seed). Inserted once by (org, code); later edits are kept.
-const DTSOLAR_CUSTOMERS = [
-  ['Công ty CP Năng lượng Long An', 'Trần Văn Hùng', 'Giám đốc', 'Long An', 'doanh_nghiep'],
-  ['Công ty TNHH Kho lạnh Bình Dương', 'Lê Thị Mai', 'Giám đốc vận hành', 'Bình Dương', 'doanh_nghiep'],
-  ['Nhà máy Chế biến Thủy sản Cần Thơ', 'Phạm Quốc Bảo', 'Quản đốc', 'Cần Thơ', 'doanh_nghiep'],
-  ['Trang trại Tây Ninh', 'Võ Thanh Tùng', 'Chủ trang trại', 'Tây Ninh', 'ho_san_xuat'],
-  ['Công ty CP Dệt may Đồng Nai', 'Đặng Thu Hà', 'Trưởng phòng kỹ thuật', 'Đồng Nai', 'doanh_nghiep'],
-  ['Tập đoàn Vật liệu Xây dựng Bình Thuận', 'Huỳnh Minh Khoa', 'Giám đốc kỹ thuật', 'Bình Thuận', 'doanh_nghiep'],
-  ['Công ty TNHH Gốm sứ Bà Rịa', 'Ngô Hoài Nam', 'Giám đốc', 'Bà Rịa - Vũng Tàu', 'doanh_nghiep'],
-  ['Khu công nghiệp Đà Nẵng', 'Bùi Ngọc Lan', 'Trưởng ban quản lý', 'Đà Nẵng', 'doanh_nghiep'],
-] as const;
-
 // Demo password (documented in docs/api-contract.md, not a secret). Seed only.
 const DEMO_PASSWORD = 'demo123';
 
-/** Idempotent: safe to run repeatedly. Existing password hashes are left untouched. */
+/** Idempotent: safe to run repeatedly. Existing password hashes are left untouched. Orgs/users first, then the ordered steps. */
 export async function runSeed(ds: DataSource): Promise<void> {
   const hash = await bcrypt.hash(DEMO_PASSWORD, 10);
   for (const o of ORGS) {
@@ -68,18 +56,16 @@ export async function runSeed(ds: DataSource): Promise<void> {
     });
   }
   const dt = await ds.getRepository(Organization).findOneByOrFail({ code: 'DTSOLAR' });
-  const customers = ds.getRepository(Customer);
-  for (const [i, [name, contactName, contactTitle, province, type]] of DTSOLAR_CUSTOMERS.entries()) {
-    const code = `KH-${String(i + 1).padStart(4, '0')}`;
-    if (await customers.findOne({ where: { organizationId: dt.id, code }, withDeleted: true })) continue;
-    await customers.save(customers.create({
-      organizationId: dt.id, code, name, type, status: 'active', contactName, contactTitle, province,
-      phone: `090${(1234560 + i * 1111).toString().slice(0, 7)}`, createdBy: null, updatedBy: null,
-    }));
-  }
-  await seedDtsolarSites(ds, dt.id);
-  await seedDtsolarTelemetry(ds, dt.id);
-  await seedDtsolarAlerts(ds, dt.id);
+  // Telemetry/alerts stay on the real clock until F4c re-anchors simulation on demo_now (K1); ctx.now is the real time for now.
+  const now = new Date();
+  for (const step of await loadSeedSteps()) await step.run({ ds, organizationId: dt.id, now });
+}
+
+/** Every `steps/<NN>-<name>.(ts|js)` default export, in filename order. Adding a step never edits this runner. */
+export async function loadSeedSteps(): Promise<SeedStep[]> {
+  const dir = join(__dirname, 'steps');
+  const files = readdirSync(dir).filter((f) => /^\d+-.+\.(ts|js)$/.test(f) && !f.endsWith('.d.ts')).sort();
+  return Promise.all(files.map(async (f) => ((await import(join(dir, f))) as { default: SeedStep }).default));
 }
 
 async function main() {

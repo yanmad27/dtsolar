@@ -138,14 +138,14 @@ describe('customers', () => {
     await post(owner, { name: 'Lại', code: 'DEL-1' }).expect(409);
   });
 
-  it('DTSOLAR has its 8 seeded customers, idempotently, and the dashboard counts real rows', async () => {
+  it('DTSOLAR has its 126 seeded customers, idempotently, and the dashboard counts real rows', async () => {
     const t = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
     const list = (await http.get('/api/v1/customers?pageSize=100').set(bearer(t)).expect(200)).body;
-    expect(list.total).toBe(8);
-    expect(list.items.map((c: { name: string }) => c.name)).toContain('Công ty CP Năng lượng Long An');
+    expect(list.total).toBe(126);
+    expect(list.items.map((c: { name: string }) => c.name)).toContain('Công ty CP Năng Lượng Long An');
     await runSeed(app.get(DataSource));
-    expect((await http.get('/api/v1/customers').set(bearer(t)).expect(200)).body.total).toBe(8);
-    expect((await http.get('/api/v1/dashboard').set(bearer(t)).expect(200)).body.kpis.customers).toBe(8);
+    expect((await http.get('/api/v1/customers').set(bearer(t)).expect(200)).body.total).toBe(126);
+    expect((await http.get('/api/v1/dashboard').set(bearer(t)).expect(200)).body.kpis.customers).toBe(126);
     const d = (await http.get('/api/v1/dashboard').set(bearer(owner)).expect(200)).body;
     expect(d.kpis.customers).toBeGreaterThan(0); // real count for a non-demo org
   });
