@@ -4,6 +4,7 @@ import type { DashboardData } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { AlertsService } from '../alerts/alerts.service';
 import { CustomersService } from '../customers/customers.service';
+import { TicketsService } from '../tickets/tickets.service';
 import { SitesService } from '../sites/sites.service';
 import { round } from '../telemetry/energy';
 import { Clock } from '../telemetry/telemetry.clock';
@@ -16,19 +17,19 @@ interface DayRow { day: string; e: string; ref: string }
 /**
  * Tenant dashboard. Customers and sites (count, capacity, status) are real MySQL rows for every org; production and PR
  * come from the simulated `telemetry_daily` aggregates of THIS org's sites (inverter energy only). An org without
- * telemetry gets an honest empty state (`production: []`, `telemetry.hasData: false`). TRANSITIONAL: alerts/AI hint
- * of the is_demo DTSOLAR org still come from the in-memory demo data until D5/D6.
+ * telemetry gets an honest empty state (`production: []`, `telemetry.hasData: false`). Alerts, the AI hint and the ticket counters
+ * (`tickets`: open, in progress, overdue, completed this week) are MySQL rows of THIS org.
  */
 @Injectable()
 export class DashboardService {
-  constructor(private readonly alerts: AlertsService, private readonly customers: CustomersService, private readonly sites: SitesService, private readonly ds: DataSource, private readonly clock: Clock) {}
+  constructor(private readonly alerts: AlertsService, private readonly tickets: TicketsService, private readonly customers: CustomersService, private readonly sites: SitesService, private readonly ds: DataSource, private readonly clock: Clock) {}
 
   async get(u: AuthUser): Promise<DashboardData> {
     const now = this.clock.now();
-    const [customers, sites, tel, al] = await Promise.all([this.customers.count(u.organizationId), this.sites.summary(u), this.telemetry(u.organizationId, now), this.alerts.dashboard(u.organizationId)]);
+    const [customers, sites, tel, al, tk] = await Promise.all([this.customers.count(u.organizationId), this.sites.summary(u), this.telemetry(u.organizationId, now), this.alerts.dashboard(u.organizationId), this.tickets.summary(u)]);
     const plantStatus = { hoat_dong: sites.byStatus.dang_hoat_dong, giam_hieu_suat: sites.byStatus.giam_hieu_suat, su_co: sites.byStatus.su_co };
     const kpis = { customers, plants: sites.total, capacityMwp: sites.capacityMwp, openIncidents: al.openIncidents };
-    return { today: localDateOf(now), kpis, plantStatus, ...tel, simulated: tel.telemetry.hasData || al.recentAlerts.length > 0, recentAlerts: al.recentAlerts, aiSuggestion: al.aiSuggestion };
+    return { today: localDateOf(now), kpis, plantStatus, ...tel, simulated: tel.telemetry.hasData || al.recentAlerts.length > 0, recentAlerts: al.recentAlerts, aiSuggestion: al.aiSuggestion, tickets: { open: tk.open, inProgress: tk.inProgress, overdue: tk.overdue, completedThisWeek: tk.completedThisWeek } };
   }
 
   /** Last 7 local days (UTC+7, today included) vs the 7 before. PR = Σ energy / Σ(kWp × irradiation) (energy-weighted, NaN-safe). */
