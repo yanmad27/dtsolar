@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, type ReadStream } from 'node:fs';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { APP_ENV } from '../../config/config.module';
 import type { AppEnv } from '../../config/env';
@@ -54,7 +54,10 @@ export class FileStorageService {
     await unlink(this.resolveContained(relativePath)).catch(() => undefined);
   }
 
-  open(relativePath: string): ReadStream {
-    return createReadStream(this.resolveContained(relativePath));
+  /** Opens a regular file for streaming; throws (ENOENT or containment) if it is missing or not a file. */
+  async open(relativePath: string): Promise<ReadStream> {
+    const abs = this.resolveContained(relativePath);
+    if (!(await stat(abs)).isFile()) throw new Error('Not a file');
+    return createReadStream(abs);
   }
 }

@@ -70,7 +70,7 @@ export class FilesController {
     if (!f) throw new NotFoundException('Không tìm thấy tệp');
     let stream;
     try {
-      stream = this.storage.open(f.relativePath);
+      stream = await this.storage.open(f.relativePath);
     } catch {
       throw new NotFoundException('Không tìm thấy tệp');
     }

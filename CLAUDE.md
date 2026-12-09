@@ -32,6 +32,7 @@ Demo login: organization `DTSOLAR`, `admin@dtsolar.vn` / `demo123` (demo values,
 - `organizationId` comes ONLY from the verified JWT; cross-tenant access → 404. Protect routes with `@RequirePermissions(...)`.
 - DTO/enum/permission types shared with the web live in `@dt/shared`; never redefine them in api or web.
 - Background work: BullMQ queue + separate worker process. Realtime: socket.io. Files: local storage outside the source tree, `files` metadata table, download only via `GET /api/v1/files/:id/download` (JWT + permission + org check).
+- Files: `entityType`/`entityId` are unverified; any module linking files to entities MUST check the entity belongs to the caller's org. Global guards assume HTTP: socket message handlers need `ctx.getType()` handling first.
 - **AI stays behind the `RootCauseAnalyzer` interface** (stub now). No LLM calls in controllers/UI.
 - `src/demo` (customers, plants, tickets, dashboard) is transitional in-memory data, flagged `simulated`; replace by MySQL-backed modules, do not extend it.
 

@@ -95,6 +95,14 @@ describe('files', () => {
     await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(owner)).expect(404);
   });
 
+  it('returns a clean 404 when the stored file is missing on disk', async () => {
+    const up = await upload(owner).expect(201);
+    const row = await app.get<Repository<File>>(getRepositoryToken(File)).findOneByOrFail({ id: up.body.id });
+    rmSync(join(STORAGE, row.relativePath));
+    const r = await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(owner)).expect(404);
+    expect(r.body).toMatchObject({ statusCode: 404, error: 'Not Found' });
+  });
+
   it('deletes the written file when the DB insert fails', async () => {
     const repo = app.get<Repository<File>>(getRepositoryToken(File));
     const count = (d: string): number => (existsSync(d) ? readdirSync(d, { recursive: true }).length : 0);
