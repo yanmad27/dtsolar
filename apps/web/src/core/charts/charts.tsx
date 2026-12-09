@@ -273,9 +273,12 @@ export interface AreaChartProps extends Omit<XYChartProps, 'series'> {
 }
 
 /** Ticks 0..max at `step`, exported for tests. */
-export function yTicks(max: number, step: number): number[] {
-  const n = Math.ceil(Math.max(max, 0) / step);
-  return Array.from({ length: n + 1 }, (_, i) => i * step);
+export function yTicks(max: number, step: number, maxTicks = 50): number[] {
+  if (!Number.isFinite(max) || !Number.isFinite(step) || step <= 0) return [0];
+  let s = step;
+  let n = Math.ceil(Math.max(max, 0) / s);
+  if (n > maxTicks) { s = Math.ceil(Math.max(max, 0) / maxTicks / step) * step; n = Math.ceil(Math.max(max, 0) / s); }
+  return Array.from({ length: n + 1 }, (_, i) => i * s);
 }
 
 /** Tooltip rows `Công suất: 61,2 MWp` / `PR: 78,4 %`, exported for tests. */
@@ -292,7 +295,7 @@ interface AreaTipProps { active?: boolean; payload?: Array<{ payload: Record<str
 /** Smooth green area + line with hover tooltip (site monitoring). */
 export function AreaChart({ data, xKey, series, secondary, xType = 'category', shortDate, title, unit, yAxisTitle, markers, tooltipExtra, valueUnit, legend, yTickStep, tooltipAbove, simulated, height }: AreaChartProps) {
   const maxV = Math.max(0, ...data.flatMap((d) => [series.key, ...(secondary ? [secondary.key] : [])].map((k) => Number(d[k]) || 0)));
-  const ticks = yTickStep ? yTicks(maxV, yTickStep) : undefined;
+  const ticks = yTickStep && Number.isFinite(yTickStep) && yTickStep > 0 ? yTicks(maxV, yTickStep) : undefined;
   const color = series.color ?? colors.brand;
   const gid = `area-${useId().replace(/:/g, '')}`;
   const Tip = ({ active, payload, label }: AreaTipProps) => {

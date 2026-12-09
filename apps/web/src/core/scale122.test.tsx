@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
 import { renderToStaticMarkup as html } from 'react-dom/server';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { AreaChart, Card, DatePicker, PageHeader, Select, Timeline, scale, yTicks } from '@/core';
+
+afterEach(cleanup);
 
 describe('design scale (#122)', () => {
   it('exposes the measured metrics', () => {
@@ -28,6 +32,23 @@ describe('design scale (#122)', () => {
   });
   it('yTicks steps from 0', () => {
     expect(yTicks(73, 10)).toEqual([0, 10, 20, 30, 40, 50, 60, 70, 80]);
+  });
+  it('yTicks guards bad input and caps the count', () => {
+    expect(yTicks(20, 0)).toEqual([0]);
+    expect(yTicks(20, -10)).toEqual([0]);
+    expect(yTicks(Infinity, 10)).toEqual([0]);
+    expect(yTicks(0, 10)).toEqual([0]);
+    expect(yTicks(-5, 10)).toEqual([0]);
+    const big = yTicks(1e12, 10);
+    expect(big.length).toBeLessThanOrEqual(51);
+    expect(big[big.length - 1]).toBeGreaterThanOrEqual(1e12);
+  });
+  it('uncontrolled Select renderValue follows the selection', () => {
+    const { getByRole, getByTestId } = render(<Select id="u" label="TT" defaultValue="a" options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} renderValue={(o) => <i>{o?.label}</i>} />);
+    expect(getByTestId('select-value').textContent).toBe('A');
+    expect(getByTestId('select-value').getAttribute('aria-hidden')).toBe('true');
+    fireEvent.change(getByRole('combobox'), { target: { value: 'b' } });
+    expect(getByTestId('select-value').textContent).toBe('B');
   });
   it('AreaChart accepts step and tooltipAbove', () => {
     expect(html(<AreaChart title="t" xKey="h" data={[{ h: '1', v: 3 }]} series={{ key: 'v', label: 'v' }} yTickStep={10} tooltipAbove />)).toContain('aria-label="t"');
