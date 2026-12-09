@@ -81,7 +81,7 @@ afterEach(() => { while (spies.length) spies.pop()!.mockRestore(); });
 
 beforeAll(async () => {
   process.env.AUTH_THROTTLE_LIMIT = '1000';
-  const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => FIXED }).compile();
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => FIXED, demoNow: async () => FIXED }).compile();
   app = mod.createNestApplication();
   setupApp(app);
   await app.init();

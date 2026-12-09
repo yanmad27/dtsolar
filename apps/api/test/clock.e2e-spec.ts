@@ -80,6 +80,8 @@ describe('per-org clock through the API', () => {
     expect(a.orgNow).toBe(DEMO_NOW);
     const p = (await http.get('/api/v1/auth/me').set(bearer(plain.token)).expect(200)).body;
     expect(Math.abs(Date.parse(p.orgNow) - Date.now())).toBeLessThan(5000);
+    expect(a.demoNow).toBe(DEMO_NOW);
+    expect(p.demoNow).toBeNull();
   });
 
   it('telemetry simulate + monitoring + dashboard use the frozen day (20/01/2025); the plain org uses today', async () => {

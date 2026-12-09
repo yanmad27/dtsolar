@@ -16,6 +16,7 @@ export default function LandingPage() {
       </header>
       <main className="mx-auto max-w-6xl px-6 pb-16 pt-16">
         <h1 className="max-w-3xl text-4xl font-bold leading-tight md:text-5xl">Một nền tảng – Quản lý toàn bộ vòng đời công trình điện mặt trời.</h1>
+        <p className="mt-2 text-xs text-green-100/60">Dữ liệu trong bản dùng thử là dữ liệu mô phỏng.</p>
         <p className="mt-4 max-w-2xl text-green-100/80">Khởi nguồn từ thực tiễn – Đổi mới bằng công nghệ – Phát triển vì tương lai xanh.</p>
         <div className="mt-8 flex gap-3">
           <Link href="/signup" className="rounded-lg bg-brand-600 px-6 py-3 font-semibold text-white hover:bg-green-500">Đăng ký dùng thử</Link>

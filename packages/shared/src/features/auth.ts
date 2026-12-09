@@ -13,7 +13,7 @@ export interface UserDto {
 }
 
 /** `GET /auth/me`: the user plus the organization's "now" (ISO, UTC): `organizations.demo_now` when set, else real time. */
-export interface MeDto extends UserDto { orgNow: string }
+export interface MeDto extends UserDto { orgNow: string; /** `organizations.demo_now` (ISO, UTC), null for a real-time org: the web hides per-widget "mô phỏng" badges when set (R5). */ demoNow: string | null }
 
 export interface LoginRequest { organizationCode: string; email: string; password: string }
 export interface SignupRequest { organizationName: string; organizationCode: string; fullName: string; email: string; password: string }

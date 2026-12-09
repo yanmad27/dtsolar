@@ -74,7 +74,7 @@ beforeAll(async () => {
   process.env.AUTH_THROTTLE_LIMIT = '1000';
   const { AppModule } = await import('../src/app.module');
   const { setupApp } = await import('../src/app.setup');
-  const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => NOW }).compile();
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => NOW, demoNow: async () => null }).compile();
   app = mod.createNestApplication();
   setupApp(app);
   await app.init();
