@@ -42,7 +42,7 @@ Demo login: organization `DTSOLAR`, `admin@dtsolar.vn` / `demo123` (demo values,
 - Add a screen = `src/app/(app)/<section>/page.tsx` + sidebar entry in `components/Shell.tsx` + hook in `src/lib/api/hooks.ts`.
 - Routes: `/`, `/login`, `/dashboard`, `/customers`, `/projects`, `/projects/add`, `/monitoring`, `/sites/[siteId]/monitoring`, `/alerts-analysis`, `/maintenance`, `/reports`, `/settings`. Sidebar: Tổng quan, Khách hàng, Công trình, Giám sát, Cảnh báo, Bảo trì, Báo cáo, Cài đặt.
 - Ticket statuses (id → label): `moi_tao` Mới tạo, `dang_xu_ly` Đang xử lý, `cho_khach_xac_nhan` Chờ khách xác nhận, `hoan_thanh` Hoàn thành.
-- Visual language: dark-green sidebar (`docs/design/07-dashboard.png`), green primary (~`#16a34a`), white cards, severity chips Cao (red) / Trung bình (orange) / Thấp (blue).
+- Visual language: navy sidebar `#112238` (measured on `docs/design/07-dashboard.png`; flat, not green, divider `#1c2c42`) with a solar illustration at the bottom, active nav item = green gradient pill (`#1b7f35`→`#168036`, darkened from the design for ≥4.5:1 white text) with bold white text, near-white page `#fcfdfe`, green primary (~`#16a34a`) for buttons, active pager `#0a8723`, white cards (14px radius, `#eaedf1` border, soft shadow), DataTable header band `#eef2f3`, severity chips Cao (red) / Trung bình (orange) / Thấp (blue).
 
 ## Issue workflow (all work, agents included)
 1. Pick an issue: `gh issue list --milestone "TECHFEST demo"`, `gh issue view <n>`. Add label `status:in-progress`.

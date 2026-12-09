@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, RotateCcw } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, RotateCcw } from 'lucide-react';
 import { pageRange, pageWindow } from '@dt/shared';
 import { cn } from '../cn';
 import { EmptyState, ErrorState } from '../feedback/states';
@@ -108,7 +108,7 @@ function ResetLink({ onReset, label }: { onReset: () => void; label: string }) {
   );
 }
 
-const pageBtn = 'inline-flex h-8 min-w-8 items-center justify-center rounded-control border px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:cursor-not-allowed disabled:opacity-40';
+const pageBtn = 'inline-flex h-[30px] min-w-[30px] items-center justify-center rounded-control border px-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:cursor-not-allowed';
 
 export function DataTable<T>(p: DataTableProps<T>) {
   const { columns, rows, rowKey, caption, error, onRetry, rowActions, onRowClick } = p;
@@ -175,13 +175,14 @@ export function DataTable<T>(p: DataTableProps<T>) {
 
   const sizeSelect = (extra?: string) => {
     const opts = p.pageSizeOptions!.includes(pageSize) ? p.pageSizeOptions! : [pageSize, ...p.pageSizeOptions!];
-    const cls = 'h-8 rounded-control border border-line bg-surface px-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600';
+    const cls = 'h-[30px] appearance-none rounded-control border border-line bg-surface pl-2.5 pr-7 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600';
     const label = p.pageSizeLabel;
-    const sel = (
-      <select id={label ? sizeId : undefined} aria-label={label ? undefined : 'Số dòng mỗi trang'} value={pageSize} onChange={(e) => setSize(Number(e.target.value))} className={cn(cls, !label && extra)}>
+    const sel0 = (
+      <select id={label ? sizeId : undefined} aria-label={label ? undefined : 'Số dòng mỗi trang'} value={pageSize} onChange={(e) => setSize(Number(e.target.value))} className={cls}>
         {opts.map((n) => <option key={n} value={n}>{label ? n : `${n} / trang`}</option>)}
       </select>
     );
+    const sel = <span className={cn('relative inline-flex', !label && extra)}>{sel0}<ChevronDown className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" /></span>;
     if (!label) return sel;
     return <span className={cn('inline-flex items-center gap-2', extra)}><label htmlFor={sizeId} className="whitespace-nowrap">{label}</label>{sel}</span>;
   };
@@ -192,12 +193,12 @@ export function DataTable<T>(p: DataTableProps<T>) {
   else body = null;
 
   return (
-    <div className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
+    <div className="overflow-hidden rounded-[14px] border border-line-card bg-surface shadow-card">
       {p.filters}
       <div className="overflow-x-auto">
         <table className={cn('w-full border-separate border-spacing-0', compact ? 'text-[13px]' : 'text-sm')} aria-busy={loading || undefined}>
           <caption className="sr-only">{caption}</caption>
-          <thead className="bg-slate-50 text-left text-xs font-semibold text-muted">
+          <thead className="bg-th-band text-left text-sm font-bold text-ink">
             <tr>
               {p.selectable && (
                 <th scope="col" className={cn(cellPad, 'w-10')}>
@@ -272,11 +273,11 @@ export function DataTable<T>(p: DataTableProps<T>) {
             {p.pageSizeOptions && p.pageSizePosition !== 'after' && (
               sizeSelect()
             )}
-            <button type="button" aria-label="Trang trước" className={cn(pageBtn, 'border-line')} disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></button>
+            <button type="button" aria-label="Trang trước" className={cn(pageBtn, 'border-line bg-surface shadow-sm')} disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></button>
             {pageWindow(page, pages).map((it, i) => it === 'ellipsis'
               ? <span key={`e${i}`} className="px-1" aria-hidden="true">…</span>
-              : <button key={it} type="button" aria-label={`Trang ${it}`} aria-current={it === page ? 'page' : undefined} onClick={() => setPage(it)} className={cn(pageBtn, it === page ? 'border-brand-600 bg-brand-600 text-white' : 'border-line text-ink hover:bg-slate-50')}>{formatNumber(it)}</button>)}
-            <button type="button" aria-label="Trang sau" className={cn(pageBtn, 'border-line')} disabled={page >= pages} onClick={() => setPage(page + 1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
+              : <button key={it} type="button" aria-label={`Trang ${it}`} aria-current={it === page ? 'page' : undefined} onClick={() => setPage(it)} className={cn(pageBtn, it === page ? 'border-pager bg-pager font-bold text-white' : 'border-transparent text-ink hover:bg-slate-50')}>{formatNumber(it)}</button>)}
+            <button type="button" aria-label="Trang sau" className={cn(pageBtn, 'border-line bg-surface shadow-sm')} disabled={page >= pages} onClick={() => setPage(page + 1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
             {p.pageSizeOptions && p.pageSizePosition === 'after' && (
               sizeSelect('ml-2')
             )}

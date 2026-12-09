@@ -47,3 +47,12 @@ describe('core parity #140', () => {
     expect(d).not.toContain('whitespace-nowrap');
   });
 });
+
+describe('Badge chip (#148)', () => {
+  it('chip = 13px semibold; sm stays 11px medium', () => {
+    expect(html(<Badge size="chip">x</Badge>)).toContain('text-[13px] font-semibold');
+    const sm = html(<Badge size="sm">x</Badge>);
+    expect(sm).toContain('text-[11px] font-medium');
+    expect(sm).not.toContain('font-semibold');
+  });
+});
