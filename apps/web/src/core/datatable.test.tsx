@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PAGE_SIZE_DEFAULT, normalizePageSize, pageRange, pageWindow, TABLE_PAGE_SIZES } from '@dt/shared';
-import { DataTable, FilterBar } from '@/core';
+import { Badge, DataTable, FilterBar } from '@/core';
 
 afterEach(cleanup);
 
@@ -137,6 +137,21 @@ describe('DataTable sort', () => {
   });
 });
 
+describe('DataTable compact density (#128)', () => {
+  it('uses the design scale; default is unchanged', () => {
+    const { container, rerender } = render(<DataTable {...base} rows={mk(2)} density="compact" />);
+    expect(container.querySelector('table')!.className).toContain('text-[13px]');
+    expect(screen.getAllByRole('cell')[0].className).toContain('px-2');
+    rerender(<DataTable {...base} rows={mk(2)} />);
+    expect(container.querySelector('table')!.className).toContain('text-sm');
+    expect(screen.getAllByRole('cell')[0].className).toContain('px-3');
+  });
+  it('Badge size sm', () => {
+    render(<Badge size="sm">x</Badge>);
+    expect(screen.getByText('x').className).toContain('text-[11px]');
+  });
+});
+
 describe('DataTable selection, chevron, density', () => {
   it('select-all, row toggle, highlight, indeterminate', () => {
     const onSel = vi.fn();
@@ -151,7 +166,7 @@ describe('DataTable selection, chevron, density', () => {
     expect(onSel).toHaveBeenLastCalledWith(['2', '1', '3']);
     fireEvent.click(all);
     expect(onSel).toHaveBeenLastCalledWith([]);
-    expect(screen.getAllByRole('cell')[0].className).toContain('py-1.5');
+    expect(screen.getAllByRole('cell')[0].className).toContain('px-2');
   });
   it('controlled selection', () => {
     render(<DataTable {...base} rows={mk(2)} selectable selectedKeys={['1']} />);
