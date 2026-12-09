@@ -142,7 +142,12 @@ describe('health, dashboard, AI', () => {
     const r = await http.get('/api/v1/dashboard').set(auth(t)).expect(200);
     expect(r.body.simulated).toBe(true);
     expect(r.body.kpis.plants).toBe(10);
-    expect(r.body.production).toHaveLength(7);
+    // 7-day window; the newest day may be missing right after the Vietnam-day rollover (depends on the wall clock), so 6..7
+    const days = (r.body.production as { date: string }[]).map((d) => d.date);
+    expect(days.length).toBeGreaterThanOrEqual(6);
+    expect(days.length).toBeLessThanOrEqual(7);
+    expect([...days].sort()).toEqual(days);
+    expect(new Set(days).size).toBe(days.length);
   });
 
   it('the stub AI handler is replaced by the real alerts API (docs: Alerts & analysis): fixture keys are not ids', async () => {
