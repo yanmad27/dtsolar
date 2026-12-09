@@ -16,14 +16,17 @@ const summary = {
 let search = '';
 let summaryState: { data?: TicketSummary; isPending: boolean; isError: boolean } = { data: summary, isPending: false, isError: false };
 const refetchSummary = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams(search) }));
+const replace = vi.fn();
+let clock: { now: Date | null; ready: boolean; error: boolean; refetch: () => void } = { now: new Date('2025-01-20T05:45:00Z'), ready: true, error: false, refetch: vi.fn() };
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }), useSearchParams: () => new URLSearchParams(search) }));
 const fetchNext = vi.fn<(status: string) => Promise<void>>(() => Promise.resolve());
 const columnCalls: Array<[string, unknown]> = [];
 const listCalls: unknown[] = [];
 const summaryCalls: unknown[] = [];
+vi.mock('./TicketDrawer', () => ({ TicketDrawer: ({ ticketId, onClose }: { ticketId: string; onClose: () => void }) => <aside aria-label="Chi tiết">drawer {ticketId}<button onClick={onClose}>Đóng chi tiết</button></aside> }));
 vi.mock('@/lib/api/hooks', async (orig) => ({
   ...(await orig<typeof import('@/lib/api/hooks')>()),
-  useOrgNow: () => ({ now: new Date('2025-01-20T05:45:00Z'), ready: true, error: false, refetch: vi.fn() }),
+  useOrgNow: () => clock,
   useTicketSummary: (f: unknown) => { summaryCalls.push(f); return { ...summaryState, refetch: refetchSummary }; },
   useTicketColumn: (status: TicketStatus, f: unknown) => {
     columnCalls.push([status, f]);
@@ -36,7 +39,7 @@ vi.mock('@/lib/api/hooks', async (orig) => ({
 // Node's own `localStorage` global shadows jsdom's (and throws/undefined without a flag): use an in-memory Storage.
 const store = new Map<string, string>();
 vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k), clear: () => store.clear() });
-beforeEach(() => { search = ''; summaryState = { data: summary, isPending: false, isError: false }; refetchSummary.mockClear(); store.clear(); columnCalls.length = 0; listCalls.length = 0; summaryCalls.length = 0; fetchNext.mockClear(); });
+beforeEach(() => { replace.mockClear(); clock = { now: new Date('2025-01-20T05:45:00Z'), ready: true, error: false, refetch: vi.fn() }; search = ''; summaryState = { data: summary, isPending: false, isError: false }; refetchSummary.mockClear(); store.clear(); columnCalls.length = 0; listCalls.length = 0; summaryCalls.length = 0; fetchNext.mockClear(); });
 afterEach(cleanup);
 const load = async () => (await import('./page')).default;
 
@@ -167,5 +170,23 @@ describe('maintenance page', () => {
     expect(cardDate({ status: 'dang_xu_ly', dueDate: '2025-01-20', completedAt: null }, '2025-01-20')).toEqual({ text: '20/01/2025 (Hôm nay)', tone: 'today' });
     expect(cardDate({ status: 'dang_xu_ly', dueDate: '2025-01-21', completedAt: null }, '2025-01-20').tone).toBe('normal');
     expect(cardDate({ status: 'hoan_thanh', dueDate: '2025-01-01', completedAt: '2025-01-14T10:00:00Z' }, '2025-01-20')).toEqual({ text: '14/01/2025', tone: 'done' });
+  });
+
+  it('closing the drawer removes ?ticket= from the URL', async () => {
+    search = 'ticket=sel';
+    const Page = await load();
+    render(<Page />);
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng chi tiết' }));
+    expect(replace).toHaveBeenCalledWith('/maintenance');
+    expect(screen.queryByRole('complementary', { name: 'Chi tiết' })).toBeNull();
+  });
+
+  it('shows a retryable error when the org clock fails', async () => {
+    const refetch = vi.fn();
+    clock = { now: null, ready: false, error: true, refetch };
+    const Page = await load();
+    render(<Page />);
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(refetch).toHaveBeenCalled();
   });
 });

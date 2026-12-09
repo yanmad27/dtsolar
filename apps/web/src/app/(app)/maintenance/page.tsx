@@ -1,8 +1,9 @@
 'use client';
-import { Suspense, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Columns3, List, Plus } from 'lucide-react';
-import { Button, DateRangePicker, PageHeader, SegmentedControl, presetValue, toApiRange, useShellSearch, vnDateOf, type DateRangeValue } from '@/core';
+import { Button, DateRangePicker, ErrorState, SegmentedControl, presetValue, toApiRange, useShellSearch, vnDateOf, type DateRangeValue } from '@/core';
+import { TicketDrawer } from './TicketDrawer';
 import { MaintenanceBoard } from '@/components/maintenance/MaintenanceBoard';
 import { MaintenanceList } from '@/components/maintenance/MaintenanceList';
 import { TicketKpis } from '@/components/maintenance/TicketKpis';
@@ -15,9 +16,24 @@ const VIEWS = [
   { value: 'list' as const, label: 'Danh sách', icon: <List /> },
 ];
 
+/** Drawer column: sticky, fills from its top edge to the viewport bottom (own scroll area, footer pinned). */
+function DrawerColumn({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [h, setH] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const fit = () => { const top = ref.current ? Math.max(ref.current.getBoundingClientRect().top, 16) : 16; setH(Math.max(window.innerHeight - top - 16, 360)); };
+    fit();
+    window.addEventListener('scroll', fit, { passive: true });
+    window.addEventListener('resize', fit);
+    return () => { window.removeEventListener('scroll', fit); window.removeEventListener('resize', fit); };
+  }, []);
+  return <div ref={ref} className="sticky top-4 w-[20rem] shrink-0" style={h ? { height: h } : undefined}>{children}</div>;
+}
+
 function Maintenance() {
   const params = useSearchParams();
-  const { now } = useOrgNow();
+  const router = useRouter();
+  const { now, error: clockError, refetch: refetchClock } = useOrgNow();
   const [view, setView] = useState<MaintenanceView>('board');
   useEffect(() => setView(readView()), []);
   const [picked, setPicked] = useState<DateRangeValue | null>(null);
@@ -37,20 +53,30 @@ function Maintenance() {
   const summary = useTicketSummary(filters && { from: filters.from, to: filters.to });
   const changeView = (v: MaintenanceView) => { setView(v); writeView(v); };
 
+  if (clockError) return <div className="rounded-card border border-line bg-surface"><ErrorState title="Không thể tải thời gian của tổ chức" onRetry={refetchClock} /></div>;
+  // Closing also drops `?ticket=` so a reload does not reopen it and the same link can select it again.
+  const closeDrawer = () => { setSelectedId(null); if (ticketParam) router.replace('/maintenance'); };
+
   return (
     <div className="space-y-5">
-      <PageHeader title="Bảo trì" actions={
-        <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[length:var(--text-page-title)] font-bold leading-tight text-ink">Bảo trì</h1>
+        <div className="flex items-center gap-2">
           <SegmentedControl label="Chế độ xem" options={VIEWS} value={view} onChange={changeView} />
           {range && <DateRangePicker value={range} now={now} onChange={(v) => setPicked(v)} />}
           <Button onClick={() => { /* D6b-3: open the create form */ }}><Plus size={16} aria-hidden /> Tạo phiếu bảo trì</Button>
-        </>
-      } />
-      <TicketKpis summary={summary.data} days={range ? rangeDays(range) : 7} thisWeek={!!range && !!today && range.preset === '7d' && range.to === today}
-        loading={!range || summary.isPending} error={summary.isError} onRetry={() => void summary.refetch()} />
-      {view === 'board'
-        ? <MaintenanceBoard filters={filters} summary={summary.data} today={today} selectedId={selectedId} onOpen={setSelectedId} />
-        : <MaintenanceList filters={filters} today={today} selectedId={selectedId} onOpen={setSelectedId} />}
+        </div>
+      </div>
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1 space-y-5">
+          <TicketKpis summary={summary.data} days={range ? rangeDays(range) : 7} thisWeek={!!range && !!today && range.preset === '7d' && range.to === today}
+            loading={!range || summary.isPending} error={summary.isError} onRetry={() => void summary.refetch()} compact={!!selectedId} />
+          {view === 'board'
+            ? <MaintenanceBoard filters={filters} summary={summary.data} today={today} selectedId={selectedId} onOpen={setSelectedId} />
+            : <MaintenanceList filters={filters} today={today} selectedId={selectedId} onOpen={setSelectedId} />}
+        </div>
+        {selectedId && <DrawerColumn><TicketDrawer ticketId={selectedId} today={today} onClose={closeDrawer} /></DrawerColumn>}
+      </div>
     </div>
   );
 }

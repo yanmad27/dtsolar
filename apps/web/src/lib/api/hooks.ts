@@ -19,8 +19,7 @@ import type {
 import type { ListResponse, SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, SiteEventsSummary } from '@dt/shared';
 import { SEARCH_MIN_LENGTH } from '@dt/shared';
 import type { AlertSeenResponse, NotificationsResponse, SearchResponse } from '@dt/shared';
-import type { TicketListResponse, TicketStatus } from '@dt/shared';
-import type { TicketDto } from '@dt/shared';
+import type { ChecklistItem, TicketDetailDto, TicketDto, TicketListResponse, TicketStatus } from '@dt/shared';
 import { api, HttpError } from './client';
 
 /** `range` = `toApiRange()` of the selected window (`from` inclusive, `to` exclusive); none = the API's default 7 VN days. */
@@ -340,5 +339,31 @@ export const useCreateTicketFromAlert = () => {
   return useMutation({
     mutationFn: (v: { alertId: string; analysisId?: string }) => api<TicketDto>('/tickets', json('POST', v)),
     onSuccess: () => { for (const k of ['alerts', 'alert', 'tickets']) void qc.invalidateQueries({ queryKey: [k] }); },
+  });
+};
+
+// ---- Ticket detail + mutations (maintenance drawer, D6b-2) ----
+/** Every query that shows ticket data: board columns, list, KPI summary, detail. A mutation refreshes all of them. */
+const invalidateTickets = (qc: ReturnType<typeof useQueryClient>) =>
+  Promise.all([qc.invalidateQueries({ queryKey: ['tickets'] }), qc.invalidateQueries({ queryKey: ['ticket-summary'] }), qc.invalidateQueries({ queryKey: ['ticket'] })]);
+
+export const useTicket = (id: string | null) =>
+  useQuery({ queryKey: ['ticket', id], enabled: !!id, queryFn: () => api<TicketDetailDto>(`/tickets/${id}`) });
+
+/** PATCH /tickets/:id: `checklist` is always the whole array; `notes` ≤ 500 (null clears). */
+export const useUpdateTicket = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { checklist?: ChecklistItem[]; notes?: string | null }) => api<TicketDto>(`/tickets/${id}`, json('PATCH', v)),
+    onSuccess: () => invalidateTickets(qc),
+  });
+};
+
+/** POST /tickets/:id/status: the server validates the transition (409 with a Vietnamese message). */
+export const useChangeTicketStatus = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { status: TicketStatus; note?: string }) => api<TicketDto>(`/tickets/${id}/status`, json('POST', v)),
+    onSettled: () => invalidateTickets(qc),
   });
 };
