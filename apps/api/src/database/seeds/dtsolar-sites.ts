@@ -3,6 +3,8 @@ import type { DataSource } from 'typeorm';
 import { Customer } from '../entities/customer.entity';
 import { Device } from '../entities/device.entity';
 import { Site } from '../entities/site.entity';
+import { generateSite } from '../../modules/telemetry/telemetry.generator';
+import { addDays, localDateOf } from '../../modules/telemetry/time';
 
 /** [slug, name, customer index (1-based, KH-000n), kWp, status, vendor, province, lat, lng, stage, station id] */
 type SiteDef = [string, string, number, number, SiteStatus, ConnectorVendor, string, number, number, SiteLifecycleStage, string];
@@ -62,5 +64,23 @@ export async function seedDtsolarSites(ds: DataSource, organizationId: string): 
         }));
       }
     });
+  }
+}
+
+/** long-an-1 reproduces the demo fixture drop (-18,7 %, INV-02); every other site uses the default scenario (-18 %). */
+export const FIXTURE_DROP_PERCENT: Record<string, number> = { 'long-an-1': 18.7 };
+
+/**
+ * Simulated telemetry for every active DTSOLAR site (same generator as the worker/endpoint, org id from the seed
+ * context). First run: full history (30 d samples, 365 d daily). Reruns only top up the last 2 local days: identical
+ * values, unchanged row counts. Re-arm the drop scenario on another day with `POST /sites/:id/telemetry/simulate`.
+ */
+export async function seedDtsolarTelemetry(ds: DataSource, organizationId: string, now = new Date()): Promise<void> {
+  const sites = await ds.getRepository(Site).find({ where: { organizationId }, select: { id: true, slug: true }, order: { id: 'ASC' } });
+  for (const s of sites) {
+    const done = Number((await ds.query('SELECT COUNT(*) AS n FROM `telemetry_daily` WHERE `site_id` = ?', [s.id]))[0].n) > 0;
+    const fromDate = done ? addDays(localDateOf(now), -1) : undefined;
+    const dropPercent = FIXTURE_DROP_PERCENT[s.slug];
+    await generateSite(ds, organizationId, s.id, { now, fromDate }, { profile: 'output_drop', dropPercent });
   }
 }

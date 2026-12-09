@@ -8,10 +8,15 @@ import { Organization } from './entities/organization.entity';
 import { RefreshTokenFamily } from './entities/refresh-token-family.entity';
 import { RefreshToken } from './entities/refresh-token.entity';
 import { Role } from './entities/role.entity';
+import { SiteSimulation } from './entities/site-simulation.entity';
+import { SiteWeatherSample } from './entities/site-weather-sample.entity';
 import { Site } from './entities/site.entity';
+import { TelemetryDeviceDaily } from './entities/telemetry-device-daily.entity';
+import { TelemetryDaily } from './entities/telemetry-daily.entity';
+import { TelemetrySample } from './entities/telemetry-sample.entity';
 import { User } from './entities/user.entity';
 
-const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device];
+const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation];
 
 @Global()
 @Module({

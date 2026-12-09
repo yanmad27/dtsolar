@@ -1,8 +1,8 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsDateString, IsIn, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import {
-  CONNECTOR_VENDORS, SITE_LIFECYCLE_STAGES, SITE_STATUSES,
-  type ConnectorConfig, type ConnectorVendor, type SiteLifecycleStage, type SiteStatus,
+  CONNECTOR_VENDORS, SIMULATION_PROFILES, SITE_LIFECYCLE_STAGES, SITE_STATUSES,
+  type ConnectorConfig, type ConnectorVendor, type SimulationProfile, type SiteLifecycleStage, type SiteStatus,
 } from '@dt/shared';
 import { PageQuery } from '../../core/pagination';
 import { blankToNull, IsDecimalId, notNull, trim } from '../../core/validators';
@@ -32,6 +32,7 @@ export class CreateSiteDto extends SiteOptional {
   @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Công suất không hợp lệ' }) @Min(0, { message: 'Công suất không hợp lệ' }) @Max(9999999999, { message: 'Công suất quá lớn' }) capacityKwp: number;
   @IsOptional() @IsIn(SITE_LIFECYCLE_STAGES as unknown as string[], { message: stageMsg }) lifecycleStage?: SiteLifecycleStage;
   @IsOptional() @IsIn(SITE_STATUSES as unknown as string[], { message: statusMsg }) status?: SiteStatus;
+  @IsOptional() @IsIn(SIMULATION_PROFILES as unknown as string[], { message: 'Kịch bản mô phỏng không hợp lệ' }) simulationProfile?: SimulationProfile;
   @IsOptional() @IsArray() @ArrayMaxSize(200, { message: 'Tối đa 200 thiết bị mỗi lần tạo' }) @ValidateNested({ each: true }) @Type(() => CreateDeviceDto)
   devices?: CreateDeviceDto[];
 }
