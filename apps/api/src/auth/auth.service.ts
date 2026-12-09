@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Inject, Logger, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
@@ -25,6 +25,8 @@ export interface AuthResult { body: AuthResponse; refreshToken: string }
 
 @Injectable()
 export class AuthService {
+  private readonly log = new Logger(AuthService.name);
+
   constructor(
     @Inject(APP_ENV) private readonly env: AppEnv,
     private readonly jwt: JwtService,
@@ -97,9 +99,14 @@ export class AuthService {
       // Re-read under the lock: a concurrent rotation may have consumed it meanwhile.
       const row = await m.findOne(RefreshToken, { where: { tokenHash: hash } });
       if (!row) return null;
+      let graceHit = false;
       if (row.revokedAt) {
-        await this.revokeFamily(m, family); // replay
-        return null;
+        // Only the immediately-previous token, inside the grace window, is forgiven (lost-response reload).
+        if (!(await this.isGraceHit(m, row))) {
+          await this.revokeFamily(m, family); // replay
+          return null;
+        }
+        graceHit = true;
       }
       const user = await m.findOne(User, { where: { id: row.userId, organizationId: row.organizationId }, relations: { role: true } });
       const org = user && (await m.findOne(Organization, { where: { id: user.organizationId } }));
@@ -107,11 +114,28 @@ export class AuthService {
         await this.revokeFamily(m, family);
         return null;
       }
-      await m.update(RefreshToken, { id: row.id }, { revokedAt: new Date() });
+      if (graceHit) {
+        // The live successor was never delivered to the browser: retire it and rotate forward.
+        await m.update(RefreshToken, { familyId: family.id, revokedAt: IsNull() }, { revokedAt: new Date() });
+        this.log.log(JSON.stringify({ event: 'auth.refresh.grace', familyId: family.id, userId: user.id }));
+      } else {
+        await m.update(RefreshToken, { id: row.id }, { revokedAt: new Date() });
+      }
       return this.issue(m, user, org, family.id);
     });
     if (!out) throw new UnauthorizedException(BAD_REFRESH);
     return out;
+  }
+
+  /** `row` is revoked: true if it was rotated within the grace window and is the family's immediate predecessor. */
+  private async isGraceHit(m: EntityManager, row: RefreshToken): Promise<boolean> {
+    const grace = this.env.refreshGraceSeconds;
+    if (grace <= 0 || !row.revokedAt || Date.now() - row.revokedAt.getTime() > grace * 1000) return false;
+    const live = await m.findOne(RefreshToken, { where: { familyId: row.familyId, revokedAt: IsNull() }, order: { id: 'DESC' } });
+    if (!live) return false;
+    const prev = await m.createQueryBuilder(RefreshToken, 't')
+      .where('t.familyId = :f AND t.id < :id', { f: row.familyId, id: live.id }).orderBy('t.id', 'DESC').getOne();
+    return prev?.id === row.id;
   }
 
   async logout(raw: string | undefined): Promise<void> {
