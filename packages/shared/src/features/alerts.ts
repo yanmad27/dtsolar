@@ -11,9 +11,46 @@ export const AlertPermission = definePermissions(
   { MANAGER: ['alerts:read', 'alerts:write', 'alerts:analyze'], TECHNICIAN: ['alerts:read'], VIEWER: ['alerts:read'] },
 );
 
-export const ALERT_TYPES = ['output_drop'] as const;
+export const ALERT_TYPES = ['output_drop', 'inverter_offline', 'high_temperature', 'scheduled_maintenance'] as const;
 export type AlertType = (typeof ALERT_TYPES)[number];
-export const ALERT_TYPE_LABELS: Record<AlertType, string> = { output_drop: 'Sản lượng giảm' };
+export const ALERT_TYPE_LABELS: Record<AlertType, string> = {
+  output_drop: 'Sản lượng giảm',
+  inverter_offline: 'Mất kết nối inverter',
+  high_temperature: 'Nhiệt độ cao',
+  scheduled_maintenance: 'Bảo trì định kỳ',
+};
+
+/** Structured per-type detail (`alerts.detail`); the web turns it into text with `formatAlertDetail`. */
+export type AlertDetail =
+  | { type: 'output_drop'; dropPercent: number; baselineDays?: number }
+  | { type: 'inverter_offline'; deviceCode: string; durationMinutes: number; /** true = longer than 15 minutes ("> 15 phút") */ exceeds?: boolean }
+  | { type: 'high_temperature'; deviceCode?: string; temperatureC: number; thresholdC: number }
+  | { type: 'scheduled_maintenance'; dueInDays: number };
+
+/** Offline durations above this are shown as "> 15 phút" when `exceeds` is set. */
+export const OFFLINE_EXCEEDS_MINUTES = 15;
+
+/** vi-VN number without Intl (identical on every runtime): `1.234,5`, rounded to `digits` decimals, `-` for negatives. */
+function viNumber(n: number, digits: number): string {
+  const [int, frac] = Math.abs(n).toFixed(digits).split('.');
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${n < 0 && Number(n.toFixed(digits)) !== 0 ? '-' : ''}${grouped}${frac ? `,${frac}` : ''}`;
+}
+
+/** The bracketed text of screen 02's "type (detail)" cell, without the brackets: `−18,7% so với TB 7 ngày`, `INV-03, > 15 phút`, `78°C, vượt ngưỡng`, `còn 3 ngày`. */
+export function formatAlertDetail(d: AlertDetail): string {
+  switch (d.type) {
+    case 'output_drop': return `−${viNumber(Math.abs(d.dropPercent), 1)}% so với TB ${d.baselineDays ?? 7} ngày`;
+    case 'inverter_offline': return `${d.deviceCode}, ${d.exceeds ? `> ${OFFLINE_EXCEEDS_MINUTES}` : viNumber(d.durationMinutes, 0)} phút`;
+    case 'high_temperature': return `${viNumber(d.temperatureC, 0)}°C, ${d.temperatureC >= d.thresholdC ? 'vượt ngưỡng' : 'tiệm cận ngưỡng'}`;
+    case 'scheduled_maintenance': return `còn ${viNumber(d.dueInDays, 0)} ngày`;
+  }
+}
+
+/** Full cell text: `Sản lượng giảm (−18,7% so với TB 7 ngày)`; the bare label when there is no detail. */
+export function formatAlertTypeWithDetail(type: AlertType, detail: AlertDetail | null): string {
+  return detail ? `${ALERT_TYPE_LABELS[type]} (${formatAlertDetail(detail)})` : ALERT_TYPE_LABELS[type];
+}
 
 export const ALERT_STATUSES = ['mo', 'da_xu_ly'] as const;
 export type AlertStatus = (typeof ALERT_STATUSES)[number];
@@ -75,7 +112,8 @@ export interface RootCauseInput {
   alertId: string;
   alertType: AlertType;
   site: { name: string; slug: string };
-  device: { code: string; model: string | null };
+  /** null for a site-level alert (no device). */
+  device: { code: string; model: string | null } | null;
   window: AnalysisWindow;
   coverage: DataCoverage;
   /** `inverter_energy` is always present; the rest only when stored data exists for them. */
@@ -98,12 +136,17 @@ export interface EvidenceItem {
 
 export interface Recommendation { step: number; text: string }
 
-export const CAUSE_CODES = ['thermal_derating', 'low_irradiation', 'site_wide_loss', 'inverter_string_loss', 'undetermined'] as const;
+export const CAUSE_CODES = ['thermal_derating', 'low_irradiation', 'site_wide_loss', 'inverter_string_loss', 'soiling', 'undetermined'] as const;
 export type CauseCode = (typeof CAUSE_CODES)[number];
+
+/** Vietnamese labels of the cause codes that are fixed texts (the rule analyzer's own causes are longer sentences). */
+export const SOILING_CAUSE_LABEL = 'Bám bẩn tấm pin';
 
 export interface RootCauseResult {
   causeCode: CauseCode;
   cause: string;
+  /** Narrative paragraph (Vietnamese) summarising the evidence; the 02 screen's "Xem bằng chứng" text. */
+  evidenceSummary: string;
   /** 0-1 */
   confidence: number;
   evidence: EvidenceItem[];
@@ -133,7 +176,8 @@ export interface AlertDto {
   siteId: string;
   siteName: string | null;
   siteSlug: string | null;
-  deviceId: string;
+  /** null for a site-level alert. */
+  deviceId: string | null;
   deviceCode: string | null;
   type: AlertType;
   severity: Severity;
@@ -144,6 +188,8 @@ export interface AlertDto {
   detectedAt: string;
   lastDetectedAt: string;
   window: AnalysisWindow;
+  /** Per-type structured detail; null for rows written before F1 whose type is not `output_drop`. `output_drop` rows always get one (derived from `dropPercent`). */
+  detail: AlertDetail | null;
   /** Positive number: how far below the baseline (e.g. 18.7). */
   dropPercent: number;
   /** Negative: (current - baseline) / baseline x 100. */
@@ -163,7 +209,11 @@ export interface AlertDto {
 }
 
 export interface AlertSummary { total: number; open: number; bySeverity: Record<Severity, number> }
-export type AlertListResponse = ListResponse<AlertDto, AlertSummary> & { summary: AlertSummary };
+export type AlertListResponse = ListResponse<AlertDto, AlertSummary> & {
+  summary: AlertSummary;
+  /** Time (ISO-8601 UTC) of the organization's last detection run; null before the first one. Server-owned, never client time. */
+  lastDetectionAt: string | null;
+};
 
 export interface DetectSkip {
   deviceId: string;

@@ -98,6 +98,8 @@ export class AlertDetectionService {
     const written = await this.ds.transaction((m) => this.persist(m, actor, siteId, candidates, threshold, now, before.revision));
     const rejected = written.stale || skipped.some((x) => x.reason === 'state_changed' || x.reason === 'regenerating');
     if (!rejected) {
+      // The org's "Cập nhật" time: the run's clock time, never moved backwards by an older evaluation.
+      await this.ds.query('UPDATE `organizations` SET `last_detection_at` = ? WHERE `id` = ? AND (`last_detection_at` IS NULL OR `last_detection_at` < ?)', [now, org, now]);
       if (this.lastRun.size >= COOLDOWN_MAX_SITES) for (const [k, v] of this.lastRun) if (this.wall() - v.at >= this.cooldownMs || this.lastRun.size >= COOLDOWN_MAX_SITES) this.lastRun.delete(k);
       this.lastRun.set(`${org}:${siteId}`, { at: this.wall(), revision: before.revision, evaluatedAt: now.toISOString(), skipped });
     }
@@ -128,6 +130,7 @@ export class AlertDetectionService {
         severity: c.severity, simRevision: revision, windowEnd: c.end, thresholdPct: String(threshold), dropPct: c.dropPct.toFixed(2),
         baselineValue: round(c.cmp.trailingAvgKwh, 3).toFixed(3), currentValue: round(c.cmp.currentKwh, 3).toFixed(3), unit: 'kWh',
         expectedSlots: c.cmp.expectedSlots, currentSlots: c.cmp.currentSlots, baselineDays: c.cmp.baselineDays,
+        detail: { type: 'output_drop' as const, dropPercent: c.dropPct, baselineDays: c.cmp.baselineDays },
         title: 'Sản lượng giảm bất thường', description: `Sản lượng ${code} giảm bất thường (-${c.dropPct.toFixed(1).replace('.', ',')} %) so với mức trung bình 7 ngày.`,
       };
       const existing = await repo.findOne({ where: key, withDeleted: true });

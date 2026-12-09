@@ -3,12 +3,13 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { ROLE_PERMISSIONS, RoleCode, type AlertDto, type DetectResult } from '@dt/shared';
+import { ROLE_PERMISSIONS, RoleCode, formatAlertTypeWithDetail, type AlertAnalysisDto, type AlertDetail, type AlertDto, type AlertListResponse, type AlertType, type DetectResult } from '@dt/shared';
 import { formatVi } from '../src/ai/rule-based-root-cause-analyzer';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import { AlertsPermissions1796808098485 } from '../src/database/migrations/1796808098485-AlertsPermissions';
+import { AlertTypesDetail1796812621956 } from '../src/database/migrations/1796812621956-AlertTypesDetail';
 import { runSeed } from '../src/database/seeds/seed';
 import { AlertDetectionService } from '../src/modules/alerts/alert-detection.service';
 import { Clock } from '../src/core/clock';
@@ -593,5 +594,139 @@ describe('permission migration', () => {
     await qr.release();
     const me = (await http.get('/api/v1/auth/me').set(bearer(B.token)).expect(200)).body;
     expect(JSON.stringify(me)).toContain('alerts:write');
+  });
+});
+
+describe('alert types, detail, evidenceSummary, lastDetectionAt (F1)', () => {
+  let C: Tenant;
+  let siteC: Awaited<ReturnType<typeof mkSite>>;
+  const ids: Record<string, string> = {};
+  /** An authored alert (what the F4d seed writes): raw insert, `device` null = site-level. */
+  async function author(key: string, type: AlertType, detail: AlertDetail, opts: { device?: string | null; severity?: string; date?: string } = {}) {
+    const device = opts.device === undefined ? siteC.devices[0].id : opts.device;
+    const date = opts.date ?? '2026-06-10';
+    const r = await ds.query(
+      "INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, fixture_key, detail, simulated) VALUES (?, ?, ?, ?, ?, 'mo', 'T', 'D', ?, '2026-06-10 03:00:00', '2026-06-10 02:00:00', '2026-06-10 02:00:00', 0, 0, 0, 'kWh', 15, 0, 0, 0, ?, ?, 1)",
+      [C.org, siteC.id, device, type, opts.severity ?? 'cao', date, `fx-${key}-${C.org}`, JSON.stringify(detail)],
+    );
+    ids[key] = String(r.insertId);
+    return ids[key];
+  }
+
+  beforeAll(async () => {
+    C = await signup();
+    siteC = await mkSite(C, { generate: false });
+    await author('off', 'inverter_offline', { type: 'inverter_offline', deviceCode: 'INV-03', durationMinutes: 15, exceeds: true });
+    await author('temp', 'high_temperature', { type: 'high_temperature', deviceCode: 'INV-01', temperatureC: 78, thresholdC: 75 });
+    await author('maint', 'scheduled_maintenance', { type: 'scheduled_maintenance', dueInDays: 3 }, { device: null }); // site-level
+    await author('drop', 'output_drop', { type: 'output_drop', dropPercent: 18.7, baselineDays: 7 });
+  }, 60000);
+
+  it('GET /alerts has lastDetectionAt null before any run, then the run clock time; a cooldown/rejected run and an older clock never move it', async () => {
+    const before = (await http.get('/api/v1/alerts').set(bearer(C.token)).expect(200)).body as AlertListResponse;
+    expect(before.lastDetectionAt).toBeNull();
+    await detectOk(C, siteC.id);
+    const after = (await http.get('/api/v1/alerts').set(bearer(C.token)).expect(200)).body as AlertListResponse;
+    expect(after.lastDetectionAt).toBe(FIXED.toISOString());
+    const older = NOW;
+    NOW = new Date(FIXED.getTime() - 3_600_000);
+    try { await detectOk(C, siteC.id); } finally { NOW = older; }
+    expect(((await http.get('/api/v1/alerts').set(bearer(C.token)).expect(200)).body as AlertListResponse).lastDetectionAt).toBe(FIXED.toISOString());
+    // another org reports its own column, not ours
+    const bOwn = (await ds.query('SELECT last_detection_at d FROM organizations WHERE id = ?', [B.org]))[0].d as Date | null;
+    expect(((await http.get('/api/v1/alerts').set(bearer(B.token)).expect(200)).body as AlertListResponse).lastDetectionAt).toBe(bOwn ? bOwn.toISOString() : null);
+  });
+
+  it('each new type round-trips with its detail (list + detail), site-level alert has deviceId/deviceCode null', async () => {
+    const list = (await http.get('/api/v1/alerts?pageSize=100').set(bearer(C.token)).expect(200)).body as AlertListResponse;
+    const by = (key: string) => list.items.find((a) => a.id === ids[key]) as AlertDto;
+    expect(by('off')).toMatchObject({ type: 'inverter_offline', detail: { type: 'inverter_offline', deviceCode: 'INV-03', durationMinutes: 15, exceeds: true }, simulated: true });
+    expect(by('temp')).toMatchObject({ type: 'high_temperature', detail: { type: 'high_temperature', deviceCode: 'INV-01', temperatureC: 78, thresholdC: 75 } });
+    expect(by('maint')).toMatchObject({ type: 'scheduled_maintenance', detail: { type: 'scheduled_maintenance', dueInDays: 3 }, deviceId: null, deviceCode: null, siteId: siteC.id });
+    expect(by('drop').detail).toEqual({ type: 'output_drop', dropPercent: 18.7, baselineDays: 7 });
+    expect(formatAlertTypeWithDetail(by('off').type, by('off').detail)).toBe('Mất kết nối inverter (INV-03, > 15 phút)');
+    for (const k of ['off', 'temp', 'maint', 'drop']) {
+      const one = (await http.get(`/api/v1/alerts/${ids[k]}`).set(bearer(C.token)).expect(200)).body as AlertDto;
+      expect(one).toEqual(by(k));
+    }
+    const only = (await http.get('/api/v1/alerts?type=high_temperature').set(bearer(C.token)).expect(200)).body as AlertListResponse;
+    expect(only.items.map((a) => a.id)).toEqual([ids.temp]);
+    await http.get('/api/v1/alerts?type=nope').set(bearer(C.token)).expect(400);
+  });
+
+  it('detected output_drop rows carry detail {dropPercent, baselineDays}', async () => {
+    const mine = (await http.get(`/api/v1/alerts?siteId=${siteC.id}&type=output_drop&pageSize=100`).set(bearer(C.token)).expect(200)).body as AlertListResponse;
+    const detected = mine.items.find((a) => a.fixtureKey === null);
+    // site C has no telemetry (generate: false) so nothing is detected: the authored row is the only one
+    expect(detected).toBeUndefined();
+    const a = alertA;
+    expect(a.detail).toEqual({ type: 'output_drop', dropPercent: a.dropPercent, baselineDays: 7 });
+    await ds.query('UPDATE alerts SET detail = NULL WHERE id = ?', [a.id]); // an old row: detail derived from the drop columns
+    expect(((await http.get(`/api/v1/alerts/${a.id}`).set(bearer(A.token)).expect(200)).body as AlertDto).detail).toEqual({ type: 'output_drop', dropPercent: a.dropPercent, baselineDays: 7 });
+  });
+
+  it('analysis of the new types: fixture-v1 with evidenceSummary, confidence, analyzerVersion (also site-level); versions list repeats it', async () => {
+    for (const k of ['off', 'temp', 'maint']) {
+      const an = (await analyze(C.token, ids[k]).expect(200)).body as AlertAnalysisDto;
+      expect(an).toMatchObject({ alertId: ids[k], version: 1, analyzerVersion: 'fixture-v1', simulated: true });
+      expect(an.evidenceSummary.length).toBeGreaterThan(0);
+      expect(an.confidence).toBeGreaterThan(0);
+      expect(an.recommendations.length).toBeGreaterThanOrEqual(3);
+      expect((await analyze(C.token, ids[k]).expect(200)).body.id).toBe(an.id); // same input = same version
+      const listed = (await http.get(`/api/v1/alerts/${ids[k]}/analyses`).set(bearer(C.token)).expect(200)).body.items as AlertAnalysisDto[];
+      expect(listed[0]).toMatchObject({ evidenceSummary: an.evidenceSummary, confidence: an.confidence, analyzerVersion: 'fixture-v1' });
+      expect(((await http.get(`/api/v1/alerts/${ids[k]}`).set(bearer(C.token)).expect(200)).body as AlertDto).latestAnalysisId).toBe(an.id);
+    }
+  });
+
+  it('the output_drop analysis also has evidenceSummary (rules-v1) and its flow is unchanged', async () => {
+    const an = (await analyze(A.token, alertA.id).expect(200)).body as AlertAnalysisDto;
+    expect(an.analyzerVersion).toBe('rules-v1');
+    expect(an.evidenceSummary).toContain(formatVi(Math.abs(an.evidence[0].changePercent as number), 1));
+    expect(an.evidenceSummary).not.toContain('Kết luận');
+    expect(an.evidence.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a DB row written before F1 (no evidence_summary) reads back with evidenceSummary = explanation', async () => {
+    const an = (await analyze(A.token, alertA.id).expect(200)).body as AlertAnalysisDto;
+    await ds.query('UPDATE alert_analyses SET evidence_summary = NULL WHERE id = ?', [an.id]);
+    const got = (await http.get(`/api/v1/alerts/${alertA.id}/analyses/${an.id}`).set(bearer(A.token)).expect(200)).body as AlertAnalysisDto;
+    expect(got.evidenceSummary).toBe(got.explanation);
+  });
+
+  it('org isolation: the other tenant sees none of them and gets 404 on detail, patch, analysis, analyses', async () => {
+    const list = (await http.get('/api/v1/alerts?pageSize=100').set(bearer(B.token)).expect(200)).body as AlertListResponse;
+    expect(list.items.some((a) => Object.values(ids).includes(a.id))).toBe(false);
+    for (const k of ['off', 'maint']) {
+      await http.get(`/api/v1/alerts/${ids[k]}`).set(bearer(B.token)).expect(404);
+      await http.patch(`/api/v1/alerts/${ids[k]}`).set(bearer(B.token)).send({ seen: true }).expect(404);
+      await analyze(B.token, ids[k]).expect(404);
+      await http.get(`/api/v1/alerts/${ids[k]}/analyses`).set(bearer(B.token)).expect(404);
+    }
+  });
+
+  it('the new alerts count in the summary and the dashboard stays valid with a site-level alert', async () => {
+    const list = (await http.get('/api/v1/alerts').set(bearer(C.token)).expect(200)).body as AlertListResponse;
+    expect(list.summary.open).toBeGreaterThanOrEqual(4);
+    const dash = (await http.get('/api/v1/dashboard').set(bearer(C.token)).expect(200)).body;
+    expect(dash.recentAlerts.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('migration AlertTypesDetail: reverts cleanly with existing alerts (site-level ones are removed) and re-applies', async () => {
+    const qr = ds.createQueryRunner();
+    const mig = new AlertTypesDetail1796812621956();
+    const kept = Number((await ds.query('SELECT COUNT(*) n FROM alerts WHERE device_id IS NOT NULL'))[0].n);
+    await mig.down(qr);
+    try {
+      const cols = await ds.query("SELECT COLUMN_NAME c, IS_NULLABLE n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'alerts' AND COLUMN_NAME IN ('device_id', 'detail')");
+      expect(cols).toEqual([{ c: 'device_id', n: 'NO' }]);
+      expect(Number((await ds.query('SELECT COUNT(*) n FROM alerts'))[0].n)).toBe(kept);
+      expect(await ds.query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'organizations' AND COLUMN_NAME = 'last_detection_at'")).toHaveLength(0);
+    } finally {
+      await mig.up(qr);
+      await qr.release();
+    }
+    const cols = await ds.query("SELECT COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND ((TABLE_NAME = 'alerts' AND COLUMN_NAME = 'detail') OR (TABLE_NAME = 'alert_analyses' AND COLUMN_NAME = 'evidence_summary') OR (TABLE_NAME = 'organizations' AND COLUMN_NAME = 'last_detection_at'))");
+    expect(cols).toHaveLength(3);
   });
 });
