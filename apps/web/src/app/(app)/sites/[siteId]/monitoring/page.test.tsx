@@ -1,0 +1,39 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { Suspense } from 'react';
+
+let search = '';
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/sites/1/monitoring', useSearchParams: () => new URLSearchParams(search) }));
+const daySummary = vi.fn();
+const dev = (id: string, vendor: string) => ({ id, code: `INV-0${id}`, label: `INV-0${id} (String ${id})`, serial: id, model: null, vendor, health: 'healthy', voltageV: 1, currentA: 1, temperatureC: 1, powerKw: 1, sampleAt: null });
+vi.mock('@/lib/api/hooks', () => ({
+  useIsDemoOrg: () => true,
+  useSiteDaySummary: (...a: unknown[]) => daySummary(...a),
+  useSiteDetail: () => ({ data: undefined }),
+  useSiteDevices: () => ({ data: { items: [dev('1', 'huawei_fusionsolar'), dev('2', 'growatt')], total: 2 }, isPending: false, error: null, refetch: vi.fn() }),
+  useSiteEvents: () => ({ data: undefined, isPending: true }),
+  useSiteMonitoring: () => ({ isPending: true }),
+}));
+afterEach(() => { cleanup(); search = ''; daySummary.mockReset(); });
+const params = Promise.resolve({ siteId: '1' });
+Object.assign(params, { status: 'fulfilled', value: { siteId: '1' } }); // React `use()` reads a settled promise synchronously
+
+describe('site monitoring page', () => {
+  it('keeps the mode and date controls when the summary fails (bad date in the URL)', async () => {
+    search = 'range=month&date=2025-99-99';
+    daySummary.mockReturnValue({ isPending: false, error: new Error('x'), data: undefined, refetch: vi.fn() });
+    const { default: Page } = await import('./page');
+    render(<Suspense fallback={null}><Page params={params} /></Suspense>);
+    expect(await screen.findByText('Không tải được dữ liệu giám sát.')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Tháng' })).toBeTruthy();
+    expect(screen.getByLabelText('Kỳ trước')).toBeTruthy();
+    expect(daySummary).toHaveBeenCalledWith('1', ''); // invalid date → default (and the day query is off for month)
+  });
+  it('devices page uses the vendor-aware columns ("Hãng" when multi-vendor)', async () => {
+    const { default: Devices } = await import('./devices/page');
+    render(<Suspense fallback={null}><Devices params={params} /></Suspense>);
+    expect(await screen.findByText('Hãng')).toBeTruthy();
+    expect(screen.getByText('Growatt')).toBeTruthy();
+  });
+});

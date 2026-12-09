@@ -16,7 +16,7 @@ beforeEach(() => { vi.stubGlobal('localStorage', memoryStorage()); setAccessToke
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('session hint (#155)', () => {
-  it('anonymous visitor: no /auth/refresh request, status anon', async () => {
+  it('missing hint → no /auth/refresh call → anonymous (documented limit: a live cookie without the flag logs in again)', async () => {
     const f = vi.fn();
     vi.stubGlobal('fetch', f);
     mount();

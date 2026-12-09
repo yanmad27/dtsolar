@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmt, fmtDelta, fmtEnergy, shiftDate, toChartRows } from './helpers';
+import { fmt, fmtDelta, fmtEnergy, normalizeUrlDate, shiftDate, toChartRows } from './helpers';
 
 describe('monitoring helpers', () => {
   it('renders null energy as an em dash, never 0', () => {
@@ -39,5 +39,23 @@ describe('chart mapping', () => {
     expect(rows[0]).toEqual({ label: '12:00', powerKw: 61.2, irradianceWm2: 728, energyKwh: 15.3 });
     expect(rows[1].irradianceWm2).toBeNull();
     expect(rows[1].energyKwh).toBe(0);
+  });
+});
+
+describe('normalizeUrlDate (#154)', () => {
+  it('keeps real calendar days', () => {
+    expect(normalizeUrlDate('2025-01-20', 'day')).toBe('2025-01-20');
+    expect(normalizeUrlDate('2024-02-29', 'month')).toBe('2024-02-29');
+  });
+  it('rejects impossible or malformed dates', () => {
+    for (const bad of ['2025-99-99', '2025-02-30', '2025-13', '2025-00-10', '2025-1-1', 'abc', '', '20250120']) expect(normalizeUrlDate(bad, 'day')).toBe('');
+    expect(normalizeUrlDate(null, 'day')).toBe('');
+  });
+  it('expands coarser precision to the first day; year-only works only for the year view', () => {
+    expect(normalizeUrlDate('2025-01', 'day')).toBe('2025-01-01');
+    expect(normalizeUrlDate('2025-01', 'month')).toBe('2025-01-01');
+    expect(normalizeUrlDate('2025', 'year')).toBe('2025-01-01');
+    expect(normalizeUrlDate('2025', 'day')).toBe('');
+    expect(normalizeUrlDate('2025', 'month')).toBe('');
   });
 });
