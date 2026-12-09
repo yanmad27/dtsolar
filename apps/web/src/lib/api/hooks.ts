@@ -191,11 +191,11 @@ export const useSimulateTelemetry = (siteId: string) => {
   });
 };
 
-export interface AlertFilters { siteId?: string; type?: AlertType | ''; severity?: Severity | ''; status?: AlertStatus | ''; from?: string; to?: string; sort?: 'detectedAt' | 'dropPercent'; page: number; pageSize: number }
+export interface AlertFilters { siteId?: string; type?: AlertType | ''; severity?: Severity | ''; status?: AlertStatus | ''; from?: string; to?: string; sort?: 'detectedAt' | 'dropPercent'; order?: 'asc' | 'desc'; page: number; pageSize: number }
 /** Query string of GET /alerts: empty filters are omitted (pure; unit-tested). */
 export function alertQuery(f: AlertFilters): string {
   const qs = new URLSearchParams({ page: String(f.page), pageSize: String(f.pageSize) });
-  for (const k of ['siteId', 'type', 'severity', 'status', 'from', 'to', 'sort'] as const) if (f[k]) qs.set(k, f[k]);
+  for (const k of ['siteId', 'type', 'severity', 'status', 'from', 'to', 'sort', 'order'] as const) if (f[k]) qs.set(k, f[k]);
   return qs.toString();
 }
 export const useAlerts = (f: AlertFilters) =>

@@ -51,6 +51,10 @@ describe('useSiteMonitoring', () => {
 });
 
 describe('alertQuery', () => {
+  it('passes sort order', async () => {
+    const { alertQuery } = await import('./hooks');
+    expect(alertQuery({ sort: 'detectedAt', order: 'asc', page: 1, pageSize: 8 })).toBe('page=1&pageSize=8&sort=detectedAt&order=asc');
+  });
   it('omits empty filters and keeps paging', async () => {
     const { alertQuery } = await import('./hooks');
     expect(alertQuery({ siteId: '', type: '', severity: 'cao', status: '', page: 2, pageSize: 8 })).toBe('page=2&pageSize=8&severity=cao');
