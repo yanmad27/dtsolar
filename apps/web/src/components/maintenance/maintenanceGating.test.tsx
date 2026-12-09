@@ -58,9 +58,9 @@ describe('create form logic', () => {
     expect(validateCreate({ ...EMPTY_FORM, siteId: '1', title: 'x', dueDate: '2025-01-19' })).toEqual({}); // past dates are valid (overdue work)
     expect(validateCreate({ ...EMPTY_FORM, siteId: '1', title: 'x', dueDate: '2025-02-31' }).dueDate).toBeTruthy();
   });
-  it('builds the body: alert replaces site, template checklist, empty optionals omitted', () => {
+  it('builds the body: alert and site sent together, template checklist, empty optionals omitted', () => {
     expect(toCreateInput({ ...EMPTY_FORM, alertId: '3', siteId: '1' })).toMatchObject({ alertId: '3', priority: 'trung_binh' });
-    expect(toCreateInput({ ...EMPTY_FORM, alertId: '3', siteId: '1' })).not.toHaveProperty('siteId');
+    expect(toCreateInput({ ...EMPTY_FORM, alertId: '3', siteId: '1' })).toMatchObject({ siteId: '1' }); // site always sent so the API rejects a mismatch
     const manual = toCreateInput({ ...EMPTY_FORM, siteId: '1', title: ' Sửa ', assigneeId: '7', dueDate: '2025-01-25' });
     expect(manual).toMatchObject({ siteId: '1', title: 'Sửa', assigneeId: '7', dueDate: '2025-01-25' });
     expect(manual.checklist).toHaveLength(CHECKLIST_TEMPLATE.length);

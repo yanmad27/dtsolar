@@ -40,7 +40,7 @@ export function SiteCombobox({ id, label, required, error, value, onPick, placeh
   useEffect(() => { if (open) document.getElementById(optId(active))?.scrollIntoView?.({ block: 'nearest' }); }, [active, open, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (c: PickedSite) => { onPick(c); close(true); };
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Escape') { e.preventDefault(); close(true); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); if (items.length) setActive((a) => Math.min(a + 1, items.length - 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
     else if (e.key === 'Enter') { e.preventDefault(); if (ready && items[active]) pick(items[active]); }
@@ -67,11 +67,11 @@ export function SiteCombobox({ id, label, required, error, value, onPick, placeh
               </li>
             ) : (
               <>
-                {items.map((c, i) => (
-                  <li key={c.id} id={optId(i)} role="option" aria-selected={c.id === value?.id} onMouseDown={(e) => { e.preventDefault(); pick(c); }} onMouseEnter={() => setActive(i)}
+                {(ready ? items : []).map((c, i) => (
+                  <li key={c.id} id={optId(i)} role="option" aria-selected={c.id === value?.id} onMouseDown={(e) => { e.preventDefault(); if (ready) pick(c); }} onMouseEnter={() => setActive(i)}
                     className={cn('cursor-pointer px-3 py-2 text-sm text-ink', i === active && 'bg-brand-50', c.id === value?.id && 'font-semibold')}>{c.name}</li>
                 ))}
-                {!items.length && <li className="px-3 py-2 text-sm text-muted">{ready ? 'Không tìm thấy công trình' : 'Đang tải...'}</li>}
+                {(!ready || !items.length) && <li className="px-3 py-2 text-sm text-muted">{ready ? 'Không tìm thấy công trình' : 'Đang tải...'}</li>}
               </>
             )}
           </ul>

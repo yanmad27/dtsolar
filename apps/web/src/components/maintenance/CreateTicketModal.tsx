@@ -24,16 +24,20 @@ export function CreateTicketModal({ open, onClose, onCreated }: {
   useEffect(() => { if (open) { setF(EMPTY_FORM); setSite(null); setSubmitted(false); setError(null); create.reset(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = <K extends keyof CreateForm>(k: K, v: CreateForm[K]) => setF((s) => ({ ...s, [k]: v }));
-  const openAlerts = f.siteId ? (alerts.data?.items ?? []) : [];
+  // Only the picked site's alerts, and only once that site's response has arrived (never the previous site's placeholder).
+  const alertsReady = !!f.siteId && alerts.isSuccess && !alerts.isPlaceholderData;
+  const openAlerts = alertsReady ? (alerts.data?.items ?? []).filter((a) => a.siteId === f.siteId) : [];
+  const capped = alertsReady && (alerts.data?.total ?? 0) > (alerts.data?.items.length ?? 0);
   const errors = submitted ? validateCreate(f) : {};
 
   const pickAlert = (id: string) => {
-    const a = alerts.data?.items.find((x) => x.id === id);
+    const a = openAlerts.find((x) => x.id === id);
     setF((s) => ({ ...s, alertId: id, ...(a ? { priority: a.severity } : {}) }));
   };
   const submit = () => {
     setSubmitted(true);
     if (Object.keys(validateCreate(f)).length) return;
+    if (f.alertId && !openAlerts.some((a) => a.id === f.alertId)) { setError('Cảnh báo không thuộc công trình đã chọn'); return; }
     setError(null);
     create.mutate(toCreateInput(f), {
       onSuccess: (t) => { onClose(); onCreated(t.id); },
@@ -49,7 +53,7 @@ export function CreateTicketModal({ open, onClose, onCreated }: {
         <div className="space-y-3">
           <SiteCombobox id="tk-site" label="Công trình" required value={site} error={errors.siteId}
             onPick={(s) => { setSite(s); setF((x) => ({ ...x, siteId: s.id, alertId: '' })); }} />
-          <Select id="tk-alert" label="Cảnh báo liên quan" hint="Nếu đã có phiếu đang mở cho cảnh báo này, phiếu đó sẽ được mở lại." placeholder="Không liên kết cảnh báo" value={f.alertId} disabled={!f.siteId}
+          <Select id="tk-alert" label="Cảnh báo liên quan" hint={capped ? `Chỉ hiển thị ${alerts.data?.items.length} cảnh báo mở gần nhất — mở cảnh báo khác từ trang Cảnh báo.` : 'Nếu đã có phiếu đang mở cho cảnh báo này, phiếu đó sẽ được mở lại.'} placeholder="Không liên kết cảnh báo" value={f.alertId} disabled={!alertsReady}
             options={openAlerts.map((a) => ({ value: a.id, label: `${a.siteName ?? ''} – ${a.title}` }))} onChange={(e) => pickAlert(e.target.value)} />
           <Input id="tk-title" label="Tiêu đề" required={!alertSelected} value={f.title} error={errors.title} maxLength={200}
             hint={alertSelected ? 'Để trống để dùng tiêu đề của cảnh báo' : undefined} onChange={(e) => set('title', e.target.value)} />

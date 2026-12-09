@@ -23,7 +23,8 @@ export function validateCreate(f: CreateForm): Partial<Record<'siteId' | 'title'
 /** Request body: a picked alert is the source of the site (and of the title when left blank). */
 export function toCreateInput(f: CreateForm) {
   return {
-    ...(f.alertId ? { alertId: f.alertId } : { siteId: f.siteId }),
+    ...(f.alertId ? { alertId: f.alertId } : {}),
+    ...(f.siteId ? { siteId: f.siteId } : {}),
     ...(f.title.trim() ? { title: f.title.trim() } : {}),
     ...(f.issue.trim() ? { issue: f.issue.trim() } : {}),
     priority: f.priority,
