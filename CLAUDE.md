@@ -9,7 +9,7 @@ Landing `/` → company signup + login → create customer → add site (capacit
 
 ## Layout
 ```
-apps/api/        NestJS 11 + TypeORM 0.3 (mysql2); src/main.ts, src/worker.ts (BullMQ, planned)
+apps/api/        NestJS 11 + TypeORM 0.3 (mysql2); src/main.ts, src/worker.ts (BullMQ worker)
   src/{auth,users,organizations,ai,health,demo,common,config}   current modules
   src/database/{entities,migrations,seeds,data-source.ts}
 apps/web/        Next.js 15 App Router (:3000)
@@ -21,7 +21,7 @@ Target backend layout for NEW modules: `src/modules/{auth,users,organizations,cu
 Domain chain: Organization → Customer → Survey → Quotation → Contract → Project → (Site, BOM, stock reservation, asset/serial, documents) → Device → Telemetry → Alert → Ticket.
 
 ## Commands (repo root)
-`npm install` · `cp .env.example .env` · `npm run db:up` (MySQL+Redis) · `npm run db:migrate` · `npm run db:seed` · `npm run dev` (api :3001 + web :3000) · `npm run build` · `npm run lint` · `npm run typecheck` · `npm test` (API e2e needs `db:up`).
+`npm install` · `cp .env.example .env` · `npm run db:up` (MySQL+Redis) · `npm run db:migrate` · `npm run db:seed` · `npm run dev` (api :3001 + worker + web :3000) · `npm run build` · `npm run lint` · `npm run typecheck` · `npm test` (API e2e needs `db:up`).
 Schema work in `apps/api`: `npm run migration:generate` / `migration:run` / `migration:revert`. Health: http://localhost:3001/api/v1/health.
 Demo login: organization `DTSOLAR`, `admin@dtsolar.vn` / `demo123` (demo values, seed only).
 

@@ -8,16 +8,16 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "npm run build -w @dt/shared && concurrently -n api,web -c green,cyan \"npm run start:dev -w @dt/api\" \"npm run dev -w @helio/web\"",
+    "dev": "npm run build -w @dt/shared && concurrently -n api,worker,web -c green,yellow,cyan \"npm run start:dev -w @dt/api\" \"npm run dev:worker -w @dt/api\" \"npm run dev -w @dt/web\"",
     "dev:api": "npm run build -w @dt/shared && npm run start:dev -w @dt/api",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:migrate": "npm run build -w @dt/shared && npm run migration:run -w @dt/api",
     "db:seed": "npm run build -w @dt/shared && npm run seed -w @dt/api",
-    "build": "npm run build -w @dt/shared && npm run build -w @dt/api && npm run build -w @helio/web",
+    "build": "npm run build -w @dt/shared && npm run build -w @dt/api && npm run build -w @dt/web",
     "lint": "eslint .",
-    "typecheck": "npm run build -w @dt/shared && npm run typecheck -w @dt/shared -w @dt/api -w @helio/web",
-    "test": "npm run build -w @dt/shared && npm run test -w @dt/api -w @helio/web"
+    "typecheck": "npm run build -w @dt/shared && npm run typecheck -w @dt/shared -w @dt/api -w @dt/web",
+    "test": "npm run build -w @dt/shared && npm run test -w @dt/api -w @dt/web"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
