@@ -85,6 +85,31 @@ describe('DataTable footer', () => {
     rerender(<DataTable {...base} rows={mk(60)} pageSize={20} pageSizeOptions={[10, 20]} pageSizePosition="after" />);
     expect(screen.getByLabelText('Trang trước').compareDocumentPosition(nav.querySelector('select')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+  it('external pageSize change wins over a locally chosen size and resets the page', () => {
+    const { rerender } = render(<DataTable {...base} rows={mk(120)} pageSize={10} pageSizeOptions={[10, 20, 50]} />);
+    fireEvent.change(screen.getByLabelText('Số dòng mỗi trang'), { target: { value: '20' } });
+    fireEvent.click(screen.getByLabelText('Trang 2'));
+    expect(screen.getByText(/Hiển thị 21 – 40/)).toBeTruthy();
+    rerender(<DataTable {...base} rows={mk(120)} pageSize={50} pageSizeOptions={[10, 20, 50]} />);
+    expect(screen.getByText(/Hiển thị 1 – 50 trên 120/)).toBeTruthy();
+  });
+  it('size change emits exactly one onPageChange(1) even when the old page is out of range', () => {
+    const onPageChange = vi.fn();
+    const props = { ...base, rows: mk(10), pageSizeOptions: [10, 50], onPageChange };
+    const { rerender } = render(<DataTable {...props} total={100} page={5} pageSize={10} />);
+    expect(onPageChange).not.toHaveBeenCalled();
+    rerender(<DataTable {...props} total={100} page={5} pageSize={50} />); // 2 pages: page 5 now out of range
+    expect(onPageChange).toHaveBeenCalledTimes(1);
+    expect(onPageChange).toHaveBeenCalledWith(1);
+    rerender(<DataTable {...props} total={100} page={1} pageSize={50} />);
+    expect(onPageChange).toHaveBeenCalledTimes(1);
+  });
+  it('selected rows draw no second divider: adjacent selection has transparent shared border', () => {
+    render(<DataTable {...base} rows={mk(3)} selectable selectedKeys={['1', '2']} />);
+    const rows = screen.getAllByRole('row');
+    expect(rows[2].querySelector('td')!.className).toContain('border-transparent');
+    expect(rows[3].querySelector('td')!.className).toContain('border-transparent');
+  });
   it('no footer when total is 0', () => {
     render(<DataTable {...base} rows={[]} total={0} pageSizeOptions={[10]} />);
     expect(screen.queryByRole('navigation', { name: 'Phân trang' })).toBeNull();

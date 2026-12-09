@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, RotateCcw } from 'lucide-react';
 import { pageRange, pageWindow } from '@dt/shared';
 import { cn } from '../cn';
@@ -110,6 +110,9 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const { columns, rows, rowKey, caption, error, onRetry, rowActions, onRowClick } = p;
   const [sizeLocal, setSizeLocal] = useState<number | null>(null);
   const sizeControlled = !!p.onPageSizeChange && p.pageSize !== undefined;
+  // An external `pageSize` change wins over a size the user picked locally.
+  const [propSize, setPropSize] = useState(p.pageSize);
+  if (propSize !== p.pageSize) { setPropSize(p.pageSize); setSizeLocal(null); }
   const pageSize = (sizeControlled ? p.pageSize : sizeLocal ?? p.pageSize) ?? p.pageSizeOptions?.[0] ?? 10;
   const compact = p.density === 'compact';
   const cellPad = compact ? 'px-3 py-1.5' : 'px-3 py-2';
@@ -127,20 +130,24 @@ export function DataTable<T>(p: DataTableProps<T>) {
   // Controlled mode: the parent's page is out of range (e.g. total shrank). Ask it to move to the last valid page, once per value.
   const outOfRange = server && !!p.onPageChange && requested > pages;
   const reconciled = useRef<number | null>(null);
+  const prevSize = useRef(pageSize);
+  // One coordinated page decision per render: a size change sends page 1 (and wins over the out-of-range reconcile);
+  // otherwise an out-of-range controlled page is moved to the last valid page, once per value.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally runs every render; guarded by refs, sets state only on a size change
   useEffect(() => {
+    const sizeChanged = prevSize.current !== pageSize;
+    prevSize.current = pageSize;
+    if (sizeChanged) {
+      reconciled.current = outOfRange ? pages : null;
+      setPageLocal(1);
+      if (p.page !== undefined && p.page !== 1) p.onPageChange?.(1);
+      return;
+    }
     if (!outOfRange) { reconciled.current = null; return; }
     if (reconciled.current === pages) return;
     reconciled.current = pages;
     p.onPageChange?.(pages);
   });
-  const prevSize = useRef(pageSize);
-  useEffect(() => {
-    if (prevSize.current === pageSize) return;
-    prevSize.current = pageSize;
-    setPageLocal(1);
-    if (p.page !== undefined && p.page !== 1) p.onPageChange?.(1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires only when the effective page size changes
-  }, [pageSize]);
   const setSort = (s: SortState | null) => { setSortLocal(s); p.onSortChange?.(s); if (!server) setPageLocal(1); };
   const setPage = (n: number) => { setPageLocal(n); p.onPageChange?.(n); };
 
@@ -156,7 +163,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const allSelected = shownKeys.length > 0 && selectedShown.length === shownKeys.length;
   const toggleAll = () => setSelected(allSelected ? selected.filter((k) => !shownKeys.includes(k)) : [...selected, ...shownKeys.filter((k) => !selected.includes(k))]);
   const toggleRow = (k: string) => setSelected(selected.includes(k) ? selected.filter((x) => x !== k) : [...selected, k]);
-  const setSize = (n: number) => { setSizeLocal(n); p.onPageSizeChange?.(n); setPage(1); };
+  const setSize = (n: number) => { setSizeLocal(n); p.onPageSizeChange?.(n); };
   const showFooter = !error && total > 0 && (total > pageSize || !!p.pageSizeOptions);
   const range = pageRange(page, pageSize, total);
   const checkCls = 'block size-4 rounded border-line accent-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600';
@@ -205,20 +212,34 @@ export function DataTable<T>(p: DataTableProps<T>) {
             {!loading && !error && shown.map((row) => {
               const k = rowKey(row);
               const isSel = selected.includes(k);
+              const idx = shownKeys.indexOf(k);
+              const prevSel = idx > 0 && selected.includes(shownKeys[idx - 1]);
+              const nextSel = idx < shownKeys.length - 1 && selected.includes(shownKeys[idx + 1]);
+              const tdB = cn('border-t', isSel || prevSel ? 'border-transparent' : 'border-line');
+              const sh = (first: boolean, last: boolean): CSSProperties | undefined => {
+                if (!isSel) return undefined;
+                const g = '#16a34a';
+                const parts = [!prevSel && `inset 0 1px 0 0 ${g}`, !nextSel && `inset 0 -1px 0 0 ${g}`, first && `inset 1px 0 0 0 ${g}`, last && `inset -1px 0 0 0 ${g}`].filter(Boolean);
+                return {
+                  boxShadow: parts.join(','),
+                  borderTopLeftRadius: first && !prevSel ? 8 : 0, borderBottomLeftRadius: first && !nextSel ? 8 : 0,
+                  borderTopRightRadius: last && !prevSel ? 8 : 0, borderBottomRightRadius: last && !nextSel ? 8 : 0,
+                };
+              };
               return (
-              <tr key={k} aria-selected={p.selectable ? isSel : undefined} onClick={onRowClick ? () => onRowClick(row) : undefined} className={cn('[&>td]:border-t [&>td]:border-line', onRowClick && 'cursor-pointer hover:bg-slate-50', isSel && 'bg-brand-50 [&>td]:border-y [&>td]:border-brand-600 [&>td:first-child]:rounded-l-lg [&>td:first-child]:border-l [&>td:last-child]:rounded-r-lg [&>td:last-child]:border-r')}>
+              <tr key={k} aria-selected={p.selectable ? isSel : undefined} onClick={onRowClick ? () => onRowClick(row) : undefined} className={cn(onRowClick && 'cursor-pointer hover:bg-slate-50', isSel && 'bg-brand-50')}>
                 {p.selectable && (
-                  <td className={cellPad} onClick={(e) => e.stopPropagation()}>
+                  <td className={cn(cellPad, tdB)} style={sh(true, false)} onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" aria-label={`Chọn dòng ${k}`} className={checkCls} checked={isSel} onChange={() => toggleRow(k)} />
                   </td>
                 )}
-                {columns.map((c) => (
-                  <td key={c.key} className={cn(cellPad, compact && 'whitespace-nowrap', c.align === 'right' && 'text-right', c.className)}>
+                {columns.map((c, ci) => (
+                  <td key={c.key} style={sh(!p.selectable && ci === 0, !rowActions && !p.chevron && ci === columns.length - 1)} className={cn(cellPad, tdB, compact && 'whitespace-nowrap', c.align === 'right' && 'text-right', c.className)}>
                     {c.cell ? c.cell(row) : String((row as Record<string, unknown>)[c.key] ?? '–')}
                   </td>
                 ))}
-                {rowActions && <td className={cn(cellPad, 'text-right')} onClick={(e) => e.stopPropagation()}><div className="flex justify-end gap-1">{rowActions(row)}</div></td>}
-                {p.chevron && <td className="w-8 pr-2 text-muted"><ChevronRight className="h-4 w-4" aria-hidden="true" /></td>}
+                {rowActions && <td style={sh(false, !p.chevron)} className={cn(cellPad, tdB, 'text-right')} onClick={(e) => e.stopPropagation()}><div className="flex justify-end gap-1">{rowActions(row)}</div></td>}
+                {p.chevron && <td style={sh(false, true)} className={cn(tdB, 'w-8 pr-2 text-muted')}><ChevronRight className="h-4 w-4" aria-hidden="true" /></td>}
               </tr>
               );
             })}
