@@ -24,7 +24,7 @@ Tables snake_case, entities PascalCase, props camelCase; PK BIGINT UNSIGNED AUTO
 - Run migrations **once per release before `pm2 reload`** (`npm run migration:run` in `apps/api`); never on cluster start (concurrent instances race).
 - Behind Nginx set `TRUST_PROXY=1` (or `loopback`) so the auth throttle keys on the real client IP; never `true` on an exposed API.
 - Install `deploy/nginx/dt-energy-proxy-headers.conf` into `/etc/nginx/snippets/`; site config in `deploy/nginx/dt-energy.conf` (`/` → :3000, `/api/` → :3001, `/socket.io/` upgrade). `nginx -t` has not been run.
-- socket.io under PM2 cluster needs sticky sessions, or websocket-only transport plus the Redis adapter (**undecided**).
+- socket.io (`/realtime`, `apps/api/src/realtime`) under PM2 cluster mode: **TODO** before running >1 API instance — either Nginx/PM2 sticky sessions, or websocket-only transport plus `@socket.io/redis-adapter` (needed so `emitToOrg` from one instance, or from the worker, reaches clients on another). Single instance works as is.
 - Env file lives outside the repo (`DT_ENV_FILE`, default `/etc/dt-energy/.env`). Backups: `docs/backup.md`.
 
 ## Consequences

@@ -8,8 +8,29 @@ import { DemoModule } from './demo/demo.module';
 import { HealthModule } from './health/health.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { UsersModule } from './users/users.module';
+import { CustomersModule } from './modules/customers/customers.module';
+import { LeadsModule } from './modules/leads/leads.module';
+import { SurveysModule } from './modules/surveys/surveys.module';
+import { QuotationsModule } from './modules/quotations/quotations.module';
+import { ProjectsModule } from './modules/projects/projects.module';
+import { SitesModule } from './modules/sites/sites.module';
+import { InventoryModule } from './modules/inventory/inventory.module';
+import { DocumentsModule } from './modules/documents/documents.module';
+import { DevicesModule } from './modules/devices/devices.module';
+import { ConnectorsModule } from './modules/connectors/connectors.module';
+import { MonitoringModule } from './modules/monitoring/monitoring.module';
+import { AlertsModule } from './modules/alerts/alerts.module';
+import { TicketsModule } from './modules/tickets/tickets.module';
+import { MaintenanceModule } from './modules/maintenance/maintenance.module';
+import { ReportsModule } from './modules/reports/reports.module';
+import { FilesModule } from './modules/files/files.module';
+import { RealtimeModule } from './realtime/realtime.module';
 
 @Module({
-  imports: [ConfigModule, DatabaseModule, CommonModule, AuthModule, UsersModule, OrganizationsModule, HealthModule, AiModule, DemoModule],
+  imports: [
+    ConfigModule, DatabaseModule, CommonModule, AuthModule, UsersModule, OrganizationsModule, HealthModule, AiModule, DemoModule,
+    FilesModule, RealtimeModule,
+    CustomersModule, LeadsModule, SurveysModule, QuotationsModule, ProjectsModule, SitesModule, InventoryModule, DocumentsModule, DevicesModule, ConnectorsModule, MonitoringModule, AlertsModule, TicketsModule, MaintenanceModule, ReportsModule,
+  ],
 })
 export class AppModule {}

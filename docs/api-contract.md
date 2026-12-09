@@ -28,6 +28,18 @@ Schema conventions: tables snake_case, entities PascalCase, props camelCase; PK 
 
 ## Known limits (accepted for now)
 - Concurrent refresh from two tabs presenting the same refresh token is treated as replay: the whole family is revoked (the user is logged out). Web must keep refresh single-flight.
-- `refresh_tokens` / `refresh_token_families` rows are not purged yet (a worker job will do it later).
+- Expired/revoked `refresh_tokens` are purged by the worker job `maintenance.purge-refresh-tokens` (daily 03:00, retention `PURGE_RETENTION_DAYS`, default 7). Empty `refresh_token_families` rows are not purged yet.
 - The transitional demo controller (customers, plants, tickets, ...) has no DTO validation; it goes away when those areas move into MySQL.
 - Login/refresh are rate-limited per IP (`AUTH_THROTTLE_LIMIT`, default 10/min); behind Nginx set `TRUST_PROXY=loopback` (Express `trust proxy`) so the bucket key is the real client IP from X-Forwarded-For; without it all clients share Nginx's IP and the header is ignored.
+
+## Files
+- POST /api/v1/files  (`files:write`) multipart/form-data: `file` (max 50 MB, else 413), `module` (whitelist: customers, leads, surveys, quotations, projects, sites, inventory, documents, devices, alerts, tickets, maintenance, reports, general), `entityType` (`[a-z0-9_-]{1,50}`), optional `entityId` (decimal string). -> 201 `{id, module, entityType, entityId, originalName, mimeType, fileSize, createdAt}`. Stored at `${STORAGE_ROOT}/organizations/{orgId}/{module}/{yyyy}/{mm}/{uuid}.ext` (`STORAGE_ROOT` absolute; default `~/.dt-energy/storage`; never inside the repo). The stored path is never exposed.
+- GET /api/v1/files/:id/download  (`files:read`) streams the file as `attachment` (RFC 6266 filename + `filename*`), `nosniff`, `no-store`. Another tenant's or unknown id -> 404. There is no static/public file route.
+- Permissions: OWNER/MANAGER/TECHNICIAN read+write, VIEWER read only.
+
+## Realtime (socket.io)
+- Namespace `/realtime` (path `/socket.io`). Handshake: `io(origin + '/realtime', { auth: { token: <access JWT> } })`. Missing/invalid/expired token -> `connect_error` with message `unauthorized`. On connect the socket joins room `org:{organizationId}` (from the JWT only). Server code emits with `RealtimeService.emitToOrg(orgId, event, payload)`. Cluster mode needs a Redis adapter or sticky sessions (docs/stack.md).
+
+## Background jobs (worker)
+- Separate process `apps/api/src/worker.ts` (`npm run dev:worker` / `start:worker`, PM2 `dt-energy-worker`), BullMQ on Redis (`REDIS_HOST`/`REDIS_PORT`), queue `maintenance`.
+- Job `maintenance.purge-refresh-tokens` `{retentionDays?}` deletes refresh tokens expired, or revoked, more than N days ago; scheduled daily 03:00 and enqueueable via POST /api/v1/maintenance/jobs/purge-refresh-tokens (`system:jobs`, OWNER only) -> 202 `{jobId}`.
