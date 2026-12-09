@@ -9,8 +9,11 @@ import { UsersService } from '../users/users.service';
 import { LoginDto, SignupDto } from './auth.dto';
 import { AuthService } from './auth.service';
 
-// Per-IP limit per minute on login/refresh (env AUTH_THROTTLE_LIMIT, default 10). Read at load.
+// Per-IP limit per minute on login/signup (env AUTH_THROTTLE_LIMIT, default 10).
 const AUTH_LIMIT = () => readEnv().throttleLimit;
+// Refresh needs a valid httpOnly cookie, so it gets its own, higher per-IP limit (env AUTH_REFRESH_THROTTLE_LIMIT,
+// default 60) and a separate bucket: page reloads must not trip the login brute-force limit.
+const REFRESH_LIMIT = () => readEnv().refreshThrottleLimit;
 export const REFRESH_COOKIE = 'dt_refresh';
 
 @Controller('auth')
@@ -41,7 +44,7 @@ export class AuthController {
     return r.body;
   }
 
-  @UseGuards(ThrottlerGuard) @Throttle({ default: { limit: AUTH_LIMIT, ttl: 60_000 } })
+  @UseGuards(ThrottlerGuard) @Throttle({ default: { limit: REFRESH_LIMIT, ttl: 60_000 } })
   @Public() @Post('refresh') @HttpCode(200)
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AuthResponse> {
     try {

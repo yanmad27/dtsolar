@@ -4,13 +4,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { AuthResponse, LoginRequest, SignupRequest, UserDto } from '@dt/shared';
 import { api, bumpGeneration, refreshSession, setAccessToken, subscribeSession } from './client';
 
-type Status = 'loading' | 'authed' | 'anon';
+type Status = 'loading' | 'authed' | 'anon' | 'error';
 interface AuthCtx {
   status: Status;
   user: UserDto | null;
   login: (b: LoginRequest) => Promise<void>;
   signup: (b: SignupRequest) => Promise<void>;
   logout: () => Promise<void>;
+  /** Retry the session restore after status === 'error'. */
+  retry: () => void;
 }
 const Ctx = createContext<AuthCtx | null>(null);
 
@@ -19,7 +21,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserDto | null>(null);
   const qc = useQueryClient();
 
-  const apply = useCallback((r: AuthResponse | null) => {
+  const apply = useCallback((r: AuthResponse | null, transient = false) => {
+    if (transient) { setStatus((s) => (s === 'authed' ? s : 'error')); return; } // not logged out: keep user/queries
     setUser(r?.user ?? null);
     setStatus(r ? 'authed' : 'anon');
     if (!r) qc.clear();
@@ -52,7 +55,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     apply(null);
   }, [apply]);
 
-  const value = useMemo(() => ({ status, user, login, signup, logout }), [status, user, login, signup, logout]);
+  const retry = useCallback(() => { setStatus('loading'); void refreshSession(); }, []);
+
+  const value = useMemo(() => ({ status, user, login, signup, logout, retry }), [status, user, login, signup, logout, retry]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

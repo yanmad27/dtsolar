@@ -120,3 +120,47 @@ describe('cross-tab refresh serialization (Web Locks)', () => {
     expect(getAccessToken()).toBe('ok');
   });
 });
+
+describe('refresh failure classification', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); setAccessToken(null); bumpGeneration(); subscribeSession(null); });
+  const res = (status: number, headers: Record<string, string> = {}) => new Response('{}', { status, headers });
+
+  it('401 from /auth/refresh ends the session without retrying', async () => {
+    const events: unknown[][] = [];
+    subscribeSession((...a) => events.push(a));
+    const f = vi.fn(async () => res(401));
+    vi.stubGlobal('fetch', f);
+    expect(await refreshSession()).toBeNull();
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([[null]]);
+  });
+
+  it.each([429, 503])('%i is transient: retried once (Retry-After honoured), session kept, not reported as logged out', async (status) => {
+    setAccessToken('keep');
+    const events: unknown[][] = [];
+    subscribeSession((...a) => events.push(a));
+    const f = vi.fn(async () => res(status, { 'Retry-After': '0' }));
+    vi.stubGlobal('fetch', f);
+    expect(await refreshSession()).toBeNull();
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(getAccessToken()).toBe('keep');
+    expect(events).toEqual([[null, true]]);
+  });
+
+  it('a network error then success recovers on the single retry', async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => { if (n++ === 0) throw new TypeError('network'); return json(200, { accessToken: 'ok', expiresIn: 900, user: {} }); }));
+    const p = refreshSession();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await p).not.toBeNull();
+    expect(getAccessToken()).toBe('ok');
+  });
+
+  it('does not retry when Retry-After is longer than the cap', async () => {
+    const f = vi.fn(async () => res(429, { 'Retry-After': '60' }));
+    vi.stubGlobal('fetch', f);
+    await refreshSession();
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+});
