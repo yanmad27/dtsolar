@@ -52,6 +52,8 @@ export interface MonitoringWeather {
   windMs: number;
   irradianceWm2: number;
   cloudPercent: number;
+  /** Compass label in Vietnamese ("B", "ĐB", "Đ", "ĐN", "N", "TN", "T", "TB"); simulated, deterministic per site and time. */
+  windDirection: string | null;
   at: string;
   simulated: true;
 }
@@ -116,4 +118,91 @@ export interface SimulateTelemetryResult {
   to: string;
   samples: number;
   simulated: true;
+}
+
+/** Wind compass labels used by the simulator (Vietnamese: Bắc, Đông Bắc, Đông, Đông Nam, Nam, Tây Nam, Tây, Tây Bắc). */
+export const WIND_DIRECTIONS = ['B', 'ĐB', 'Đ', 'ĐN', 'N', 'TN', 'T', 'TB'] as const;
+
+/** F7 (#71): selected-day summary, site events list and site devices list (design 06). Figures are always kW / kWh / kWp. */
+export const MONITORING_EVENT_SEVERITIES = ['ok', 'info', 'warning', 'critical'] as const;
+export type MonitoringEventSeverity = (typeof MONITORING_EVENT_SEVERITIES)[number];
+export const MONITORING_EVENT_SEVERITY_LABELS: Record<MonitoringEventSeverity, string> = { ok: 'Bình thường', info: 'Thông tin', warning: 'Cảnh báo', critical: 'Nghiêm trọng' };
+export const SITE_EVENT_TYPES = ['generation_start', 'temperature_high', 'device_offline', 'device_reconnected', 'stable', 'other'] as const;
+export type SiteEventType = (typeof SITE_EVENT_TYPES)[number];
+
+export interface SiteEventDto {
+  at: string;
+  type: SiteEventType;
+  severity: MonitoringEventSeverity;
+  title: string;
+  detail: string;
+  /** true when served from the authored demo summary (R2) instead of derived from domain data. */
+  authored: boolean;
+}
+export interface SiteEventsSummary { from: string; to: string; authored: boolean; simulated: true }
+
+export const DEVICE_HEALTHS = ['healthy', 'minor_warning', 'offline'] as const;
+export type DeviceHealth = (typeof DEVICE_HEALTHS)[number];
+export const DEVICE_HEALTH_LABELS: Record<DeviceHealth, string> = { healthy: 'Khỏe mạnh', minor_warning: 'Cảnh báo nhẹ', offline: 'Mất kết nối' };
+
+export interface SiteDeviceDto {
+  id: string;
+  /** `INV-01`. */
+  code: string;
+  /** `INV-01 (String 1)`. */
+  label: string;
+  serial: string;
+  model: string | null;
+  health: DeviceHealth;
+  /** Latest sample at or before the org's now; null when offline or no sample yet. */
+  voltageV: number | null;
+  currentA: number | null;
+  temperatureC: number | null;
+  powerKw: number | null;
+  sampleAt: string | null;
+}
+
+export interface DaySummaryFigure {
+  value: number | null;
+  previous: number | null;
+  delta: number | null;
+  deltaPct: number | null;
+  /** true when this figure comes from the authored demo summary (R2). */
+  authored: boolean;
+}
+export interface DayCurvePoint { at: string | null; label: string; powerKw: number; prPercent: number | null }
+export interface SiteDayWeatherDto {
+  condition: string;
+  temperatureC: number;
+  humidityPercent: number;
+  windMs: number;
+  windDirection: string | null;
+  irradianceWm2: number;
+  cloudPercent: number | null;
+  at: string;
+  simulated: true;
+  authored: boolean;
+}
+export interface SiteDaySummaryDto {
+  simulated: true;
+  timezone: typeof MONITORING_TIMEZONE;
+  /** Selected VN day `yyyy-MM-dd` and the previous VN day. */
+  date: string;
+  previousDate: string;
+  today: string;
+  /** `[from, to)` UTC instants of the selected VN day. */
+  from: string;
+  to: string;
+  site: { id: string; name: string; slug: string; province: string | null; connectorVendor: string | null; status: string };
+  capacityKwp: { value: number; authored: boolean };
+  /** Power now (today only; null for other days), compared with the previous day at the same time of day. */
+  power: DaySummaryFigure;
+  /** Energy of the day so far (capped at org now), compared with the previous day over the same elapsed time. */
+  energy: DaySummaryFigure & { deltaLabel: string };
+  /** Performance ratio (%) and its change in percentage points. */
+  pr: { percent: number | null; previousPercent: number | null; deltaPoints: number | null; authored: false };
+  inverterTemp: { meanC: number | null; maxC: number | null; authored: false };
+  curve: { authored: boolean; compareDate: string; totalKwh: number | null; deltaPct: number | null; points: DayCurvePoint[] };
+  weather: SiteDayWeatherDto | null;
+  hasData: boolean;
 }
