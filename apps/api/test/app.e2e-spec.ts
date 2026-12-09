@@ -143,11 +143,12 @@ describe('health, dashboard, AI', () => {
     const r = await http.get('/api/v1/dashboard').set(auth(t)).expect(200);
     expect(r.body.simulated).toBe(true);
     expect(r.body.kpis.plants).toBe(158);
-    // 7-day window; the newest day may be missing right after the Vietnam-day rollover (depends on the wall clock), so 6..7
+    // DTSOLAR lives on its fixed demo clock: window 14-20/01/2025 (20/01 is partial at 12:45), so 6..7 production days
     const days = (r.body.production as { date: string }[]).map((d) => d.date);
-    // TODO F4c (#75): restore >= 6 days once telemetry is anchored on demo_now (DTSOLAR's window is 14-20/01/2025, its telemetry is at real time)
-    expect(days).toEqual([]);
-    expect((await http.get('/api/v1/dashboard').set(auth(t)).expect(200)).body.totalEnergyMwh).toBe(0);
+    expect(days.length).toBeGreaterThanOrEqual(6);
+    expect(days.length).toBeLessThanOrEqual(7);
+    expect(days.every((d) => d >= '2025-01-14' && d <= '2025-01-20')).toBe(true);
+    expect(r.body.totalEnergyMwh).toBeGreaterThan(0);
   });
 
   it('an org WITHOUT demo_now with seeded telemetry still gets 6..7 production days', async () => {
