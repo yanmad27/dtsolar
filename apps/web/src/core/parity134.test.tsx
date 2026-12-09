@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { renderToStaticMarkup as html } from 'react-dom/server';
+import { cleanup, render } from '@testing-library/react';
+import { Checklist, DataTable, Kanban, PageHeader, StatCard } from '@/core';
+
+afterEach(cleanup);
+const items = [{ id: 'a', label: 'Xong', checked: true }, { id: 'b', label: 'Chưa', checked: false }];
+const cols = [{ key: 'n', header: 'Tên' }];
+const table = (extra: object) => html(<DataTable caption="t" columns={cols} rows={[{ id: '1', n: 'A' }]} rowKey={(r) => r.id} rowActions={() => <i />} {...extra} />);
+
+describe('parity scale #134', () => {
+  it('page title token is the design 32px (measured 04/05/07)', () => {
+    expect(html(<PageHeader title="X" />)).toContain('var(--text-page-title)');
+  });
+  it('DataTable compact: px-1.5 py-[9px] cells, nowrap custom actions header; default unchanged', () => {
+    const c = table({ density: 'compact', rowActionsHeader: 'Hành động' });
+    expect(c).toContain('px-1.5 py-[9px]');
+    expect(c).toMatch(/whitespace-nowrap[^>]*>Hành động/);
+    const d = table({});
+    expect(d).toContain('px-3 py-2');
+    expect(d).not.toContain('whitespace-nowrap');
+  });
+  it('StatCard compact: one-line delta with title; default wraps', () => {
+    const p = { label: 'Phiếu mở', value: '24', delta: 14.3, deltaAbs: 3, deltaLabel: 'so với 7 ngày trước' };
+    const c = html(<StatCard {...p} density="compact" />);
+    expect(c).toContain('flex-nowrap');
+    expect(c).toContain('text-[11px]');
+    expect(c).toContain('title="+3 (+14,3%) so với 7 ngày trước"');
+    const d = html(<StatCard {...p} />);
+    expect(d).toContain('flex-wrap');
+    expect(d).not.toContain('title=');
+  });
+  it('Checklist strikeDone defaults to true, false drops line-through', () => {
+    const a = render(<Checklist items={items} />);
+    expect(a.getByText('Xong').className).toContain('line-through');
+    cleanup();
+    const b = render(<Checklist items={items} strikeDone={false} />);
+    expect(b.getByText('Xong').className).not.toContain('line-through');
+  });
+  it('Kanban compact tightens gap and list padding; default unchanged', () => {
+    const k = (density?: 'compact') => html(<Kanban density={density} columns={[{ id: 'c', title: 'C', count: 1, items: [{ id: 'x' }] }]} cardKey={(i) => i.id} renderCard={() => <b />} cardLabel={() => 'm'} />);
+    expect(k('compact')).toContain('gap-2');
+    expect(k('compact')).toContain('px-1.5');
+    expect(k()).toContain('gap-3');
+    expect(k()).toContain('px-2 ');
+  });
+});

@@ -40,6 +40,8 @@ export interface KanbanProps<T> {
   emptyText?: string;
   /** Max height of each column's card list (CSS length). Default fits about 3 ticket-sized cards. */
   listMaxHeight?: string;
+  /** `compact` = design 05 scale: `gap-2` between columns, `px-1.5` list padding so cards stay ≥ ~180px beside a drawer. Default `comfortable` (unchanged). */
+  density?: 'comfortable' | 'compact';
   className?: string;
 }
 
@@ -58,7 +60,7 @@ const NEAR_END = 48;
  * Each card has one named activation button (Enter/Space/click); `renderActions` controls are siblings,
  * so nested clicks/keys never select the card. The current card has `aria-current="true"`.
  */
-export function Kanban<T>({ columns, cardKey, renderCard, renderActions, selectedId, onSelect, onLoadMore, cardLabel, emptyText = 'Không có mục nào', listMaxHeight = '36rem', className }: KanbanProps<T>) {
+export function Kanban<T>({ columns, cardKey, renderCard, renderActions, selectedId, onSelect, onLoadMore, cardLabel, emptyText = 'Không có mục nào', listMaxHeight = '36rem', density, className }: KanbanProps<T>) {
   // Columns with a load-more in flight (blocks repeated scroll events before the parent re-renders).
   // Promise-returning onLoadMore: released when it settles. Void: released when the item count changes or
   // `loadingMore` drops. Entries of columns that are no longer present are dropped.
@@ -87,7 +89,7 @@ export function Kanban<T>({ columns, cardKey, renderCard, renderActions, selecte
   };
 
   return (
-    <div className={cn('grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4', className)}>
+    <div className={cn('grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4', density === 'compact' ? 'gap-2' : 'gap-3', className)}>
       {columns.map((col) => {
         const tone = TONES[col.tone ?? 'neutral'];
         const headId = `kanban-${col.id}-title`;
@@ -97,7 +99,7 @@ export function Kanban<T>({ columns, cardKey, renderCard, renderActions, selecte
         };
         return (
           <section key={col.id} aria-labelledby={headId} className="flex min-w-0 flex-col rounded-card bg-page">
-            <header className={cn('flex items-center justify-between gap-2 rounded-t-card px-3 py-2.5 text-ink', tone.head)}>
+            <header className={cn('flex items-center justify-between gap-2 rounded-t-card py-2.5 text-ink', density === 'compact' ? 'px-2.5' : 'px-3', tone.head)}>
               <h3 id={headId} className="flex min-w-0 items-center gap-2 text-sm font-semibold">
                 {col.icon && <span aria-hidden="true" className={cn('shrink-0', tone.icon)}>{col.icon}</span>}
                 <span className="truncate">{col.title}</span>
@@ -107,7 +109,7 @@ export function Kanban<T>({ columns, cardKey, renderCard, renderActions, selecte
             {col.loading ? (
               <div className="p-2"><LoadingSkeleton lines={4} /></div>
             ) : (
-              <ul className="space-y-2.5 overflow-y-auto px-2 py-2.5" style={{ maxHeight: listMaxHeight }} onScroll={onScroll}>
+              <ul className={cn('space-y-2.5 overflow-y-auto py-2.5', density === 'compact' ? 'px-1.5' : 'px-2')} style={{ maxHeight: listMaxHeight }} onScroll={onScroll}>
                 {col.items.length === 0 && <li className="px-1 py-6 text-center text-sm text-muted">{emptyText}</li>}
                 {col.items.map((item) => {
                   const key = cardKey(item);

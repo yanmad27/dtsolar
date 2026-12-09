@@ -12,13 +12,15 @@ export interface ChecklistProps {
   /** Called with the toggled id, its new state and the full next list. */
   onChange?: (id: string, checked: boolean, next: ChecklistItem[]) => void;
   readOnly?: boolean;
+  /** Strike through done items. Default `true` (unchanged); design 05 shows done items muted without strikethrough → `false`. */
+  strikeDone?: boolean;
   className?: string;
 }
 
 /** `done/total` progress, e.g. `3/5`. */
 export const checklistProgress = (items: ChecklistItem[]) => `${items.filter((i) => i.checked).length}/${items.length}`;
 
-export function Checklist({ title, items, onChange, readOnly, className }: ChecklistProps) {
+export function Checklist({ title, items, onChange, readOnly, strikeDone = true, className }: ChecklistProps) {
   const uid = useId();
   const progress = checklistProgress(items);
   return (
@@ -32,7 +34,7 @@ export function Checklist({ title, items, onChange, readOnly, className }: Check
               <input id={id} type="checkbox" checked={it.checked} disabled={it.disabled || readOnly}
                 className={cn('size-4 rounded border-line accent-brand-600 disabled:cursor-not-allowed', focusRing)}
                 onChange={(e) => onChange?.(it.id, e.target.checked, items.map((x) => (x.id === it.id ? { ...x, checked: e.target.checked } : x)))} />
-              <label htmlFor={id} className={cn('text-sm', it.checked ? 'text-muted line-through' : 'text-ink')}>{it.label}</label>
+              <label htmlFor={id} className={cn('text-sm', it.checked ? cn('text-muted', strikeDone && 'line-through') : 'text-ink')}>{it.label}</label>
             </li>
           );
         })}
