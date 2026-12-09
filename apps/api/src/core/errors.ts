@@ -27,3 +27,4 @@ export function appError(key: ErrorKey, message?: string): HttpException {
 
 /** MySQL duplicate-key error (unique index violation). */
 export const isDupKey = (e: unknown): boolean => (e as { code?: string })?.code === 'ER_DUP_ENTRY';
+// probe: harmless comment (issue #6 core-guard evidence, do not merge)
