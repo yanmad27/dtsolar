@@ -14,6 +14,8 @@ const summary = {
 } as unknown as TicketSummary;
 
 let search = '';
+let summaryState: { data?: TicketSummary; isPending: boolean; isError: boolean } = { data: summary, isPending: false, isError: false };
+const refetchSummary = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams(search) }));
 const fetchNext = vi.fn<(status: string) => Promise<void>>(() => Promise.resolve());
 const columnCalls: Array<[string, unknown]> = [];
@@ -22,7 +24,7 @@ const summaryCalls: unknown[] = [];
 vi.mock('@/lib/api/hooks', async (orig) => ({
   ...(await orig<typeof import('@/lib/api/hooks')>()),
   useOrgNow: () => ({ now: new Date('2025-01-20T05:45:00Z'), ready: true, error: false, refetch: vi.fn() }),
-  useTicketSummary: (f: unknown) => { summaryCalls.push(f); return { data: summary, isPending: false }; },
+  useTicketSummary: (f: unknown) => { summaryCalls.push(f); return { ...summaryState, refetch: refetchSummary }; },
   useTicketColumn: (status: TicketStatus, f: unknown) => {
     columnCalls.push([status, f]);
     const pages = [{ items: [mk(`${status}-1`, status), ...(status === 'dang_xu_ly' ? [mk('sel', status)] : [])], total: 9, page: 1, pageSize: 8 }];
@@ -34,7 +36,7 @@ vi.mock('@/lib/api/hooks', async (orig) => ({
 // Node's own `localStorage` global shadows jsdom's (and throws/undefined without a flag): use an in-memory Storage.
 const store = new Map<string, string>();
 vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k), clear: () => store.clear() });
-beforeEach(() => { search = ''; store.clear(); columnCalls.length = 0; listCalls.length = 0; summaryCalls.length = 0; fetchNext.mockClear(); });
+beforeEach(() => { search = ''; summaryState = { data: summary, isPending: false, isError: false }; refetchSummary.mockClear(); store.clear(); columnCalls.length = 0; listCalls.length = 0; summaryCalls.length = 0; fetchNext.mockClear(); });
 afterEach(cleanup);
 const load = async () => (await import('./page')).default;
 
@@ -110,6 +112,42 @@ describe('maintenance page', () => {
     fireEvent.click(other);
     expect(other.getAttribute('aria-current')).toBe('true');
     expect(sel.getAttribute('aria-current')).toBeNull();
+  });
+
+  it('labels the completed tile "tuần này" only for the default 7-day window ending today', async () => {
+    const Page = await load();
+    const { unmount } = render(<Page />);
+    expect(screen.getByText('Hoàn thành tuần này')).toBeTruthy();
+    unmount();
+    const { fireEvent: fe } = await import('@testing-library/react');
+    render(<Page />);
+    fe.click(screen.getByRole('button', { name: /7 ngày qua/ }));
+    fe.click(await screen.findByText('30 ngày qua'));
+    expect(screen.getByText('Hoàn thành trong kỳ')).toBeTruthy();
+    expect(screen.queryByText('Hoàn thành tuần này')).toBeNull();
+  });
+
+  it('re-selects when ?ticket= changes (A → B), then lets clicks move the selection', async () => {
+    search = 'ticket=sel';
+    const Page = await load();
+    const { rerender } = render(<Page />);
+    expect(screen.getByRole('button', { name: 'Mở phiếu BT-sel' }).getAttribute('aria-current')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu BT-moi_tao-1' }));
+    search = 'ticket=hoan_thanh-1';
+    rerender(<Page />);
+    expect(screen.getByRole('button', { name: 'Mở phiếu BT-hoan_thanh-1' }).getAttribute('aria-current')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu BT-sel' }));
+    expect(screen.getByRole('button', { name: 'Mở phiếu BT-sel' }).getAttribute('aria-current')).toBe('true');
+  });
+
+  it('shows an error with "Thử lại" instead of zeros when the summary fails', async () => {
+    summaryState = { data: undefined, isPending: false, isError: true };
+    const Page = await load();
+    render(<Page />);
+    expect(screen.getByText('Không thể tải số liệu phiếu bảo trì')).toBeTruthy();
+    expect(screen.queryByText('Phiếu mở')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(refetchSummary).toHaveBeenCalled();
   });
 
   it('colours card dates: strictly past or today red, done = completion date', () => {

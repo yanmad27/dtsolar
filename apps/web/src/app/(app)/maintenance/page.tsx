@@ -27,7 +27,10 @@ function Maintenance() {
   useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t); }, [search]);
   useShellSearch({ placeholder: SEARCH_PLACEHOLDER, label: 'Tìm kiếm phiếu bảo trì', value: search, onChange: setSearch });
   // Selected card: `?ticket=` (from /alerts-analysis) until the user picks another. D6b-2 opens the drawer from the same state.
-  const [selectedId, setSelectedId] = useState<string | null>(params.get('ticket'));
+  const ticketParam = params.get('ticket');
+  const [selectedId, setSelectedId] = useState<string | null>(ticketParam);
+  // Navigation to another `?ticket=` (or back/forward) re-selects; later card clicks still win until the URL changes again.
+  useEffect(() => { if (ticketParam) setSelectedId(ticketParam); }, [ticketParam]);
   const today = now ? vnDateOf(now) : null;
 
   const filters = range ? { ...toApiRange(range), q } : null;
@@ -43,7 +46,8 @@ function Maintenance() {
           <Button onClick={() => { /* D6b-3: open the create form */ }}><Plus size={16} aria-hidden /> Tạo phiếu bảo trì</Button>
         </>
       } />
-      <TicketKpis summary={summary.data} days={range ? rangeDays(range) : 7} loading={!range || summary.isPending} />
+      <TicketKpis summary={summary.data} days={range ? rangeDays(range) : 7} thisWeek={!!range && !!today && range.preset === '7d' && range.to === today}
+        loading={!range || summary.isPending} error={summary.isError} onRetry={() => void summary.refetch()} />
       {view === 'board'
         ? <MaintenanceBoard filters={filters} summary={summary.data} today={today} selectedId={selectedId} onOpen={setSelectedId} />
         : <MaintenanceList filters={filters} today={today} selectedId={selectedId} onOpen={setSelectedId} />}
