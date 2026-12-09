@@ -131,15 +131,16 @@ describe('per-org clock through the API', () => {
     } finally { det.cooldownMs = 30_000; det.wall = () => Date.now(); }
   });
 
-  it('customers "last 7 days" uses the org day window [14/01 00:00, 21/01 00:00) UTC+7', async () => {
+  it('customers "last 7 days" uses the org day window [14/01 00:00, 21/01 00:00) UTC+7, capped at org now', async () => {
     const mkc = async (iso: string) => {
       const id = (await http.post('/api/v1/customers').set(bearer(anchored.token)).send({ name: `KH ${iso}`, contactName: 'Ba', phone: '0901234567' }).expect(201)).body.id as string;
       await ds.query('UPDATE customers SET created_at = ? WHERE id = ?', [iso.slice(0, 19).replace('T', ' '), id]);
     };
     await mkc('2025-01-13T16:59:59Z'); // 23:59:59 on 13/01 VN: out
     await mkc('2025-01-13T17:00:00Z'); // 00:00 on 14/01 VN: in
-    await mkc('2025-01-20T16:59:59Z'); // 23:59:59 on 20/01 VN: in
-    await mkc('2025-01-20T17:00:00Z'); // 00:00 on 21/01 VN: out (exclusive upper bound)
+    await mkc('2025-01-20T05:45:00Z'); // exactly the org's now (12:45 VN): in
+    await mkc('2025-01-20T05:45:01Z'); // later the same VN day but after org now: out (counts are capped at as_of)
+    await mkc('2025-01-20T17:00:00Z'); // 00:00 on 21/01 VN: out
     const r = (await http.get('/api/v1/customers').set(bearer(anchored.token)).expect(200)).body;
     expect(r.summary.newLast7Days.total).toBe(2); // the real-time customer made at signup is after the anchored window
   });

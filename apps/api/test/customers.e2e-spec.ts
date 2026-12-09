@@ -142,7 +142,9 @@ describe('customers', () => {
     const t = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
     const list = (await http.get('/api/v1/customers?pageSize=100').set(bearer(t)).expect(200)).body;
     expect(list.total).toBe(126);
-    expect(list.items.map((c: { name: string }) => c.name)).toContain('Công ty CP Năng Lượng Long An');
+    expect(list.items[0].name).toBe('Công ty CP ABC Solar'); // default sort created_at desc: spec page-1 row 1
+    const q = (await http.get('/api/v1/customers?q=Năng Lượng Long An').set(bearer(t)).expect(200)).body;
+    expect(q.items.map((c: { name: string }) => c.name)).toContain('Công ty CP Năng Lượng Long An');
     await runSeed(app.get(DataSource));
     expect((await http.get('/api/v1/customers').set(bearer(t)).expect(200)).body.total).toBe(126);
     expect((await http.get('/api/v1/dashboard').set(bearer(t)).expect(200)).body.kpis.customers).toBe(126);

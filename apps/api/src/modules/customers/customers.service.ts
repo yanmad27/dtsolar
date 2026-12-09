@@ -1,17 +1,29 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import type { CustomerDto, CustomerListResponse } from '@dt/shared';
+import { Not, Repository, type SelectQueryBuilder } from 'typeorm';
+import { CUSTOMER_SORT_KEYS, type CustomerDetailDto, type CustomerDto, type CustomerKpi, type CustomerListResponse, type CustomerSortKey, type CustomerSummary } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { Clock } from '../../core/clock';
+import { DemoSummariesService } from '../demo-summaries/demo-summaries.service';
 import { appError } from '../../core/errors';
-import { addDays, localDateOf, localDayStart } from '../telemetry/time';
-import { envelope, likeContains } from '../../core/pagination';
+import { addDays, isValidDate, localDateOf, localDayStart } from '../telemetry/time';
+import { envelope, likeContains, resolvePage } from '../../core/pagination';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Customer } from '../../database/entities/customer.entity';
 import { Site } from '../../database/entities/site.entity';
 import { lockOwned } from '../../database/lock-owned';
 import type { CreateCustomerDto, ListCustomersQuery, UpdateCustomerDto } from './customers.dto';
+
+/** `sort=name:asc` (also `sort=name&order=desc`). Default `createdAt:desc`; unknown key or direction → 400. */
+function parseSort(q: ListCustomersQuery): { key: CustomerSortKey; dir: 'asc' | 'desc' } {
+  if (!q.sort) return { key: 'createdAt', dir: q.order ?? 'desc' };
+  const [key, d, ...rest] = q.sort.split(':');
+  const dir = d ?? q.order ?? 'asc';
+  if (!(CUSTOMER_SORT_KEYS as readonly string[]).includes(key) || rest.length || (dir !== 'asc' && dir !== 'desc')) {
+    throw appError('VALIDATION', 'Trường sắp xếp không hợp lệ');
+  }
+  return { key: key as CustomerSortKey, dir };
+}
 
 const DUP = 'Mã khách hàng đã tồn tại';
 
@@ -32,16 +44,35 @@ export class CustomersService extends TenantCrudService<Customer> {
   protected readonly duplicateMessage = DUP;
   protected readonly alias = 'c';
 
-  constructor(@InjectRepository(Customer) repo: Repository<Customer>, private readonly clock: Clock) { super(repo); }
+  constructor(@InjectRepository(Customer) repo: Repository<Customer>, private readonly clock: Clock, private readonly demo: DemoSummariesService) { super(repo); }
 
   async list(u: AuthUser, q: ListCustomersQuery): Promise<CustomerListResponse> {
-    const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
-      if (q.q) qb.andWhere('(c.name LIKE :like OR c.code LIKE :like OR c.phone LIKE :like)', { like: likeContains(q.q) });
+    const { key, dir } = parseSort(q);
+    const { page, pageSize } = resolvePage(q); // 1…100 (K3); the UI offers 10/20/50
+    const org = u.organizationId;
+    // Site stats joined as a derived table (drafts and deleted sites excluded); constrained to the caller's org here.
+    const stats = '(SELECT customer_id, COUNT(*) AS n, SUM(capacity_kwp) AS kwp FROM sites '
+      + "WHERE organization_id = :statsOrg AND status <> 'ban_nhap' AND deleted_at IS NULL GROUP BY customer_id)";
+    const build = (qb: SelectQueryBuilder<Customer>) => {
+      qb.leftJoin(stats, 'st', 'st.customer_id = c.id').setParameter('statsOrg', org);
+      if (q.q) qb.andWhere('(c.name LIKE :like OR c.code LIKE :like OR c.contact_name LIKE :like OR c.phone LIKE :like)', { like: likeContains(q.q) });
       if (q.status) qb.andWhere('c.status = :status', { status: q.status });
       if (q.type) qb.andWhere('c.type = :type', { type: q.type });
       if (q.province) qb.andWhere('c.province = :province', { province: q.province });
-    }).getPage(q, { sortable: { name: 'c.name' }, defaultSort: 'name' });
-    return { ...envelope(await this.withStats(u, rows), total, page, pageSize), summary: await this.summary(u) };
+    };
+    const sortExpr: Record<CustomerSortKey, string> = {
+      name: 'c.name', createdAt: 'c.created_at', siteCount: 'COALESCE(st.n, 0)', capacity: 'COALESCE(st.kwp, 0)',
+    };
+    const total = await this.queryOwned(u, build).getCount();
+    const ids = await this.queryOwned(u, (qb) => {
+      build(qb);
+      qb.select('c.id', 'id').orderBy(sortExpr[key], dir === 'desc' ? 'DESC' : 'ASC').addOrderBy('c.id', 'DESC').offset((page - 1) * pageSize).limit(pageSize);
+    }).getRawMany<{ id: string }>();
+    const order = ids.map((r) => String(r.id));
+    const found = order.length ? await this.queryOwned(u, (qb) => qb.andWhere('c.id IN (:...ids)', { ids: order })).getMany() : [];
+    const byId = new Map(found.map((c) => [c.id, c]));
+    const rows = order.map((i) => byId.get(i)).filter((c): c is Customer => !!c);
+    return { ...envelope(await this.withStats(u, rows), total, page, pageSize), summary: await this.summary(u, q) };
   }
 
   /** Real site count / capacity (MWp) per customer, from non-deleted `sites` of the caller's org only. */
@@ -63,29 +94,72 @@ export class CustomersService extends TenantCrudService<Customer> {
     return (await this.withStats(u, [c]))[0];
   }
 
-  async summary(u: AuthUser): Promise<CustomerListResponse['summary']> {
-    // the 7 Vietnam days ending today on the org clock: [00:00 UTC+7 six days ago, next VN midnight)
-    const today = localDateOf(await this.clock.now(u.organizationId));
-    const since = localDayStart(addDays(today, -6));
-    const until = localDayStart(addDays(today, 1));
-    const r = await this.queryOwned(u, (qb) => qb
-      .select('COUNT(*)', 'total')
-      .addSelect("SUM(c.type = 'doanh_nghiep')", 'enterprise')
-      .addSelect("SUM(c.status = 'active')", 'active')
-      .addSelect('SUM(c.created_at >= :since AND c.created_at < :until)', 'nTotal')
-      .addSelect("SUM(c.created_at >= :since AND c.created_at < :until AND c.type = 'doanh_nghiep')", 'nEnterprise')
-      .addSelect("SUM(c.created_at >= :since AND c.created_at < :until AND c.status = 'active')", 'nActive')
-      .setParameter('since', since).setParameter('until', until)).getRawOne<Record<string, string | null>>();
+  /**
+   * KPI cards. current = customers that existed at as_of = min(window end, org now). previous = customers that existed
+   * at the start of the 7 VN-day window ending today (created before it, not yet deleted). No status history exists, so
+   * previous "active" approximates with the CURRENT status of those customers (later status changes are not reversed).
+   */
+  async summary(u: AuthUser, w: { from?: string; to?: string } = {}): Promise<CustomerSummary> {
+    const now = await this.clock.now(u.organizationId);
+    if (!!w.from !== !!w.to) throw appError('VALIDATION', 'Cần cung cấp cả ngày bắt đầu và ngày kết thúc');
+    const today = localDateOf(now);
+    let since = localDayStart(addDays(today, -6));
+    let until = localDayStart(addDays(today, 1));
+    if (w.from && w.to) {
+      const bound = (v: string): Date => {
+        if (!isValidDate(v.slice(0, 10))) throw appError('VALIDATION', 'Ngày không hợp lệ');
+        const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? localDayStart(v) : new Date(v);
+        if (Number.isNaN(d.getTime())) throw appError('VALIDATION', 'Ngày không hợp lệ');
+        return d;
+      };
+      since = bound(w.from); until = bound(w.to);
+      if (until <= since) throw appError('VALIDATION', 'Khoảng thời gian không hợp lệ');
+    }
+    // snapshot instants: current = min(until - 1ms, now) (the exclusive end is never counted, org now itself is);
+    // previous = rows created before min(since, now + 1ms) (capped at org now, so a future window gives delta 0)
+    const asOf = new Date(Math.min(until.getTime() - 1, now.getTime()));
+    const prevEnd = new Date(Math.min(since.getTime(), now.getTime() + 1));
+    // R2: the authored "previous active" applies to the org's default W7 window only
+    const authoredPrev = (await this.demo.isDefaultW7Window(u.organizationId, since, until))
+      ? await this.demo.find<{ previous?: number }>(u.organizationId, 'customers', 'kpi.active.previous', 'org', 'W7') : null;
+    const cur = 'c.created_at < :until AND c.created_at <= :now AND (c.deleted_at IS NULL OR c.deleted_at > :asOf)';
+    const prev = 'c.created_at < :prevEnd AND (c.deleted_at IS NULL OR c.deleted_at >= :prevEnd)';
+    const inWin = 'c.deleted_at IS NULL AND c.created_at >= :since AND c.created_at < :until AND c.created_at <= :now';
+    const isDn = "c.type = 'doanh_nghiep'";
+    const isAct = "c.status = 'active'";
+    const r = await this.queryOwned(u, (qb) => qb.withDeleted()
+      .select(`SUM(${cur})`, 'total').addSelect(`SUM(${cur} AND ${isDn})`, 'enterprise').addSelect(`SUM(${cur} AND ${isAct})`, 'active')
+      .addSelect(`SUM(${prev})`, 'pTotal').addSelect(`SUM(${prev} AND ${isDn})`, 'pEnterprise').addSelect(`SUM(${prev} AND ${isAct})`, 'pActive')
+      .addSelect(`SUM(${inWin})`, 'nTotal')
+      .addSelect(`SUM(${inWin} AND ${isDn})`, 'nEnterprise')
+      .addSelect(`SUM(${inWin} AND ${isAct})`, 'nActive')
+      .setParameters({ asOf, now, prevEnd, since, until })).getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(r?.[k] ?? 0);
-    return { total: n('total'), enterprise: n('enterprise'), active: n('active'), newLast7Days: { total: n('nTotal'), enterprise: n('nEnterprise'), active: n('nActive') } };
+    const kpi = (c: string, p: string, authored?: number): CustomerKpi => {
+      const current = n(c); const previous = authored ?? n(p); const delta = current - previous;
+      return { current, previous, delta, deltaPct: previous > 0 ? Math.round((delta / previous) * 1000) / 10 : null, authored: authored !== undefined };
+    };
+    const prevActive = typeof authoredPrev?.previous === 'number' ? authoredPrev.previous : undefined;
+    return {
+      total: n('total'), enterprise: n('enterprise'), active: n('active'),
+      newLast7Days: { total: n('nTotal'), enterprise: n('nEnterprise'), active: n('nActive') },
+      kpis: { total: kpi('total', 'pTotal'), enterprise: kpi('enterprise', 'pEnterprise'), active: kpi('active', 'pActive', prevActive) },
+    };
   }
 
   async count(organizationId: string): Promise<number> {
     return this.repo.count({ where: { organizationId } });
   }
 
-  async get(u: AuthUser, id: string): Promise<CustomerDto> {
-    return this.one(u, await this.findOwned(u, id));
+  async get(u: AuthUser, id: string): Promise<CustomerDetailDto> {
+    const c = await this.findOwned(u, id);
+    const sites = await this.repo.manager.getRepository(Site).find({
+      where: { organizationId: u.organizationId, customerId: c.id, status: Not('ban_nhap') }, order: { name: 'ASC', id: 'ASC' },
+    });
+    const items = sites.map((s) => ({ id: s.id, name: s.name, capacityKwp: Number(s.capacityKwp), connectorVendor: s.connectorVendor, status: s.status }));
+    const st = (await this.siteStats(u, [c.id])).get(c.id); // exact DECIMAL sum in SQL, same as the list
+    const dto = toCustomerDto(c, st);
+    return { ...dto, sites: { total: items.length, capacityMwp: st?.capacityMwp ?? 0, items } };
   }
 
   /** KH-0001, KH-0002, … (includes soft-deleted rows so a code is never reused). */
