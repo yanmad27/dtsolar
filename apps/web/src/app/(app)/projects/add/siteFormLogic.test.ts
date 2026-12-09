@@ -66,8 +66,12 @@ describe('deriveChecklist', () => {
 describe('validateSite', () => {
   it('accepts the defaults', () => expect(validateSite(full, false)).toEqual({}));
   it('requires every starred field on full save', () => {
-    const e = validateSite({ ...full, customerId: '', name: '', address: '', systemType: '', capacity: '', vendor: '', inverterCount: '' }, false);
-    expect(Object.keys(e).sort()).toEqual(['address', 'capacity', 'customerId', 'inverterCount', 'name', 'systemType', 'vendor']);
+    const e = validateSite({ ...full, customerId: '', name: '', date: '', address: '', systemType: '', capacity: '', vendor: '', inverterCount: '' }, false);
+    expect(Object.keys(e).sort()).toEqual(['address', 'capacity', 'customerId', 'date', 'inverterCount', 'name', 'systemType', 'vendor']);
+  });
+  it('rejects an empty date on full save but not on draft', () => {
+    expect(validateSite({ ...full, date: '' }, false).date).toBeTruthy();
+    expect(validateSite({ ...full, date: '' }, true).date).toBeUndefined();
   });
   it('draft needs only customer and name', () => {
     expect(validateSite({ ...full, address: '', systemType: '', capacity: '', vendor: '', inverterCount: '' }, true)).toEqual({});

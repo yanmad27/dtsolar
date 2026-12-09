@@ -1,8 +1,8 @@
 'use client';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, ClipboardCheck, Database, FileText, Info, Layers, Link2, MapPin, Monitor, Pencil, Plus, Save, Trash2, Users, Wifi, Zap, LayoutGrid, ChevronDown } from 'lucide-react';
+import { ArrowLeft, ClipboardCheck, Database, FileText, Info, Layers, Link2, MapPin, Monitor, Pencil, Plus, Save, Trash2, Wifi, Zap, LayoutGrid, ChevronDown } from 'lucide-react';
 import {
   CONNECTOR_VENDOR_LABELS, CONNECTOR_VENDORS, SITE_CONNECTION_STATUS_LABELS, SITE_CONNECTION_STATUSES, SITE_LIFECYCLE_LABELS, SITE_LIFECYCLE_STAGES,
   SITE_NOTES_MAX, SITE_SYSTEM_TYPE_LABELS, SITE_SYSTEM_TYPES, SitePermission,
@@ -10,6 +10,7 @@ import {
 } from '@dt/shared';
 import { Badge, Button, Card, DatePicker, Input, LocationMap, Select, Text, Textarea, usePermission, useToast, vnDateOf } from '@/core';
 import { HttpError } from '@/lib/api/client';
+import { CustomerCombobox, type PickedCustomer } from '@/components/projects/CustomerCombobox';
 import { PrepChecklist } from '@/components/projects/PrepChecklist';
 import { buildDraftBody, commissioningDateError, createTokenGate, deriveChecklist, deriveProvince, DEFAULTS, parseDecimal, validateSite, type FormErrors, type FormValues } from './siteFormLogic';
 import { useConnectors, useCreateSite, useCustomers, useOrgNow, useSaveSiteDraft, useTestConnector } from '@/lib/api/hooks';
@@ -31,12 +32,11 @@ export function SiteForm() {
   const testGate = useRef(createTokenGate()).current;
   const { now } = useOrgNow();
 
-  const page1 = useCustomers({ page: 1, pageSize: 100 });
-  const page2 = useCustomers({ page: 2, pageSize: 100 });
   const defaultCustomer = useCustomers({ q: 'Năng Lượng Long An', page: 1, pageSize: 5 });
 
   const [name, setName] = useState<string>(DEFAULTS.name);
-  const [customerId, setCustomerId] = useState('');
+  const [customer, setCustomer] = useState<PickedCustomer | null>(null);
+  const customerId = customer?.id ?? '';
   const [customerTouched, setCustomerTouched] = useState(false);
   const [code, setCode] = useState('');
   const [address, setAddress] = useState<string>(DEFAULTS.address);
@@ -66,14 +66,8 @@ export function SiteForm() {
   useEffect(() => {
     if (customerTouched || customerId) return;
     const hit = defaultCustomer.data?.items.find((c) => c.name === DEFAULTS.customerName);
-    if (hit) setCustomerId(hit.id);
+    if (hit) setCustomer({ id: hit.id, name: hit.name });
   }, [defaultCustomer.data, customerTouched, customerId]);
-
-  const customerOptions = useMemo(() => {
-    const seen = new Set<string>();
-    return [...(page1.data?.items ?? []), ...(page2.data?.items ?? []), ...(defaultCustomer.data?.items ?? [])]
-      .filter((c) => !seen.has(c.id) && seen.add(c.id)).map((c) => ({ value: c.id, label: c.name }));
-  }, [page1.data, page2.data, defaultCustomer.data]);
 
   const adapterInfo = connectors.data?.find((c) => c.vendor === adapter);
   const fields = adapterInfo?.configFields ?? [];
@@ -180,16 +174,15 @@ export function SiteForm() {
           <Card title="Thông tin cơ bản" icon={cardIcon(FileText)}>
             <div className="grid grid-cols-2 gap-x-5 gap-y-2">
               <Input id="sf-name" label="Tên công trình" required value={name} onChange={(e) => setName(e.target.value)} error={errors.name ?? serverErrors.name} leadingIcon={<Pencil />} placeholder="VD: NM ĐMT Long An 2" />
-              <Select id="sf-customer" label="Khách hàng" required value={customerId} leadingIcon={<Users />} error={errors.customerId ?? serverErrors.customerId}
-                onChange={(e) => { setCustomerTouched(true); setCustomerId(e.target.value); }}
-                placeholder={page1.isPending ? 'Đang tải...' : 'Chọn khách hàng'} options={customerOptions} />
+              <CustomerCombobox id="sf-customer" label="Khách hàng" required value={customer} error={errors.customerId ?? serverErrors.customerId}
+                onPick={(c) => { setCustomerTouched(true); setCustomer(c); }} />
               <div className="col-span-2">
                 <Input id="sf-address" label="Địa chỉ" required value={address} onChange={(e) => setAddress(e.target.value)} error={errors.address} leadingIcon={<MapPin />} placeholder="Xã, huyện, tỉnh" />
               </div>
               <Select id="sf-systype" label="Loại hệ thống" required placeholder="Chọn loại hệ thống" value={systemType} leadingIcon={<LayoutGrid />} error={errors.systemType}
                 onChange={(e) => setSystemType(e.target.value as SiteSystemType)} options={SITE_SYSTEM_TYPES.map((s) => ({ value: s, label: SITE_SYSTEM_TYPE_LABELS[s] }))} />
               <Input id="sf-capacity" label="Công suất (kWp)" required inputMode="decimal" value={capacity} onChange={(e) => setCapacity(e.target.value)} error={errors.capacity} leadingIcon={<Zap />} placeholder="1.000,00" />
-              <DatePicker id="sf-date" label="Ngày vận hành" required hint="" value={date} onChange={(v) => { setDateTouched(true); setDate(v); }} error={serverErrors.commissioningDate} />
+              <DatePicker id="sf-date" label="Ngày vận hành" required hint="" value={date} onChange={(v) => { setDateTouched(true); setDate(v); }} error={serverErrors.commissioningDate ?? errors.date} />
               <div />
               <Select id="sf-brand" label="Hãng inverter" required placeholder={false} value={brand} leadingIcon={<Monitor />}
                 onChange={(e) => { const v = e.target.value as ConnectorVendor; setBrand(v); testGate.invalidate(); setAdapter(v); setConfig({}); setTestResult(null); }}

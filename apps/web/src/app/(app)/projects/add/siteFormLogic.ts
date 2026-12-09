@@ -65,7 +65,7 @@ export interface FormValues {
   customerId: string; name: string; code: string; address: string; systemType: string; capacity: string; date: string;
   vendor: string; inverterCount: string; connectionStatus: string; notes: string; lat: string; lng: string; stage: string;
 }
-export type FormErrors = Partial<Record<'customerId' | 'name' | 'address' | 'systemType' | 'capacity' | 'inverterCount' | 'vendor' | 'notes' | 'latitude' | 'longitude', string>>;
+export type FormErrors = Partial<Record<'customerId' | 'name' | 'date' | 'address' | 'systemType' | 'capacity' | 'inverterCount' | 'vendor' | 'notes' | 'latitude' | 'longitude', string>>;
 
 const REQUIRED_MSG: Record<'address' | 'systemType' | 'vendor' | 'inverterCount', string> = {
   address: 'Địa chỉ là bắt buộc', systemType: 'Vui lòng chọn loại hệ thống', vendor: 'Vui lòng chọn hãng inverter', inverterCount: 'Số lượng inverter phải là số nguyên lớn hơn 0',
@@ -84,6 +84,7 @@ export function validateSite(v: FormValues, draft: boolean): FormErrors {
   if (v.capacity.trim() && !(cap > 0)) e.capacity = 'Công suất phải là số lớn hơn 0';
   if (v.inverterCount.trim() && !(Number.isInteger(count) && count > 0)) e.inverterCount = REQUIRED_MSG.inverterCount;
   if (!draft) {
+    if (!v.date) e.date = 'Ngày vận hành là bắt buộc (dd/MM/yyyy)';
     if (!v.address.trim()) e.address = REQUIRED_MSG.address;
     if (!v.systemType) e.systemType = REQUIRED_MSG.systemType;
     if (!v.vendor) e.vendor = REQUIRED_MSG.vendor;
