@@ -14,7 +14,7 @@ describe('core parity #140', () => {
     expect(html(<Badge size="lg">Cao</Badge>)).toContain('px-3 py-1.5 text-sm');
     expect(html(<StatusBadge kind="severity" value="high" size="lg" />)).toContain('py-1.5');
     expect(html(<Badge>x</Badge>)).toContain('px-2.5 py-0.5 text-xs');
-    expect(html(<Badge size="sm">x</Badge>)).toContain('text-[13px]');
+    expect(html(<Badge size="sm">x</Badge>)).toContain('text-[11px]');
   });
   it('pageSizeLabel: visible label names a plain-number select; default keeps "8 / trang"', () => {
     render(table({ pageSizeLabel: 'Số dòng/trang' }));
@@ -45,5 +45,14 @@ describe('core parity #140', () => {
     const d = html(<Stepper steps={steps} />);
     expect(d).toContain('h-7 w-7');
     expect(d).not.toContain('whitespace-nowrap');
+  });
+});
+
+describe('Badge chip (#148)', () => {
+  it('chip = 13px semibold; sm stays 11px medium', () => {
+    expect(html(<Badge size="chip">x</Badge>)).toContain('text-[13px] font-semibold');
+    const sm = html(<Badge size="sm">x</Badge>);
+    expect(sm).toContain('text-[11px] font-medium');
+    expect(sm).not.toContain('font-semibold');
   });
 });

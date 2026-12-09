@@ -221,7 +221,7 @@ Measured on docs/design 07/01/02/04/06 at native 1448 px (05 is a different scal
 | Top-bar search | 24px magnifier, 16px text | `ShellSearchInput`, `TopBar` |
 | Card | 14px radius, 1px #eaedf1, soft shadow `0 2px 10px -2px rgb(15 23 42/.08)` | `Card`, `--color-line-card`, `--shadow-card` |
 | DataTable header | band #eef2f3, 14px bold ink | `--color-th-band`, `DataTable` |
-| Badge `sm`/`md` | design chip ≈26px tall, 13px bold (`sm`); `md`/`lg` weight is now semibold | `Badge` |
+| Badge | dashboard-table chip ≈26px tall, 13px semibold = new opt-in `size="chip"`; `sm` (11px, customers/02 tables), `md`, `lg` unchanged | `Badge` |
 | Pagination | active = solid `--color-pager` #0a8723 (design #0d8c26, darkened for ≥4.5:1 with white), 30px buttons, numbers borderless, prev/next bordered; a disabled prev/next is no longer faded (the design keeps it dark) | `DataTable` |
 | Select | plain `Select` and the page-size select are now `appearance-none` with a custom chevron (the design has no native arrows) | `Select`, `DataTable` |
 Unmeasured/approximate: sidebar photo (a local SVG replaces the CC0 photo; it is an illustration, not a pixel match). Card title icon size (~24px) is page-level (`icon` prop) and unchanged.
