@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes } from 'react';
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes } from 'react';
+import Link from 'next/link';
 import { cn } from '../cn';
 import { focusRing } from './styles';
 
@@ -30,5 +31,20 @@ export function Button({ variant = 'primary', size = 'md', loading = false, disa
     >
       {loading ? 'Đang xử lý...' : children}
     </button>
+  );
+}
+
+export interface LinkButtonProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
+  href: string;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+}
+
+/** Button-styled Next `Link` for navigation (use `Button` for actions). */
+export function LinkButton({ href, variant = 'primary', size = 'md', className, children, ...rest }: LinkButtonProps) {
+  return (
+    <Link href={href} className={cn('inline-flex items-center justify-center gap-2 rounded-control font-medium transition-colors', focusRing, variants[variant], sizes[size], className)} {...rest}>
+      {children}
+    </Link>
   );
 }

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { cn } from '../cn';
+import { formatNumber } from '../format';
 import { Badge } from '../ui/Badge';
 import { LoadingSkeleton } from '../feedback/states';
 
@@ -9,6 +10,8 @@ export interface StatCardProps {
   value: ReactNode;
   /** Percent change vs previous period; sign decides arrow/color. */
   delta?: number;
+  /** Absolute change (e.g. new items); rendered as "+N" + deltaLabel. Independent of the percent `delta`. */
+  deltaAbs?: number;
   deltaLabel?: string;
   icon?: ReactNode;
   simulated?: boolean;
@@ -17,7 +20,7 @@ export interface StatCardProps {
 }
 
 /** KPI card. Pass an already formatted `value` (use formatNumber/formatMWp…). */
-export function StatCard({ label, value, delta, deltaLabel, icon, simulated, loading, className }: StatCardProps) {
+export function StatCard({ label, value, delta, deltaAbs, deltaLabel, icon, simulated, loading, className }: StatCardProps) {
   const up = (delta ?? 0) >= 0;
   return (
     <div className={cn('rounded-card border border-line bg-surface p-4 shadow-card', className)}>
@@ -33,6 +36,12 @@ export function StatCard({ label, value, delta, deltaLabel, icon, simulated, loa
           <span className={cn('inline-flex items-center gap-0.5 font-medium', up ? 'text-brand-700' : 'text-sev-high')}>
             {up ? <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowDownRight className="h-3.5 w-3.5" aria-hidden="true" />}
             {up ? '+' : '−'}{Math.abs(delta).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%
+            {deltaLabel && <span className="ml-1 font-normal text-muted">{deltaLabel}</span>}
+          </span>
+        )}
+        {!loading && delta === undefined && deltaAbs !== undefined && (
+          <span className={cn('inline-flex items-center gap-0.5 font-medium', deltaAbs > 0 ? 'text-brand-700' : 'text-muted')}>
+            {deltaAbs > 0 ? <><ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />+{formatNumber(deltaAbs)}</> : '—'}
             {deltaLabel && <span className="ml-1 font-normal text-muted">{deltaLabel}</span>}
           </span>
         )}

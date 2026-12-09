@@ -1,7 +1,7 @@
 export { cn } from './cn';
 export { colors } from './tokens';
 export * from './status';
-export { Button, type ButtonProps, type ButtonVariant } from './ui/Button';
+export { Button, LinkButton, type ButtonProps, type ButtonVariant, type LinkButtonProps } from './ui/Button';
 export { Field } from './ui/Field';
 export { Input, type InputProps } from './ui/Input';
 export { Textarea, type TextareaProps } from './ui/Textarea';
@@ -10,13 +10,13 @@ export { Checkbox, type CheckboxProps } from './ui/Checkbox';
 export { DatePicker, formatDateVi, parseDateVi, maskDateVi, resolveDateText, type DatePickerProps } from './ui/DatePicker';
 export { Badge, StatusBadge } from './ui/Badge';
 export { Tabs, type TabItem } from './ui/Tabs';
-export { Card } from './layout/Card';
+export { Card, Text, type CardProps, type CardTone, type TextVariant } from './layout/Card';
 export { PageHeader } from './layout/PageHeader';
 export { AppShell, type AppShellProps, type NavItem } from './layout/AppShell';
 
 // Composites (#4)
 export * from './format';
-export { Can, usePermission, hasPermission } from './auth/permissions';
+export { Can, usePermission, hasPermission, type AnyPermission } from './auth/permissions';
 export { EmptyState, ErrorState, LoadingSkeleton } from './feedback/states';
 export { ToastProvider, ToastList, useToast, type ToastItem, type ToastInput, type ToastTone } from './feedback/Toast';
 export { Modal, Drawer, dialogKey, lockScroll, tabbables, type OverlayProps } from './overlay/dialog';
@@ -25,4 +25,4 @@ export { FormField, type ControlProps } from './ui/FormField';
 export { StatCard, type StatCardProps } from './data/StatCard';
 export { DataTable, FilterBar, type Column, type DataTableProps } from './data/DataTable';
 export { sortRows, paginate, pageCount, nextSort, compareValues, type SortState, type SortDir } from './data/tableLogic';
-export { LineChart, BarChart, DonutChart, chartFormat, type Series, type XYChartProps, type DonutDatum } from './charts/charts';
+export { LineChart, BarChart, ComboChart, DonutChart, chartFormat, type Series, type XYChartProps, type ComboChartProps, type DonutDatum } from './charts/charts';
