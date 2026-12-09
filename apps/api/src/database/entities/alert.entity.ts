@@ -1,5 +1,5 @@
 import { Column, Entity, Index } from 'typeorm';
-import type { AlertStatus, AlertType, Severity } from '@dt/shared';
+import type { AlertDetail, AlertStatus, AlertType, Severity } from '@dt/shared';
 import { TenantEntity } from '../../core/tenant.entity';
 
 /**
@@ -15,12 +15,15 @@ import { TenantEntity } from '../../core/tenant.entity';
 @Index('idx_alerts_org_status_severity', ['organizationId', 'status', 'severity'])
 export class Alert extends TenantEntity {
   @Column({ type: 'bigint', unsigned: true }) siteId: string;
-  @Column({ type: 'bigint', unsigned: true }) deviceId: string;
+  /** null = site-level alert. */
+  @Column({ type: 'bigint', unsigned: true, nullable: true }) deviceId: string | null;
   @Column({ type: 'varchar', length: 30 }) type: AlertType;
   @Column({ type: 'varchar', length: 20 }) severity: Severity;
   @Column({ type: 'varchar', length: 20, default: 'mo' }) status: AlertStatus;
   @Column({ type: 'varchar', length: 200 }) title: string;
   @Column({ type: 'varchar', length: 500 }) description: string;
+  /** Structured per-type detail (docs/api-contract.md); null on rows written before F1. */
+  @Column({ type: 'json', nullable: true }) detail: AlertDetail | null;
   /** Local (UTC+7) day that was compared. */
   @Column({ type: 'date' }) windowDate: string;
   /** End (UTC) of the compared window at the latest detection. */

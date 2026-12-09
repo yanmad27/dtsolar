@@ -44,7 +44,13 @@ export class AlertsService extends TenantCrudService<Alert> {
       if (q.from) qb.andWhere('a.detected_at >= :from', { from: new Date(q.from) });
       if (q.to) qb.andWhere('a.detected_at < :to', { to: new Date(q.to) });
     }).getPage({ ...q, pageSize: q.pageSize ?? 8 }, { sortable: { detectedAt: 'a.detected_at', dropPercent: 'a.drop_pct', createdAt: 'a.created_at' }, defaultSort: 'detectedAt', defaultOrder: 'desc', defaultPageSize: 8 });
-    return { ...envelope(await this.toDtos(u.organizationId, rows), total, page, pageSize), summary: await this.summary(u) };
+    return { ...envelope(await this.toDtos(u.organizationId, rows), total, page, pageSize), summary: await this.summary(u), lastDetectionAt: await this.lastDetectionAt(u.organizationId) };
+  }
+
+  /** The org's last detection run (ISO UTC) or null. */
+  async lastDetectionAt(org: string): Promise<string | null> {
+    const r = await this.ds.query("SELECT DATE_FORMAT(`last_detection_at`, '%Y-%m-%dT%H:%i:%s.%fZ') AS d FROM `organizations` WHERE `id` = ? LIMIT 1", [org]) as { d: string | null }[];
+    return r[0]?.d ? new Date(r[0].d.replace(/(\.\d{3})\d*Z$/, '$1Z')).toISOString() : null;
   }
 
   async summary(u: Pick<AuthUser, 'organizationId'>): Promise<AlertSummary> {
@@ -78,13 +84,14 @@ export class AlertsService extends TenantCrudService<Alert> {
     const alert = await this.visible(u, id);
     const [site, device] = await Promise.all([
       this.ds.getRepository(Site).findOne({ where: { id: alert.siteId, organizationId: u.organizationId } }),
-      this.ds.getRepository(Device).findOne({ where: { id: alert.deviceId, organizationId: u.organizationId }, withDeleted: true }),
+      alert.deviceId ? this.ds.getRepository(Device).findOne({ where: { id: alert.deviceId, organizationId: u.organizationId }, withDeleted: true }) : Promise.resolve(null),
     ]);
-    if (!site || !device) throw appError('NOT_FOUND', NOT_FOUND);
+    if (!site || (alert.deviceId && !device)) throw appError('NOT_FOUND', NOT_FOUND);
     const window = windowOf(String(alert.windowDate).slice(0, 10), alert.windowEnd);
     const input: RootCauseInput = {
-      alertId: alert.id, alertType: alert.type, site: { name: site.name, slug: site.slug }, device: { code: deviceCodeOf(device.serial), model: device.model },
-      window, coverage: coverageOf(alert), measurements: await this.evidence.collect(alert),
+      alertId: alert.id, alertType: alert.type, site: { name: site.name, slug: site.slug }, device: device ? { code: deviceCodeOf(device.serial), model: device.model } : null,
+      // Only output_drop alerts are measured from telemetry; the other types are seed-authored and get the analyzer's generic result.
+      window, coverage: coverageOf(alert), measurements: alert.type === 'output_drop' ? await this.evidence.collect(alert) : [],
     };
     const result = await this.analyzer.analyze(input);
     // Same inputs -> same analysis: no new row. The hash covers the COMPLETE analyzer input (site, device code, window, coverage,
@@ -98,7 +105,7 @@ export class AlertsService extends TenantCrudService<Alert> {
       const last = await m.getRepository(AlertAnalysis).createQueryBuilder('x').select('MAX(x.version)', 'v').where('x.organization_id = :o AND x.alert_id = :a', { o: u.organizationId, a: alert.id }).getRawOne<{ v: string | null }>();
       return m.getRepository(AlertAnalysis).save(m.getRepository(AlertAnalysis).create({
         organizationId: u.organizationId, alertId: alert.id, version: Number(last?.v ?? 0) + 1, causeCode: result.causeCode, cause: result.cause,
-        confidence: result.confidence.toFixed(3), evidence: result.evidence, explanation: result.explanation, recommendations: result.recommendations,
+        confidence: result.confidence.toFixed(3), evidence: result.evidence, explanation: result.explanation, evidenceSummary: result.evidenceSummary, recommendations: result.recommendations,
         window, coverage: input.coverage, analyzerVersion: result.analyzerVersion, inputHash, simulated: true, createdBy: u.userId, updatedBy: u.userId,
       }));
     });
@@ -127,7 +134,7 @@ export class AlertsService extends TenantCrudService<Alert> {
 
   toDtos(org: string, rows: Alert[]): Promise<AlertDto[]> { return hydrateAlerts(this.ds, org, rows); }
 
-  /** Real dashboard parts: the 4 latest alerts, open-incident KPI and the AI hint of the most severe open alert that has an analysis (null when none). */
+  /** Real dashboard parts: the 4 latest alerts, open-incident KPI and the AI hint of the most severe open `output_drop` alert that has an analysis (null when none; other types never produce a drop sentence). */
   async dashboard(org: string): Promise<{ openIncidents: number; recentAlerts: (DashboardAlert & { plantName?: string; plantSlug?: string })[]; aiSuggestion: DashboardData['aiSuggestion'] }> {
     const u = { organizationId: org };
     const [recent, summary] = await Promise.all([
@@ -139,7 +146,7 @@ export class AlertsService extends TenantCrudService<Alert> {
       inverterCode: a.deviceCode ?? undefined, siteId: a.siteId, fixtureKey: a.fixtureKey, dropPercent: a.dropPercent, simulated: true, plantName: a.siteName ?? undefined, plantSlug: a.siteSlug ?? undefined,
     }));
     const pick = (await this.queryOwned(u, (qb) => qb
-      .where(`a.status = 'mo' AND ${SITE_ACTIVE} AND EXISTS (SELECT 1 FROM alert_analyses x WHERE x.alert_id = a.id AND x.organization_id = a.organization_id AND x.deleted_at IS NULL)`)
+      .where(`a.status = 'mo' AND a.type = 'output_drop' AND ${SITE_ACTIVE} AND EXISTS (SELECT 1 FROM alert_analyses x WHERE x.alert_id = a.id AND x.organization_id = a.organization_id AND x.deleted_at IS NULL)`)
       .orderBy("FIELD(a.severity, 'cao', 'trung_binh', 'thap')").addOrderBy('a.detected_at', 'DESC').addOrderBy('a.id', 'DESC').limit(1)).getMany())[0];
     let aiSuggestion: DashboardData['aiSuggestion'] = null;
     if (pick) {

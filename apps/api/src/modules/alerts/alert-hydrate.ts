@@ -9,7 +9,8 @@ import { deviceCodeOf, toAlertDto } from './alert-mapper';
 export async function hydrateAlerts(ds: DataSource, org: string, rows: Alert[]): Promise<AlertDto[]> {
   if (!rows.length) return [];
   const sites = await ds.getRepository(Site).find({ where: rows.map((r) => ({ id: r.siteId, organizationId: org })), select: { id: true, name: true, slug: true }, withDeleted: true });
-  const devices = await ds.getRepository(Device).find({ where: rows.map((r) => ({ id: r.deviceId, organizationId: org })), select: { id: true, serial: true }, withDeleted: true });
+  const deviceRows = rows.filter((r) => r.deviceId !== null);
+  const devices = !deviceRows.length ? [] : await ds.getRepository(Device).find({ where: deviceRows.map((r) => ({ id: r.deviceId as string, organizationId: org })), select: { id: true, serial: true }, withDeleted: true });
   const latest = await ds.query(
     'SELECT x.`alert_id` AS a, x.`id` AS id, x.`version` AS v FROM `alert_analyses` x JOIN (SELECT `alert_id`, MAX(`version`) AS v FROM `alert_analyses` WHERE `organization_id` = ? AND `alert_id` IN (?) AND `deleted_at` IS NULL GROUP BY `alert_id`) m ON m.`alert_id` = x.`alert_id` AND m.v = x.`version` WHERE x.`organization_id` = ?',
     [org, rows.map((r) => r.id), org],

@@ -26,6 +26,7 @@ export function toAlertDto(a: Alert, x: AlertExtras): AlertDto {
     type: a.type, severity: a.severity, status: a.status, title: a.title, description: a.description,
     detectedAt: a.detectedAt.toISOString(), lastDetectedAt: a.lastDetectedAt.toISOString(),
     window: windowOf(String(a.windowDate).slice(0, 10), a.windowEnd),
+    detail: a.detail ?? (a.type === 'output_drop' ? { type: 'output_drop', dropPercent: drop, baselineDays: a.baselineDays } : null),
     dropPercent: drop, changePercent: -drop, baselineValue: Number(a.baselineValue), currentValue: Number(a.currentValue), unit: a.unit,
     thresholdPercent: Number(a.thresholdPct), coverage: coverageOf(a), fixtureKey: a.fixtureKey,
     seenAt: a.seenAt ? a.seenAt.toISOString() : null, latestAnalysisId: x.latestAnalysisId, latestAnalysisVersion: x.latestAnalysisVersion,
@@ -37,7 +38,7 @@ export function toAnalysisDto(a: AlertAnalysis): AlertAnalysisDto {
   const confidence = Number(a.confidence);
   return {
     id: a.id, alertId: a.alertId, version: a.version, causeCode: a.causeCode, cause: a.cause, confidence,
-    evidence: a.evidence, explanation: a.explanation, recommendations: a.recommendations, analyzerVersion: a.analyzerVersion,
+    evidence: a.evidence, explanation: a.explanation, evidenceSummary: a.evidenceSummary ?? a.explanation, recommendations: a.recommendations, analyzerVersion: a.analyzerVersion,
     confidencePct: Math.round(confidence * 100), recommendedActions: a.recommendations.map((r) => r.text), generatedBy: a.analyzerVersion,
     window: a.window, coverage: a.coverage, createdAt: a.createdAt.toISOString(), simulated: true,
   };

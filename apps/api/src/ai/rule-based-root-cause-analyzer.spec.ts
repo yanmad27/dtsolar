@@ -67,7 +67,7 @@ describe('RuleBasedRootCauseAnalyzer', () => {
         for (const d of [0, 1, 2, 3]) for (const v of [m.baseline, m.current, Math.abs(m.current - m.baseline), m.baseline ? Math.abs(((m.current - m.baseline) / m.baseline) * 100) : 0, m.coveragePct]) allowed.add(formatVi(v, d));
       }
       allowed.add(formatVi(r.confidence * 100, 0));
-      const text = r.explanation.split(i.device.code).join('');
+      const text = r.explanation.split(i.device!.code).join('');
       const nums = text.match(/\d{1,3}(?:\.\d{3})*(?:,\d+)?/g) ?? [];
       expect(nums.length).toBeGreaterThan(0);
       for (const n of nums) expect(allowed).toContain(n);

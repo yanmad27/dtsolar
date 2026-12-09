@@ -15,6 +15,8 @@ export class AlertAnalysis extends TenantEntity {
   @Column({ type: 'decimal', precision: 4, scale: 3 }) confidence: string;
   @Column({ type: 'json' }) evidence: EvidenceItem[];
   @Column({ type: 'text' }) explanation: string;
+  /** Narrative paragraph; null on rows written before F1. */
+  @Column({ type: 'text', nullable: true }) evidenceSummary: string | null;
   @Column({ type: 'json' }) recommendations: Recommendation[];
   @Column({ type: 'json' }) window: AnalysisWindow;
   @Column({ type: 'json' }) coverage: DataCoverage;
