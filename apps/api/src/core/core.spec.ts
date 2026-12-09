@@ -6,6 +6,7 @@ import { appError, isDupKey } from './errors';
 import { PageQuery, escapeLike, likeContains, paginate, resolvePage } from './pagination';
 import { TenantCrudService, assertOwned } from './tenant-crud.service';
 import { isDecimalId } from './validators';
+import { RequirePermissions } from '../common/decorators';
 import { grantPermissions, revokePermissions } from '../database/migrations/helpers/permissions';
 
 describe('LIKE escape', () => {
@@ -51,7 +52,7 @@ describe('validators / errors', () => {
 describe('tenant scoping', () => {
   const makeRepo = (found: unknown) => {
     const where: unknown[][] = [];
-    const qb = { where: (...a: unknown[]) => { where.push(a); return qb; } };
+    const qb = { where: (...a: unknown[]) => { where.push(a); return qb; }, andWhere: () => qb };
     const findOne = jest.fn().mockResolvedValue(found);
     return { where, findOne, repo: { createQueryBuilder: () => qb, findOne, manager: { getRepository: () => ({ findOne }) } } };
   };
@@ -86,6 +87,29 @@ describe('tenant scoping', () => {
   });
 });
 
+describe('write protection', () => {
+  class T extends TenantCrudService<never> {
+    protected readonly notFoundMessage = 'x';
+    constructor(r: unknown) { super(r as never); }
+    c = (d: object) => this.createOwned({ userId: '1', organizationId: '7' } as never, d as never);
+    u = (id: string, d: object) => this.updateOwned({ userId: '1', organizationId: '7' } as never, id, d as never);
+  }
+  it('createOwned strips id/org/audit from caller data', async () => {
+    const create = jest.fn((x) => x); const save = jest.fn(async (x) => x);
+    await new T({ create, save }).c({ id: '99', organizationId: '8', createdBy: '5', name: 'n' });
+    expect(create).toHaveBeenCalledWith({ name: 'n', organizationId: '7', createdBy: '1', updatedBy: '1' });
+  });
+  it('updateOwned 404s for foreign ids without saving, and ignores protected fields', async () => {
+    const save = jest.fn(async (x) => x);
+    const findOne = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: '5', organizationId: '7', name: 'a' });
+    const t = new T({ findOne, save });
+    await expect(t.u('5', { name: 'b' })).rejects.toBeInstanceOf(NotFoundException);
+    expect(save).not.toHaveBeenCalled();
+    await t.u('5', { name: 'b', organizationId: '8', id: '6' });
+    expect(save).toHaveBeenCalledWith({ id: '5', organizationId: '7', name: 'b', updatedBy: '1' });
+  });
+});
+
 describe('permission registry', () => {
   it('features extend ROLE_PERMISSIONS without touching core; OWNER gets all', () => {
     definePermissions({ X: 'spec-feature:x' }, { VIEWER: ['spec-feature:x'] });
@@ -107,9 +131,41 @@ describe('grant/revoke migration helpers', () => {
     expect(sql).toMatch(/WHERE `code` = \? AND NOT JSON_CONTAINS/);
     expect(sql).not.toMatch(/organization_id/);
     expect(params).toEqual(['a:read', 'VIEWER', 'a:read']);
-    q.query.mockClear();
-    await revokePermissions(q as never, { VIEWER: ['a:read'] });
-    expect(q.query.mock.calls[0][0]).toMatch(/JSON_REMOVE/);
-    expect(q.query.mock.calls[0][1]).toEqual(['a:read', 'VIEWER', 'a:read']);
+  });
+  it('revoke removes only exact matches (wildcard look-alikes survive) and skips untouched rows', async () => {
+    const q = { query: jest.fn() };
+    q.query.mockResolvedValueOnce([
+      { id: '1', permissions: JSON.stringify(['site_a:read', 'siteXa:read', 'x:y']) },
+      { id: '2', permissions: ['other:read'] },
+    ]).mockResolvedValue(undefined);
+    await revokePermissions(q as never, { VIEWER: ['site_a:read'] });
+    expect(q.query).toHaveBeenCalledTimes(2);
+    expect(q.query.mock.calls[1][1]).toEqual([JSON.stringify(['siteXa:read', 'x:y']), '1']);
+  });
+});
+
+describe('scoped() cannot be widened', () => {
+  it('where/orWhere throw, andWhere stays available', () => {
+    const seen: unknown[] = [];
+    const qb: Record<string, unknown> = { where: () => qb, andWhere: (w: unknown) => { seen.push(w); return qb; } };
+    class S extends TenantCrudService<never> {
+      protected readonly notFoundMessage = 'x';
+      constructor() { super({ createQueryBuilder: () => qb } as never); }
+      s = () => this.scoped({ organizationId: '1' }) as never as { where: () => void; orWhere: () => void; andWhere: () => unknown };
+    }
+    const q = new S().s();
+    expect(() => q.orWhere()).toThrow(/andWhere/);
+    expect(() => q.where()).toThrow(/andWhere/);
+    expect(() => q.andWhere()).not.toThrow();
+    (q.andWhere as unknown as (w: string) => void)('1=1 OR 2=2');
+    expect(seen).toContain('(1=1 OR 2=2)');
+  });
+});
+
+describe('RequirePermissions validation', () => {
+  it('rejects empty and unregistered codes, accepts registered ones', () => {
+    expect(() => RequirePermissions()).toThrow(/Public/);
+    expect(() => RequirePermissions('nope:read')).toThrow(/unregistered/);
+    expect(() => RequirePermissions('customers:read')).not.toThrow();
   });
 });

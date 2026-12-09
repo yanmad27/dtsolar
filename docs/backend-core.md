@@ -8,15 +8,15 @@ Reference implementation: `apps/api/src/modules/customers`.
 | Need | Use |
 |---|---|
 | Tenant/audit/soft-delete columns | `TenantEntity` (`core/tenant.entity.ts`): `organizationId, createdBy, updatedBy, createdAt, updatedAt, deletedAt` |
-| Org-scoped service | `extends TenantCrudService<E>` (`core/tenant-crud.service.ts`): `scoped(u)` (QB filtered by JWT org), `findOwned(u, id)` (404 for missing/other tenant/malformed id), `assertOwned(Entity, id, u)` for foreign ids in bodies (404), `createOwned` (org + createdBy/updatedBy), `saveOwned` (updatedBy), `softDeleteOwned`, `page(qb, q, opts)`; unique-key violations → 409 with `duplicateMessage` |
+| Org-scoped service | `extends TenantCrudService<E>` (`core/tenant-crud.service.ts`): `scoped(u)` (QB filtered by JWT org; `where`/`orWhere` throw, **use `andWhere` only** – raw strings are auto-parenthesised), `findOwned(u, id)` (404 for missing/other tenant/malformed id), `assertOwned(Entity, id, u)` for foreign ids in bodies (404), `createOwned` (insert-only; id/org/audit stripped from caller data), `updateOwned(u, id, patch)` (404 if not owned; protected fields ignored), `softDeleteOwned`, `page(qb, q, opts)`; unique-key violations → 409 with `duplicateMessage` |
 | Tenant source | only `@CurrentUser()` / `@CurrentOrg()` (verified JWT). Never read an org id from body/query/params |
 | Errors | `appError('NOT_FOUND' \| 'CONFLICT' \| 'VALIDATION' \| 'FORBIDDEN' …, message?)` from `core/errors.ts` (central Vietnamese catalogue `ERRORS`). Wire shape stays `{statusCode, error, message, details?}` (filter in `common/`) |
 | List envelope | `{ items, total, page, pageSize, summary? }` = `ListResponse<T,S>` (`@dt/shared`), build with `envelope()` |
 | Pagination/sort DTO | `PageQuery` (`q, page ≤ 100000, pageSize ≤ 100, sort, order`); extend with your filters. `paginate()`/`this.page()` applies a **sort whitelist** (`{ publicKey: 'alias.column' }`, unknown keys → default) and a stable `id` tiebreak |
 | LIKE | `likeContains(term)` / `escapeLike` – always escape user input |
 | Validators | `trim`, `blankToNull`, `notNull` (NOT NULL columns: explicit `null` → 400), `IsDecimalId`, `isDecimalId` (IDs are decimal strings) |
-| Decorators/guards (`common/`) | `@Public`, `@RequirePermissions(...)`, `@CurrentUser`, `@CurrentOrg`; global JwtAuthGuard → TenantGuard → PermissionsGuard |
-| Permission grants in migrations | `grantPermissions(q, {ROLE: [codes]})` / `revokePermissions` (`database/migrations/helpers/permissions.ts`) – idempotent, all orgs |
+| Decorators/guards (`common/`) | `@Public`, `@RequirePermissions(...)` (throws at boot on no args / unregistered codes), `@CurrentUser`, `@CurrentOrg`; global JwtAuthGuard → TenantGuard → PermissionsGuard |
+| Permission grants in migrations | `grantPermissions(q, {ROLE: [codes]})` / `revokePermissions` (`database/migrations/helpers/permissions.ts`) – idempotent, all orgs; revoke matches codes exactly (no JSON_SEARCH wildcards) |
 
 ## Shared package layout (`@dt/shared`)
 - `src/core/**` (protected): `ErrorBody`, `ListResponse`, page bounds consts, `LabelMap`/`labelOf`, roles + the permission registry (`definePermissions`, `ROLE_PERMISSIONS`).

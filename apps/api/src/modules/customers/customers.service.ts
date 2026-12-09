@@ -78,14 +78,13 @@ export class CustomersService extends TenantCrudService<Customer> {
   }
 
   async update(u: AuthUser, id: string, dto: UpdateCustomerDto): Promise<CustomerDto> {
-    const c = await this.findOwned(u, id);
     const { code, name, type, status, ...optional } = dto; // required columns: null/undefined means "unchanged"
-    Object.assign(c, optional);
-    if (code) c.code = code;
-    if (name) c.name = name;
-    if (type) c.type = type;
-    if (status) c.status = status;
-    return toCustomerDto(await this.saveOwned(u, c));
+    const patch: Partial<Customer> = { ...optional };
+    if (code) patch.code = code;
+    if (name) patch.name = name;
+    if (type) patch.type = type;
+    if (status) patch.status = status;
+    return toCustomerDto(await this.updateOwned(u, id, patch));
   }
 
   async remove(u: AuthUser, id: string): Promise<void> {

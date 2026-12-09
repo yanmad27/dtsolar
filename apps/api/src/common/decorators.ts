@@ -1,5 +1,5 @@
 import { createParamDecorator, SetMetadata, type ExecutionContext } from '@nestjs/common';
-import type { RoleCode } from '@dt/shared';
+import { allPermissions, type RoleCode } from '@dt/shared';
 
 export interface AuthUser {
   userId: string;
@@ -15,7 +15,17 @@ export const IS_PUBLIC = 'isPublic';
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
 export const PERMISSIONS_KEY = 'permissions';
-export const RequirePermissions = (...p: string[]) => SetMetadata(PERMISSIONS_KEY, p);
+/**
+ * Fails fast (at decoration/boot): no args would silently leave the route open (use @Public for that),
+ * and unknown codes would make the route unreachable or mistyped.
+ */
+export const RequirePermissions = (...p: string[]) => {
+  if (!p.length) throw new Error('@RequirePermissions() needs at least one permission code (use @Public() for open routes)');
+  const known = new Set(allPermissions());
+  const bad = p.filter((c) => !known.has(c));
+  if (bad.length) throw new Error(`@RequirePermissions: unregistered permission code(s): ${bad.join(', ')}`);
+  return SetMetadata(PERMISSIONS_KEY, p);
+};
 
 export const CurrentUser = createParamDecorator((_d: unknown, ctx: ExecutionContext): AuthUser =>
   ctx.switchToHttp().getRequest().user);
