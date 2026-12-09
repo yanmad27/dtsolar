@@ -3,6 +3,7 @@ import type { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { Queue, QueueEvents } from 'bullmq';
+import { createHash } from 'node:crypto';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { loadEnv, readEnv } from '../src/config/env';
@@ -85,7 +86,14 @@ describe('worker maintenance.purge-refresh-tokens', () => {
     const first = cookieOf(await http.post('/api/v1/auth/login').send({ organizationCode: 'DTSOLAR', email: 'tech@dtsolar.vn', password: 'demo123' }).expect(200));
     const second = cookieOf(await http.post('/api/v1/auth/refresh').set('Cookie', first).expect(200));
     const third = cookieOf(await http.post('/api/v1/auth/refresh').set('Cookie', second).expect(200));
+    // Age the rotated tombstones far beyond retention; the family itself stays active (third is live).
+    for (const c of [first, second]) {
+      const hash = createHash('sha256').update(c.split('=')[1]).digest('hex');
+      await ds.query('UPDATE refresh_tokens SET revoked_at = ?, expires_at = ? WHERE token_hash = ?', [at(-30), at(-20), hash]);
+    }
     await run(1);
+    const survivors = await ds.query('SELECT COUNT(*) AS n FROM refresh_tokens WHERE token_hash IN (?, ?)', ['first', 'second'].map((k) => createHash('sha256').update((k === 'first' ? first : second).split('=')[1]).digest('hex')));
+    expect(Number(survivors[0].n)).toBe(2); // tombstones of a live family survive the purge
     await http.post('/api/v1/auth/refresh').set('Cookie', first).expect(401); // replay of an old rotated token
     await http.post('/api/v1/auth/refresh').set('Cookie', third).expect(401); // live token revoked with the family
   });
