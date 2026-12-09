@@ -16,7 +16,7 @@ import type { MonitoringRange, SimulateTelemetryResult, SiteMonitoringDto } from
 import type {
   AlertAnalysisDto, AlertDto, AlertListResponse, AlertStatus, AlertType, DetectResult, Severity, UpdateAlertInput,
 } from '@dt/shared';
-import type { ListResponse } from '@dt/shared';
+import type { ListResponse, SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, SiteEventsSummary } from '@dt/shared';
 import { api, HttpError } from './client';
 
 export const useDashboard = () => useQuery({ queryKey: ['dashboard'], queryFn: () => api<DashboardData>('/dashboard') });
@@ -231,3 +231,28 @@ export function useOrgNow(): { now: Date | null; ready: boolean; error: boolean;
   const org = q.data?.orgNow ? new Date(q.data.orgNow) : null;
   return { now: org, ready: !!org, error: q.isError && !org, refetch: () => void q.refetch() };
 }
+
+/** Design-06 day view (F7): selected VN day with the previous-day comparison. `date` '' = the org's today. Keeps the previous day while the next loads. */
+export const useSiteDaySummary = (siteId: string, date: string) =>
+  useQuery({
+    queryKey: ['monitoring', siteId, 'summary', date],
+    placeholderData: keepPreviousData,
+    retry: (n, e) => !isTerminal(e) && n < 2,
+    queryFn: () => api<SiteDaySummaryDto>(`/sites/${siteId}/monitoring/summary${date ? `?date=${date}` : ''}`),
+  });
+export const useSiteDetail = (siteId: string) =>
+  useQuery({ queryKey: ['sites', 'detail', siteId], retry: (n, e) => !isTerminal(e) && n < 2, queryFn: () => api<SiteDetailDto>(`/sites/${siteId}`) });
+export const useSiteDevices = (siteId: string, page: number, pageSize: number) =>
+  useQuery({
+    queryKey: ['monitoring', siteId, 'devices', page, pageSize],
+    placeholderData: keepPreviousData,
+    retry: (n, e) => !isTerminal(e) && n < 2,
+    queryFn: () => api<ListResponse<SiteDeviceDto>>(`/sites/${siteId}/monitoring/devices?page=${page}&pageSize=${pageSize}`),
+  });
+export const useSiteEvents = (siteId: string, date: string, page: number, pageSize: number) =>
+  useQuery({
+    queryKey: ['monitoring', siteId, 'events', date, page, pageSize],
+    placeholderData: keepPreviousData,
+    retry: (n, e) => !isTerminal(e) && n < 2,
+    queryFn: () => api<ListResponse<SiteEventDto, SiteEventsSummary>>(`/sites/${siteId}/events?page=${page}&pageSize=${pageSize}${date ? `&date=${date}` : ''}`),
+  });

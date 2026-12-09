@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { CONNECTOR_VENDOR_LABELS, type SiteDto } from '@dt/shared';
-import { Badge, DataTable, EmptyState, LinkButton, PageHeader, StatusBadge, formatMWp, formatNumber, type Column } from '@/core';
+import { CONNECTOR_VENDORS, CONNECTOR_VENDOR_LABELS, SITE_STATUSES, SITE_STATUS_LABELS, type ConnectorVendor, type SiteDto, type SiteStatus } from '@dt/shared';
+import { Badge, DataTable, EmptyState, FilterBar, LinkButton, PageHeader, Select, StatusBadge, formatMWp, formatNumber, type Column } from '@/core';
 import { useSites } from '@/lib/api/hooks';
 
 const PAGE_SIZE = 10;
@@ -9,6 +9,8 @@ const formatCapacity = (kwp: number) => (kwp >= 1000 ? formatMWp(kwp / 1000) : `
 
 const columns: Column<SiteDto>[] = [
   { key: 'name', header: 'Công trình', cell: (s) => <LinkButton href={`/sites/${s.id}/monitoring`} variant="ghost" size="sm">{s.name}</LinkButton> },
+  { key: 'customer', header: 'Khách hàng', cell: (s) => s.customerName ?? '—' },
+  { key: 'province', header: 'Khu vực', cell: (s) => s.province ?? '—' },
   { key: 'vendor', header: 'Hãng inverter', cell: (s) => (s.connectorVendor ? <Badge tone="info">{CONNECTOR_VENDOR_LABELS[s.connectorVendor]}</Badge> : '—') },
   { key: 'capacityKwp', header: 'Công suất', align: 'right', cell: (s) => formatCapacity(s.capacityKwp) },
   { key: 'status', header: 'Trạng thái', cell: (s) => <StatusBadge kind="site" value={s.status} /> },
@@ -16,16 +18,28 @@ const columns: Column<SiteDto>[] = [
 
 export default function MonitoringPage() {
   const [page, setPage] = useState(1);
-  const { data, isLoading, error, refetch } = useSites({ page, pageSize: PAGE_SIZE });
-  const empty = !isLoading && !error && data?.total === 0;
+  const [vendor, setVendor] = useState<ConnectorVendor | ''>('');
+  const [status, setStatus] = useState<SiteStatus | ''>('');
+  const { data, isLoading, error, refetch } = useSites({ page, pageSize: PAGE_SIZE, connectorVendor: vendor, status });
+  const filtered = !!vendor || !!status;
+  const empty = !isLoading && !error && data?.total === 0 && !filtered;
+  const reset = () => { setVendor(''); setStatus(''); setPage(1); };
+  const filters = (
+    <FilterBar onReset={filtered ? reset : undefined}>
+      <Select id="mon-vendor" label="Hãng inverter" placeholder="Tất cả" value={vendor} onChange={(e) => { setVendor(e.target.value as ConnectorVendor | ''); setPage(1); }}
+        options={CONNECTOR_VENDORS.map((v) => ({ value: v, label: CONNECTOR_VENDOR_LABELS[v] }))} />
+      <Select id="mon-status" label="Trạng thái" placeholder="Tất cả" value={status} onChange={(e) => { setStatus(e.target.value as SiteStatus | ''); setPage(1); }}
+        options={SITE_STATUSES.map((s) => ({ value: s, label: SITE_STATUS_LABELS[s] }))} />
+    </FilterBar>
+  );
   return (
     <div className="space-y-4">
       <PageHeader title="Giám sát" description="Chọn công trình để xem dữ liệu vận hành." />
       {empty ? (
         <EmptyState title="Chưa có công trình" description="Thêm công trình để bắt đầu giám sát." action={<LinkButton href="/projects/add">Thêm công trình</LinkButton>} />
       ) : (
-        <DataTable caption="Công trình" columns={columns} rows={data?.items ?? []} rowKey={(s) => s.id} loading={isLoading} pageSize={PAGE_SIZE} total={data?.total ?? 0} page={page} onPageChange={setPage}
-          error={error ? 'Không tải được danh sách công trình.' : undefined} onRetry={() => void refetch()} />
+        <DataTable caption="Công trình" filters={filters} columns={columns} rows={data?.items ?? []} rowKey={(s) => s.id} loading={isLoading} pageSize={PAGE_SIZE} total={data?.total ?? 0} page={page} onPageChange={setPage} noun="công trình"
+          emptyTitle="Không có công trình phù hợp" error={error ? 'Không tải được danh sách công trình.' : undefined} onRetry={() => void refetch()} />
       )}
     </div>
   );
