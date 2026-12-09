@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import * as bcrypt from 'bcryptjs';
 import { DataSource } from 'typeorm';
-import { PermissionCode, ROLE_LABELS, ROLE_PERMISSIONS, RoleCode } from '@dt/shared';
+import { ROLE_LABELS, ROLE_PERMISSIONS, RoleCode } from '@dt/shared';
 import { buildDataSourceOptions } from '../data-source';
 import { Customer } from '../entities/customer.entity';
 import { Organization } from '../entities/organization.entity';
@@ -49,7 +49,7 @@ export async function runSeed(ds: DataSource): Promise<void> {
         let r = await m.findOne(Role, { where: { organizationId: org.id, code } });
         if (!r) r = m.create(Role, { organizationId: org.id, code, createdBy: null, updatedBy: null });
         r.name = ROLE_LABELS[code];
-        r.permissions = [...ROLE_PERMISSIONS[code]] as PermissionCode[];
+        r.permissions = [...ROLE_PERMISSIONS[code]] ;
         roles.set(code, await m.save(r));
       }
       for (const u of o.users) {

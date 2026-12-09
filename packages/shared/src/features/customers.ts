@@ -1,4 +1,12 @@
+import { definePermissions } from '../core/permissions';
+import type { ListResponse } from '../core/pagination';
+
 /** Customers contract (docs/api-contract.md). IDs are decimal strings. */
+export const CustomerPermission = definePermissions(
+  { READ: 'customers:read', WRITE: 'customers:write' },
+  { MANAGER: ['customers:read', 'customers:write'], TECHNICIAN: ['customers:read'], VIEWER: ['customers:read'] },
+);
+
 export const CUSTOMER_TYPES = ['doanh_nghiep', 'ho_san_xuat', 'ho_gia_dinh'] as const;
 export type CustomerType = (typeof CUSTOMER_TYPES)[number];
 export const CUSTOMER_STATUSES = ['active', 'inactive'] as const;
@@ -53,10 +61,4 @@ export interface CustomerSummary {
   newLast7Days: { total: number; enterprise: number; active: number };
 }
 
-export interface CustomerListResponse {
-  items: CustomerDto[];
-  total: number;
-  page: number;
-  pageSize: number;
-  summary: CustomerSummary;
-}
+export type CustomerListResponse = ListResponse<CustomerDto, CustomerSummary> & { summary: CustomerSummary };

@@ -1,2 +1,3 @@
-// Loose auth throttle for the main e2e suite; throttle.e2e-spec.ts lowers it.
-process.env.AUTH_THROTTLE_LIMIT ??= '1000';
+// e2e must not trip the auth throttle even if .env.example (AUTH_THROTTLE_LIMIT=10) was copied to .env.
+// Tests that need a low limit (throttle.e2e-spec.ts) set it explicitly before booting the app.
+process.env.AUTH_THROTTLE_LIMIT = '1000';

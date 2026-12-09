@@ -52,7 +52,7 @@ Demo login: organization `DTSOLAR`, `admin@dtsolar.vn` / `demo123` (demo values,
 5. Progress, decisions and known limits go in issue/PR comments. Longer version: `docs/CONTRIBUTING.md`.
 
 ### Core vs features
-Core paths: `apps/api/src/core/**`, `apps/api/src/common/**`, `apps/api/src/database/migrations/helpers/**`, `apps/web/src/core/**`, `packages/shared/**` (CODEOWNERS-protected). Feature issues use core, never modify it. If core lacks something, open a separate issue labelled `core` and land it first. CI `core-guard` fails a PR touching core without the `core` label. Core APIs: `docs/backend-core.md`, `docs/ui-core.md` (written by core issues).
+Core paths: `apps/api/src/core/**`, `apps/api/src/common/**`, `apps/api/src/database/migrations/helpers/**`, `apps/web/src/core/**`, `packages/shared/src/core/**` (CODEOWNERS-protected). Feature issues use core, never modify it. If core lacks something, open a separate issue labelled `core` and land it first. CI `core-guard` fails a PR touching core without the `core` label. Core APIs: `docs/backend-core.md`, `docs/ui-core.md` (written by core issues).
 
 ## Product positioning (rules for building screens)
 Tagline: "Một nền tảng – Quản lý toàn bộ vòng đời công trình điện mặt trời." Brand: "Khởi nguồn từ thực tiễn – Đổi mới bằng công nghệ – Phát triển vì tương lai xanh." Detail: `docs/product-spec.md`.

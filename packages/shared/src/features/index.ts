@@ -1,0 +1,6 @@
+// One line per feature file. Append yours here; never edit src/core/**.
+export * from './domain';
+export * from './domain-labels';
+export * from './base-permissions';
+export * from './auth';
+export * from './customers';

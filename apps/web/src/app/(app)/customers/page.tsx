@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Building2, ChevronLeft, ChevronRight, Eye, Mail, MapPin, Pencil, Phone, Plus, Search, Trash2, User, Users, Zap } from 'lucide-react';
 import {
-  CUSTOMER_STATUS_LABELS, CUSTOMER_STATUSES, CUSTOMER_TYPE_LABELS, CUSTOMER_TYPES, PermissionCode,
+  CUSTOMER_STATUS_LABELS, CUSTOMER_STATUSES, CUSTOMER_TYPE_LABELS, CUSTOMER_TYPES, CustomerPermission,
   type CustomerDto, type CustomerStatus, type CustomerType,
 } from '@dt/shared';
 import { Card } from '@/components/Card';
@@ -23,7 +23,7 @@ function StatusChip({ s }: { s: CustomerStatus }) {
 
 export default function CustomersPage() {
   const { user } = useAuth();
-  const canWrite = !!user?.permissions.includes(PermissionCode.CUSTOMERS_WRITE);
+  const canWrite = !!user?.permissions.includes(CustomerPermission.WRITE);
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<CustomerStatus | ''>('');

@@ -1,6 +1,6 @@
 import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { Role } from './role.entity';
-import { TenantEntity } from './tenant.entity';
+import { TenantEntity } from '../../core/tenant.entity';
 
 @Entity('users')
 @Index('uq_users_org_email', ['organizationId', 'email'], { unique: true })

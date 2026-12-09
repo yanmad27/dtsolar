@@ -5,7 +5,7 @@ import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { ROLE_LABELS, ROLE_PERMISSIONS, RoleCode, type AuthResponse, type PermissionCode, type SignupRequest, type UserDto } from '@dt/shared';
+import { ROLE_LABELS, ROLE_PERMISSIONS, RoleCode, type AuthResponse, type SignupRequest, type UserDto } from '@dt/shared';
 import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
 import { Organization } from '../database/entities/organization.entity';
@@ -61,7 +61,7 @@ export class AuthService {
         const roles = new Map<RoleCode, Role>();
         for (const rc of Object.values(RoleCode)) {
           roles.set(rc, await m.save(m.create(Role, {
-            organizationId: org.id, code: rc, name: ROLE_LABELS[rc], permissions: [...ROLE_PERMISSIONS[rc]] as PermissionCode[],
+            organizationId: org.id, code: rc, name: ROLE_LABELS[rc], permissions: [...ROLE_PERMISSIONS[rc]] ,
             createdBy: null, updatedBy: null,
           })));
         }

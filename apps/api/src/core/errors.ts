@@ -1,0 +1,29 @@
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+
+/** Central catalogue of standard errors (Vietnamese). Body stays {statusCode, error, message, details?}. */
+export const ERRORS = {
+  UNAUTHENTICATED: { status: 401, message: 'Chưa đăng nhập' },
+  SESSION_INVALID: { status: 401, message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' },
+  FORBIDDEN: { status: 403, message: 'Bạn không có quyền thực hiện thao tác này' },
+  NOT_FOUND: { status: 404, message: 'Không tìm thấy dữ liệu' },
+  CONFLICT: { status: 409, message: 'Dữ liệu đã tồn tại' },
+  VALIDATION: { status: 400, message: 'Dữ liệu không hợp lệ' },
+  INTERNAL: { status: 500, message: 'Lỗi hệ thống' },
+} as const;
+export type ErrorKey = keyof typeof ERRORS;
+
+/** Build the standard exception for a catalogue key; `message` overrides the default text (e.g. "Không tìm thấy khách hàng"). */
+export function appError(key: ErrorKey, message?: string): HttpException {
+  const msg = message ?? ERRORS[key].message;
+  switch (key) {
+    case 'UNAUTHENTICATED': case 'SESSION_INVALID': return new UnauthorizedException(msg);
+    case 'FORBIDDEN': return new ForbiddenException(msg);
+    case 'NOT_FOUND': return new NotFoundException(msg);
+    case 'CONFLICT': return new ConflictException(msg);
+    case 'VALIDATION': return new BadRequestException(msg);
+    default: return new HttpException(msg, ERRORS[key].status);
+  }
+}
+
+/** MySQL duplicate-key error (unique index violation). */
+export const isDupKey = (e: unknown): boolean => (e as { code?: string })?.code === 'ER_DUP_ENTRY';

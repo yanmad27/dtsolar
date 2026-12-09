@@ -1,12 +1,7 @@
-import { Transform, Type } from 'class-transformer';
-import { IsEmail, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { CUSTOMER_STATUSES, CUSTOMER_TYPES, type CustomerStatus, type CustomerType } from '@dt/shared';
-
-/** Trim strings; blank → null so optional fields can be cleared. */
-const blankToNull = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value));
-/** Optional but never null: for NOT NULL columns (explicit null → 400). */
-const notNull = () => ValidateIf((_o, v) => v !== undefined);
-const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
+import { blankToNull, notNull, trim } from '../../core/validators';
+import { PageQuery } from '../../core/pagination';
 
 const typeMsg = 'Loại khách hàng không hợp lệ';
 const statusMsg = 'Trạng thái không hợp lệ';
@@ -42,11 +37,8 @@ export class UpdateCustomerDto extends CustomerFields {
   name?: string;
 }
 
-export class ListCustomersQuery {
-  @IsOptional() @trim() @IsString() @MaxLength(100) q?: string;
+export class ListCustomersQuery extends PageQuery {
   @IsOptional() @IsIn(CUSTOMER_STATUSES as unknown as string[], { message: statusMsg }) status?: CustomerStatus;
   @IsOptional() @IsIn(CUSTOMER_TYPES as unknown as string[], { message: typeMsg }) type?: CustomerType;
   @IsOptional() @trim() @IsString() @MaxLength(100) province?: string;
-  @IsOptional() @Type(() => Number) @IsInt({ message: 'Trang không hợp lệ' }) @Min(1, { message: 'Trang không hợp lệ' }) @Max(100000, { message: 'Trang không hợp lệ' }) page?: number;
-  @IsOptional() @Type(() => Number) @IsInt({ message: 'Kích thước trang không hợp lệ' }) @Min(1) @Max(100, { message: 'Tối đa 100 dòng mỗi trang' }) pageSize?: number;
 }
