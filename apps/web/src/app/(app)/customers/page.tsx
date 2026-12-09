@@ -64,7 +64,7 @@ export default function CustomersPage() {
 
   const nw = 'whitespace-nowrap';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-36', cell: (c) => <span className="flex items-center gap-1"><CustomerIcon c={c} /><b>{c.name}</b></span> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-36', cell: (c) => <span className="flex items-center gap-1"><CustomerIcon c={c} /><b className="text-[11.5px] font-semibold">{c.name}</b></span> },
     { key: 'type', header: 'Loại', sortable: true, className: nw, cell: (c) => <TypeBadge t={c.type} /> },
     { key: 'province', header: 'Khu vực', sortable: true, className: nw, cell: (c) => c.province ?? '—' },
     { key: 'siteCount', header: 'Số công trình', align: 'right', className: nw, cell: (c) => formatNumber(c.siteCount || 0) },

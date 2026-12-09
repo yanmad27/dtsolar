@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { AlertAnalysisDto, AlertDto } from '@dt/shared';
+import { AlertPermission, type AlertAnalysisDto, type AlertDto } from '@dt/shared';
 
 const NAME = '<img src=x onerror=alert(1)>Nhà máy <b>A</b>';
 const mkAlert = (id: string, extra: Partial<AlertDto> = {}) => ({
@@ -26,20 +26,26 @@ const ticketMutate = vi.fn();
 let alerts = [mkAlert('7'), mkAlert('8')];
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace, push }), useSearchParams: () => new URLSearchParams(search) }));
 const q = <T,>(data: T) => ({ data, isPending: false, isError: false, refetch: vi.fn() });
+const runMutate = vi.fn();
+const detectMutate = vi.fn();
+const toastFn = vi.fn();
+let runPending = false;
+let detectPending = false;
+let denied: string[] = [];
 const mut = () => ({ mutate: vi.fn(), isPending: false });
 vi.mock('@/lib/api/hooks', () => ({
   useSites: () => q({ items: [] }),
   useAlerts: (f: unknown) => { lastFilters(f); return { ...q({ items: alerts, total: alerts.length, lastDetectionAt: '2025-01-20T03:30:00Z' }), isFetching: false }; },
   useAlert: () => q(undefined),
   useAlertAnalyses: (id: string) => ({ ...q({ items: id ? [mkAnalysis(id)] : [], total: 1 }), isSuccess: true }),
-  useRunAlertAnalysis: mut, useDetectSite: mut, useMarkAlertSeen: mut,
+  useRunAlertAnalysis: () => ({ mutate: runMutate, isPending: runPending }), useDetectSite: () => ({ mutate: detectMutate, isPending: detectPending }), useMarkAlertSeen: mut,
   useCreateTicketFromAlert: () => ({ mutate: ticketMutate, isPending: false }),
   useIsDemoOrg: () => true,
   useOrgNow: () => orgNow,
 }));
-vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), useToast: () => ({ toast: vi.fn() }), usePermission: () => true, Can: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), useToast: () => ({ toast: toastFn }), usePermission: (code: string) => !denied.includes(code), Can: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
-beforeEach(() => { orgNow = okNow; search = ''; alerts = [mkAlert('7'), mkAlert('8')]; });
+beforeEach(() => { runPending = false; detectPending = false; denied = []; orgNow = okNow; search = ''; alerts = [mkAlert('7'), mkAlert('8')]; });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('alerts-analysis page', () => {
   it('auto-selects the first row, shows the always-visible panel and queries the default 7-day range', async () => {
@@ -103,5 +109,52 @@ describe('alerts-analysis page', () => {
     expect(container.querySelector('img')).toBeNull();
     expect([...container.querySelectorAll('b')].some((b) => b.textContent === 'A')).toBe(false);
     expect(screen.getAllByText((t) => t.includes('<img src=x onerror=alert(1)>Nhà máy <b>A</b>')).length).toBeGreaterThan(0);
+  });
+  describe('⋮ analysis menu', () => {
+    const openMenu = async () => {
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      fireEvent.click(screen.getByRole('button', { name: 'Thao tác phân tích' }));
+    };
+    it('"Phân tích lại" and "Chạy phát hiện" fire their mutations', async () => {
+      await openMenu();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Phân tích lại' }));
+      expect(runMutate).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Thao tác phân tích' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Chạy phát hiện' }));
+      expect(detectMutate).toHaveBeenCalledWith('3', expect.any(Object));
+    });
+    it('hides each action when its permission is denied', async () => {
+      denied = [AlertPermission.ANALYZE];
+      await openMenu();
+      expect(screen.queryByRole('menuitem', { name: 'Phân tích lại' })).toBeNull();
+      expect(screen.getByRole('menuitem', { name: 'Chạy phát hiện' })).toBeTruthy();
+      cleanup();
+      denied = [AlertPermission.WRITE];
+      await openMenu();
+      expect(screen.getByRole('menuitem', { name: 'Phân tích lại' })).toBeTruthy();
+      expect(screen.queryByRole('menuitem', { name: 'Chạy phát hiện' })).toBeNull();
+      cleanup();
+      denied = [AlertPermission.ANALYZE, AlertPermission.WRITE];
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      expect(screen.queryByRole('button', { name: 'Thao tác phân tích' })).toBeNull();
+    });
+    it('shows a role=status pending message while a run is pending and disables the item', async () => {
+      runPending = true;
+      await openMenu();
+      expect(screen.getByRole('status').textContent).toContain('Đang phân tích lại');
+      expect(screen.getByRole('menuitem', { name: 'Phân tích lại' }).getAttribute('aria-disabled')).toBe('true');
+      cleanup();
+      runPending = false; detectPending = true;
+      await openMenu();
+      expect(screen.getByRole('status').textContent).toContain('Đang chạy phát hiện');
+    });
+    it('reports errors through a toast', async () => {
+      detectMutate.mockImplementation((_t: string, o: { onError: () => void }) => o.onError());
+      await openMenu();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Chạy phát hiện' }));
+      expect(toastFn).toHaveBeenCalledWith(expect.objectContaining({ title: 'Không chạy được phát hiện', tone: 'error' }));
+    });
   });
 });

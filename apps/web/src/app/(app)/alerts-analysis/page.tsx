@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { BarChart3, Check, Calendar, RefreshCw, Sparkles } from 'lucide-react';
+import { BarChart3, Check, Calendar, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import {
   ALERT_SEVERITIES, ALERT_SEVERITY_LABELS, PermissionCode, ALERT_TYPE_LABELS, ALERT_TYPES, AlertPermission, TABLE_PAGE_SIZES, formatAlertTypeWithDetail,
   type AlertDto, type AlertType, type Severity,
@@ -164,12 +164,21 @@ function AlertsAnalysis({ now }: { now: Date }) {
               body={analyses.isPending ? <LoadingSkeleton lines={4} /> : analyses.isError ? <ErrorState message="Không tải được phân tích." onRetry={() => void analyses.refetch()} /> : shown ? <AnalysisBody a={shown} /> : (
                 <EmptyState title="Chưa có phân tích" description="Bấm “Phân tích” để chạy phân tích nguyên nhân gốc." />
               )}
-              headerMenu={(canAnalyze || canWrite) ? (
-                <Menu label="Thao tác phân tích" items={[
-                  ...(canAnalyze ? [{ key: 'analyze', label: shown ? 'Phân tích lại' : 'Phân tích', disabled: !analyses.isSuccess || run.isPending, onSelect: () => doAnalyze(selected) }] : []),
-                  ...(canWrite ? [{ key: 'detect', label: 'Chạy phát hiện', disabled: detect.isPending, onSelect: () => doDetect(selected.siteId) }] : []),
-                ]} />
-              ) : undefined}
+              headerMenu={(
+                <>
+                  {(run.isPending || detect.isPending) && (
+                    <span role="status" className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-muted">
+                      <Loader2 size={14} className="animate-spin" aria-hidden="true" />{run.isPending ? (shown ? 'Đang phân tích lại…' : 'Đang phân tích…') : 'Đang chạy phát hiện…'}
+                    </span>
+                  )}
+                  {(canAnalyze || canWrite) && (
+                    <Menu label="Thao tác phân tích" items={[
+                      ...(canAnalyze ? [{ key: 'analyze', label: shown ? 'Phân tích lại' : 'Phân tích', disabled: !analyses.isSuccess || run.isPending, onSelect: () => doAnalyze(selected) }] : []),
+                      ...(canWrite ? [{ key: 'detect', label: 'Chạy phát hiện', disabled: detect.isPending, onSelect: () => doDetect(selected.siteId) }] : []),
+                    ]} />
+                  )}
+                </>
+              )}
               actions={(
                 <>
                   <Can permission={PermissionCode.TICKETS_WRITE}>
