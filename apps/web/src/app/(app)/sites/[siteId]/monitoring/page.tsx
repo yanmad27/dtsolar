@@ -3,11 +3,10 @@ import { use, useState } from 'react';
 import { MONITORING_RANGES, type MonitoringRange } from '@dt/shared';
 import { DayNavigator, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, SegmentedControl } from '@/core';
 import { HttpError } from '@/lib/api/client';
-import { useSiteDaySummary, useSiteDetail, useSiteDevices, useSiteEvents } from '@/lib/api/hooks';
+import { useIsDemoOrg, useSiteDaySummary, useSiteDetail, useSiteDevices, useSiteEvents } from '@/lib/api/hooks';
 import { DayCurveCard, DayKpis, DevicesCard, EventsCard, WeatherCard } from '@/components/monitoring/DayView';
 import { PeriodView } from '@/components/monitoring/PeriodView';
 import { SiteHeaderCard } from '@/components/monitoring/SiteHeaderCard';
-import { useIsDemoOrg } from '@/components/monitoring/demo';
 import { DateField } from './DateField';
 import { RANGE_LABELS } from './helpers';
 
