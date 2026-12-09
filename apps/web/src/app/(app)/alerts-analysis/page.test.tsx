@@ -32,9 +32,12 @@ const toastFn = vi.fn();
 let runPending = false;
 let detectPending = false;
 let denied: string[] = [];
+const refetchSites = vi.fn();
+const twoSites = { data: { items: [{ id: '3', name: 'Site 3' }, { id: '4', name: 'Site 4' }] }, isPending: false, isError: false, refetch: refetchSites };
+let sitesState: { data: { items: { id: string; name: string }[] } | undefined; isPending: boolean; isError: boolean; refetch: () => void } = twoSites;
 const mut = () => ({ mutate: vi.fn(), isPending: false });
 vi.mock('@/lib/api/hooks', () => ({
-  useSites: () => q({ items: [{ id: '3', name: 'Site 3' }] }),
+  useSites: () => sitesState,
   useAlerts: (f: unknown) => { lastFilters(f); return { ...q({ items: alerts, total: alerts.length, lastDetectionAt: '2025-01-20T03:30:00Z' }), isFetching: false }; },
   useAlert: () => q(undefined),
   useAlertAnalyses: (id: string) => ({ ...q({ items: id ? [mkAnalysis(id)] : [], total: 1 }), isSuccess: true }),
@@ -45,7 +48,7 @@ vi.mock('@/lib/api/hooks', () => ({
 }));
 vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), useToast: () => ({ toast: toastFn }), usePermission: (code: string) => !denied.includes(code), Can: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
-beforeEach(() => { runPending = false; detectPending = false; denied = []; orgNow = okNow; search = ''; alerts = [mkAlert('7'), mkAlert('8')]; });
+beforeEach(() => { sitesState = twoSites; runPending = false; detectPending = false; denied = []; orgNow = okNow; search = ''; alerts = [mkAlert('7'), mkAlert('8')]; });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('alerts-analysis page', () => {
   it('auto-selects the first row, shows the always-visible panel and queries the default 7-day range', async () => {
@@ -176,6 +179,46 @@ describe('alerts-analysis page', () => {
       const { default: Page } = await import('./page');
       render(<Page />);
       expect(screen.queryByRole('button', { name: 'Chạy phát hiện' })).toBeNull();
+    });
+      it('while sites load: the button is disabled and loading', async () => {
+      alerts = []; sitesState = { ...twoSites, data: undefined, isPending: true };
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      const btn = screen.getByRole('button', { name: /Đang xử lý/ }) as HTMLButtonElement;
+      expect(btn.disabled).toBe(true);
+      fireEvent.click(btn);
+      expect(detectMutate).not.toHaveBeenCalled();
+    });
+    it('sites request failed: error line and "Thử lại" calls refetch, no detect button', async () => {
+      alerts = []; sitesState = { ...twoSites, data: undefined, isError: true };
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      expect(screen.getByText('Không tải được danh sách công trình.')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Chạy phát hiện' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+      expect(refetchSites).toHaveBeenCalledTimes(1);
+    });
+    it('zero sites: explains and offers no detect button', async () => {
+      alerts = []; sitesState = { ...twoSites, data: { items: [] } };
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      expect(screen.getByText('Chưa có công trình — thêm công trình trước khi chạy phát hiện.')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Chạy phát hiện' })).toBeNull();
+    });
+    it('a site filter takes precedence over the first site', async () => {
+      alerts = [];
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      fireEvent.change(screen.getByLabelText('Công trình'), { target: { value: '4' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Chạy phát hiện' }));
+      expect(detectMutate).toHaveBeenCalledWith('4', expect.any(Object));
+    });
+    it('does not fire a second detect while one is pending', async () => {
+      alerts = []; detectPending = true;
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      fireEvent.click(screen.getByRole('button', { name: /Đang xử lý/ }));
+      expect(detectMutate).not.toHaveBeenCalled();
     });
   });
 });

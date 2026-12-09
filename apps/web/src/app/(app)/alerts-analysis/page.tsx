@@ -145,7 +145,16 @@ function AlertsAnalysis({ now }: { now: Date }) {
                   description={canWrite ? 'Không có cảnh báo để phân tích. Bấm “Chạy phát hiện” để quét sản lượng công trình.' : 'Không có cảnh báo để phân tích.'}
                   action={canWrite ? (
                     <div className="flex flex-col items-center gap-2">
-                      <Button loading={detect.isPending} disabled={!detectSiteId} onClick={() => doDetect(detectSiteId)}>Chạy phát hiện</Button>
+                      {!f.siteId && sites.isError ? (
+                        <>
+                          <p role="alert" className="text-sm text-sev-high">Không tải được danh sách công trình.</p>
+                          <Button variant="secondary" onClick={() => void sites.refetch()}>Thử lại</Button>
+                        </>
+                      ) : !f.siteId && !sites.isPending && !detectSiteId ? (
+                        <Text variant="muted">Chưa có công trình — thêm công trình trước khi chạy phát hiện.</Text>
+                      ) : (
+                        <Button loading={detect.isPending || (!f.siteId && sites.isPending)} disabled={!detectSiteId} onClick={() => { if (!detect.isPending) doDetect(detectSiteId); }}>Chạy phát hiện</Button>
+                      )}
                       {detect.isPending && <span role="status" className="text-xs text-muted">Đang chạy phát hiện…</span>}
                     </div>
                   ) : undefined}
