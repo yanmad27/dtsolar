@@ -19,6 +19,9 @@ const cases = [
   { file: W, code: "import { a } from '../../../../../packages/shared/src/features/auth';", bad: true },
   { file: W, code: "import { a } from '@/lib/api/hooks';", bad: true },
   { file: A, code: "import { a } from '@dt/shared/src/features/auth';", bad: true },
+  { file: A, code: "import { a } from '../config/env.feature';", bad: true },
+  { file: A, code: "import { a } from '../database/entities/file.entity.feature';", bad: true },
+  { file: A, code: "import { a } from '../config/env/extra';", bad: true },
   // P2 alias traversal
   { file: W, code: "import { a } from '@/core/../components/Shell';", bad: true },
   { file: W, code: "import { a } from '@/../src/components/Shell';", bad: true },
@@ -31,7 +34,7 @@ const cases = [
   { file: A, code: "const n = 'x'; const m = import(n);", bad: true },
   { file: A, code: "const m = require('../auth/jwt');", bad: true },
   // legal
-  { file: A, code: "import { a } from '../database/entities/file.entity'; import b from '../common/guards'; import c from '../config/env';", bad: false },
+  { file: A, code: "import { a } from '../database/entities/file.entity'; import b from '../common/guards'; import c from '../config/env'; import d from '../config/env.ts';", bad: false },
   { file: A, code: "import { a } from '@dt/shared'; import { b } from 'typeorm'; import { c } from 'node:path'; import d from 'src/core/errors';", bad: false },
   { file: A, code: "const m = import('./errors'); const n = import(`../common/guards`);", bad: false },
   { file: W, code: "import { a } from '@/lib/api/auth'; import { b } from './ui/Button'; import { c } from '@/core/cn'; import r from 'react';", bad: false },

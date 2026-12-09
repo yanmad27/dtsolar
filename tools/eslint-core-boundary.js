@@ -31,7 +31,8 @@ export const ALLOWLIST = [
 const rel = (abs) => path.relative(ROOT, abs).split(path.sep).join('/');
 const local = (...segs) => rel(path.resolve(ROOT, ...segs));
 const inCore = (t) => CORE_PATHS.some((c) => `${t}/`.startsWith(c));
-const allowed = (t) => ALLOWLIST.some((a) => t === a || t.startsWith(`${a}.`));
+const EXTS = ['', '.ts', '.tsx', '.js', '.mjs', '.cjs'];
+const allowed = (t) => ALLOWLIST.some((a) => EXTS.some((e) => t === a + e));
 
 // Returns repo-relative local target, or null when the specifier is an external package / built-in.
 function resolveLocal(fileRel, source) {
