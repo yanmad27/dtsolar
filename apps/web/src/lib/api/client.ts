@@ -4,7 +4,8 @@ const BASE = '/api/v1';
 
 // Access token lives in module memory only (never localStorage / cookies readable by JS).
 let accessToken: string | null = null;
-let onSession: ((r: AuthResponse | null) => void) | null = null;
+/** `transient` = refresh could not be completed (429/5xx/network) but the session was NOT proven dead. */
+let onSession: ((r: AuthResponse | null, transient?: boolean) => void) | null = null;
 let refreshing: Promise<AuthResponse | null> | null = null;
 
 export const getAccessToken = () => accessToken;
@@ -30,6 +31,66 @@ export function bumpGeneration() {
   refreshing = null; // never join a refresh started under an older session
 }
 
+/**
+ * Serialize the refresh request across tabs of the same origin (Web Locks). The refresh cookie rotates and is shared
+ * by all tabs: two tabs refreshing at once would present the same token, and the server treats the second as a replay
+ * and revokes the family. Under the lock the later tab reads the cookie the earlier tab just received.
+ */
+const REFRESH_TIMEOUT_MS = 10_000;
+
+/** Outcome of one refresh request; `status` 0 = no usable response (network error, timeout, unreadable/invalid body). */
+interface RefreshResult { status: number; retryAfter: string | null; data?: AuthResponse }
+
+/** The request AND its body read are bounded by one abort timer so a stalled server can never hold the cross-tab lock. */
+async function refreshRequest(): Promise<RefreshResult> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), REFRESH_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include', signal: ctl.signal });
+    const retryAfter = res.headers.get('Retry-After');
+    if (!res.ok) return { status: res.status, retryAfter };
+    const data = (await res.json()) as Partial<AuthResponse> | null;
+    if (!data || typeof data.accessToken !== 'string' || !data.accessToken) return { status: 0, retryAfter }; // malformed 200 → transient
+    return { status: res.status, retryAfter, data: data as AuthResponse };
+  } catch {
+    return { status: 0, retryAfter: null }; // network error, timeout (abort) or unreadable body → transient
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function postRefresh(): Promise<RefreshResult> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  return locks ? (locks.request('dt-auth-refresh', refreshRequest) as unknown as Promise<RefreshResult>) : refreshRequest();
+}
+
+const RETRY_DEFAULT_MS = 1000;
+const RETRY_MAX_MS = 5000;
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Delay before the single retry of a transient failure; null = do not retry (Retry-After too long). */
+function retryDelay(res: RefreshResult): number | null {
+  const ra = res.retryAfter;
+  if (ra == null) return RETRY_DEFAULT_MS;
+  const secs = Number(ra);
+  if (!Number.isFinite(secs) || secs < 0) return RETRY_DEFAULT_MS;
+  return secs * 1000 > RETRY_MAX_MS ? null : Math.max(secs * 1000, 0);
+}
+
+class TransientRefreshError extends Error {}
+
+/** One refresh attempt (+ at most one retry): 200 → data, 401/403 → throws HttpError (logged out), else TransientRefreshError. */
+async function refreshOnce(): Promise<AuthResponse> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await postRefresh();
+    if (res.data) return res.data;
+    if (res.status === 401 || res.status === 403) throw new HttpError(res.status, 'Unauthorized');
+    const delay = retryDelay(res);
+    if (attempt >= 1 || delay === null) throw new TransientRefreshError();
+    await sleep(delay);
+  }
+}
+
 /** Single-flight refresh: concurrent callers share one request (refresh token rotates). */
 export function refreshSession(): Promise<AuthResponse | null> {
   if (refreshing) return refreshing;
@@ -37,15 +98,14 @@ export function refreshSession(): Promise<AuthResponse | null> {
   const self: { p?: Promise<AuthResponse | null> } = {};
   const p = (async () => {
     try {
-      const res = await fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include' });
-      if (!res.ok) throw new HttpError(res.status, res.statusText);
-      const data = (await res.json()) as AuthResponse;
+      const data = await refreshOnce();
       if (gen !== generation) return null; // stale: a login/logout happened meanwhile
       accessToken = data.accessToken;
       onSession?.(data);
       return data;
-    } catch {
+    } catch (e) {
       if (gen !== generation) return null;
+      if (e instanceof TransientRefreshError) { onSession?.(null, true); return null; } // keep the session; only 401 logs out
       accessToken = null;
       onSession?.(null);
       return null;

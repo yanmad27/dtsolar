@@ -24,6 +24,8 @@ export interface AppEnv {
   accessTtlSeconds: number;
   refreshTtlDays: number;
   throttleLimit: number;
+  /** Per-IP/min limit on POST /auth/refresh (separate bucket from login/signup). */
+  refreshThrottleLimit: number;
   /** Organization codes public signup may not claim (upper-case). */
   signupReservedCodes: string[];
   /** Express 'trust proxy' value; false = ignore X-Forwarded-For. */
@@ -99,6 +101,7 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     trustProxy: parseTrustProxy(e.TRUST_PROXY),
     signupReservedCodes: (e.SIGNUP_RESERVED_CODES ?? 'DTSOLAR,DEMO2,ADMIN,SYSTEM,DEMO,ROOT,API').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean),
     throttleLimit: positiveInt(e, 'AUTH_THROTTLE_LIMIT', 10),
+    refreshThrottleLimit: positiveInt(e, 'AUTH_REFRESH_THROTTLE_LIMIT', 60),
     corsOrigin: (e.CORS_ORIGIN ?? 'http://localhost:3000').split(',').map((s) => s.trim()),
     storageRoot: e.STORAGE_ROOT?.trim() ? resolve(e.STORAGE_ROOT.trim()) : resolve(homedir(), '.dt-energy/storage'),
     purgeRetentionDays: positiveInt(e, 'PURGE_RETENTION_DAYS', 7),

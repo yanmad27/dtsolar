@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
-import { loadEnv } from '../src/config/env';
+import { loadEnv, readEnv } from '../src/config/env';
 
 async function makeApp(trustProxy: string): Promise<INestApplication> {
   loadEnv();
@@ -61,5 +61,23 @@ describe('auth throttling', () => {
       }
       expect(codes).toEqual([400, 400, 400, 429, 429]);
     } finally { await app.close(); }
+  });
+
+  it('refresh has its own, higher limit: 15 rotating refreshes succeed while login stays throttled at 3', async () => {
+    const app = await makeApp('');
+    try {
+      const agent = request.agent(app.getHttpServer());
+      await agent.post('/api/v1/auth/login').send({ organizationCode: 'DTSOLAR', email: 'admin@dtsolar.vn', password: 'demo123' }).expect(200);
+      for (let i = 0; i < 15; i++) await agent.post('/api/v1/auth/refresh').expect(200);
+      expect([await bad(app), await bad(app), await bad(app)]).toEqual([401, 401, 429]); // 1 good + 2 bad used the bucket of 3
+    } finally { await app.close(); }
+  });
+
+  it('AUTH_REFRESH_THROTTLE_LIMIT defaults to 60 and is validated', () => {
+    const base = { ...process.env } as never;
+    delete (base as Record<string, unknown>).AUTH_REFRESH_THROTTLE_LIMIT;
+    expect(readEnv(base).refreshThrottleLimit).toBe(60);
+    expect(readEnv({ ...(base as object), AUTH_REFRESH_THROTTLE_LIMIT: '7' } as never).refreshThrottleLimit).toBe(7);
+    expect(() => readEnv({ ...(base as object), AUTH_REFRESH_THROTTLE_LIMIT: '0' } as never)).toThrow(/AUTH_REFRESH_THROTTLE_LIMIT/);
   });
 });

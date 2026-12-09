@@ -90,3 +90,129 @@ describe('api client refresh-on-401', () => {
     subscribeSession(null);
   });
 });
+
+describe('cross-tab refresh serialization (Web Locks)', () => {
+  afterEach(() => { vi.unstubAllGlobals(); setAccessToken(null); bumpGeneration(); });
+
+  it('runs refreshes from two tabs one at a time so each presents the cookie the previous one received', async () => {
+    // Minimal Web Locks: one holder at a time per name, queued FIFO.
+    let tail: Promise<unknown> = Promise.resolve();
+    vi.stubGlobal('navigator', { locks: { request: (_n: string, cb: () => Promise<unknown>) => { const r = tail.then(cb); tail = r.catch(() => undefined); return r; } } });
+    let cookie = 'c0';
+    let inFlight = 0, maxInFlight = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+      const presented = cookie;
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight--;
+      if (presented !== cookie) return json(401, {}); // replay of a rotated token
+      cookie = `c${Number(cookie.slice(1)) + 1}`;
+      return json(200, { accessToken: 'ok', expiresIn: 900, user: {} });
+    }));
+    // Two tabs = two module instances; simulate by clearing the in-module single-flight between calls.
+    const first = refreshSession();
+    bumpGeneration(); // drops the shared promise, as a second tab (own module state) would not see it
+    const second = refreshSession();
+    const [a, b] = await Promise.all([first, second]);
+    expect(maxInFlight).toBe(1);
+    expect(cookie).toBe('c2');
+    expect(a === null || b === null).toBe(true); // `first` is stale after bumpGeneration, `second` applied
+    expect(getAccessToken()).toBe('ok');
+  });
+});
+
+describe('refresh failure classification', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); setAccessToken(null); bumpGeneration(); subscribeSession(null); });
+  const res = (status: number, headers: Record<string, string> = {}) => new Response('{}', { status, headers });
+
+  it('401 from /auth/refresh ends the session without retrying', async () => {
+    const events: unknown[][] = [];
+    subscribeSession((...a) => events.push(a));
+    const f = vi.fn(async () => res(401));
+    vi.stubGlobal('fetch', f);
+    expect(await refreshSession()).toBeNull();
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([[null]]);
+  });
+
+  it.each([429, 503])('%i is transient: retried once (Retry-After honoured), session kept, not reported as logged out', async (status) => {
+    setAccessToken('keep');
+    const events: unknown[][] = [];
+    subscribeSession((...a) => events.push(a));
+    const f = vi.fn(async () => res(status, { 'Retry-After': '0' }));
+    vi.stubGlobal('fetch', f);
+    expect(await refreshSession()).toBeNull();
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(getAccessToken()).toBe('keep');
+    expect(events).toEqual([[null, true]]);
+  });
+
+  it('a network error then success recovers on the single retry', async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => { if (n++ === 0) throw new TypeError('network'); return json(200, { accessToken: 'ok', expiresIn: 900, user: {} }); }));
+    const p = refreshSession();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await p).not.toBeNull();
+    expect(getAccessToken()).toBe('ok');
+  });
+
+  it('does not retry when Retry-After is longer than the cap', async () => {
+    const f = vi.fn(async () => res(429, { 'Retry-After': '60' }));
+    vi.stubGlobal('fetch', f);
+    await refreshSession();
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('refresh robustness', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); setAccessToken(null); bumpGeneration(); subscribeSession(null); });
+
+  it('403 ends the session without retrying', async () => {
+    const events: unknown[][] = [];
+    subscribeSession((...a) => events.push(a));
+    const f = vi.fn(async () => new Response('{}', { status: 403 }));
+    vi.stubGlobal('fetch', f);
+    expect(await refreshSession()).toBeNull();
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([[null]]);
+  });
+
+  it.each([
+    ['malformed JSON', () => new Response('{not json', { status: 200 })],
+    ['missing access token', () => new Response('{"user":{}}', { status: 200 })],
+    ['rejected body read', () => ({ ok: true, status: 200, headers: new Headers(), json: async () => { throw new TypeError('body'); } }) as unknown as Response],
+  ])('200 with %s is transient, not a logout', async (_n, mk) => {
+    setAccessToken('keep');
+    vi.useFakeTimers();
+    const events: unknown[][] = [];
+    subscribeSession((...a) => events.push(a));
+    vi.stubGlobal('fetch', vi.fn(async () => mk()));
+    const p = refreshSession();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await p).toBeNull();
+    expect(getAccessToken()).toBe('keep');
+    expect(events).toEqual([[null, true]]);
+  });
+
+  it('a stalled request times out (transient) and releases the cross-tab lock for the next refresh', async () => {
+    vi.useFakeTimers();
+    let tail: Promise<unknown> = Promise.resolve();
+    vi.stubGlobal('navigator', { locks: { request: (_n: string, cb: () => Promise<unknown>) => { const r = tail.then(cb); tail = r.catch(() => undefined); return r; } } });
+    let calls = 0;
+    const events: unknown[][] = [];
+    subscribeSession((...a) => events.push(a));
+    vi.stubGlobal('fetch', vi.fn((_u: string, init: RequestInit) => {
+      if (++calls <= 2) return new Promise<Response>((_res, rej) => init.signal!.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))); // stalls until aborted
+      return Promise.resolve(json(200, { accessToken: 'ok', expiresIn: 900, user: {} }));
+    }));
+    const first = refreshSession();
+    await vi.advanceTimersByTimeAsync(10_000); // attempt 1 aborted
+    await vi.advanceTimersByTimeAsync(1_000);  // retry delay
+    await vi.advanceTimersByTimeAsync(10_000); // attempt 2 aborted
+    expect(await first).toBeNull();
+    expect(events).toEqual([[null, true]]);
+    expect(await refreshSession()).not.toBeNull(); // lock free: next refresh proceeds
+    expect(getAccessToken()).toBe('ok');
+  });
+});
