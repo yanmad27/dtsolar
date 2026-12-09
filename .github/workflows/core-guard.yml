@@ -1,0 +1,33 @@
+name: Core guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  group: core-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  core-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if core paths change without the `core` label
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          core='^(apps/api/src/core/|apps/api/src/common/|apps/api/src/database/migrations/helpers/|apps/web/src/core/|packages/shared/)'
+          changed=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' | grep -E "$core" || true)
+          if [ -z "$changed" ]; then echo "No core paths changed."; exit 0; fi
+          echo "Core paths changed:"; echo "$changed"
+          if echo "$LABELS" | jq -e 'index("core")' >/dev/null; then echo "PR carries the core label."; exit 0; fi
+          echo "::error::This PR changes core paths; add the 'core' label and link a core issue, or move the change out of core."
+          exit 1
