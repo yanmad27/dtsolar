@@ -74,7 +74,7 @@ describe('customers list', () => {
 
   it('pagination footer, page-size options and page param', async () => {
     await page();
-    expect(screen.getByText(/Hiển thị 1 – 10 trên 126 khách hàng/)).toBeTruthy();
+    expect(screen.getByText(/Hiển thị 1–10 trong 126 khách hàng/)).toBeTruthy();
     const size = screen.getByLabelText('Số dòng mỗi trang') as HTMLSelectElement;
     expect([...size.options].map((o) => o.textContent)).toEqual(['10 / trang', '20 / trang', '50 / trang']);
     expect(screen.getByLabelText('Trang 13')).toBeTruthy();

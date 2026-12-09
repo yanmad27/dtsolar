@@ -62,14 +62,14 @@ export default function CustomersPage() {
   }
   function reset() { setSearch(''); setQ(''); setStatus(''); setType(''); setPage(1); }
 
-  const px = 'px-1! whitespace-nowrap';
+  const nw = 'whitespace-nowrap';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'px-1! min-w-48 whitespace-normal', cell: (c) => <span className="flex max-w-[12.5rem] items-center gap-2"><CustomerIcon c={c} /><b>{c.name}</b></span> },
-    { key: 'type', header: 'Loại', sortable: true, className: px, cell: (c) => <TypeBadge t={c.type} /> },
-    { key: 'province', header: 'Khu vực', sortable: true, className: px, cell: (c) => c.province ?? '—' },
-    { key: 'siteCount', header: 'Số công trình', align: 'right', className: px, cell: (c) => formatNumber(c.siteCount || 0) },
-    { key: 'capacity', header: 'Công suất', sortable: true, align: 'right', className: px, cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
-    { key: 'status', header: 'Trạng thái', className: px, cell: (c) => <StatusChip s={c.status} /> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: nw, cell: (c) => <span className="flex items-center gap-2"><CustomerIcon c={c} /><b>{c.name}</b></span> },
+    { key: 'type', header: 'Loại', sortable: true, className: nw, cell: (c) => <TypeBadge t={c.type} /> },
+    { key: 'province', header: 'Khu vực', sortable: true, className: nw, cell: (c) => c.province ?? '—' },
+    { key: 'siteCount', header: 'Số công trình', align: 'right', className: 'w-16', cell: (c) => formatNumber(c.siteCount || 0) },
+    { key: 'capacity', header: 'Công suất', sortable: true, align: 'right', className: nw, cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
+    { key: 'status', header: 'Trạng thái', className: nw, cell: (c) => <StatusChip s={c.status} /> },
   ];
 
   return (
@@ -93,7 +93,7 @@ export default function CustomersPage() {
         </FilterBar>
       </div>
       {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} /> : (
-      <div className="grid grid-cols-[minmax(0,1fr)_296px] items-start gap-2 [&_table]:text-[12.5px]">
+      <div className="grid grid-cols-[minmax(0,1fr)_266px] items-start gap-2">
         <DataTable
           caption="Khách hàng"
           columns={columns}
@@ -105,7 +105,9 @@ export default function CustomersPage() {
           emptyTitle={filtered ? 'Không có khách hàng nào khớp bộ lọc.' : 'Chưa có khách hàng nào.'}
           emptyDescription={filtered ? undefined : canWrite ? 'Bấm “Thêm khách hàng” để bắt đầu.' : undefined}
           selectable
+          density="compact"
           noun="khách hàng"
+          formatRange={(a, b, n) => `Hiển thị ${a}–${b} trong ${formatNumber(n)} khách hàng`}
           pageSize={pageSize}
           pageSizeOptions={PAGE_SIZES}
           onPageSizeChange={(n) => { setPageSize(n); setPage(1); }}
