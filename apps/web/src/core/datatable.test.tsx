@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { normalizePageSize, pageRange, pageWindow, TABLE_PAGE_SIZES } from '@dt/shared';
+import { PAGE_SIZE_DEFAULT, normalizePageSize, pageRange, pageWindow, TABLE_PAGE_SIZES } from '@dt/shared';
 import { DataTable, FilterBar } from '@/core';
 
 afterEach(cleanup);
@@ -29,6 +29,11 @@ describe('shared pagination contract', () => {
     expect(TABLE_PAGE_SIZES.customers.options).toEqual([10, 20, 50]);
     expect(normalizePageSize(20, TABLE_PAGE_SIZES.alerts.options)).toBe(20);
     expect(normalizePageSize(10, TABLE_PAGE_SIZES.alerts.options)).toBe(8);
+    expect(normalizePageSize(NaN, [10, 20])).toBe(10);
+    expect(normalizePageSize(0, [0, 20])).toBe(20);
+    expect(normalizePageSize(101, [101, 1.5, 20])).toBe(20);
+    expect(normalizePageSize(1.5, [1.5, 101, NaN])).toBe(PAGE_SIZE_DEFAULT);
+    expect(normalizePageSize(5, [])).toBe(PAGE_SIZE_DEFAULT);
   });
 });
 
@@ -61,6 +66,28 @@ describe('DataTable footer', () => {
     render(<DataTable {...base} rows={mk(30)} pageSizeOptions={[10, 20, 50]} />);
     fireEvent.change(screen.getByLabelText('Số dòng mỗi trang'), { target: { value: '20' } });
     expect(screen.getByText(/Hiển thị 1 – 20 trên 30 dòng/)).toBeTruthy();
+  });
+  it('callback-only (no pageSize prop) still changes the size locally', () => {
+    const onSize = vi.fn();
+    render(<DataTable {...base} rows={mk(30)} pageSizeOptions={[10, 20]} onPageSizeChange={onSize} />);
+    fireEvent.change(screen.getByLabelText('Số dòng mỗi trang'), { target: { value: '20' } });
+    expect(onSize).toHaveBeenCalledWith(20);
+    expect(screen.getByText(/Hiển thị 1 – 20 trên 30/)).toBeTruthy();
+  });
+  it('external pageSize change resets to page 1; size select precedes nav by default, no first/last buttons', () => {
+    const { rerender } = render(<DataTable {...base} rows={mk(60)} pageSize={10} pageSizeOptions={[10, 20]} />);
+    fireEvent.click(screen.getByLabelText('Trang 3'));
+    rerender(<DataTable {...base} rows={mk(60)} pageSize={20} pageSizeOptions={[10, 20]} />);
+    expect(screen.getByText(/Hiển thị 1 – 20 trên 60/)).toBeTruthy();
+    const nav = screen.getByRole('navigation', { name: 'Phân trang' });
+    expect(screen.queryByLabelText('Trang đầu')).toBeNull();
+    expect(nav.querySelector('select')!.compareDocumentPosition(screen.getByLabelText('Trang trước')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    rerender(<DataTable {...base} rows={mk(60)} pageSize={20} pageSizeOptions={[10, 20]} pageSizePosition="after" />);
+    expect(screen.getByLabelText('Trang trước').compareDocumentPosition(nav.querySelector('select')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  it('no footer when total is 0', () => {
+    render(<DataTable {...base} rows={[]} total={0} pageSizeOptions={[10]} />);
+    expect(screen.queryByRole('navigation', { name: 'Phân trang' })).toBeNull();
   });
   it('legacy callers: no footer when everything fits and no options', () => {
     render(<DataTable {...base} rows={mk(3)} />);

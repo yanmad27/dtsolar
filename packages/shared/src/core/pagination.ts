@@ -30,10 +30,13 @@ export const TABLE_PAGE_SIZES = {
   alerts: { default: 8, options: [8, 20, 50] },
 } as const satisfies Record<string, PageSizeConfig>;
 
-/** Returns `size` if allowed, else the first option ≤ PAGE_SIZE_MAX (or PAGE_SIZE_DEFAULT when no options). */
+const validSize = (n: number) => Number.isInteger(n) && n > 0 && n <= PAGE_SIZE_MAX;
+
+/** `size` if it is a valid allowed option; else the first valid option; else PAGE_SIZE_DEFAULT. Valid = integer 1…PAGE_SIZE_MAX. */
 export function normalizePageSize(size: number, options: readonly number[] = PAGE_SIZE_OPTIONS): number {
-  if (options.includes(size)) return size;
-  return options.find((o) => o > 0 && o <= PAGE_SIZE_MAX) ?? PAGE_SIZE_DEFAULT;
+  const valid = options.filter(validSize);
+  if (validSize(size) && valid.includes(size)) return size;
+  return valid[0] ?? PAGE_SIZE_DEFAULT;
 }
 
 /** 1-based inclusive item range shown on `page`, e.g. {from:1,to:10} of 126. Empty list → {0,0}. */
