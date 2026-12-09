@@ -7,6 +7,7 @@ import { Customer } from '../entities/customer.entity';
 import { Organization } from '../entities/organization.entity';
 import { Role } from '../entities/role.entity';
 import { User } from '../entities/user.entity';
+import { seedDtsolarAlerts } from './dtsolar-alerts';
 import { seedDtsolarSites, seedDtsolarTelemetry } from './dtsolar-sites';
 
 const ORGS = [
@@ -78,6 +79,7 @@ export async function runSeed(ds: DataSource): Promise<void> {
   }
   await seedDtsolarSites(ds, dt.id);
   await seedDtsolarTelemetry(ds, dt.id);
+  await seedDtsolarAlerts(ds, dt.id);
 }
 
 async function main() {

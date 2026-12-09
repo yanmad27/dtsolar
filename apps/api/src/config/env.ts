@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
 import { config as loadDotenv } from 'dotenv';
+import { DEFAULT_DROP_THRESHOLD_PERCENT } from '@dt/shared';
 
 /** Loads .env from cwd or the repo root (npm workspaces run with cwd=apps/api). Real env wins. */
 export function loadEnv(): void {
@@ -37,6 +38,8 @@ export interface AppEnv {
   /** Absolute root for uploaded files; must be outside the source tree. */
   storageRoot: string;
   purgeRetentionDays: number;
+  /** Output-drop alert threshold: raise when energy is at least this many % below the trailing 7-day mean (5-90, default 15). */
+  alertDropThresholdPercent: number;
   /** 'json' (one JSON object per line; default in production) or 'pretty'. */
   logFormat: 'json' | 'pretty';
   logLevel: 'error' | 'warn' | 'log' | 'debug' | 'verbose';
@@ -116,6 +119,7 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     corsOrigin: (e.CORS_ORIGIN ?? 'http://localhost:3000').split(',').map((s) => s.trim()),
     storageRoot: e.STORAGE_ROOT?.trim() ? resolve(e.STORAGE_ROOT.trim()) : resolve(homedir(), '.dt-energy/storage'),
     purgeRetentionDays: positiveInt(e, 'PURGE_RETENTION_DAYS', 7),
+    alertDropThresholdPercent: boundedInt(e, 'ALERT_DROP_THRESHOLD_PERCENT', DEFAULT_DROP_THRESHOLD_PERCENT, 5, 90),
     logFormat: parseLogFormat(e.LOG_FORMAT, nodeEnv),
     logLevel: parseLogLevel(e.LOG_LEVEL),
     cookieSecure: (e.COOKIE_SECURE ?? String(nodeEnv === 'production')) === 'true',

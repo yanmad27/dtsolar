@@ -1,8 +1,7 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
-  CreateTicketBody, DashboardData, MaintenanceTicket, RootCauseAnalysis, SeedData, Severity, TicketStatus, TicketView, UpdateTicketBody,
+  CreateTicketBody, MaintenanceTicket, SeedData, Severity, TicketStatus, TicketView, UpdateTicketBody,
 } from '@dt/shared';
-import { ROOT_CAUSE_ANALYZER, type RootCauseAnalyzer } from '../ai/root-cause-analyzer';
 import type { AuthUser } from '../common/decorators';
 import { buildSeed, TODAY } from '../database/seeds/demo-data/seed';
 
@@ -11,16 +10,10 @@ const SEVERITIES: Severity[] = ['cao', 'trung_binh', 'thap'];
 const DEMO_ORG = 'DTSOLAR';
 const dayPlus = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
-export interface DemoDashboard extends Pick<DashboardData, 'recentAlerts'> {
-  openIncidents: number;
-  aiSuggestion: Omit<NonNullable<DashboardData['aiSuggestion']>, 'siteId'> & { siteSlug: string };
-}
-
 /** Transitional: in-memory demo data (simulated) until plants/alerts/tickets move into MySQL. Belongs to DTSOLAR only. */
 @Injectable()
 export class DemoService {
   private readonly data: SeedData = buildSeed();
-  constructor(@Inject(ROOT_CAUSE_ANALYZER) private readonly analyzer: RootCauseAnalyzer) {}
 
   private d(u: AuthUser): SeedData {
     if (!u.isDemo || u.organizationCode !== DEMO_ORG) throw new NotFoundException('Không có dữ liệu cho tổ chức này');
@@ -32,36 +25,8 @@ export class DemoService {
     return { ...x, plantName: p?.name, plantSlug: p?.slug };
   }
 
-  /**
-   * Simulated dashboard parts that are not telemetry: open incidents, recent alerts and the AI hint (until D5/D6 move
-   * alerts/tickets into MySQL). Production/PR/energy now come from the telemetry tables (DashboardService). Plant
-   * count/capacity/status and customer counts come from `sites`/`customers`; the AI hint names its site by demo slug
-   * only, which DashboardService resolves to a real site id (or drops the hint).
-   */
-  dashboard(u: AuthUser): DemoDashboard {
-    const d = this.d(u);
-    return {
-      openIncidents: d.alerts.filter((a) => a.status === 'mo').length,
-      recentAlerts: [...d.alerts].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 4).map((a) => this.withPlant(d, a)),
-      aiSuggestion: {
-        alertId: 'alert-la1-output-drop', siteSlug: 'long-an-1',
-        headline: 'Công trình NM ĐMT Long An 1 đang có dấu hiệu giảm hiệu suất.',
-        detail: 'Sản lượng ngày gần nhất thấp hơn 18,7% so với mức trung bình 7 ngày. Hiệu suất (PR) thấp hơn ngưỡng thông thường.',
-        recommendation: 'Kiểm tra, vệ sinh tấm pin và rà soát inverter (đặc biệt INV-02) trong 1–2 ngày tới.',
-      },
-    };
-  }
-
   technicians(u: AuthUser) { return this.d(u).technicians; }
-  alerts(u: AuthUser) { const d = this.d(u); return d.alerts.map((a) => this.withPlant(d, a)); }
   tickets(u: AuthUser) { const d = this.d(u); return d.tickets.map((t) => this.withPlant(d, t)); }
-
-  analyze(u: AuthUser, alertId: string): Promise<RootCauseAnalysis> {
-    const d = this.d(u);
-    const alert = d.alerts.find((a) => a.id === alertId);
-    if (!alert) throw new NotFoundException('Không tìm thấy cảnh báo');
-    return this.analyzer.analyze(alert, { plant: this.plantOf(d, alert.plantId) });
-  }
 
   createTicket(u: AuthUser, b: Partial<Omit<CreateTicketBody, 'priority'>> & { priority?: string }): TicketView {
     const d = this.d(u);

@@ -16,6 +16,8 @@ export interface IntradayPoint { time: string; powerKw: number; expectedKw: numb
 export interface Alert {
   id: string; plantId: string; severity: Severity; title: string; description: string;
   occurredAt: string; status: 'mo' | 'da_xu_ly'; inverterCode?: string;
+  /** Additive (D5a): present for real (MySQL) alerts. */
+  siteId?: string; fixtureKey?: string | null; dropPercent?: number; simulated?: boolean;
 }
 export interface RootCauseAnalysis {
   alertId: string; cause: string; confidencePct: number; explanation: string;
@@ -41,7 +43,7 @@ export interface DashboardData {
   plantStatus: { hoat_dong: number; giam_hieu_suat: number; su_co: number };
   simulated: boolean;
   recentAlerts: (Alert & { plantName?: string; plantSlug?: string })[];
-  aiSuggestion: { alertId: string; siteId?: string; headline: string; detail: string; recommendation: string } | null;
+  aiSuggestion: { alertId: string; siteId?: string; /** Additive (D5a). */ analysisId?: string; fixtureKey?: string | null; headline: string; detail: string; recommendation: string } | null;
   /** Additive (D4a). Average PR (%) of `production`; null without telemetry. */
   prAvgPercent?: number | null;
   /** Additive (D4a). Energy of the 7 days before `production` (MWh) for the delta; null without data. */

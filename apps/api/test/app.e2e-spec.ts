@@ -145,11 +145,9 @@ describe('health, dashboard, AI', () => {
     expect(r.body.production).toHaveLength(7);
   });
 
-  it('stub AI analysis for alert-la1-output-drop', async () => {
+  it('the stub AI handler is replaced by the real alerts API (docs: Alerts & analysis): fixture keys are not ids', async () => {
     const t = await tokenOf('DTSOLAR', 'admin@dtsolar.vn');
-    const r = await http.post('/api/v1/alerts/alert-la1-output-drop/analysis').set(auth(t)).expect(200);
-    expect(r.body).toMatchObject({ alertId: 'alert-la1-output-drop', confidencePct: 82, generatedBy: 'stub-v1' });
-    expect(r.body.recommendedActions.length).toBeGreaterThan(0);
+    await http.post('/api/v1/alerts/alert-la1-output-drop/analysis').set(auth(t)).expect(404);
     await http.post('/api/v1/alerts/unknown/analysis').set(auth(t)).expect(404);
   });
 });
