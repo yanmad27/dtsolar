@@ -140,6 +140,18 @@ describe('maintenance page', () => {
     expect(screen.getByRole('button', { name: 'Mở phiếu BT-sel' }).getAttribute('aria-current')).toBe('true');
   });
 
+  it('clears the selection when ?ticket= is removed (back to the bare route), and clicks still work', async () => {
+    search = 'ticket=sel';
+    const Page = await load();
+    const { rerender } = render(<Page />);
+    expect(screen.getByRole('button', { name: 'Mở phiếu BT-sel' }).getAttribute('aria-current')).toBe('true');
+    search = '';
+    rerender(<Page />);
+    expect(screen.getByRole('button', { name: 'Mở phiếu BT-sel' }).getAttribute('aria-current')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu BT-moi_tao-1' }));
+    expect(screen.getByRole('button', { name: 'Mở phiếu BT-moi_tao-1' }).getAttribute('aria-current')).toBe('true');
+  });
+
   it('shows an error with "Thử lại" instead of zeros when the summary fails', async () => {
     summaryState = { data: undefined, isPending: false, isError: true };
     const Page = await load();

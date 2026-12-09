@@ -30,7 +30,7 @@ function Maintenance() {
   const ticketParam = params.get('ticket');
   const [selectedId, setSelectedId] = useState<string | null>(ticketParam);
   // Navigation to another `?ticket=` (or back/forward) re-selects; later card clicks still win until the URL changes again.
-  useEffect(() => { if (ticketParam) setSelectedId(ticketParam); }, [ticketParam]);
+  useEffect(() => setSelectedId(ticketParam), [ticketParam]);
   const today = now ? vnDateOf(now) : null;
 
   const filters = range ? { ...toApiRange(range), q } : null;
