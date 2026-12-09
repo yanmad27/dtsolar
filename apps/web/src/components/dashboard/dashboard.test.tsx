@@ -45,4 +45,13 @@ describe('dashboard', () => {
     expect(h).toContain('href="/alerts-analysis"');
     expect(h).toContain('Xem tất cả');
   });
+  it('chart figures keep an accessible name without a visible subtitle', () => {
+    const el = document.createElement('div');
+    el.innerHTML = renderToStaticMarkup(<><ProductionCard data={data} simulated={false} label="so với 7 ngày trước" /><StatusCard data={data} simulated={false} /></>);
+    const prod = el.querySelector('[role="group"][aria-label="Sản lượng điện 1 ngày"]');
+    const status = el.querySelector('[role="group"][aria-label="Trạng thái công trình"]');
+    expect(prod?.querySelector('figure')).not.toBeNull();
+    expect(status?.querySelector('figure')).not.toBeNull();
+    expect(el.querySelector('figcaption')).toBeNull();
+  });
 });
