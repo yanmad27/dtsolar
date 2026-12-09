@@ -31,7 +31,7 @@ function Kpi({ tone, icon, label, value, danger, simulated, children }: { tone: 
       <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', tile[tone])} aria-hidden="true">{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="text-sm text-ink">{label}</p>
-        <p className={cn('mt-0.5 text-[1.75rem] font-bold leading-tight', danger ? 'text-sev-high' : 'text-ink')}>{value}</p>
+        <p className={cn('mt-0.5 text-kpi font-bold leading-tight', danger ? 'text-sev-high' : 'text-ink')}>{value}</p>
         {children}
         {simulated && <Badge tone="warning">mô phỏng</Badge>}
       </div>

@@ -35,7 +35,7 @@ describe('dashboard', () => {
     expect(h).toMatch(/text-sev-high[^>]*data-delta="down"/);
   });
   it('donut centre and legend count + %', () => {
-    const h = renderToStaticMarkup(<StatusCard data={data} simulated={false} />);
+    const h = renderToStaticMarkup(<StatusCard data={{ ...data, authored: { plantStatusLabels: true } } as DashboardData} simulated={false} />);
     expect(h).toContain('158');
     expect(h).toContain('130 (82,3%)');
     expect(h).toContain('8 (5,0%)');

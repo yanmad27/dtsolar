@@ -51,7 +51,7 @@ export function StatusCard({ data, simulated }: { data: DashboardData; simulated
     <Card icon={<PieChart size={20} />} title="Trạng thái công trình" badge={sim(simulated)}>
       {total === 0 ? <EmptyState title="Chưa có công trình." /> : (
         <DonutChart title="Tỷ lệ theo trạng thái" data={pie} height={220} center={{ value: formatNumber(total), caption: 'công trình' }} segmentLabels legend="right" ring="wide"
-          percents={L ? [num(L.hoat_dong), num(L.giam_hieu_suat), num(L.su_co)] : undefined} />
+          percents={L && data.authored?.plantStatusLabels ? [num(L.hoat_dong), num(L.giam_hieu_suat), num(L.su_co)] : undefined} />
       )}
     </Card>
   );
