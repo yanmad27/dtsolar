@@ -9,6 +9,8 @@ IDs: BIGINT UNSIGNED in DB, serialized as decimal STRINGS in all DTOs.
 Auth:
 - POST /api/v1/auth/login  body {organizationCode, email, password}
   -> 200 {accessToken, expiresIn (seconds), user: UserDto}; also sets refresh cookie.
+- POST /api/v1/auth/signup  (public, throttled like login) body {organizationName, organizationCode, fullName, email, password}
+  -> 201 {accessToken, expiresIn, user} (identical to login) + refresh cookie. One transaction creates the organization, default roles (OWNER/MANAGER/TECHNICIAN/VIEWER from ROLE_PERMISSIONS), the OWNER user and the first refresh family. organizationCode is trimmed + upper-cased and must match [A-Z0-9_-]{2,32}; email trimmed + lower-cased; password 8-200 chars. Duplicate code (incl. soft-deleted) -> 409 "Mã doanh nghiệp đã tồn tại..."; validation -> 400 standard envelope.
 - POST /api/v1/auth/refresh  (reads cookie) -> 200 {accessToken, expiresIn, user}; rotates cookie.
 - POST /api/v1/auth/logout   -> 204; revokes refresh token family, clears cookie.
 - GET  /api/v1/auth/me (Bearer) -> UserDto
@@ -20,7 +22,7 @@ Tenancy: organizationId comes ONLY from the verified JWT, never from the request
 RBAC: roles are tenant-scoped rows (organization_id, code, name, permissions JSON of PermissionCode). Seeded role codes: OWNER, MANAGER, TECHNICIAN, VIEWER. @RequirePermissions(...) decorator + guard; missing -> 403.
 Errors: JSON {statusCode, error, message, details?}.
 Health: GET /api/v1/health -> {status:'ok'|'degraded', db:'up'|'down', redis:'up'|'down'} (no auth).
-Dashboard (transitional, ported in-memory demo seed, flagged as simulated): GET /api/v1/dashboard (Bearer) -> DashboardData as defined today in packages/domain (kpis, 7-day production+PR, plant status counts, recent alerts, aiSuggestion) PLUS `simulated: true`.
+Dashboard: GET /api/v1/dashboard (Bearer, dashboard:read) -> DashboardData (kpis, 7-day production+PR, plant status counts, recent alerts, `aiSuggestion` nullable, `simulated: boolean`). Tenant-backed (modules/reports). Until customers/sites/telemetry/alerts tables exist (D2-D5) every real org gets honest zeros / empty arrays / `aiSuggestion: null`, `simulated: false`. TRANSITIONAL: org DTSOLAR alone still receives the in-memory demo data with `simulated: true` (`aiSuggestion.siteId` is the demo slug until sites have ids).
 AI: POST /api/v1/alerts/:id/analysis (Bearer) -> RootCauseAnalysis (ported stub; `alert-la1-output-drop` still works as the demo id until alerts move into MySQL).
 Files: GET /api/v1/files/:id/download (Bearer; permission + org check) — web downloads via authenticated fetch -> blob, never a plain link.
 

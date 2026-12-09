@@ -8,9 +8,6 @@ import { DemoService } from './demo.service';
 export class DemoController {
   constructor(private readonly demo: DemoService) {}
 
-  @Get('dashboard') @RequirePermissions(P.DASHBOARD_READ)
-  dashboard(@CurrentUser() u: AuthUser) { return this.demo.dashboard(u); }
-
   @Get('customers') @RequirePermissions(P.DASHBOARD_READ)
   customers(@CurrentUser() u: AuthUser) { return this.demo.customers(u); }
 

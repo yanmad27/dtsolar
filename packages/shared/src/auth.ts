@@ -51,6 +51,7 @@ export interface UserDto {
 }
 
 export interface LoginRequest { organizationCode: string; email: string; password: string }
+export interface SignupRequest { organizationName: string; organizationCode: string; fullName: string; email: string; password: string }
 export interface AuthResponse { accessToken: string; expiresIn: number; user: UserDto }
 export interface ErrorBody { statusCode: number; error: string; message: string; details?: unknown }
 export interface HealthDto { status: 'ok' | 'degraded'; db: 'up' | 'down'; redis: 'up' | 'down' }

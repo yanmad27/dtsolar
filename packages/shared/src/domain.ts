@@ -39,9 +39,9 @@ export interface DashboardData {
   production: { date: string; energyMwh: number; prPercent: number }[];
   totalEnergyMwh: number;
   plantStatus: { hoat_dong: number; giam_hieu_suat: number; su_co: number };
-  simulated: true;
+  simulated: boolean;
   recentAlerts: (Alert & { plantName?: string; plantSlug?: string })[];
-  aiSuggestion: { alertId: string; plantSlug: string; headline: string; detail: string; recommendation: string };
+  aiSuggestion: { alertId: string; siteId?: string; headline: string; detail: string; recommendation: string } | null;
 }
 export type TicketView = MaintenanceTicket & { plantName?: string; plantSlug?: string };
 export interface CreateTicketBody { alertId?: string; plantSlug: string; title: string; technicianId?: string; priority?: Severity }

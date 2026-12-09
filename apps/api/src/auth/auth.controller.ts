@@ -6,7 +6,7 @@ import { CurrentUser, Public, type AuthUser } from '../common/decorators';
 import { APP_ENV } from '../config/config.module';
 import { readEnv, type AppEnv } from '../config/env';
 import { UsersService } from '../users/users.service';
-import { LoginDto } from './auth.dto';
+import { LoginDto, SignupDto } from './auth.dto';
 import { AuthService } from './auth.service';
 
 // Per-IP limit per minute on login/refresh (env AUTH_THROTTLE_LIMIT, default 10). Read at load.
@@ -29,6 +29,14 @@ export class AuthController {
   @Public() @Post('login') @HttpCode(200)
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response): Promise<AuthResponse> {
     const r = await this.auth.login(dto.organizationCode, dto.email, dto.password);
+    res.cookie(REFRESH_COOKIE, r.refreshToken, { ...this.cookieOpts(), maxAge: this.env.refreshTtlDays * 86_400_000 });
+    return r.body;
+  }
+
+  @UseGuards(ThrottlerGuard) @Throttle({ default: { limit: AUTH_LIMIT, ttl: 60_000 } })
+  @Public() @Post('signup') @HttpCode(201)
+  async signup(@Body() dto: SignupDto, @Res({ passthrough: true }) res: Response): Promise<AuthResponse> {
+    const r = await this.auth.signup(dto);
     res.cookie(REFRESH_COOKIE, r.refreshToken, { ...this.cookieOpts(), maxAge: this.env.refreshTtlDays * 86_400_000 });
     return r.body;
   }

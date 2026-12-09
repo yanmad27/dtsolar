@@ -50,7 +50,7 @@ export class DemoService {
       plantStatus: { hoat_dong: count('hoat_dong'), giam_hieu_suat: count('giam_hieu_suat'), su_co: count('su_co') },
       recentAlerts: [...d.alerts].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 4).map((a) => this.withPlant(d, a)),
       aiSuggestion: {
-        alertId: 'alert-la1-output-drop', plantSlug: 'long-an-1',
+        alertId: 'alert-la1-output-drop', siteId: 'long-an-1', // transitional: demo slug until sites have ids
         headline: 'Công trình NM ĐMT Long An 1 đang có dấu hiệu giảm hiệu suất.',
         detail: 'Sản lượng ngày gần nhất thấp hơn 18,7% so với mức trung bình 7 ngày. Hiệu suất (PR) thấp hơn ngưỡng thông thường.',
         recommendation: 'Kiểm tra, vệ sinh tấm pin và rà soát inverter (đặc biệt INV-02) trong 1–2 ngày tới.',

@@ -108,10 +108,11 @@ describe('tenancy and RBAC', () => {
     await http.get(`/api/v1/users/${dtId}`).set(auth(t2)).expect(404);
   });
 
-  it('DEMO2 gets 404 on DTSOLAR demo data (alert analysis, dashboard)', async () => {
+  it('DEMO2 gets 404 on DTSOLAR alert analysis and an empty (non-demo) dashboard', async () => {
     const t2 = await tokenOf('DEMO2', 'admin@demo2.vn');
     await http.post('/api/v1/alerts/alert-la1-output-drop/analysis').set(auth(t2)).expect(404);
-    await http.get('/api/v1/dashboard').set(auth(t2)).expect(404);
+    const dash = await http.get('/api/v1/dashboard').set(auth(t2)).expect(200);
+    expect(dash.body).toMatchObject({ simulated: false, aiSuggestion: null, kpis: { plants: 0, customers: 0 } });
   });
 
   it('missing permission -> 403 (VIEWER cannot read users or analyze alerts)', async () => {

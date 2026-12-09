@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Sun } from 'lucide-react';
 import { useAuth } from '@/lib/api/auth';
@@ -40,6 +41,7 @@ export default function LoginPage() {
         <label className="block text-sm">Mật khẩu<input className={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button disabled={busy || status === 'loading'} className="w-full rounded-lg bg-brand-600 py-2 font-semibold text-white disabled:opacity-60">{busy ? 'Đang đăng nhập...' : 'Đăng nhập'}</button>
+        <p className="text-center text-sm text-slate-600">Chưa có tài khoản? <Link href="/signup" className="font-semibold text-brand-700">Đăng ký doanh nghiệp</Link></p>
       </form>
     </div>
   );

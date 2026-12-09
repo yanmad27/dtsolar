@@ -1,22 +1,24 @@
-import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { InjectDataSource } from '@nestjs/typeorm';
-import type { AuthResponse, UserDto } from '@dt/shared';
+import { ROLE_LABELS, ROLE_PERMISSIONS, RoleCode, type AuthResponse, type PermissionCode, type SignupRequest, type UserDto } from '@dt/shared';
 import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
 import { Organization } from '../database/entities/organization.entity';
 import { RefreshTokenFamily } from '../database/entities/refresh-token-family.entity';
 import { RefreshToken } from '../database/entities/refresh-token.entity';
+import { Role } from '../database/entities/role.entity';
 import { User } from '../database/entities/user.entity';
 import { toUserDto } from '../users/users.service';
 
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 const BAD_LOGIN = 'Thông tin đăng nhập không đúng';
+const DUP_ORG = 'Mã doanh nghiệp đã tồn tại, vui lòng chọn mã khác';
 const BAD_REFRESH = 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại';
 
 export interface AuthResult { body: AuthResponse; refreshToken: string }
@@ -43,6 +45,39 @@ export class AuthService {
       const family = await m.save(m.create(RefreshTokenFamily, { organizationId: org.id, userId: user.id, revokedAt: null }));
       return this.issue(m, user, org, family.id);
     });
+  }
+
+  /** Creates a tenant (org, default roles, OWNER, first session) in one transaction. Input is pre-normalised by SignupDto. */
+  async signup(b: SignupRequest): Promise<AuthResult> {
+    const code = b.organizationCode.trim().toUpperCase();
+    const email = b.email.trim().toLowerCase();
+    // withDeleted: the unique index also covers soft-deleted organizations.
+    if (await this.orgs.findOne({ where: { code }, withDeleted: true })) throw new ConflictException(DUP_ORG);
+    const passwordHash = await bcrypt.hash(b.password, 10);
+    try {
+      return await this.ds.transaction(async (m) => {
+        const org = await m.save(m.create(Organization, { code, name: b.organizationName.trim() }));
+        const roles = new Map<RoleCode, Role>();
+        for (const rc of Object.values(RoleCode)) {
+          roles.set(rc, await m.save(m.create(Role, {
+            organizationId: org.id, code: rc, name: ROLE_LABELS[rc], permissions: [...ROLE_PERMISSIONS[rc]] as PermissionCode[],
+            createdBy: null, updatedBy: null,
+          })));
+        }
+        const owner = roles.get(RoleCode.OWNER)!;
+        const user = await m.save(m.create(User, {
+          organizationId: org.id, email, fullName: b.fullName.trim(), passwordHash, roleId: owner.id, isActive: true,
+          createdBy: null, updatedBy: null,
+        }));
+        user.role = owner;
+        const family = await m.save(m.create(RefreshTokenFamily, { organizationId: org.id, userId: user.id, revokedAt: null }));
+        return await this.issue(m, user, org, family.id);
+      });
+    } catch (e) {
+      // Lost a race on the unique org code.
+      if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ConflictException(DUP_ORG);
+      throw e;
+    }
   }
 
   /**

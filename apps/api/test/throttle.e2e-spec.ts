@@ -50,4 +50,16 @@ describe('auth throttling', () => {
       expect(await bad(app, '203.0.113.2')).toBe(401);
     } finally { await app.close(); }
   });
+
+  it('signup is throttled like login', async () => {
+    const app = await makeApp('');
+    try {
+      const codes: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const r = await request(app.getHttpServer()).post('/api/v1/auth/signup').send({ organizationCode: 'x' });
+        codes.push(r.status);
+      }
+      expect(codes).toEqual([400, 400, 400, 429, 429]);
+    } finally { await app.close(); }
+  });
 });
