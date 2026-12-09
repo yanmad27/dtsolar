@@ -23,6 +23,8 @@ const fetchNext = vi.fn<(status: string) => Promise<void>>(() => Promise.resolve
 const columnCalls: Array<[string, unknown]> = [];
 const listCalls: unknown[] = [];
 const summaryCalls: unknown[] = [];
+const authUser: { id: string; role: string; permissions: string[] } = { id: '1', role: 'MANAGER', permissions: ['tickets:read', 'tickets:write'] };
+vi.mock('@/lib/api/auth', () => ({ useAuth: () => ({ user: authUser, status: 'authed' }) }));
 vi.mock('./TicketDrawer', () => ({ TicketDrawer: ({ ticketId, onClose }: { ticketId: string; onClose: () => void }) => <aside aria-label="Chi tiết">drawer {ticketId}<button onClick={onClose}>Đóng chi tiết</button></aside> }));
 vi.mock('@/lib/api/hooks', async (orig) => ({
   ...(await orig<typeof import('@/lib/api/hooks')>()),

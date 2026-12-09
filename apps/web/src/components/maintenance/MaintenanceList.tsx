@@ -34,7 +34,7 @@ export function MaintenanceList({ filters, today, selectedId, onOpen }: {
   ];
   return (
     <DataTable<TicketDto>
-      caption="Danh sách phiếu bảo trì" columns={columns} rows={q.data?.items ?? []} rowKey={(t) => t.id}
+      caption="Danh sách phiếu bảo trì" density="compact" columns={columns} rows={q.data?.items ?? []} rowKey={(t) => t.id}
       loading={q.isPending && !!filters} error={q.isError && !q.data} onRetry={() => void q.refetch()}
       emptyTitle="Chưa có phiếu bảo trì" emptyDescription="Không có phiếu nào trong khoảng thời gian đã chọn."
       total={q.data?.total ?? 0} page={page} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={(n) => { setPageSize(n); setPage(1); }}

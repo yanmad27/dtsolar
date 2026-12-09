@@ -2,7 +2,12 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Columns3, List, Plus } from 'lucide-react';
-import { Button, DateRangePicker, ErrorState, SegmentedControl, presetValue, toApiRange, useShellSearch, vnDateOf, type DateRangeValue } from '@/core';
+import { PermissionCode } from '@dt/shared';
+import { Button, Can, DateRangePicker, ErrorState, SegmentedControl, presetValue, toApiRange, useShellSearch, vnDateOf, type DateRangeValue } from '@/core';
+import { useAuth } from '@/lib/api/auth';
+import { CreateTicketModal } from '@/components/maintenance/CreateTicketModal';
+import { TicketActions } from '@/components/maintenance/TicketActions';
+import { canManageTickets } from '@/components/maintenance/ticketPermissions';
 import { TicketDrawer } from './TicketDrawer';
 import { MaintenanceBoard } from '@/components/maintenance/MaintenanceBoard';
 import { MaintenanceList } from '@/components/maintenance/MaintenanceList';
@@ -27,12 +32,14 @@ function DrawerColumn({ children }: { children: React.ReactNode }) {
     window.addEventListener('resize', fit);
     return () => { window.removeEventListener('scroll', fit); window.removeEventListener('resize', fit); };
   }, []);
-  return <div ref={ref} className="sticky top-4 w-[20rem] shrink-0" style={h ? { height: h } : undefined}>{children}</div>;
+  return <div ref={ref} className="sticky top-4 w-[20rem] shrink-0 [&>aside]:rounded-r-none [&>aside]:border-r-0" style={h ? { height: h } : undefined}>{children}</div>;
 }
 
 function Maintenance() {
   const params = useSearchParams();
   const router = useRouter();
+  const { user } = useAuth();
+  const [creating, setCreating] = useState(false);
   const { now, error: clockError, refetch: refetchClock } = useOrgNow();
   const [view, setView] = useState<MaintenanceView>('board');
   useEffect(() => setView(readView()), []);
@@ -64,19 +71,20 @@ function Maintenance() {
         <div className="flex items-center gap-2">
           <SegmentedControl label="Chế độ xem" options={VIEWS} value={view} onChange={changeView} />
           {range && <DateRangePicker value={range} now={now} onChange={(v) => setPicked(v)} />}
-          <Button onClick={() => { /* D6b-3: open the create form */ }}><Plus size={16} aria-hidden /> Tạo phiếu bảo trì</Button>
+          <Can permission={PermissionCode.TICKETS_WRITE}>{canManageTickets(user) && <Button onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Tạo phiếu bảo trì</Button>}</Can>
         </div>
       </div>
-      <div className="flex items-start gap-3">
+      <div className={`flex items-start gap-3 ${selectedId ? '-mr-6' : ''}`}>
         <div className="min-w-0 flex-1 space-y-5">
           <TicketKpis summary={summary.data} days={range ? rangeDays(range) : 7} thisWeek={!!range && !!today && range.preset === '7d' && range.to === today}
             loading={!range || summary.isPending} error={summary.isError} onRetry={() => void summary.refetch()} compact={!!selectedId} />
           {view === 'board'
-            ? <MaintenanceBoard filters={filters} summary={summary.data} today={today} selectedId={selectedId} onOpen={setSelectedId} />
+            ? <MaintenanceBoard filters={filters} summary={summary.data} today={today} selectedId={selectedId} onOpen={setSelectedId} renderActions={(t) => <TicketActions ticket={t} onOpen={setSelectedId} />} />
             : <MaintenanceList filters={filters} today={today} selectedId={selectedId} onOpen={setSelectedId} />}
         </div>
         {selectedId && <DrawerColumn><TicketDrawer ticketId={selectedId} today={today} onClose={closeDrawer} /></DrawerColumn>}
       </div>
+      {creating && <CreateTicketModal open onClose={() => setCreating(false)} onCreated={setSelectedId} />}
     </div>
   );
 }

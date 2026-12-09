@@ -5,13 +5,13 @@ export type CardDateTone = 'normal' | 'overdue' | 'today' | 'done' | 'none';
 export interface CardDate { text: string; tone: CardDateTone }
 
 /** B:05-4/5: done cards show the completion date (green check); otherwise the due date, red when strictly past or due today ("(Hôm nay)"). `today` = the org's VN day `yyyy-MM-dd`. */
-export function cardDate(t: Pick<TicketDto, 'status' | 'dueDate' | 'completedAt'>, today: string | null): CardDate {
+export function cardDate(t: Pick<TicketDto, 'status' | 'dueDate' | 'completedAt'>, today: string | null, opts: { todaySuffix?: boolean } = {}): CardDate {
   if (t.status === 'hoan_thanh' && t.completedAt) return { text: formatVnInstant(new Date(t.completedAt)), tone: 'done' };
   if (!t.dueDate) return { text: '–', tone: 'none' };
   const text = formatVnDate(t.dueDate);
   if (!today) return { text, tone: 'normal' };
   if (t.status !== 'hoan_thanh' && t.dueDate < today) return { text, tone: 'overdue' };
-  if (t.status !== 'hoan_thanh' && t.dueDate === today) return { text: `${text} (Hôm nay)`, tone: 'today' };
+  if (t.status !== 'hoan_thanh' && t.dueDate === today) return { text: opts.todaySuffix === false ? text : `${text} (Hôm nay)`, tone: 'today' };
   return { text, tone: 'normal' };
 }
 

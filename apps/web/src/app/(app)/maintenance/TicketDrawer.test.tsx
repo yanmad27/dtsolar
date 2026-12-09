@@ -12,6 +12,8 @@ const detail = (o: Partial<TicketDetailDto> = {}) => ({
   events: [ev('moi_tao', '2025-01-16T02:24:00Z'), ev('dang_xu_ly', '2025-01-16T03:15:00Z'), ev('dang_xu_ly', '2025-01-17T03:15:00Z')], ...o,
 }) as unknown as TicketDetailDto;
 
+let authUser: { id: string; role: string; permissions: string[] } = { id: '1', role: 'MANAGER', permissions: ['tickets:read', 'tickets:write'] };
+vi.mock('@/lib/api/auth', () => ({ useAuth: () => ({ user: authUser, status: 'authed' }) }));
 const mutate = vi.fn();
 const updateMutate = vi.fn();
 let current = detail();
@@ -108,5 +110,27 @@ describe('TicketDrawer', () => {
     expect(screen.getByText('Không tìm thấy phiếu bảo trì')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Thử lại' })).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('drawer role gating', () => {
+  const footer = () => screen.queryByRole('button', { name: /Cập nhật trạng thái/ });
+  const load = async () => (await import('./TicketDrawer')).TicketDrawer;
+  it('unassigned technician and viewer get no status control and a read-only checklist', async () => {
+    const Drawer = await load();
+    for (const u of [{ id: '9', role: 'TECHNICIAN', permissions: ['tickets:read', 'tickets:write'] }, { id: '9', role: 'VIEWER', permissions: ['tickets:read'] }]) {
+      authUser = u; current = detail();
+      render(<Drawer ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
+      expect(footer()).toBeNull();
+      expect((screen.getByRole('checkbox') as HTMLInputElement).disabled).toBe(true);
+      cleanup();
+    }
+  });
+  it('the assigned technician keeps the status control', async () => {
+    const Drawer = await load();
+    authUser = { id: '2', role: 'TECHNICIAN', permissions: ['tickets:read', 'tickets:write'] }; current = detail();
+    render(<Drawer ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
+    expect(footer()).not.toBeNull();
+    authUser = { id: '1', role: 'MANAGER', permissions: ['tickets:read', 'tickets:write'] };
   });
 });

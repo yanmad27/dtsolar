@@ -7,7 +7,7 @@ const DATE_COLOR = { normal: 'text-ink', none: 'text-muted', overdue: 'text-sev-
 
 /** Card face of design 05 (content of the Kanban activation button, so nothing here is interactive). */
 export function TicketCard({ ticket: t, today, dense }: { ticket: TicketDto; today: string | null; /** Drawer open: narrow cards, so the chip drops its icon and the code never wraps. */ dense?: boolean }) {
-  const d = cardDate(t, today);
+  const d = cardDate(t, today, { todaySuffix: false });
   return (
     <div className={cn("space-y-2 text-sm", dense ? "p-2" : "p-3")}>
       <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-1">
