@@ -119,7 +119,8 @@ describe('F4b seed: DTSOLAR customers and sites', () => {
     await ds.query("UPDATE sites SET name = 'NM ĐMT Long An 2', capacity_kwp = 1800, connector_vendor = 'huawei_fusionsolar' WHERE organization_id = ? AND slug IN ('long-an-1','tay-ninh')", [org]);
     await ds.query("UPDATE customers SET name = 'Công ty CP Năng lượng Long An' WHERE organization_id = ? AND code = 'KH-0001'", [org]);
     await ds.query("UPDATE customers SET contact_salutation = NULL, email = NULL WHERE organization_id = ? AND code = 'KH-0009'", [org]);
-    await ds.query("UPDATE devices SET created_at = NOW(), updated_at = NOW() WHERE organization_id = ? AND serial = 'LONG-AN-1-INV-01'", [org]); // old DB: device stamped at seed time
+    await ds.query("UPDATE devices SET created_at = NOW(), updated_at = NOW() WHERE organization_id = ? AND serial = 'LONG-AN-1-INV-01'", [org]);
+    await ds.query("UPDATE devices SET updated_at = NOW(6) WHERE organization_id = ? AND serial = 'LONG-AN-1-INV-03'", [org]); // correct created_at, only updated_at drifted // old DB: device stamped at seed time
     await ds.query("UPDATE devices SET deleted_at = NOW() WHERE organization_id = ? AND serial = 'LONG-AN-1-INV-07'", [org]); // soft-deleted is never resurrected
     await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', ['2030-01-01 00:00:00', org]);
     await runSeed(ds);
@@ -132,6 +133,8 @@ describe('F4b seed: DTSOLAR customers and sites', () => {
     expect(after.customers.n).toBe(before.customers.n);
     expect(after.devices).toEqual({ ...before.devices, crc: expect.anything() }); // same count; timestamps below
     const d1 = await one("SELECT d.created_at c, d.updated_at u, s.created_at sc FROM devices d JOIN sites s ON s.id = d.site_id WHERE d.organization_id = ? AND d.serial = 'LONG-AN-1-INV-01'");
+    const d3 = await one("SELECT d.created_at c, d.updated_at u, s.created_at sc FROM devices d JOIN sites s ON s.id = d.site_id WHERE d.organization_id = ? AND d.serial = 'LONG-AN-1-INV-03'");
+    expect([d3.c, d3.u]).toEqual([d3.sc, d3.sc]);
     expect([d1.c, d1.u]).toEqual([d1.sc, d1.sc]); // fresh-seed value: the site's backdated created_at
     expect(Number((await one("SELECT COUNT(*) n FROM devices WHERE organization_id = ? AND created_at > '2025-01-20 05:45:00'")).n)).toBe(0);
     await ds.query("UPDATE devices SET deleted_at = NULL WHERE organization_id = ? AND serial = 'LONG-AN-1-INV-07'", [org]);
