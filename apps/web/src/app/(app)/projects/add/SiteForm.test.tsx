@@ -4,7 +4,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 const createAsync = vi.fn().mockResolvedValue({});
 const draftAsync = vi.fn().mockResolvedValue({});
-const ALL = [{ id: '1', name: 'Công ty CP Năng Lượng Long An' }, { id: '150', name: 'Công ty Xa Lắm 150' }];
+let custState: { isError?: boolean; stale?: boolean } = {};
+const refetch = vi.fn();
+const cache = new Map<string, { items: { id: string; name: string }[] }>();
+const dataFor = (qs: string) => { if (!cache.has(qs)) cache.set(qs, { items: qs ? ALL.filter((c) => c.name.includes(qs)) : ALL.slice(0, 1) }); return cache.get(qs)!; };
+const ALL = [{ id: '1', name: 'Công ty CP Năng Lượng Long An' }, { id: '150', name: 'Công ty Xa Lắm 150' }, { id: '151', name: 'Công ty Xa Lắm 151' }];
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const q = <T,>(data: T) => ({ data, isPending: false });
 vi.mock('@/lib/api/hooks', () => ({
@@ -12,13 +16,13 @@ vi.mock('@/lib/api/hooks', () => ({
   useTestConnector: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCreateSite: () => ({ mutateAsync: createAsync, isPending: false }),
   useSaveSiteDraft: () => ({ mutateAsync: draftAsync, isPending: false }),
-  useCustomers: (f: { q?: string }) => q({ items: f.q ? ALL.filter((c) => c.name.includes(f.q as string)) : ALL.slice(0, 1) }),
+  useCustomers: (f: { q?: string }) => ({ data: dataFor(f.q ?? ''), isPending: false, isSuccess: !custState.isError, isError: !!custState.isError, isPlaceholderData: !!custState.stale, refetch }),
   useOrgNow: () => ({ now: new Date('2025-01-20T05:45:00Z'), ready: true }),
 }));
 vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), usePermission: () => true, useToast: () => ({ toast: vi.fn() }), LocationMap: () => <div /> }));
 import { SiteForm } from './SiteForm';
 
-afterEach(() => { cleanup(); createAsync.mockClear(); draftAsync.mockClear(); });
+afterEach(() => { custState = {}; refetch.mockClear(); cleanup(); createAsync.mockClear(); draftAsync.mockClear(); });
 describe('SiteForm create body', () => {
   it('submits two inverter rows with different vendors', async () => {
     render(<SiteForm />);
@@ -39,8 +43,8 @@ describe('SiteForm create body', () => {
 
   it('finds a customer outside the first page by search and submits it', async () => {
     render(<SiteForm />);
-    const box = document.getElementById('sf-customer') as HTMLInputElement;
-    fireEvent.focus(box);
+    fireEvent.click(document.getElementById('sf-customer') as HTMLElement);
+    const box = screen.getByLabelText('Tìm khách hàng');
     fireEvent.change(box, { target: { value: 'Xa Lắm' } });
     fireEvent.mouseDown(await screen.findByRole('option', { name: 'Công ty Xa Lắm 150' }, { timeout: 2000 }));
     fireEvent.click(screen.getByRole('button', { name: /Lưu công trình/ }));
@@ -67,5 +71,29 @@ describe('SiteForm create body', () => {
     expect(body.address).toBeUndefined();
     expect(body.commissioningDate).toBeUndefined();
     expect(createAsync).not.toHaveBeenCalled();
+  });
+
+  it('Enter does nothing while the debounced query is pending, ArrowDown+Enter picks the 2nd result', async () => {
+    render(<SiteForm />);
+    fireEvent.click(document.getElementById('sf-customer') as HTMLElement);
+    const box = screen.getByLabelText('Tìm khách hàng');
+    fireEvent.change(box, { target: { value: 'Xa Lắm' } });
+    fireEvent.keyDown(box, { key: 'Enter' }); // debounce not elapsed: results are for the old query
+    expect(screen.getByRole('button', { name: /Công ty CP Năng Lượng Long An/ })).toBeTruthy();
+    await screen.findByRole('option', { name: 'Công ty Xa Lắm 151' }, { timeout: 2000 });
+    expect(box.getAttribute('aria-activedescendant')).toBeTruthy();
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect((await screen.findByRole('button', { name: /Xa Lắm 151/ })).textContent).toContain('151');
+  });
+
+  it('shows a load error with retry instead of "not found"', () => {
+    custState = { isError: true };
+    render(<SiteForm />);
+    fireEvent.click(document.getElementById('sf-customer') as HTMLElement);
+    expect(screen.getByText(/Không tải được danh sách khách hàng/)).toBeTruthy();
+    expect(screen.queryByText(/Không tìm thấy khách hàng/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(refetch).toHaveBeenCalled();
   });
 });
