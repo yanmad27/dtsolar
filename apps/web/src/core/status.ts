@@ -10,9 +10,9 @@ export const toneClass: Record<Tone, string> = {
 };
 
 export const severityStatus: Record<string, StatusMeta> = {
-  high: { label: 'Cao', tone: 'danger' },
-  medium: { label: 'Trung bình', tone: 'warning' },
-  low: { label: 'Thấp', tone: 'info' },
+  cao: { label: 'Cao', tone: 'danger' },
+  trung_binh: { label: 'Trung bình', tone: 'warning' },
+  thap: { label: 'Thấp', tone: 'info' },
 };
 
 export const ticketStatus: Record<string, StatusMeta> = {
@@ -23,10 +23,10 @@ export const ticketStatus: Record<string, StatusMeta> = {
 };
 
 export const siteStatus: Record<string, StatusMeta> = {
-  online: { label: 'Hoạt động', tone: 'success' },
-  warning: { label: 'Cảnh báo', tone: 'warning' },
-  error: { label: 'Lỗi', tone: 'danger' },
-  offline: { label: 'Mất kết nối', tone: 'neutral' },
+  dang_hoat_dong: { label: 'Đang hoạt động', tone: 'success' },
+  giam_hieu_suat: { label: 'Giảm hiệu suất', tone: 'warning' },
+  su_co: { label: 'Sự cố', tone: 'danger' },
+  ngung_hoat_dong: { label: 'Ngừng hoạt động', tone: 'neutral' },
 };
 
 export type StatusKind = 'severity' | 'ticket' | 'site';

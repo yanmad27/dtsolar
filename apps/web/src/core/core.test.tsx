@@ -53,12 +53,12 @@ describe('StatusBadge', () => {
     expect(html(<StatusBadge kind="ticket" value="hoan_thanh" />)).toContain('Hoàn thành');
   });
   it('maps severity colors', () => {
-    expect(html(<StatusBadge kind="severity" value="high" />)).toContain('text-sev-high');
-    expect(html(<StatusBadge kind="severity" value="medium" />)).toContain('Trung bình');
-    expect(html(<StatusBadge kind="severity" value="low" />)).toContain('text-sev-low');
+    expect(html(<StatusBadge kind="severity" value="cao" />)).toContain('text-sev-high');
+    expect(html(<StatusBadge kind="severity" value="trung_binh" />)).toContain('Trung bình');
+    expect(html(<StatusBadge kind="severity" value="thap" />)).toContain('text-sev-low');
   });
   it('maps site status and falls back for unknown', () => {
-    expect(resolveStatus('site', 'online').tone).toBe('success');
+    expect(resolveStatus('site', 'dang_hoat_dong').tone).toBe('success');
     expect(resolveStatus('site', 'zzz')).toEqual({ label: 'zzz', tone: 'neutral' });
   });
 });
