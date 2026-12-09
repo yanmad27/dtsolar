@@ -7,6 +7,7 @@ import { Customer } from '../entities/customer.entity';
 import { Organization } from '../entities/organization.entity';
 import { Role } from '../entities/role.entity';
 import { User } from '../entities/user.entity';
+import { seedDtsolarSites } from './dtsolar-sites';
 
 const ORGS = [
   {
@@ -75,6 +76,7 @@ export async function runSeed(ds: DataSource): Promise<void> {
       phone: `090${(1234560 + i * 1111).toString().slice(0, 7)}`, createdBy: null, updatedBy: null,
     }));
   }
+  await seedDtsolarSites(ds, dt.id);
 }
 
 async function main() {

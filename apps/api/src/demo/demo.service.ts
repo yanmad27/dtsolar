@@ -12,6 +12,11 @@ const DEMO_ORG = 'DTSOLAR';
 const dayPlus = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
+export interface DemoDashboard extends Pick<DashboardData, 'today' | 'simulated' | 'production' | 'totalEnergyMwh' | 'recentAlerts'> {
+  openIncidents: number;
+  aiSuggestion: Omit<NonNullable<DashboardData['aiSuggestion']>, 'siteId'> & { siteSlug: string };
+}
+
 /** Transitional: in-memory demo data (simulated) until plants/alerts/tickets move into MySQL. Belongs to DTSOLAR only. */
 @Injectable()
 export class DemoService {
@@ -28,7 +33,12 @@ export class DemoService {
     return { ...x, plantName: p?.name, plantSlug: p?.slug };
   }
 
-  dashboard(u: AuthUser): DashboardData {
+  /**
+   * Simulated dashboard parts that are not sites: production series, open incidents, recent alerts and the AI hint.
+   * Plant count/capacity/status and customer counts come from MySQL `sites`/`customers` (DashboardService); the AI hint
+   * names its site by demo slug only, which DashboardService resolves to a real site id (or drops the hint).
+   */
+  dashboard(u: AuthUser): DemoDashboard {
     const d = this.d(u);
     const dates = [...new Set(d.production.map((p) => p.date))].sort();
     const daily = dates.map((date) => {
@@ -36,21 +46,15 @@ export class DemoService {
       const rows = all.filter((p) => p.prPercent > 0);
       return { date, energyMwh: r1(all.reduce((s, p) => s + p.energyMwh, 0)), prPercent: r1(rows.reduce((s, p) => s + p.prPercent, 0) / Math.max(1, rows.length)) };
     });
-    const count = (s: string) => d.plants.filter((p) => p.status === s).length;
     return {
       today: TODAY,
       simulated: true,
-      kpis: {
-        customers: d.customers.length, plants: d.plants.length,
-        capacityMwp: Math.round(d.plants.reduce((s, p) => s + p.capacityKwp, 0) / 100) / 10,
-        openIncidents: d.alerts.filter((a) => a.status === 'mo').length,
-      },
+      openIncidents: d.alerts.filter((a) => a.status === 'mo').length,
       production: daily,
       totalEnergyMwh: r1(daily.reduce((s, x) => s + x.energyMwh, 0)),
-      plantStatus: { hoat_dong: count('hoat_dong'), giam_hieu_suat: count('giam_hieu_suat'), su_co: count('su_co') },
       recentAlerts: [...d.alerts].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 4).map((a) => this.withPlant(d, a)),
       aiSuggestion: {
-        alertId: 'alert-la1-output-drop', siteId: 'long-an-1', // transitional: demo slug until sites have ids
+        alertId: 'alert-la1-output-drop', siteSlug: 'long-an-1',
         headline: 'Công trình NM ĐMT Long An 1 đang có dấu hiệu giảm hiệu suất.',
         detail: 'Sản lượng ngày gần nhất thấp hơn 18,7% so với mức trung bình 7 ngày. Hiệu suất (PR) thấp hơn ngưỡng thông thường.',
         recommendation: 'Kiểm tra, vệ sinh tấm pin và rà soát inverter (đặc biệt INV-02) trong 1–2 ngày tới.',
@@ -58,27 +62,9 @@ export class DemoService {
     };
   }
 
-  plants(u: AuthUser) { return this.d(u).plants; }
   technicians(u: AuthUser) { return this.d(u).technicians; }
   alerts(u: AuthUser) { const d = this.d(u); return d.alerts.map((a) => this.withPlant(d, a)); }
   tickets(u: AuthUser) { const d = this.d(u); return d.tickets.map((t) => this.withPlant(d, t)); }
-
-  plant(u: AuthUser, slug: string) {
-    const d = this.d(u);
-    const plant = d.plants.find((p) => p.slug === slug);
-    if (!plant) throw new NotFoundException('Không tìm thấy công trình');
-    return {
-      plant, customer: d.customers.find((c) => c.id === plant.customerId),
-      inverters: d.inverters.filter((i) => i.plantId === plant.id), alerts: d.alerts.filter((a) => a.plantId === plant.id),
-    };
-  }
-
-  timeseries(u: AuthUser, slug: string) {
-    const d = this.d(u);
-    const plant = d.plants.find((p) => p.slug === slug);
-    if (!plant) throw new NotFoundException('Không tìm thấy công trình');
-    return { daily: d.production.filter((p) => p.plantId === plant.id), intraday: d.intraday[plant.slug] ?? [] };
-  }
 
   analyze(u: AuthUser, alertId: string): Promise<RootCauseAnalysis> {
     const d = this.d(u);

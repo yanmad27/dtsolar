@@ -8,15 +8,6 @@ import { DemoService } from './demo.service';
 export class DemoController {
   constructor(private readonly demo: DemoService) {}
 
-  @Get('plants') @RequirePermissions(P.DASHBOARD_READ)
-  plants(@CurrentUser() u: AuthUser) { return this.demo.plants(u); }
-
-  @Get('plants/:slug') @RequirePermissions(P.DASHBOARD_READ)
-  plant(@CurrentUser() u: AuthUser, @Param('slug') slug: string) { return this.demo.plant(u, slug); }
-
-  @Get('plants/:slug/timeseries') @RequirePermissions(P.DASHBOARD_READ)
-  timeseries(@CurrentUser() u: AuthUser, @Param('slug') slug: string) { return this.demo.timeseries(u, slug); }
-
   @Get('alerts') @RequirePermissions(P.ALERTS_READ)
   alerts(@CurrentUser() u: AuthUser) { return this.demo.alerts(u); }
 

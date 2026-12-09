@@ -1,0 +1,135 @@
+import { definePermissions } from '../core/permissions';
+import type { ListResponse } from '../core/pagination';
+import type { CustomerStatus, CustomerType } from './customers';
+
+/** Sites, devices and connectors contract (docs/api-contract.md). IDs are decimal strings. */
+export const SitePermission = definePermissions(
+  { READ: 'sites:read', WRITE: 'sites:write' },
+  { MANAGER: ['sites:read', 'sites:write'], TECHNICIAN: ['sites:read'], VIEWER: ['sites:read'] },
+);
+export const DevicePermission = definePermissions(
+  { READ: 'devices:read', WRITE: 'devices:write' },
+  { MANAGER: ['devices:read', 'devices:write'], TECHNICIAN: ['devices:read'], VIEWER: ['devices:read'] },
+);
+
+export const SITE_LIFECYCLE_STAGES = ['tu_van', 'khao_sat', 'bao_gia', 'lap_dat', 'van_hanh', 'bao_tri'] as const;
+export type SiteLifecycleStage = (typeof SITE_LIFECYCLE_STAGES)[number];
+export const SITE_LIFECYCLE_LABELS: Record<SiteLifecycleStage, string> = {
+  tu_van: 'Tư vấn', khao_sat: 'Khảo sát', bao_gia: 'Báo giá', lap_dat: 'Lắp đặt', van_hanh: 'Vận hành', bao_tri: 'Bảo trì',
+};
+
+export const SITE_STATUSES = ['dang_hoat_dong', 'giam_hieu_suat', 'su_co', 'ngung_hoat_dong'] as const;
+export type SiteStatus = (typeof SITE_STATUSES)[number];
+export const SITE_STATUS_LABELS: Record<SiteStatus, string> = {
+  dang_hoat_dong: 'Đang hoạt động', giam_hieu_suat: 'Giảm hiệu suất', su_co: 'Sự cố', ngung_hoat_dong: 'Ngừng hoạt động',
+};
+
+export const CONNECTOR_VENDORS = ['huawei_fusionsolar', 'growatt', 'deye', 'sungrow'] as const;
+export type ConnectorVendor = (typeof CONNECTOR_VENDORS)[number];
+export const CONNECTOR_VENDOR_LABELS: Record<ConnectorVendor, string> = {
+  huawei_fusionsolar: 'Huawei FusionSolar', growatt: 'Growatt', deye: 'Deye', sungrow: 'Sungrow iSolarCloud',
+};
+
+export const DEVICE_TYPES = ['inverter', 'meter', 'datalogger'] as const;
+export type DeviceType = (typeof DEVICE_TYPES)[number];
+export const DEVICE_TYPE_LABELS: Record<DeviceType, string> = { inverter: 'Inverter', meter: 'Đồng hồ đo', datalogger: 'Bộ ghi dữ liệu' };
+
+export const DEVICE_STATUSES = ['online', 'offline', 'warning'] as const;
+export type DeviceStatus = (typeof DEVICE_STATUSES)[number];
+export const DEVICE_STATUS_LABELS: Record<DeviceStatus, string> = { online: 'Trực tuyến', offline: 'Mất kết nối', warning: 'Cảnh báo' };
+
+/** Non-secret connector settings: flat map of scalars; keys matching /pass|secret|token|key/i are rejected with 400. */
+export type ConnectorConfig = Record<string, string | number | boolean>;
+
+export interface DeviceDto {
+  id: string;
+  siteId: string;
+  type: DeviceType;
+  vendor: ConnectorVendor;
+  model: string | null;
+  serial: string;
+  ratedKw: number | null;
+  status: DeviceStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeviceInput {
+  type: DeviceType;
+  vendor: ConnectorVendor;
+  model?: string | null;
+  serial: string;
+  ratedKw?: number | null;
+  status?: DeviceStatus;
+}
+
+export interface SiteDto {
+  id: string;
+  customerId: string;
+  customerName: string | null;
+  name: string;
+  slug: string;
+  code: string | null;
+  address: string | null;
+  province: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  capacityKwp: number;
+  commissioningDate: string | null;
+  lifecycleStage: SiteLifecycleStage;
+  status: SiteStatus;
+  connectorVendor: ConnectorVendor | null;
+  connectorConfig: ConnectorConfig | null;
+  deviceCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SiteDetailDto extends SiteDto {
+  customer: { id: string; code: string; name: string; type: CustomerType; status: CustomerStatus; province: string | null };
+  devices: DeviceDto[];
+}
+
+export interface SiteInput {
+  customerId: string;
+  name: string;
+  slug?: string;
+  code?: string | null;
+  address?: string | null;
+  province?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  capacityKwp: number;
+  commissioningDate?: string | null;
+  lifecycleStage?: SiteLifecycleStage;
+  status?: SiteStatus;
+  connectorVendor?: ConnectorVendor | null;
+  connectorConfig?: ConnectorConfig | null;
+  devices?: DeviceInput[];
+}
+
+export interface SiteSummary {
+  total: number;
+  capacityMwp: number;
+  deviceCount: number;
+  byStatus: Record<SiteStatus, number>;
+}
+
+export type SiteListResponse = ListResponse<SiteDto, SiteSummary> & { summary: SiteSummary };
+
+export interface ConnectorInfo {
+  vendor: ConnectorVendor;
+  label: string;
+  /** Non-secret settings the connector understands (key → Vietnamese label). */
+  configFields: { key: string; label: string; required: boolean }[];
+  /** `fetchTelemetry` is declared for D4 and not implemented by the mocks. */
+  capabilities: { testConnection: true; fetchTelemetry: boolean };
+}
+
+export interface ConnectorTestResult {
+  vendor: ConnectorVendor;
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+  simulated: true;
+}

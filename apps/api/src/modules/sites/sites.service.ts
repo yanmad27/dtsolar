@@ -1,0 +1,156 @@
+import { ConflictException, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import type { SiteDetailDto, SiteDto, SiteListResponse, SiteStatus, SiteSummary } from '@dt/shared';
+import type { AuthUser } from '../../common/decorators';
+import { appError, isDupKey } from '../../core/errors';
+import { envelope, likeContains } from '../../core/pagination';
+import { TenantCrudService } from '../../core/tenant-crud.service';
+import { Customer } from '../../database/entities/customer.entity';
+import { Device } from '../../database/entities/device.entity';
+import { Site } from '../../database/entities/site.entity';
+import { DevicesService, toDeviceDto } from '../devices/devices.service';
+import type { CreateSiteDto, ListSitesQuery, UpdateSiteDto } from './sites.dto';
+
+const NO_CUSTOMER = 'Không tìm thấy khách hàng';
+const num = (v: string | null): number | null => (v === null ? null : Number(v));
+
+export const toSiteDto = (s: Site, customerName: string | null, deviceCount: number): SiteDto => ({
+  id: s.id, customerId: s.customerId, customerName, name: s.name, slug: s.slug, code: s.code, address: s.address, province: s.province,
+  latitude: num(s.latitude), longitude: num(s.longitude), capacityKwp: Number(s.capacityKwp),
+  commissioningDate: s.commissioningDate, lifecycleStage: s.lifecycleStage, status: s.status,
+  connectorVendor: s.connectorVendor, connectorConfig: s.connectorConfig, deviceCount,
+  createdAt: s.createdAt.toISOString(), updatedAt: s.updatedAt.toISOString(),
+});
+
+/** "NM ĐMT Long An 1" → "nm-dmt-long-an-1". */
+export const slugify = (name: string): string =>
+  name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 90) || 'cong-trinh';
+
+@Injectable()
+export class SitesService extends TenantCrudService<Site> {
+  protected readonly notFoundMessage = 'Không tìm thấy công trình';
+  protected readonly duplicateMessage = 'Slug hoặc mã công trình đã tồn tại';
+  protected readonly alias = 's';
+
+  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly devices: DevicesService) { super(repo); }
+
+  async list(u: AuthUser, q: ListSitesQuery): Promise<SiteListResponse> {
+    const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
+      if (q.q) qb.andWhere('(s.name LIKE :like OR s.slug LIKE :like OR s.code LIKE :like OR s.address LIKE :like)', { like: likeContains(q.q) });
+      if (q.status) qb.andWhere('s.status = :status', { status: q.status });
+      if (q.lifecycleStage) qb.andWhere('s.lifecycle_stage = :stage', { stage: q.lifecycleStage });
+      if (q.connectorVendor) qb.andWhere('s.connector_vendor = :vendor', { vendor: q.connectorVendor });
+      if (q.customerId) qb.andWhere('s.customer_id = :customerId', { customerId: q.customerId });
+      if (q.province) qb.andWhere('s.province = :province', { province: q.province });
+    }).getPage(q, { sortable: { name: 's.name', capacityKwp: 's.capacity_kwp', status: 's.status', createdAt: 's.created_at' }, defaultSort: 'name' });
+    const names = await this.customerNames(u, rows.map((r) => r.customerId));
+    const counts = await this.deviceCounts(u, rows.map((r) => r.id));
+    return { ...envelope(rows.map((r) => toSiteDto(r, names.get(r.customerId) ?? null, counts.get(r.id) ?? 0)), total, page, pageSize), summary: await this.summary(u) };
+  }
+
+  async summary(u: AuthUser): Promise<SiteSummary> {
+    const rows = await this.queryOwned(u, (qb) => qb.select('s.status', 'status').addSelect('COUNT(*)', 'n').addSelect('SUM(s.capacity_kwp)', 'kwp').groupBy('s.status'))
+      .getRawMany<{ status: SiteStatus; n: string; kwp: string | null }>();
+    const byStatus: Record<SiteStatus, number> = { dang_hoat_dong: 0, giam_hieu_suat: 0, su_co: 0, ngung_hoat_dong: 0 };
+    let total = 0; let kwp = 0;
+    for (const r of rows) { byStatus[r.status] = Number(r.n); total += Number(r.n); kwp += Number(r.kwp ?? 0); }
+    const dev = await this.repo.manager.getRepository(Device).count({ where: { organizationId: u.organizationId } });
+    return { total, capacityMwp: Math.round(kwp / 10) / 100, deviceCount: dev, byStatus };
+  }
+
+  /** Real id of a site of the caller's org by slug (null when absent). */
+  async idBySlug(u: AuthUser, slug: string): Promise<string | null> {
+    return (await this.queryOwned(u, (qb) => qb.andWhere('s.slug = :slug', { slug })).getOne())?.id ?? null;
+  }
+
+  async get(u: AuthUser, id: string): Promise<SiteDetailDto> {
+    const site = await this.findOwned(u, id);
+    const customer = await this.assertOwned(Customer, site.customerId, u, NO_CUSTOMER);
+    const devices = await this.devices.devicesOfSites(u, [site.id]);
+    return {
+      ...toSiteDto(site, customer.name, devices.length),
+      customer: { id: customer.id, code: customer.code, name: customer.name, type: customer.type, status: customer.status, province: customer.province },
+      devices: devices.map(toDeviceDto),
+    };
+  }
+
+  /** Site + all its devices in ONE transaction: any bad device (e.g. duplicate serial) rolls the whole site back. */
+  async create(u: AuthUser, dto: CreateSiteDto): Promise<SiteDetailDto> {
+    const customer = await this.assertOwned(Customer, dto.customerId, u, NO_CUSTOMER);
+    const serials = (dto.devices ?? []).map((d) => d.serial);
+    if (new Set(serials).size !== serials.length) throw appError('CONFLICT', 'Số serial thiết bị bị trùng trong yêu cầu');
+    const explicitSlug = dto.slug;
+    for (let attempt = 0; ; attempt++) {
+      const slug = explicitSlug ?? slugify(dto.name) + (attempt ? `-${attempt + 1}` : '');
+      try {
+        const id = await this.repo.manager.transaction(async (m) => {
+          const audit = { organizationId: u.organizationId, createdBy: u.userId, updatedBy: u.userId };
+          const site = await m.save(m.create(Site, {
+            ...audit, customerId: customer.id, name: dto.name, slug, code: dto.code ?? null, address: dto.address ?? null, province: dto.province ?? null,
+            latitude: dto.latitude === undefined || dto.latitude === null ? null : String(dto.latitude),
+            longitude: dto.longitude === undefined || dto.longitude === null ? null : String(dto.longitude),
+            capacityKwp: String(dto.capacityKwp), commissioningDate: dto.commissioningDate ?? null,
+            lifecycleStage: dto.lifecycleStage ?? 'van_hanh', status: dto.status ?? 'dang_hoat_dong',
+            connectorVendor: dto.connectorVendor ?? null, connectorConfig: dto.connectorConfig ?? null,
+          }));
+          for (const d of dto.devices ?? []) {
+            await m.save(m.create(Device, {
+              ...audit, siteId: site.id, type: d.type, vendor: d.vendor, model: d.model ?? null, serial: d.serial,
+              ratedKw: d.ratedKw === undefined || d.ratedKw === null ? null : String(d.ratedKw), status: d.status ?? 'online',
+            }));
+          }
+          return site.id;
+        });
+        return await this.get(u, id);
+      } catch (e) {
+        if (!isDupKey(e)) throw e;
+        const msg = String((e as { sqlMessage?: string }).sqlMessage ?? '');
+        if (msg.includes('uq_devices_org_serial')) throw new ConflictException('Số serial thiết bị đã tồn tại');
+        if (msg.includes('uq_sites_org_code')) throw new ConflictException('Mã công trình đã tồn tại');
+        if (explicitSlug || attempt >= 5) throw new ConflictException('Slug công trình đã tồn tại'); // generated slug collided: retry up to 5x
+      }
+    }
+  }
+
+  async update(u: AuthUser, id: string, dto: UpdateSiteDto): Promise<SiteDetailDto> {
+    const { customerId, name, slug, capacityKwp, lifecycleStage, status, latitude, longitude, ...optional } = dto; // required columns: null/undefined = unchanged
+    const patch: Partial<Site> = { ...optional } as Partial<Site>;
+    if (customerId) { await this.assertOwned(Customer, customerId, u, NO_CUSTOMER); patch.customerId = customerId; }
+    if (name) patch.name = name;
+    if (slug) patch.slug = slug;
+    if (capacityKwp !== undefined) patch.capacityKwp = String(capacityKwp);
+    if (lifecycleStage) patch.lifecycleStage = lifecycleStage;
+    if (status) patch.status = status;
+    if (latitude !== undefined) patch.latitude = latitude === null ? null : String(latitude);
+    if (longitude !== undefined) patch.longitude = longitude === null ? null : String(longitude);
+    await this.updateOwned(u, id, patch);
+    return this.get(u, id);
+  }
+
+  /** Soft-deletes the site and its devices together. */
+  async remove(u: AuthUser, id: string): Promise<void> {
+    const site = await this.findOwned(u, id);
+    await this.repo.manager.transaction(async (m) => {
+      await m.update(Device, { siteId: site.id, organizationId: u.organizationId }, { updatedBy: u.userId });
+      await m.softDelete(Device, { siteId: site.id, organizationId: u.organizationId });
+      await m.update(Site, { id: site.id, organizationId: u.organizationId }, { updatedBy: u.userId });
+      await m.softDelete(Site, { id: site.id, organizationId: u.organizationId });
+    });
+  }
+
+  private async customerNames(u: AuthUser, ids: string[]): Promise<Map<string, string>> {
+    if (!ids.length) return new Map();
+    const rows = await this.repo.manager.getRepository(Customer).createQueryBuilder('c')
+      .select(['c.id', 'c.name']).where('c.organization_id = :org AND c.id IN (:...ids)', { org: u.organizationId, ids: [...new Set(ids)] }).getMany();
+    return new Map(rows.map((c) => [c.id, c.name]));
+  }
+
+  private async deviceCounts(u: AuthUser, siteIds: string[]): Promise<Map<string, number>> {
+    if (!siteIds.length) return new Map();
+    const rows = await this.repo.manager.getRepository(Device).createQueryBuilder('d')
+      .select('d.site_id', 'siteId').addSelect('COUNT(*)', 'n')
+      .where('d.organization_id = :org AND d.site_id IN (:...siteIds)', { org: u.organizationId, siteIds }).groupBy('d.site_id').getRawMany<{ siteId: string; n: string }>();
+    return new Map(rows.map((r) => [String(r.siteId), Number(r.n)]));
+  }
+}
