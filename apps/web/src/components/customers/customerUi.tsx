@@ -4,14 +4,14 @@ import { Badge } from '@/core';
 
 export function StatusChip({ s }: { s: CustomerStatus }) {
   return (
-    <Badge tone={s === 'active' ? 'success' : 'warning'}>
+    <Badge size="sm" tone={s === 'active' ? 'success' : 'warning'}>
       {s === 'active' ? '●' : <Clock className="mr-0.5 inline h-3 w-3" aria-hidden="true" />} {CUSTOMER_STATUS_LABELS[s]}
     </Badge>
   );
 }
 
 export function TypeBadge({ t }: { t: CustomerType }) {
-  return <Badge tone={t === 'doanh_nghiep' ? 'info' : 'success'}>{CUSTOMER_TYPE_LABELS[t]}</Badge>;
+  return <Badge size="sm" tone={t === 'doanh_nghiep' ? 'info' : 'success'}>{CUSTOMER_TYPE_LABELS[t]}</Badge>;
 }
 
 /** Row glyph (design 04): derived from the customer's type and name, purely decorative. */

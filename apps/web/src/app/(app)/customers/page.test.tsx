@@ -74,7 +74,7 @@ describe('customers list', () => {
 
   it('pagination footer, page-size options and page param', async () => {
     await page();
-    expect(screen.getByText(/Hiển thị 1 – 10 trên 126 khách hàng/)).toBeTruthy();
+    expect(screen.getByText(/Hiển thị 1–10 trong 126 khách hàng/)).toBeTruthy();
     const size = screen.getByLabelText('Số dòng mỗi trang') as HTMLSelectElement;
     expect([...size.options].map((o) => o.textContent)).toEqual(['10 / trang', '20 / trang', '50 / trang']);
     expect(screen.getByLabelText('Trang 13')).toBeTruthy();
@@ -82,6 +82,13 @@ describe('customers list', () => {
     await waitFor(() => expect(lastList()).toContain('page=2'));
     fireEvent.change(size, { target: { value: '20' } });
     await waitFor(() => expect(lastList()).toMatch(/pageSize=20/));
+  });
+
+  it('row action buttons keep a 24px hit area', async () => {
+    await page();
+    for (const name of ['Xem Khách 1', 'Sửa Khách 1', 'Thêm thao tác Khách 1']) {
+      expect(screen.getAllByLabelText(name)[0].className).toContain('size-6');
+    }
   });
 
   it('filters call the API and "Đặt lại bộ lọc" clears them', async () => {
