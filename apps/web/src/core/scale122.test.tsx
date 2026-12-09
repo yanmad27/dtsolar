@@ -22,7 +22,7 @@ describe('design scale (#122)', () => {
     const out = html(<DatePicker id="d" label="Ngày" value="" onChange={() => {}} leadingIcon={<svg data-i />} triggerInField />);
     expect(out).toContain('data-i');
     expect(out).toContain('pl-9');
-    expect(out).toContain('absolute inset-y-0 right-2');
+    expect(out).toContain('absolute inset-y-0 right-0');
     expect(html(<DatePicker id="d" label="Ngày" value="" onChange={() => {}} />)).not.toContain('pl-9');
   });
   it('Select renderValue shows custom value', () => {

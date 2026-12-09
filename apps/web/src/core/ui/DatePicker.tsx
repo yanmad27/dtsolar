@@ -55,6 +55,16 @@ export interface DatePickerProps extends Omit<InputHTMLAttributes<HTMLInputEleme
  * Text input masked as dd/MM/yyyy regardless of browser locale; value in/out is ISO.
  * A button opens the native picker as a helper. Invalid text shows a Vietnamese error and emits ''.
  */
+/** Opens the native picker; falls back to focus+click where showPicker is missing or throws. */
+export function openNativePicker(el: HTMLInputElement | null) {
+  if (!el) return;
+  try {
+    if (typeof el.showPicker === 'function') { el.showPicker(); return; }
+  } catch { /* fall through */ }
+  el.focus();
+  el.click();
+}
+
 export function DatePicker({ id, label, value, onChange, error, hint, required, className, disabled, readOnly, leadingIcon, triggerInField, ...rest }: DatePickerProps) {
   const [draft, setDraft] = useState(formatDateVi(value));
   const [localError, setLocalError] = useState<string | undefined>();
@@ -105,8 +115,8 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
           onBlur={() => setLocalError(resolveDateText(draft).error)}
           {...rest}
         />
-        <button type="button" aria-label="Mở lịch" className={cn(triggerInField ? 'absolute inset-y-0 right-2 flex items-center px-1 text-muted' : 'rounded-control border border-line px-2 text-muted hover:bg-slate-50', focusRing)} disabled={disabled || readOnly} onClick={() => nativeRef.current?.showPicker?.()}>
-          📅
+        <button type="button" aria-label="Mở lịch" className={cn(triggerInField ? 'absolute inset-y-0 right-0 w-10 rounded-control' : 'rounded-control border border-line px-2 text-muted hover:bg-slate-50', focusRing)} disabled={disabled || readOnly} onClick={() => openNativePicker(nativeRef.current)}>
+          {!triggerInField && '📅'}
         </button>
         <input
           ref={nativeRef}
@@ -114,7 +124,8 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
           tabIndex={-1}
           disabled={disabled || readOnly}
           aria-hidden="true"
-          className="sr-only"
+          className={cn('sr-only', triggerInField && '[&::-webkit-calendar-picker-indicator]:hidden')}
+          data-native-date=""
           value={value}
           onChange={(e) => {
             setDraft(formatDateVi(e.target.value));
