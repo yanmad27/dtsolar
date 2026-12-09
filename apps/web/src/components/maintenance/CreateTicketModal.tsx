@@ -1,37 +1,39 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { TechnicianPermission } from '@dt/shared';
 import { Button, Can, DatePicker, Input, Modal, Select, Textarea } from '@/core';
-import { useAlerts, useCreateTicket, useSites, useTechnicians } from '@/lib/api/hooks';
+import { SiteCombobox, type PickedSite } from './SiteCombobox';
+import { useAlerts, useCreateTicket, useTechnicians } from '@/lib/api/hooks';
 import { EMPTY_FORM, PRIORITY_OPTIONS, validateCreate, toCreateInput, type CreateForm } from './ticketForm';
 import { TechnicianModal } from './TechnicianModal';
 
 /** "+ Tạo phiếu bảo trì": site / alert / technician pickers, priority, due date, checklist template. */
-export function CreateTicketModal({ open, onClose, today, initialAlertId, onCreated }: {
-  open: boolean; onClose: () => void; today: string | null; initialAlertId?: string; onCreated: (ticketId: string) => void;
+export function CreateTicketModal({ open, onClose, onCreated }: {
+  open: boolean; onClose: () => void; onCreated: (ticketId: string) => void;
 }) {
   const [f, setF] = useState<CreateForm>(EMPTY_FORM);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [addTech, setAddTech] = useState(false);
   const create = useCreateTicket();
-  const sites = useSites({ page: 1, pageSize: 100 });
-  const alerts = useAlerts({ status: 'mo', page: 1, pageSize: 100 });
+  const [site, setSite] = useState<PickedSite | null>(null);
+  // Open alerts of the picked site only (server-side filter); none are fetched before a site is chosen.
+  const alerts = useAlerts({ siteId: f.siteId || undefined, status: 'mo', page: 1, pageSize: 100 });
   const techs = useTechnicians();
-  useEffect(() => { if (open) { setF({ ...EMPTY_FORM, alertId: initialAlertId ?? '' }); setSubmitted(false); setError(null); create.reset(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setF(EMPTY_FORM); setSite(null); setSubmitted(false); setError(null); create.reset(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = <K extends keyof CreateForm>(k: K, v: CreateForm[K]) => setF((s) => ({ ...s, [k]: v }));
-  const openAlerts = useMemo(() => (alerts.data?.items ?? []).filter((a) => !f.siteId || a.siteId === f.siteId), [alerts.data, f.siteId]);
-  const errors = submitted ? validateCreate(f, today) : {};
+  const openAlerts = f.siteId ? (alerts.data?.items ?? []) : [];
+  const errors = submitted ? validateCreate(f) : {};
 
   const pickAlert = (id: string) => {
     const a = alerts.data?.items.find((x) => x.id === id);
-    setF((s) => ({ ...s, alertId: id, ...(a ? { siteId: a.siteId, priority: a.severity } : {}) }));
+    setF((s) => ({ ...s, alertId: id, ...(a ? { priority: a.severity } : {}) }));
   };
   const submit = () => {
     setSubmitted(true);
-    if (Object.keys(validateCreate(f, today)).length) return;
+    if (Object.keys(validateCreate(f)).length) return;
     setError(null);
     create.mutate(toCreateInput(f), {
       onSuccess: (t) => { onClose(); onCreated(t.id); },
@@ -45,9 +47,9 @@ export function CreateTicketModal({ open, onClose, today, initialAlertId, onCrea
       <Modal open={open} onClose={onClose} title="Tạo phiếu bảo trì"
         footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button disabled={create.isPending} onClick={submit}><Plus size={16} aria-hidden /> Tạo phiếu</Button></>}>
         <div className="space-y-3">
-          <Select id="tk-site" label="Công trình" required value={f.siteId} error={errors.siteId} disabled={alertSelected}
-            options={(sites.data?.items ?? []).map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setF((s) => ({ ...s, siteId: e.target.value, alertId: '' }))} />
-          <Select id="tk-alert" label="Cảnh báo liên quan" hint="Nếu đã có phiếu đang mở cho cảnh báo này, phiếu đó sẽ được mở lại." placeholder="Không liên kết cảnh báo" value={f.alertId}
+          <SiteCombobox id="tk-site" label="Công trình" required value={site} error={errors.siteId}
+            onPick={(s) => { setSite(s); setF((x) => ({ ...x, siteId: s.id, alertId: '' })); }} />
+          <Select id="tk-alert" label="Cảnh báo liên quan" hint="Nếu đã có phiếu đang mở cho cảnh báo này, phiếu đó sẽ được mở lại." placeholder="Không liên kết cảnh báo" value={f.alertId} disabled={!f.siteId}
             options={openAlerts.map((a) => ({ value: a.id, label: `${a.siteName ?? ''} – ${a.title}` }))} onChange={(e) => pickAlert(e.target.value)} />
           <Input id="tk-title" label="Tiêu đề" required={!alertSelected} value={f.title} error={errors.title} maxLength={200}
             hint={alertSelected ? 'Để trống để dùng tiêu đề của cảnh báo' : undefined} onChange={(e) => set('title', e.target.value)} />

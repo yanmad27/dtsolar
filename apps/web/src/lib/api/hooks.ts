@@ -407,5 +407,6 @@ export const useCreateTechnician = () => {
   return useMutation({
     mutationFn: (v: CreateTechnicianInput) => api<CreateTechnicianResponse>('/technicians', json('POST', v)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['technicians'] }),
+    gcTime: 0, // the response carries a one-time password: never keep it in the cache
   });
 };

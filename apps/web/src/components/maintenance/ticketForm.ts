@@ -1,4 +1,5 @@
 import type { Severity } from '@dt/shared';
+import { isVnDate } from '@/core';
 
 /** Checklist template offered by "Tạo phiếu bảo trì" (design 05): plain starting items the user can keep or clear. */
 export const CHECKLIST_TEMPLATE = ['Kiểm tra hiện trạng thiết bị', 'Xác định nguyên nhân sự cố', 'Khắc phục / thay thế', 'Kiểm tra sau xử lý và nghiệm thu'] as const;
@@ -9,13 +10,13 @@ export const PRIORITY_OPTIONS: { value: Severity; label: string }[] = [
 export interface CreateForm { siteId: string; alertId: string; title: string; issue: string; priority: Severity; assigneeId: string; dueDate: string; useTemplate: boolean }
 export const EMPTY_FORM: CreateForm = { siteId: '', alertId: '', title: '', issue: '', priority: 'trung_binh', assigneeId: '', dueDate: '', useTemplate: true };
 
-/** Field errors in Vietnamese; `today` (org VN day) bounds the due date. A chosen alert supplies site and title server-side. */
-export function validateCreate(f: CreateForm, today: string | null): Partial<Record<'siteId' | 'title' | 'dueDate', string>> {
+/** Field errors in Vietnamese. Past due dates are allowed (like the API) so overdue work can be recorded. A chosen alert supplies site and title server-side. */
+export function validateCreate(f: CreateForm): Partial<Record<'siteId' | 'title' | 'dueDate', string>> {
   const e: Partial<Record<'siteId' | 'title' | 'dueDate', string>> = {};
   if (!f.siteId && !f.alertId) e.siteId = 'Vui lòng chọn công trình';
   if (!f.alertId && !f.title.trim()) e.title = 'Vui lòng nhập tiêu đề phiếu';
   if (f.title.length > 200) e.title = 'Tiêu đề tối đa 200 ký tự';
-  if (f.dueDate && today && f.dueDate < today) e.dueDate = 'Hạn xử lý không được trước hôm nay';
+  if (f.dueDate && !isVnDate(f.dueDate)) e.dueDate = 'Hạn xử lý không hợp lệ';
   return e;
 }
 

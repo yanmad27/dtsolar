@@ -52,10 +52,11 @@ describe('role gating', () => {
 });
 
 describe('create form logic', () => {
-  it('needs a site or alert, and a title without an alert; due date not in the past', () => {
-    expect(validateCreate(EMPTY_FORM, '2025-01-20')).toEqual({ siteId: 'Vui lòng chọn công trình', title: 'Vui lòng nhập tiêu đề phiếu' });
-    expect(validateCreate({ ...EMPTY_FORM, alertId: '3' }, '2025-01-20')).toEqual({});
-    expect(validateCreate({ ...EMPTY_FORM, siteId: '1', title: 'x', dueDate: '2025-01-19' }, '2025-01-20').dueDate).toBeTruthy();
+  it('needs a site or alert, and a title without an alert; a valid calendar due date (past allowed)', () => {
+    expect(validateCreate(EMPTY_FORM)).toEqual({ siteId: 'Vui lòng chọn công trình', title: 'Vui lòng nhập tiêu đề phiếu' });
+    expect(validateCreate({ ...EMPTY_FORM, alertId: '3' })).toEqual({});
+    expect(validateCreate({ ...EMPTY_FORM, siteId: '1', title: 'x', dueDate: '2025-01-19' })).toEqual({}); // past dates are valid (overdue work)
+    expect(validateCreate({ ...EMPTY_FORM, siteId: '1', title: 'x', dueDate: '2025-02-31' }).dueDate).toBeTruthy();
   });
   it('builds the body: alert replaces site, template checklist, empty optionals omitted', () => {
     expect(toCreateInput({ ...EMPTY_FORM, alertId: '3', siteId: '1' })).toMatchObject({ alertId: '3', priority: 'trung_binh' });

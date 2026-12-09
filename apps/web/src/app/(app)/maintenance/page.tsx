@@ -84,7 +84,7 @@ function Maintenance() {
         </div>
         {selectedId && <DrawerColumn><TicketDrawer ticketId={selectedId} today={today} onClose={closeDrawer} /></DrawerColumn>}
       </div>
-      {creating && <CreateTicketModal open onClose={() => setCreating(false)} today={today} onCreated={setSelectedId} />}
+      {creating && <CreateTicketModal open onClose={() => setCreating(false)} onCreated={setSelectedId} />}
     </div>
   );
 }

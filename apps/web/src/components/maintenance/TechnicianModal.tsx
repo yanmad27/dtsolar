@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Input, Modal } from '@/core';
 import type { TechnicianDto } from '@dt/shared';
 import { useCreateTechnician } from '@/lib/api/hooks';
@@ -15,6 +15,9 @@ export function TechnicianModal({ open, onClose, onCreated }: { open: boolean; o
   const [done, setDone] = useState<{ technician: TechnicianDto; password: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // The one-time temporary password must not outlive the modal in the mutation cache.
+  useEffect(() => () => create.reset(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const pending = create.isPending;
   const close = () => { const t = done?.technician; setFullName(''); setEmail(''); setErrors({}); setDone(null); setError(null); create.reset(); onClose(); if (t) onCreated(t); };
   const submit = () => {
     const e: typeof errors = {};
@@ -30,8 +33,8 @@ export function TechnicianModal({ open, onClose, onCreated }: { open: boolean; o
   };
 
   return (
-    <Modal open={open} onClose={close} title={done ? 'Đã tạo kỹ thuật viên' : 'Thêm kỹ thuật viên'}
-      footer={done ? <Button onClick={close}>Xong</Button> : <><Button variant="secondary" onClick={close}>Hủy</Button><Button disabled={create.isPending} onClick={submit}>Tạo kỹ thuật viên</Button></>}>
+    <Modal open={open} onClose={() => { if (!pending) close(); }} title={done ? 'Đã tạo kỹ thuật viên' : 'Thêm kỹ thuật viên'}
+      footer={done ? <Button onClick={close}>Xong</Button> : <><Button variant="secondary" disabled={pending} onClick={close}>Hủy</Button><Button disabled={pending} onClick={submit}>Tạo kỹ thuật viên</Button></>}>
       {done ? (
         <div className="space-y-2 text-sm">
           <p><b>{done.technician.fullName}</b> ({done.technician.email}) có thể đăng nhập bằng mã doanh nghiệp, email và mật khẩu tạm thời bên dưới.</p>
