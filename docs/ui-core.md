@@ -111,3 +111,12 @@ Screens never call `new Date()` for business time. `useOrgNow()` (`lib/api/hooks
 <LocationMap marker={{ lat, lng, label: name }} draggable onChange={(p) => setPos(p)}
   address={address} addressAction={<button onClick={edit}>Chỉnh sửa</button>} />
 ```
+
+### Form composites (`core/ui`, #60)
+- `DateRangePicker({value: {preset: '7d'|'30d'|'90d'|'custom', from, to}, onChange(value, api), now: Date | null, label?})` — face `📅 7 ngày qua (14/01/2025 – 20/01/2025) ⌄`; popover has presets plus a two-click custom range calendar (reversed clicks are swapped). `from`/`to` are INCLUSIVE `yyyy-MM-dd` VN days; `api` is `toApiRange(value)` (`to` exclusive). `now` is `useOrgNow().now`; while `null` presets are disabled (no device-clock fallback). Start from `presetValue('7d', now)`; `rangeValueLabel(value)` gives the face text.
+- `DayNavigator({value, onChange, today?, min?, max?})` — `‹ 📅 Ngày 20/01/2025 ›`; arrows step calendar days (across month ends), the centre opens a calendar popover.
+- `DatePickerCalendar({value?, range?, onSelect, focusDate?, today?, min?, max?})` — the shared month grid (Monday first, `role="grid"`, roving tabindex): ←/→ ±1 day, ↑/↓ ±7, Home/End week start/end, PageUp/PageDown ±1 month; click/Enter selects. `monthGrid`, `addVnMonths` exported.
+- `Select` gained `leadingIcon` and `inlineLabel` (label rendered inside the control as `Trạng thái: Tất cả`, still the accessible name). Existing usage is unchanged.
+- `Textarea` gained `limit` — shows `93/500`; soft limit (use `maxLength` to block typing): over it the counter turns red and the field is `aria-invalid`.
+- `Checklist({title?, items: {id, label, checked, disabled?}[], onChange?(id, checked, nextItems), readOnly?})` — title shows progress `(3/5)`; `checklistProgress(items)` exported.
+- `SegmentedControl({options: {value, label, icon?}[], value, onChange, label})` — `radiogroup` of `aria-checked` radios; arrows move+select with wrap, Home/End jump, roving tabindex.
