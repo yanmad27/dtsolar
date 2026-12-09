@@ -70,7 +70,10 @@ describe('customers', () => {
     expect(JSON.stringify(r.body.details)).toMatch(/Email không hợp lệ/);
     const ok = await post(owner, { name: 'Strip', organizationId: '1', id: '999' }).expect(201);
     expect(ok.body.id).not.toBe('999');
-    await http.patch(`/api/v1/customers/${id}`).set(bearer(owner)).send({ name: null, status: null }).expect(200);
+    for (const bad of [{ type: null }, { status: null }, { code: null }]) await post(owner, { name: 'N', ...bad }).expect(400);
+    for (const bad of [{ name: null }, { type: null }, { status: null }, { code: null }]) await http.patch(`/api/v1/customers/${id}`).set(bearer(owner)).send(bad).expect(400);
+    await http.get('/api/v1/customers?page=1e100&pageSize=100').set(bearer(owner)).expect(400);
+    await http.get('/api/v1/customers?page=100001').set(bearer(owner)).expect(400);
   });
 
   it('duplicate code per org -> 409, but same code is fine in another org', async () => {
