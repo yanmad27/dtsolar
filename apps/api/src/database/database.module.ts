@@ -1,0 +1,22 @@
+import { Global, Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { buildDataSourceOptions } from './data-source';
+import { File } from './entities/file.entity';
+import { Organization } from './entities/organization.entity';
+import { RefreshToken } from './entities/refresh-token.entity';
+import { Role } from './entities/role.entity';
+import { User } from './entities/user.entity';
+
+const ENTITIES = [Organization, User, Role, RefreshToken, File];
+
+@Global()
+@Module({
+  imports: [
+    TypeOrmModule.forRootAsync({
+      useFactory: () => ({ ...buildDataSourceOptions(), entities: ENTITIES, autoLoadEntities: false }),
+    }),
+    TypeOrmModule.forFeature(ENTITIES),
+  ],
+  exports: [TypeOrmModule],
+})
+export class DatabaseModule {}

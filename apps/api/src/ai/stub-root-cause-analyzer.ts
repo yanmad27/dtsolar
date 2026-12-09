@@ -1,12 +1,10 @@
-import type { Alert, Plant, RootCauseAnalysis } from './types';
+import { Injectable } from '@nestjs/common';
+import type { Alert, RootCauseAnalysis } from '@dt/shared';
+import type { AnalysisContext, RootCauseAnalyzer } from './root-cause-analyzer';
 
-export interface AnalysisContext { plant?: Plant }
-
-export interface RootCauseAnalyzer {
-  analyze(alert: Alert, context: AnalysisContext): Promise<RootCauseAnalysis>;
-}
 
 /** Deterministic stub; swap for an LLM-backed implementation later. */
+@Injectable()
 export class StubRootCauseAnalyzer implements RootCauseAnalyzer {
   async analyze(alert: Alert, context: AnalysisContext): Promise<RootCauseAnalysis> {
     const plantName = context.plant?.name ?? 'công trình';

@@ -1,7 +1,7 @@
 import type {
   Alert, Customer, Inverter, IntradayPoint, MaintenanceTicket, Plant, PlantStatus,
   ProductionPoint, SeedData, Technician, Tenant, User,
-} from './types';
+} from '@dt/shared';
 
 export const TODAY = '2026-12-09';
 

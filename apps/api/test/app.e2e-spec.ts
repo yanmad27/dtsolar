@@ -1,0 +1,149 @@
+import 'reflect-metadata';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { AppModule } from '../src/app.module';
+import { setupApp } from '../src/app.setup';
+import { loadEnv } from '../src/config/env';
+import { runSeed } from '../src/database/seeds/seed';
+
+/** Runs against the docker MySQL/Redis (`npm run db:up && npm run db:migrate`). */
+loadEnv();
+let app: INestApplication;
+let http: ReturnType<typeof request>;
+
+const cookieOf = (res: request.Response): string => {
+  const raw = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((c) => c.startsWith('dt_refresh='));
+  if (!raw) throw new Error('no dt_refresh cookie');
+  return raw.split(';')[0];
+};
+const login = (organizationCode: string, email: string, password = 'demo123') =>
+  http.post('/api/v1/auth/login').send({ organizationCode, email, password });
+const tokenOf = async (org: string, email: string) => (await login(org, email)).body.accessToken as string;
+const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
+
+beforeAll(async () => {
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  app = mod.createNestApplication();
+  setupApp(app);
+  await app.init();
+  await runSeed(app.get(DataSource));
+  http = request(app.getHttpServer());
+});
+afterAll(async () => { await app.close(); });
+
+describe('auth', () => {
+  it('login ok sets refresh cookie and returns UserDto', async () => {
+    const res = await login('DTSOLAR', 'admin@dtsolar.vn').expect(200);
+    expect(res.body.accessToken).toEqual(expect.any(String));
+    expect(res.body.expiresIn).toBeGreaterThan(0);
+    expect(res.body.user).toMatchObject({ organizationCode: 'DTSOLAR', email: 'admin@dtsolar.vn', role: 'OWNER' });
+    expect(typeof res.body.user.id).toBe('string');
+    const raw = ([] as string[]).concat(res.headers['set-cookie']).find((c) => c.startsWith('dt_refresh='))!;
+    expect(raw).toMatch(/HttpOnly/i);
+    expect(raw).toMatch(/Path=\/api\/v1\/auth/);
+  });
+
+  it('login bad password / unknown org -> 401 envelope', async () => {
+    const r = await login('DTSOLAR', 'admin@dtsolar.vn', 'sai-mat-khau').expect(401);
+    expect(r.body).toMatchObject({ statusCode: 401, error: 'Unauthorized', message: expect.any(String) });
+    await login('NOPE', 'admin@dtsolar.vn').expect(401);
+  });
+
+  it('login with invalid body -> 400 with details', async () => {
+    const r = await http.post('/api/v1/auth/login').send({}).expect(400);
+    expect(r.body.statusCode).toBe(400);
+    expect(Array.isArray(r.body.details)).toBe(true);
+  });
+
+  it('refresh rotates; replaying the old token is rejected and revokes the family', async () => {
+    const l = await login('DTSOLAR', 'admin@dtsolar.vn').expect(200);
+    const c1 = cookieOf(l);
+    const r1 = await http.post('/api/v1/auth/refresh').set('Cookie', c1).expect(200);
+    const c2 = cookieOf(r1);
+    expect(c2).not.toBe(c1);
+    expect(r1.body.accessToken).toEqual(expect.any(String));
+    // replay of the rotated token
+    await http.post('/api/v1/auth/refresh').set('Cookie', c1).expect(401);
+    // family revoked: the newest token no longer works either
+    await http.post('/api/v1/auth/refresh').set('Cookie', c2).expect(401);
+  });
+
+  it('refresh without cookie -> 401', async () => {
+    await http.post('/api/v1/auth/refresh').expect(401);
+  });
+
+  it('logout revokes the family and returns 204', async () => {
+    const c = cookieOf(await login('DTSOLAR', 'admin@dtsolar.vn').expect(200));
+    await http.post('/api/v1/auth/logout').set('Cookie', c).expect(204);
+    await http.post('/api/v1/auth/refresh').set('Cookie', c).expect(401);
+  });
+
+  it('GET /auth/me needs a bearer token', async () => {
+    await http.get('/api/v1/auth/me').expect(401);
+    const t = await tokenOf('DTSOLAR', 'admin@dtsolar.vn');
+    const r = await http.get('/api/v1/auth/me').set(auth(t)).expect(200);
+    expect(r.body).toMatchObject({ email: 'admin@dtsolar.vn', organizationName: 'Công ty DTSOLAR', role: 'OWNER' });
+    expect(r.body.permissions).toContain('users:read');
+  });
+});
+
+describe('tenancy and RBAC', () => {
+  it('lists only users of the caller organization', async () => {
+    const t2 = await tokenOf('DEMO2', 'admin@demo2.vn');
+    const r = await http.get('/api/v1/users').set(auth(t2)).expect(200);
+    expect(r.body.map((u: { email: string }) => u.email)).toEqual(['admin@demo2.vn']);
+  });
+
+  it('DEMO2 cannot read a DTSOLAR user by id (404)', async () => {
+    const t1 = await tokenOf('DTSOLAR', 'admin@dtsolar.vn');
+    const dtId = (await http.get('/api/v1/auth/me').set(auth(t1))).body.id as string;
+    await http.get(`/api/v1/users/${dtId}`).set(auth(t1)).expect(200);
+    const t2 = await tokenOf('DEMO2', 'admin@demo2.vn');
+    await http.get(`/api/v1/users/${dtId}`).set(auth(t2)).expect(404);
+  });
+
+  it('DEMO2 gets 404 on DTSOLAR demo data (alert analysis, dashboard)', async () => {
+    const t2 = await tokenOf('DEMO2', 'admin@demo2.vn');
+    await http.post('/api/v1/alerts/alert-la1-output-drop/analysis').set(auth(t2)).expect(404);
+    await http.get('/api/v1/dashboard').set(auth(t2)).expect(404);
+  });
+
+  it('missing permission -> 403 (VIEWER cannot read users or analyze alerts)', async () => {
+    const tv = await tokenOf('DTSOLAR', 'viewer@dtsolar.vn');
+    const r = await http.get('/api/v1/users').set(auth(tv)).expect(403);
+    expect(r.body).toMatchObject({ statusCode: 403, error: 'Forbidden' });
+    await http.post('/api/v1/alerts/alert-la1-output-drop/analysis').set(auth(tv)).expect(403);
+    await http.get('/api/v1/dashboard').set(auth(tv)).expect(200);
+  });
+
+  it('an organizationId in the query is ignored (tenant only from JWT)', async () => {
+    const t2 = await tokenOf('DEMO2', 'admin@demo2.vn');
+    const r = await http.get('/api/v1/users?organizationId=1').set(auth(t2)).expect(200);
+    expect(r.body).toHaveLength(1);
+  });
+});
+
+describe('health, dashboard, AI', () => {
+  it('GET /health is public and reports db + redis', async () => {
+    const r = await http.get('/api/v1/health').expect(200);
+    expect(r.body).toEqual({ status: 'ok', db: 'up', redis: 'up' });
+  });
+
+  it('dashboard is flagged simulated', async () => {
+    const t = await tokenOf('DTSOLAR', 'admin@dtsolar.vn');
+    const r = await http.get('/api/v1/dashboard').set(auth(t)).expect(200);
+    expect(r.body.simulated).toBe(true);
+    expect(r.body.kpis.plants).toBe(10);
+    expect(r.body.production).toHaveLength(7);
+  });
+
+  it('stub AI analysis for alert-la1-output-drop', async () => {
+    const t = await tokenOf('DTSOLAR', 'admin@dtsolar.vn');
+    const r = await http.post('/api/v1/alerts/alert-la1-output-drop/analysis').set(auth(t)).expect(200);
+    expect(r.body).toMatchObject({ alertId: 'alert-la1-output-drop', confidencePct: 82, generatedBy: 'stub-v1' });
+    expect(r.body.recommendedActions.length).toBeGreaterThan(0);
+    await http.post('/api/v1/alerts/unknown/analysis').set(auth(t)).expect(404);
+  });
+});

@@ -1,0 +1,54 @@
+import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import type { AuthResponse, UserDto } from '@dt/shared';
+import { CurrentUser, Public, type AuthUser } from '../common/decorators';
+import { APP_ENV } from '../config/config.module';
+import type { AppEnv } from '../config/env';
+import { UsersService } from '../users/users.service';
+import { LoginDto } from './auth.dto';
+import { AuthService } from './auth.service';
+
+export const REFRESH_COOKIE = 'dt_refresh';
+
+@Controller('auth')
+export class AuthController {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly users: UsersService,
+    @Inject(APP_ENV) private readonly env: AppEnv,
+  ) {}
+
+  private cookieOpts() {
+    return { httpOnly: true, sameSite: 'lax' as const, secure: this.env.cookieSecure, path: '/api/v1/auth' };
+  }
+
+  @Public() @Post('login') @HttpCode(200)
+  async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response): Promise<AuthResponse> {
+    const r = await this.auth.login(dto.organizationCode, dto.email, dto.password);
+    res.cookie(REFRESH_COOKIE, r.refreshToken, { ...this.cookieOpts(), maxAge: this.env.refreshTtlDays * 86_400_000 });
+    return r.body;
+  }
+
+  @Public() @Post('refresh') @HttpCode(200)
+  async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AuthResponse> {
+    try {
+      const r = await this.auth.refresh(req.cookies?.[REFRESH_COOKIE]);
+      res.cookie(REFRESH_COOKIE, r.refreshToken, { ...this.cookieOpts(), maxAge: this.env.refreshTtlDays * 86_400_000 });
+      return r.body;
+    } catch (e) {
+      res.clearCookie(REFRESH_COOKIE, this.cookieOpts());
+      throw e;
+    }
+  }
+
+  @Public() @Post('logout') @HttpCode(204)
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    await this.auth.logout(req.cookies?.[REFRESH_COOKIE]);
+    res.clearCookie(REFRESH_COOKIE, this.cookieOpts());
+  }
+
+  @Get('me')
+  me(@CurrentUser() u: AuthUser): Promise<UserDto> {
+    return this.users.me(u);
+  }
+}

@@ -3,13 +3,21 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "dev": "concurrently -n api,web -c green,cyan \"npm run dev -w @helio/api\" \"npm run dev -w @helio/web\"",
-    "build": "npm run build --workspaces --if-present",
+    "dev": "npm run build -w @dt/shared && concurrently -n api,web -c green,cyan \"npm run start:dev -w @dt/api\" \"npm run dev -w @helio/web\"",
+    "dev:api": "npm run build -w @dt/shared && npm run start:dev -w @dt/api",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:migrate": "npm run build -w @dt/shared && npm run migration:run -w @dt/api",
+    "db:seed": "npm run build -w @dt/shared && npm run seed -w @dt/api",
+    "build": "npm run build -w @dt/shared && npm run build -w @dt/api && npm run build -w @helio/web --if-present",
     "lint": "eslint .",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "vitest run"
+    "typecheck": "npm run build -w @dt/shared && npm run typecheck -w @dt/shared -w @dt/api",
+    "test": "npm run build -w @dt/shared && npm run test -w @dt/api"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
