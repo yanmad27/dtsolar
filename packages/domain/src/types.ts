@@ -1,0 +1,33 @@
+export type PlantStatus = 'hoat_dong' | 'giam_hieu_suat' | 'su_co';
+export type Severity = 'cao' | 'trung_binh' | 'thap';
+export type TicketStatus = 'moi_tao' | 'dang_xu_ly' | 'cho_khach_xac_nhan' | 'hoan_thanh';
+
+export interface Tenant { id: string; code: string; name: string }
+export interface User { id: string; tenantId: string; email: string; name: string; role: 'admin' | 'engineer' }
+export interface Customer { id: string; tenantId: string; name: string; contact: string; phone: string; province: string }
+export interface Weather { condition: string; temperatureC: number; irradianceWm2: number; cloudPct: number }
+export interface Plant {
+  id: string; slug: string; name: string; customerId: string; province: string;
+  capacityKwp: number; status: PlantStatus; adapter: string; prPercent: number; weather: Weather;
+}
+export interface Inverter { id: string; plantId: string; code: string; model: string; status: 'online' | 'offline' | 'warning'; temperatureC: number; powerKw: number }
+export interface ProductionPoint { date: string; plantId: string; energyMwh: number; prPercent: number }
+export interface IntradayPoint { time: string; powerKw: number; expectedKw: number }
+export interface Alert {
+  id: string; plantId: string; severity: Severity; title: string; description: string;
+  occurredAt: string; status: 'mo' | 'da_xu_ly'; inverterCode?: string;
+}
+export interface RootCauseAnalysis {
+  alertId: string; cause: string; confidencePct: number; explanation: string;
+  recommendedActions: string[]; generatedBy: string;
+}
+export interface Technician { id: string; name: string; phone: string; area: string }
+export interface MaintenanceTicket {
+  id: string; plantId: string; alertId?: string; title: string; status: TicketStatus;
+  technicianId?: string; createdAt: string; dueAt: string; severity: Severity;
+}
+export interface SeedData {
+  tenant: Tenant; users: User[]; customers: Customer[]; plants: Plant[]; inverters: Inverter[];
+  production: ProductionPoint[]; intraday: Record<string, IntradayPoint[]>;
+  alerts: Alert[]; tickets: MaintenanceTicket[]; technicians: Technician[];
+}
