@@ -16,6 +16,7 @@ class CustomerFields {
 
   @IsOptional() @blankToNull() @IsString() @MaxLength(20, { message: 'Mã số thuế tối đa 20 ký tự' }) taxCode?: string | null;
   @IsOptional() @blankToNull() @IsString() @MaxLength(120, { message: 'Tên người liên hệ tối đa 120 ký tự' }) contactName?: string | null;
+  @IsOptional() @blankToNull() @IsString() @MaxLength(30, { message: 'Xưng hô tối đa 30 ký tự' }) contactSalutation?: string | null;
   @IsOptional() @blankToNull() @IsString() @MaxLength(120, { message: 'Chức danh tối đa 120 ký tự' }) contactTitle?: string | null;
   @IsOptional() @blankToNull()
   @Matches(/^[0-9 +().-]{6,30}$/, { message: 'Số điện thoại không hợp lệ' })

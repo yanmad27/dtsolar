@@ -25,6 +25,8 @@ export interface CustomerDto {
   status: CustomerStatus;
   taxCode: string | null;
   contactName: string | null;
+  /** Form of address, e.g. "Anh"; `contactTitle` is the role. */
+  contactSalutation: string | null;
   contactTitle: string | null;
   phone: string | null;
   email: string | null;
@@ -45,6 +47,7 @@ export interface CustomerInput {
   status?: CustomerStatus;
   taxCode?: string | null;
   contactName?: string | null;
+  contactSalutation?: string | null;
   contactTitle?: string | null;
   phone?: string | null;
   email?: string | null;

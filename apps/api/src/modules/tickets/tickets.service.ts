@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository, type EntityManager } from 'typeorm';
 import {
   RoleCode, TICKET_STATUS_LABELS, TICKET_TRANSITIONS,
-  type TicketDetailDto, type TicketDto, type TicketEventDto, type TicketListResponse, type TicketStatus, type TicketSummary,
+  type TicketDetailDto, type TicketDto, type TicketEventDto, type TicketListResponse, type TicketKpis, type TicketStatus, type TicketSummary,
 } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError, isDupKey } from '../../core/errors';
@@ -19,12 +19,16 @@ import { Ticket } from '../../database/entities/ticket.entity';
 import { User } from '../../database/entities/user.entity';
 import { lockOwned } from '../../database/lock-owned';
 import { AlertsService } from '../alerts/alerts.service';
-import { addDays, isValidDate, localDateOf, localDayStart } from '../telemetry/time';
+import { addDays, DAY_MS, isValidDate, localDateOf, localDayStart } from '../telemetry/time';
 import { Clock } from '../../core/clock';
 import './tickets.events';
 import { assigneeOf, hydrateTickets } from './ticket-hydrate';
 import type { ChangeStatusDto, CreateTicketDto, ListTicketsQuery, UpdateTicketDto } from './tickets.dto';
 
+/** Board membership of the range `[:from, :to)`: open tickets by creation, completed tickets by completion. */
+const BOARD_RANGE = "((t.status <> 'hoan_thanh' AND t.created_at >= :from AND t.created_at < :to) OR (t.status = 'hoan_thanh' AND t.completed_at >= :from AND t.completed_at < :to))";
+const MAX_RANGE_DAYS = 366;
+interface Range { explicit: boolean; from: Date; to: Date }
 const NOT_FOUND = 'Không tìm thấy phiếu bảo trì';
 const ASSIGNABLE_ROLES: string[] = [RoleCode.OWNER, RoleCode.MANAGER, RoleCode.TECHNICIAN];
 /** `NNNN` has 4 digits: at most this many tickets per organization per local day. */
@@ -50,27 +54,85 @@ export class TicketsService extends TenantCrudService<Ticket> {
 
   // ---- read -------------------------------------------------------------------------------------------------------
 
+  /** Board of the header range `[from, to)`: open tickets CREATED in it plus completed tickets COMPLETED in it. No range = every ticket. */
   async list(u: AuthUser, q: ListTicketsQuery): Promise<TicketListResponse> {
+    const range = await this.parseRange(u.organizationId, q.from, q.to);
     const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
       if (q.status) qb.andWhere('t.status = :status', { status: q.status });
       if (q.priority) qb.andWhere('t.priority = :priority', { priority: q.priority });
       if (q.siteId) qb.andWhere('t.site_id = :siteId', { siteId: q.siteId });
       if (q.assigneeId) qb.andWhere('t.assignee_id = :assigneeId', { assigneeId: q.assigneeId });
-      if (q.q) qb.andWhere('(t.code LIKE :l OR t.title LIKE :l OR t.site_id IN (SELECT s.id FROM sites s WHERE s.organization_id = t.organization_id AND s.name LIKE :l))', { l: likeContains(q.q) });
-    }).getPage({ ...q, pageSize: q.pageSize ?? 20 }, { sortable: { createdAt: 't.created_at', updatedAt: 't.updated_at', dueDate: 't.due_date', code: 't.code' }, defaultSort: 'createdAt', defaultOrder: 'desc', defaultPageSize: 20 });
-    return envelope(await this.toDtos(u.organizationId, rows), total, page, pageSize, await this.summary(u));
+      if (range.explicit) qb.andWhere(BOARD_RANGE, { from: range.from, to: range.to });
+      if (q.q) {
+        qb.andWhere(
+          '(t.code LIKE :l OR t.title LIKE :l OR t.issue LIKE :l'
+          + ' OR t.site_id IN (SELECT s.id FROM sites s WHERE s.organization_id = t.organization_id AND s.name LIKE :l)'
+          + ' OR t.assignee_id IN (SELECT a.id FROM users a WHERE a.organization_id = t.organization_id AND a.full_name LIKE :l))',
+          { l: likeContains(q.q) },
+        );
+      }
+    }).getPage({ ...q, pageSize: q.pageSize ?? 20 }, { sortable: { createdAt: 't.created_at', updatedAt: 't.updated_at', dueDate: 't.due_date', code: 't.code' }, defaultSort: 'updatedAt', defaultOrder: 'desc', defaultPageSize: 20 });
+    return envelope(await this.toDtos(u.organizationId, rows), total, page, pageSize, await this.summary(u, range));
   }
 
-  /** KPI of the whole organization. "This week" starts Monday 00:00 UTC+7. */
-  async summary(u: Pick<AuthUser, 'organizationId'>): Promise<TicketSummary> {
-    const today = await this.today(u.organizationId);
-    const weekStart = localDayStart(addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7)));
+  /** `from`/`to`: `yyyy-MM-dd` = that VN midnight, or an ISO instant. Both or neither; no range = the 7 VN days ending today (KPIs only). */
+  private async parseRange(org: string, from?: string, to?: string): Promise<Range> {
+    if (!from && !to) {
+      const today = await this.today(org);
+      return { explicit: false, from: localDayStart(addDays(today, -6)), to: localDayStart(addDays(today, 1)) };
+    }
+    if (!from || !to) throw appError('VALIDATION', 'Cần nhập cả ngày bắt đầu và ngày kết thúc');
+    const bound = (v: string): Date => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { if (!isValidDate(v)) throw appError('VALIDATION', 'Ngày không hợp lệ'); return localDayStart(v); }
+      const d = new Date(v);
+      if (Number.isNaN(d.getTime())) throw appError('VALIDATION', 'Ngày không hợp lệ');
+      return d;
+    };
+    const r = { explicit: true, from: bound(from), to: bound(to) };
+    if (r.to.getTime() <= r.from.getTime()) throw appError('VALIDATION', 'Khoảng thời gian không hợp lệ');
+    if (r.to.getTime() - r.from.getTime() > MAX_RANGE_DAYS * DAY_MS) throw appError('VALIDATION', `Khoảng thời gian tối đa ${MAX_RANGE_DAYS} ngày`);
+    return r;
+  }
+
+  /**
+   * KPIs of the whole organization for the window `[from, to)` and the window of the same length before it.
+   * open / in progress / overdue are SNAPSHOTS at each window end rebuilt from `ticket_events` (status at T = `to_status` of the latest
+   * event before T; a ticket with none yet and `created_at < T` is `moi_tao`; the due date is the stored one; overdue = due strictly before the
+   * last VN day of the window, capped at the org's today). Completed is a flow: `completed_at` inside the window.
+   */
+  async summary(u: Pick<AuthUser, 'organizationId'>, range?: Range): Promise<TicketSummary> {
+    const org = u.organizationId;
+    const now = await this.clock.now(org);
+    const today = localDateOf(now);
+    const r = range ?? (await this.parseRange(org));
+    const len = r.to.getTime() - r.from.getTime();
+    const previousFrom = new Date(r.from.getTime() - len);
+    const [current, previous] = await Promise.all([this.kpis(org, r.from, r.to, today), this.kpis(org, previousFrom, r.from, today)]);
     const byStatus: Record<TicketStatus, number> = { moi_tao: 0, dang_xu_ly: 0, cho_khach_xac_nhan: 0, hoan_thanh: 0 };
-    const rows = await this.queryOwned(u, (qb) => qb.select('t.status', 'status').addSelect('COUNT(*)', 'n').groupBy('t.status')).getRawMany<{ status: TicketStatus; n: string }>();
-    for (const r of rows) byStatus[r.status] = Number(r.n);
-    const overdue = await this.queryOwned(u, (qb) => qb.where("t.status <> 'hoan_thanh' AND t.due_date < :today", { today })).getCount();
-    const completedThisWeek = await this.queryOwned(u, (qb) => qb.where("t.status = 'hoan_thanh' AND t.completed_at >= :weekStart", { weekStart })).getCount();
-    return { open: byStatus.moi_tao + byStatus.dang_xu_ly + byStatus.cho_khach_xac_nhan, inProgress: byStatus.dang_xu_ly, overdue, completedThisWeek, byStatus };
+    const rows = await this.queryOwned(u, (qb) => {
+      qb.select('t.status', 'status').addSelect('COUNT(*)', 'n').groupBy('t.status');
+      if (r.explicit) qb.where(BOARD_RANGE, { from: r.from, to: r.to });
+    }).getRawMany<{ status: TicketStatus; n: string }>();
+    for (const x of rows) byStatus[x.status] = Number(x.n);
+    const weekStart = localDayStart(addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7)));
+    const [{ n: week }] = await this.ds.query("SELECT COUNT(*) n FROM tickets WHERE organization_id = ? AND deleted_at IS NULL AND status = 'hoan_thanh' AND completed_at >= ?", [org, weekStart]);
+    return { ...current, previous, range: { from: r.from.toISOString(), to: r.to.toISOString(), previousFrom: previousFrom.toISOString() }, completedThisWeek: Number(week), byStatus };
+  }
+
+  private async kpis(org: string, from: Date, to: Date, today: string): Promise<TicketKpis> {
+    const lastDay = localDateOf(new Date(to.getTime() - 1));
+    const day = lastDay < today ? lastDay : today;
+    const [snap] = await this.ds.query(
+      `SELECT COALESCE(SUM(s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan')), 0) AS open, COALESCE(SUM(s.st = 'dang_xu_ly'), 0) AS in_progress,
+              COALESCE(SUM(s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan') AND s.due_date < ?), 0) AS overdue
+         FROM (SELECT t.due_date,
+                      COALESCE((SELECT e.to_status FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.to_status IS NOT NULL AND e.created_at < ?
+                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), CASE WHEN t.created_at < ? THEN 'moi_tao' END) AS st
+                 FROM tickets t WHERE t.organization_id = ? AND t.deleted_at IS NULL) s`,
+      [day, to, to, org],
+    );
+    const [{ n }] = await this.ds.query("SELECT COUNT(*) n FROM tickets WHERE organization_id = ? AND deleted_at IS NULL AND status = 'hoan_thanh' AND completed_at >= ? AND completed_at < ?", [org, from, to]);
+    return { open: Number(snap.open), inProgress: Number(snap.in_progress), overdue: Number(snap.overdue), completed: Number(n) };
   }
 
   async get(u: AuthUser, id: string): Promise<TicketDetailDto> {
@@ -131,11 +193,11 @@ export class TicketsService extends TenantCrudService<Ticket> {
       const code = await this.nextCode(m, u.organizationId, localDateOf(now));
       const row = await m.getRepository(Ticket).save(m.getRepository(Ticket).create({
         organizationId: u.organizationId, code, siteId: site.id, alertId: alert?.id ?? null, openAlertId: alert?.id ?? null, analysisId,
-        title, issue: dto.issue ?? null, priority: dto.priority ?? alert?.severity ?? 'trung_binh', status: 'moi_tao', assigneeId: dto.assigneeId ?? null,
+        title, issue: dto.issue ?? null, priority: dto.priority ?? alert?.severity ?? 'trung_binh', status: 'moi_tao', assigneeId: dto.assigneeId ?? null, createdAt: now,
         dueDate: dto.dueDate ?? null, notes: dto.notes ?? null, checklist: dto.checklist ?? [], completedAt: null, createdBy: u.userId, updatedBy: u.userId,
       }));
-      await this.event(m, u, row.id, { type: 'created', toStatus: 'moi_tao' });
-      if (row.assigneeId) await this.event(m, u, row.id, { type: 'assigned', assigneeId: row.assigneeId });
+      await this.event(m, u, row.id, { type: 'created', toStatus: 'moi_tao', createdAt: now });
+      if (row.assigneeId) await this.event(m, u, row.id, { type: 'assigned', assigneeId: row.assigneeId, createdAt: now });
       return { row, created: true };
     });
     let out: { row: Ticket; created: boolean };
@@ -188,6 +250,7 @@ export class TicketsService extends TenantCrudService<Ticket> {
     }
     if (dto.dueDate && !isValidDate(dto.dueDate)) throw appError('VALIDATION', 'Hạn xử lý không hợp lệ');
     if (dto.assigneeId) await this.assertAssignable(this.ds.manager, u.organizationId, dto.assigneeId);
+    const now = await this.clock.now(u.organizationId);
     const row = await this.ds.transaction(async (m) => {
       const t = await lockOwned(m, Ticket, id, u.organizationId, NOT_FOUND);
       if (t.status === 'hoan_thanh') throw appError('CONFLICT', 'Phiếu đã hoàn thành, không thể chỉnh sửa');
@@ -202,7 +265,7 @@ export class TicketsService extends TenantCrudService<Ticket> {
       const reassign = dto.assigneeId !== undefined && dto.assigneeId !== t.assigneeId;
       if (dto.assigneeId !== undefined) patch.assigneeId = dto.assigneeId;
       await m.getRepository(Ticket).update({ id: t.id, organizationId: u.organizationId }, patch);
-      if (reassign) await this.event(m, u, t.id, { type: 'assigned', assigneeId: dto.assigneeId ?? null });
+      if (reassign) await this.event(m, u, t.id, { type: 'assigned', assigneeId: dto.assigneeId ?? null, createdAt: now });
       return m.getRepository(Ticket).findOneByOrFail({ id: t.id, organizationId: u.organizationId });
     });
     const [ticket] = await this.toDtos(u.organizationId, [row]);
@@ -230,7 +293,7 @@ export class TicketsService extends TenantCrudService<Ticket> {
       const patch: Partial<Ticket> = { status: to, updatedBy: u.userId };
       if (to === 'hoan_thanh') { patch.completedAt = now; patch.openAlertId = null; }
       await m.getRepository(Ticket).update({ id: t.id, organizationId: u.organizationId }, patch);
-      await this.event(m, u, t.id, { type: 'status_changed', fromStatus: prev, toStatus: to, note: dto.note ?? null });
+      await this.event(m, u, t.id, { type: 'status_changed', fromStatus: prev, toStatus: to, note: dto.note ?? null, createdAt: now });
       const done = to === 'hoan_thanh' && !!t.alertId && (await this.alerts.resolveForTicket(m, u.organizationId, t.alertId, u.userId));
       return { row: await m.getRepository(Ticket).findOneByOrFail({ id: t.id, organizationId: u.organizationId }), from: prev, resolved: done ? t.alertId : null };
     });

@@ -20,7 +20,7 @@ const NO_SITES: SiteStats = { siteCount: 0, capacityMwp: null };
 
 export const toCustomerDto = (c: Customer, st: SiteStats = NO_SITES): CustomerDto => ({
   id: c.id, code: c.code, name: c.name, type: c.type, status: c.status,
-  taxCode: c.taxCode, contactName: c.contactName, contactTitle: c.contactTitle, phone: c.phone, email: c.email,
+  taxCode: c.taxCode, contactName: c.contactName, contactSalutation: c.contactSalutation, contactTitle: c.contactTitle, phone: c.phone, email: c.email,
   address: c.address, province: c.province, notes: c.notes,
   siteCount: st.siteCount, capacityMwp: st.capacityMwp,
   createdAt: c.createdAt.toISOString(), updatedAt: c.updatedAt.toISOString(),
