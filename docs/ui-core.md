@@ -31,8 +31,10 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
   rowActions={(r) => <Can permission={PermissionCode.CUSTOMERS_WRITE}><Button size="sm">Sửa</Button></Can>} />
 ```
 - `SidePanel({title, subtitle?, chips?, actions?, footer?, onClose?})` + `DetailRow({label})` — non-modal detail panel beside a list; `chips` sit under the title, `footer` is sticky outside the scrolling body.
+- `Kanban<T>({columns, cardKey, renderCard, cardLabel, renderActions?, selectedId?, onSelect?, onLoadMore?, emptyText?, listMaxHeight? ('36rem' ≈ 3 ticket cards), className?})` — generic board, no drag-and-drop, knows nothing about tickets. `KanbanColumn {id, title, icon?, tone? ('neutral'|'info'|'warning'|'success'), count (server total, not loaded length), items, hasMore?, loading?, loadingMore?}`. Each column scrolls on its own. Each card is `<li>` with one native activation `<button aria-label={cardLabel(item)}>` wrapping `renderCard(item, {current, columnId})` (keep that content non-interactive); interactive extras (menus) go in `renderActions(item, columnId)`, rendered as a sibling bottom-right, so their clicks/keys never select the card. `selectedId` card gets `aria-current="true"`, green outline + tint. `onLoadMore(columnId)` fires from the "Tải thêm" button (whenever `hasMore`, also for an empty column) and when a column is scrolled within 48px of its end; it fires once per page: return the fetch promise from `onLoadMore` and the guard releases when it settles (resolve or reject, so a failed request can be retried); for a void return it releases when `items.length` changes or `loadingMore` drops. Guards of removed columns are cleared. Set `hasMore=false` when a column is exhausted.
 
 ## Overlays
+
 `Modal` and `Drawer` (`{open, onClose, title, footer?}`): portal, `role=dialog aria-modal aria-labelledby`, initial focus, Tab trap, Escape / backdrop click closes, focus restored, body scroll locked via a shared ref-counted lock (`lockScroll`); the trap only considers visible, enabled, tabbable elements (`tabbables`) and pulls stray focus back in. Key policy is the pure `dialogKey` (tested).
 
 ## Forms
