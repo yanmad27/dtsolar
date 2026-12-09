@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Building2, Eye, Pencil, Plus, Search, Users, Zap } from 'lucide-react';
+import { Building2, Eye, MoreVertical, Pencil, Plus, Search, Users, Zap } from 'lucide-react';
 import {
   CUSTOMER_STATUS_LABELS, CUSTOMER_STATUSES, CUSTOMER_TYPE_LABELS, CUSTOMER_TYPES, CustomerPermission,
   type CustomerDto, type CustomerStatus, type CustomerType,
@@ -62,12 +62,12 @@ export default function CustomersPage() {
   }
   function reset() { setSearch(''); setQ(''); setStatus(''); setType(''); setPage(1); }
 
-  const nw = 'whitespace-nowrap';
+  const nw = 'px-1.5! whitespace-nowrap';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', sortable: true, className: nw, cell: (c) => <span className="flex items-center gap-2"><CustomerIcon c={c} /><b>{c.name}</b></span> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-36', cell: (c) => <span className="flex max-w-52 items-center gap-2"><CustomerIcon c={c} /><b>{c.name}</b></span> },
     { key: 'type', header: 'Loại', sortable: true, className: nw, cell: (c) => <TypeBadge t={c.type} /> },
     { key: 'province', header: 'Khu vực', sortable: true, className: nw, cell: (c) => c.province ?? '—' },
-    { key: 'siteCount', header: 'Số công trình', align: 'right', className: 'w-16', cell: (c) => formatNumber(c.siteCount || 0) },
+    { key: 'siteCount', header: 'Số công trình', align: 'right', className: nw, cell: (c) => formatNumber(c.siteCount || 0) },
     { key: 'capacity', header: 'Công suất', sortable: true, align: 'right', className: nw, cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
     { key: 'status', header: 'Trạng thái', className: nw, cell: (c) => <StatusChip s={c.status} /> },
   ];
@@ -93,7 +93,7 @@ export default function CustomersPage() {
         </FilterBar>
       </div>
       {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} /> : (
-      <div className="grid grid-cols-[minmax(0,1fr)_266px] items-start gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_310px] items-start gap-2">
         <DataTable
           caption="Khách hàng"
           columns={columns}
@@ -120,9 +120,9 @@ export default function CustomersPage() {
           rowActionsHeader="Hành động"
           rowActions={(c) => (
             <>
-              <Link href={`/customers/${c.id}`} aria-label={`Xem ${c.name}`} className="rounded p-1 text-muted hover:bg-slate-100"><Eye size={16} /></Link>
-              {canWrite && <button type="button" aria-label={`Sửa ${c.name}`} onClick={() => setForm({ customer: c })} className="rounded p-1 text-muted hover:bg-slate-100"><Pencil size={16} /></button>}
-              {canWrite && <Menu label={`Thêm thao tác ${c.name}`} items={[{ label: 'Xóa', danger: true, onSelect: () => void remove(c) }]} />}
+              <Link href={`/customers/${c.id}`} aria-label={`Xem ${c.name}`} className="rounded p-0.5 text-muted hover:bg-slate-100"><Eye size={16} /></Link>
+              {canWrite && <button type="button" aria-label={`Sửa ${c.name}`} onClick={() => setForm({ customer: c })} className="rounded p-0.5 text-muted hover:bg-slate-100"><Pencil size={16} /></button>}
+              {canWrite && <Menu label={`Thêm thao tác ${c.name}`} trigger={(p) => <button type="button" {...p} aria-label={`Thêm thao tác ${c.name}`} className="rounded p-0.5 text-muted hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"><MoreVertical size={16} aria-hidden="true" /></button>} items={[{ label: 'Xóa', danger: true, onSelect: () => void remove(c) }]} />}
             </>
           )}
         />
