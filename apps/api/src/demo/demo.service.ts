@@ -19,7 +19,7 @@ export class DemoService {
   constructor(@Inject(ROOT_CAUSE_ANALYZER) private readonly analyzer: RootCauseAnalyzer) {}
 
   private d(u: AuthUser): SeedData {
-    if (u.organizationCode !== DEMO_ORG) throw new NotFoundException('Không có dữ liệu cho tổ chức này');
+    if (!u.isDemo || u.organizationCode !== DEMO_ORG) throw new NotFoundException('Không có dữ liệu cho tổ chức này');
     return this.data;
   }
   private plantOf(d: SeedData, id: string) { return d.plants.find((p) => p.id === id); }

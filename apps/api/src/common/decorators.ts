@@ -5,6 +5,8 @@ export interface AuthUser {
   userId: string;
   organizationId: string;
   organizationCode: string;
+  /** Org flagged is_demo (seeded demo tenant) — from the verified JWT. */
+  isDemo: boolean;
   role: RoleCode;
   permissions: PermissionCode[];
 }

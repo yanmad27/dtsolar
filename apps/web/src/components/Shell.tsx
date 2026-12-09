@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { BarChart3, Bell, Building2, ChevronDown, ClipboardList, Home, LogOut, MonitorSmartphone, Search, Settings, Sun, TriangleAlert, Users, Wrench } from 'lucide-react';
+import { BarChart3, Bell, Building2, ClipboardList, Home, LogOut, MonitorSmartphone, Search, Settings, Sun, TriangleAlert, Users, Wrench } from 'lucide-react';
 import { useAuth } from '@/lib/api/auth';
 
 const nav = [
@@ -41,8 +41,8 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="flex flex-1 items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-slate-400">
             <Search size={16} /> <input className="w-full bg-transparent text-sm outline-none" placeholder="Tìm kiếm khách hàng, công trình, thiết bị..." />
           </div>
-          <button aria-label="Thông báo" className="relative p-2"><Bell size={20} /><span className="absolute right-0 top-0 rounded-full bg-red-500 px-1 text-[10px] text-white">3</span></button>
-          <div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium"><Building2 size={16} /> {user?.organizationCode} <ChevronDown size={14} /></div>
+          <button aria-label="Thông báo" className="relative p-2"><Bell size={20} /></button>
+          <div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium"><Building2 size={16} /> <span title={user?.organizationName}>{user?.organizationName ?? user?.organizationCode}</span> <span className="text-xs text-slate-400">({user?.organizationCode})</span></div>
           <span className="text-sm">{user?.fullName}</span>
           <button aria-label="Đăng xuất" className="p-2 text-slate-500" onClick={async () => { await logout(); router.replace('/login'); }}><LogOut size={18} /></button>
         </header>

@@ -28,7 +28,9 @@ export async function runSeed(ds: DataSource): Promise<void> {
   for (const o of ORGS) {
     await ds.transaction(async (m) => {
       let org = await m.findOne(Organization, { where: { code: o.code }, withDeleted: true });
-      if (!org) org = await m.save(m.create(Organization, { code: o.code, name: o.name }));
+      if (!org) org = await m.save(m.create(Organization, { code: o.code, name: o.name, isDemo: true }));
+      // A public signup (or anything else) already owns this code: never add demo users into it.
+      else if (!org.isDemo) throw new Error(`Seed refused: organization ${o.code} exists but is not a demo org (is_demo=0). Remove or rename it first.`);
       const roles = new Map<RoleCode, Role>();
       for (const code of Object.values(RoleCode)) {
         let r = await m.findOne(Role, { where: { organizationId: org.id, code } });

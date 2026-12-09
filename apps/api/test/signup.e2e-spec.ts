@@ -84,6 +84,7 @@ describe('signup', () => {
     ['code too short', { organizationCode: 'A' }],
     ['code bad chars', { organizationCode: 'AB CD!' }],
     ['code too long', { organizationCode: 'A'.repeat(33) }],
+    ['multibyte password over 72 bytes', { password: 'ắ'.repeat(25) }],
     ['empty name', { organizationName: '  ' }],
     ['empty full name', { fullName: '' }],
   ])('rejects %s with 400 envelope', async (_n, over) => {
@@ -100,5 +101,36 @@ describe('DTSOLAR dashboard unchanged', () => {
     expect(d.simulated).toBe(true);
     expect(d.kpis.plants).toBeGreaterThan(0);
     expect(d.aiSuggestion.alertId).toBe('alert-la1-output-drop');
+  });
+});
+
+describe('reserved codes and demo flag', () => {
+  it('reserved codes return 409 (case-insensitive)', async () => {
+    for (const c of ['dtsolar', 'Admin', 'DEMO2', 'root']) await http.post('/api/v1/auth/signup').send(body(c)).expect(409);
+  });
+
+  it('a signed-up org never gets is_demo, even through a lookalike claim', async () => {
+    const code = uniq(); created.push(code);
+    const res = await http.post('/api/v1/auth/signup').send(body(code, { isDemo: true })).expect(201);
+    const [row] = await app.get(DataSource).query('SELECT is_demo FROM organizations WHERE code = ?', [code]);
+    expect(Number(row.is_demo)).toBe(0);
+    const d = (await http.get('/api/v1/dashboard').set(auth(res.body.accessToken)).expect(200)).body;
+    expect(d.simulated).toBe(false);
+  });
+
+  it('seed refuses to add demo users into a non-demo org holding a seed code', async () => {
+    const ds = app.get(DataSource);
+    await ds.query("UPDATE organizations SET is_demo = 0 WHERE code = 'DEMO2'");
+    try {
+      await expect(runSeed(ds)).rejects.toThrow(/Seed refused/);
+    } finally {
+      await ds.query("UPDATE organizations SET is_demo = 1 WHERE code = 'DEMO2'");
+    }
+    await runSeed(ds);
+  });
+
+  it('DTSOLAR is flagged is_demo', async () => {
+    const [row] = await app.get(DataSource).query("SELECT is_demo FROM organizations WHERE code = 'DTSOLAR'");
+    expect(Number(row.is_demo)).toBe(1);
   });
 });

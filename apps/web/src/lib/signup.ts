@@ -14,5 +14,6 @@ export function prepareSignup(f: SignupRequest): { error: string } | { body: Sig
   if (!body.fullName) return { error: 'Vui lòng nhập họ tên.' };
   if (!/^\S+@\S+\.\S+$/.test(body.email)) return { error: 'Email không hợp lệ.' };
   if (body.password.length < 8) return { error: 'Mật khẩu tối thiểu 8 ký tự.' };
+  if (new TextEncoder().encode(body.password).length > 72) return { error: 'Mật khẩu tối đa 72 byte (khoảng 72 ký tự không dấu).' };
   return { body };
 }

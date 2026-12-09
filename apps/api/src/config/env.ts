@@ -23,6 +23,8 @@ export interface AppEnv {
   accessTtlSeconds: number;
   refreshTtlDays: number;
   throttleLimit: number;
+  /** Organization codes public signup may not claim (upper-case). */
+  signupReservedCodes: string[];
   /** Express 'trust proxy' value; false = ignore X-Forwarded-For. */
   trustProxy: boolean | number | string;
   corsOrigin: string[];
@@ -73,6 +75,7 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     accessTtlSeconds: Number(e.JWT_EXPIRES_IN_SECONDS ?? 900),
     refreshTtlDays: Number(e.REFRESH_TTL_DAYS ?? 7),
     trustProxy: parseTrustProxy(e.TRUST_PROXY),
+    signupReservedCodes: (e.SIGNUP_RESERVED_CODES ?? 'DTSOLAR,DEMO2,ADMIN,SYSTEM,DEMO,ROOT,API').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean),
     throttleLimit: positiveInt(e, 'AUTH_THROTTLE_LIMIT', 10),
     corsOrigin: (e.CORS_ORIGIN ?? 'http://localhost:3000').split(',').map((s) => s.trim()),
     storageRoot: e.STORAGE_ROOT?.trim() ? resolve(e.STORAGE_ROOT.trim()) : resolve(homedir(), '.dt-energy/storage'),

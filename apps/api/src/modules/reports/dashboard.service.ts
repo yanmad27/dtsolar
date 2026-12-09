@@ -7,7 +7,7 @@ const DEMO_ORG = 'DTSOLAR';
 
 /**
  * Tenant dashboard. Customers/sites/telemetry/alerts tables do not exist yet (D2-D5), so every real
- * org gets honest zeros. TRANSITIONAL: DTSOLAR alone keeps the simulated in-memory demo data
+ * org gets honest zeros. TRANSITIONAL: the is_demo DTSOLAR org alone keeps the simulated in-memory demo data
  * until its seed moves into MySQL; remove the branch then.
  */
 @Injectable()
@@ -15,7 +15,7 @@ export class DashboardService {
   constructor(private readonly demo: DemoService) {}
 
   get(u: AuthUser): DashboardData {
-    if (u.organizationCode === DEMO_ORG) return this.demo.dashboard(u);
+    if (u.isDemo && u.organizationCode === DEMO_ORG) return this.demo.dashboard(u);
     return {
       today: new Date().toISOString().slice(0, 10),
       simulated: false,

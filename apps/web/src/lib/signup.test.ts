@@ -10,6 +10,7 @@ describe('prepareSignup', () => {
   it.each([
     [{ password: 'short' }, 'Mật khẩu'],
     [{ organizationCode: 'a b' }, 'Mã doanh nghiệp'],
+    [{ password: 'ắ'.repeat(25) }, 'tối đa 72 byte'],
     [{ email: 'x' }, 'Email'],
     [{ organizationName: ' ' }, 'tên doanh nghiệp'],
   ])('rejects %j', (over, msg) => {

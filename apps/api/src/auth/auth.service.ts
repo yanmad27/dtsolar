@@ -51,6 +51,7 @@ export class AuthService {
   async signup(b: SignupRequest): Promise<AuthResult> {
     const code = b.organizationCode.trim().toUpperCase();
     const email = b.email.trim().toLowerCase();
+    if (this.env.signupReservedCodes.includes(code)) throw new ConflictException(DUP_ORG);
     // withDeleted: the unique index also covers soft-deleted organizations.
     if (await this.orgs.findOne({ where: { code }, withDeleted: true })) throw new ConflictException(DUP_ORG);
     const passwordHash = await bcrypt.hash(b.password, 10);
@@ -136,7 +137,7 @@ export class AuthService {
   private async issue(m: EntityManager, user: User, org: Organization, familyId: string): Promise<AuthResult> {
     const dto: UserDto = toUserDto(user, org);
     const accessToken = await this.jwt.signAsync({
-      sub: user.id, org: org.id, orgCode: org.code, role: dto.role, perms: dto.permissions,
+      sub: user.id, org: org.id, orgCode: org.code, demo: org.isDemo, role: dto.role, perms: dto.permissions,
     });
     const refreshToken = randomBytes(48).toString('base64url');
     await m.save(m.create(RefreshToken, {

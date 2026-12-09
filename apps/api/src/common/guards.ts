@@ -20,8 +20,8 @@ export class JwtAuthGuard implements CanActivate {
     const [scheme, token] = (req.headers.authorization ?? '').split(' ');
     if (scheme !== 'Bearer' || !token) throw new UnauthorizedException('Chưa đăng nhập');
     try {
-      const p = await this.jwt.verifyAsync<{ sub: string; org: string; orgCode: string; role: AuthUser['role']; perms: PermissionCode[] }>(token);
-      req.user = { userId: p.sub, organizationId: p.org, organizationCode: p.orgCode, role: p.role, permissions: p.perms };
+      const p = await this.jwt.verifyAsync<{ sub: string; org: string; orgCode: string; demo?: boolean; role: AuthUser['role']; perms: PermissionCode[] }>(token);
+      req.user = { userId: p.sub, organizationId: p.org, organizationCode: p.orgCode, isDemo: p.demo === true, role: p.role, permissions: p.perms };
     } catch {
       throw new UnauthorizedException('Phiên đăng nhập không hợp lệ hoặc đã hết hạn');
     }

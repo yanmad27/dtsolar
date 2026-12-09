@@ -1,6 +1,13 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsNotEmpty, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsString, Matches, MaxLength, MinLength, registerDecorator, type ValidationOptions } from 'class-validator';
 
+/** bcrypt ignores everything past 72 BYTES, so cap UTF-8 byte length (not chars). */
+function MaxBytes(max: number, options?: ValidationOptions) {
+  return (target: object, propertyName: string) => registerDecorator({
+    name: 'maxBytes', target: target.constructor, propertyName, options,
+    validator: { validate: (v: unknown) => typeof v === 'string' && Buffer.byteLength(v, 'utf8') <= max },
+  });
+}
 const trim = (v: unknown) => (typeof v === 'string' ? v.trim() : v);
 
 export class LoginDto {
@@ -20,6 +27,6 @@ export class SignupDto {
   @Transform(({ value }) => { const t = trim(value); return typeof t === 'string' ? t.toLowerCase() : t; })
   @IsEmail({}, { message: 'Email không hợp lệ' }) @MaxLength(255)
   email: string;
-  @IsString({ message: 'Thiếu mật khẩu' }) @MinLength(8, { message: 'Mật khẩu tối thiểu 8 ký tự' }) @MaxLength(200)
+  @IsString({ message: 'Thiếu mật khẩu' }) @MinLength(8, { message: 'Mật khẩu tối thiểu 8 ký tự' }) @MaxBytes(72, { message: 'Mật khẩu tối đa 72 byte (khoảng 72 ký tự không dấu)' })
   password: string;
 }
