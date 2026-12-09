@@ -49,4 +49,17 @@ describe('trailing comparison coverage (missing data is never a drop)', () => {
     expect(r.baselineDays).toBe(7);
     expect(r.status).toBe('ok');
   });
+  it('missing peak slots today never create a false drop (only matched slots are compared)', () => {
+    const peak = [22, 23, 24, 25]; // 4 of 53 slots around noon: 92 % coverage, ~15 % of the day's energy
+    const r = compareWithTrailing(samples(addDays(DAY, -8), DAY, (d, i) => d !== DAY || !peak.includes(i)), DAY, END);
+    expect(r.status).toBe('ok');
+    expect(Math.abs(r.changePercent as number)).toBeLessThan(10); // an unmatched sum would read about -15 % or worse
+    const naive = samples(addDays(DAY, -8), DAY, (d, i) => d !== DAY || !peak.includes(i)).filter((x) => x.at >= slotsOfDay(DAY)[0]).reduce((t, x) => t + x.kwh, 0);
+    expect(naive).toBeLessThan(r.currentKwh + r.trailingAvgKwh); // sanity: the data really is short at peak
+  });
+  it('a baseline day that misses other slots is compared on the same slots too', () => {
+    const r = compareWithTrailing(samples(addDays(DAY, -8), DAY, (d, i) => !(d === addDays(DAY, -3) && [24, 25, 26, 27].includes(i))), DAY, END);
+    expect(r.status).toBe('ok');
+    expect(Math.abs(r.changePercent as number)).toBeLessThan(10);
+  });
 });

@@ -15,8 +15,10 @@ export const CHUNK_DAYS = 7;
 
 export interface SimulationInit { profile?: SimulationProfile; anchorDate?: string | null; dropPercent?: number }
 export interface GenerateOptions {
-  /** Injected clock (tests). */
+  /** Fixed clock (tests, the seed). */
   now?: Date;
+  /** Clock read PER CHUNK under the site lock (job/endpoint code); wins over `now`. */
+  clock?: () => Date;
   /**
    * Regenerate local dates >= this (samples, weather AND aggregates, so counters and daily values stay coherent), clamped
    * to the 365-day / SIM_EPOCH floor. Default: samples for the last 30 days, aggregates for the whole 365 days.
@@ -80,8 +82,9 @@ async function lockSite(m: EntityManager, organizationId: string, siteId: string
  * Today is generated only up to `now`; future slots are never stored.
  */
 export async function generateSite(ds: DataSource, organizationId: string, siteId: string, opts: GenerateOptions = {}, init: SimulationInit = {}): Promise<GenerateResult | null> {
-  const now = opts.now ?? new Date();
-  const today = localDateOf(now);
+  const nowAt = (): Date => (opts.clock ? opts.clock() : (opts.now ?? new Date()));
+  const now0 = nowAt();
+  const today = localDateOf(now0);
   const floor = historyFloor(today);
   const from = opts.fromDate ? (opts.fromDate > floor ? opts.fromDate : floor) : undefined;
   const dailyFrom = from ?? floor;
@@ -91,13 +94,17 @@ export async function generateSite(ds: DataSource, organizationId: string, siteI
   let simulator: ReturnType<typeof createSimulator> | null = null;
   let simSite: SimSite | null = null;
   let first = true;
+  let revision: number | null = null;
+  const lastChunk = (c: string) => addDays(c, CHUNK_DAYS) > today;
   for (let chunkStart = dailyFrom; chunkStart <= today; chunkStart = addDays(chunkStart, CHUNK_DAYS)) {
     const chunkEnd = addDays(chunkStart, CHUNK_DAYS - 1) < today ? addDays(chunkStart, CHUNK_DAYS - 1) : today;
     const done = await ds.transaction(async (m) => {
       const site = await lockSite(m, organizationId, siteId);
       if (!site) return false;
       const devices = await m.find(Device, { where: { siteId, organizationId }, order: { id: 'ASC' } });
+      const now = nowAt(); // effective cut-off of THIS chunk, read under the lock
       const sim = await ensureSimulation(m, organizationId, siteId, now, init);
+      if (revision === null) revision = sim.revision;
       const next: SimSite = {
         id: site.id, capacityKwp: Number(site.capacityKwp), profile: sim.profile, dropPercent: Number(sim.dropPercent), anchorDate: sim.profile === 'normal' ? null : sim.anchorDate,
         devices: [...devices].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).map((d) => ({ id: d.id, type: d.type, ratedKw: d.ratedKw === null ? null : Number(d.ratedKw) })),
@@ -112,7 +119,11 @@ export async function generateSite(ds: DataSource, organizationId: string, siteI
       const producing = simulator.inverters.length > 0;
       for (let date = chunkStart; date <= chunkEnd; date = addDays(date, 1)) {
         const slots = slotsOfDay(date);
-        const upTo = date === today ? slots.filter((t) => t.getTime() <= now.getTime()).length : slots.length;
+        let upTo = date === today ? slots.filter((t) => t.getTime() <= now.getTime()).length : slots.length;
+        if (date === today) { // never move today's totals backwards: cover at least the slots another run already stored
+          const stored = (await m.query('SELECT MAX(`recorded_at`) AS t FROM `telemetry_samples` WHERE `site_id` = ? AND `recorded_at` >= ? AND `recorded_at` < ?', [siteId, sqlDateTime(slots[0]), sqlDateTime(new Date(slots[0].getTime() + 86_400_000))]))[0]?.t as Date | null;
+          if (stored) upTo = Math.max(upTo, slots.filter((t) => t.getTime() <= new Date(stored).getTime()).length);
+        }
         if (upTo === 0) continue;
         if (producing) {
           const agg = simulator.siteDay(date, upTo);
@@ -130,6 +141,10 @@ export async function generateSite(ds: DataSource, organizationId: string, siteI
       await flush(m, DAILY_SQL, 6, daily);
       await flush(m, DEVICE_DAILY_SQL, 5, deviceDaily);
       out.samples += samples.length; out.weather += weather.length; out.daily += daily.length;
+      // the run that reaches today clears `pending` when it covered pending_from and no newer re-arm happened meanwhile
+      if (lastChunk(chunkStart) && sim.generationStatus === 'pending' && sim.revision === revision && (!sim.pendingFrom || dailyFrom <= (String(sim.pendingFrom).slice(0, 10) > floor ? String(sim.pendingFrom).slice(0, 10) : floor))) {
+        await m.update(SiteSimulation, { id: sim.id }, { generationStatus: 'ready', pendingFrom: null });
+      }
       return true;
     });
     if (!done) return first ? null : out; // deleted mid-job: stop, nothing more is written

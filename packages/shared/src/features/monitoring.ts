@@ -95,6 +95,8 @@ export interface SiteMonitoringDto {
   inverters: MonitoringInverter[];
   /** False when the period has no stored telemetry (e.g. day older than 30 days, site without inverters). */
   hasData: boolean;
+  /** True while a scenario change is still being regenerated (pending): values may be incomplete for a moment. */
+  generating: boolean;
 }
 
 export interface SimulateTelemetryInput {

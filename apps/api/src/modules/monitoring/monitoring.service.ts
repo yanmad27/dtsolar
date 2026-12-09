@@ -78,6 +78,7 @@ export class MonitoringService extends TenantCrudService<Site> {
       simulated: true, timezone: 'UTC+7', range, date: period.key, today,
       site: { id: site.id, name: site.name, slug: site.slug, province: site.province, capacityKwp: cap, connectorVendor: site.connectorVendor, status: site.status },
       kpis, points: parts.points, weather, events, inverters, hasData: parts.points.length > 0,
+      generating: ((await this.q<{ g: string }>('SELECT `generation_status` AS g FROM `site_simulations` WHERE `organization_id` = ? AND `site_id` = ?', [org, site.id]))[0]?.g) === 'pending',
     };
   }
 
@@ -162,7 +163,7 @@ export class MonitoringService extends TenantCrudService<Site> {
       prevEnergy = n(r?.e);
       prevPr = performanceRatioPercent(prevEnergy, c.cap, n(r?.h));
     }
-    const lt = (await this.q<{ t: Date | null }>('SELECT MAX(`recorded_at`) AS t FROM `telemetry_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` <= ?', [c.org, c.siteId, sqlDateTime(c.now)]))[0]?.t;
+    const lt = (await this.q<{ t: Date }>('SELECT `recorded_at` AS t FROM `telemetry_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` <= ? ORDER BY `recorded_at` DESC LIMIT 1', [c.org, c.siteId, sqlDateTime(c.now)]))[0]?.t; // index (site_id, recorded_at): one row
     const live = lt ? (await this.q<{ p: string }>(INVERTER_SLOTS_SQL, [c.org, c.org, c.siteId, sqlDateTime(new Date(lt)), sqlDateTime(new Date(lt))]))[0] : undefined;
     return {
       points,

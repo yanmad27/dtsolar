@@ -11,6 +11,8 @@ import { JOB_GENERATE_SITE, JOB_REFRESH_ALL, TELEMETRY_QUEUE, type GenerateSiteD
 import { addDays, isValidDate, localDateOf } from './time';
 
 /** Consumer (worker process). Both jobs are idempotent upserts, so retries and duplicates are harmless. */
+const yesterday0 = (): string => addDays(localDateOf(new Date()), -1);
+
 @Injectable()
 export class TelemetryProcessor extends QueueProcessor {
   protected readonly queueName = TELEMETRY_QUEUE;
@@ -19,7 +21,7 @@ export class TelemetryProcessor extends QueueProcessor {
       const org = requireOrganizationId(); // from the enqueuing verified user / seed context, never from client data
       if (!isDecimalId(data.siteId)) throw new UnrecoverableError('telemetry.generate-site: invalid siteId');
       const fromDate = data.fromDate && isValidDate(data.fromDate) ? data.fromDate : undefined;
-      const res = await generateSite(this.ds, org, data.siteId, { now: this.clock.now(), fromDate }); // takes the site lock per chunk
+      const res = await generateSite(this.ds, org, data.siteId, { clock: () => this.clock.now(), fromDate }); // takes the site lock per chunk
       return res ?? { skipped: 'site not found for this organization' }; // deleted/foreign site: nothing to do, no retry
     }) as JobHandler<GenerateSiteData>,
     [JOB_REFRESH_ALL]: async () => this.refreshAll(),
@@ -48,7 +50,8 @@ export class TelemetryProcessor extends QueueProcessor {
       for (const s of batch) {
         try {
           const needsFull = await this.needsFullHistory(s.organizationId, s.id);
-          const r = await generateSite(this.ds, s.organizationId, s.id, { now, fromDate: needsFull ? undefined : yesterday });
+          const pendingFrom = needsFull ? null : await this.pendingFrom(s.id); // interrupted/failed re-arm: resume from the earliest pending date
+          const r = await generateSite(this.ds, s.organizationId, s.id, { now, fromDate: needsFull ? undefined : (pendingFrom ?? yesterday) });
           if (r) { sites++; samples += r.samples; if (needsFull) full++; }
         } catch (e) {
           failed.push(s.id);
@@ -59,6 +62,11 @@ export class TelemetryProcessor extends QueueProcessor {
     }
     if (failed.length) throw new Error(`telemetry.refresh-all: ${failed.length} site(s) failed (${failed.slice(0, 20).join(',')})`);
     return { sites, samples, full };
+  }
+
+  private async pendingFrom(siteId: string): Promise<string | null> {
+    const r = (await this.ds.query("SELECT DATE_FORMAT(`pending_from`, '%Y-%m-%d') AS f FROM `site_simulations` WHERE `site_id` = ? AND `generation_status` = 'pending'", [siteId]))[0];
+    return r ? (r.f ?? yesterday0()) : null;
   }
 
   private async needsFullHistory(org: string, siteId: string): Promise<boolean> {

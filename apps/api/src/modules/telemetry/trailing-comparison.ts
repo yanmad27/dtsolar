@@ -20,7 +20,7 @@ export const MIN_COVERAGE = 0.9;
 /** Baseline days (of 7) that must be covered. */
 export const MIN_BASELINE_DAYS = 5;
 
-export type UnavailableReason = 'no_expected_slots' | 'current_incomplete' | 'baseline_incomplete';
+export type UnavailableReason = 'no_expected_slots' | 'current_incomplete' | 'baseline_incomplete' | 'regenerating';
 export interface TrailingComparison {
   date: string;
   status: 'ok' | 'unavailable';
@@ -37,21 +37,31 @@ export interface TrailingComparison {
   baselineDays: number;
 }
 
-/** Pure: `samples` of one device (UTC instants + interval energy) -> comparison for local `date` up to `until`. */
+/**
+ * Pure: `samples` of one device (UTC instants + interval energy) -> comparison for local `date` up to `until`.
+ * Only slots present in BOTH the current day and the baseline days are compared (matched slot set M): a missing peak
+ * slot today can never look like a drop. M must still cover >= 90 % of the expected window.
+ */
 export function compareWithTrailing(samples: { at: Date; kwh: number }[], date: string, until: Date): TrailingComparison {
-  const slotsOf = (d: string, k: number) => slotsOfDay(d).slice(0, k).map((t) => t.getTime());
+  const slotIdx = (d: string, k: number) => slotsOfDay(d).slice(0, k).map((t) => t.getTime());
   const expected = slotsOfDay(date).filter((t) => t.getTime() <= until.getTime()).length;
   const byTime = new Map(samples.map((s) => [s.at.getTime(), s.kwh]));
-  const window = (d: string) => { const hit = slotsOf(d, expected).filter((t) => byTime.has(t)); return { n: hit.length, kwh: hit.reduce((t, ms) => t + (byTime.get(ms) as number), 0) }; };
   const none = { date, currentKwh: 0, trailingAvgKwh: 0, changePercent: null, expectedSlots: expected, currentSlots: 0, baselineDays: 0 };
   if (expected === 0) return { ...none, status: 'unavailable', reason: 'no_expected_slots' };
-  const cur = window(date);
-  const base = Array.from({ length: SIM_TRAILING_DAYS }, (_, j) => window(addDays(date, -(j + 1)))).filter((w) => w.n >= expected * MIN_COVERAGE);
-  const trailingAvgKwh = base.length ? base.reduce((t, w) => t + w.kwh, 0) / base.length : 0;
-  const res = { date, currentKwh: cur.kwh, trailingAvgKwh, expectedSlots: expected, currentSlots: cur.n, baselineDays: base.length };
-  if (cur.n < expected * MIN_COVERAGE) return { ...res, status: 'unavailable', reason: 'current_incomplete', changePercent: null };
-  if (base.length < MIN_BASELINE_DAYS || trailingAvgKwh <= 0) return { ...res, status: 'unavailable', reason: 'baseline_incomplete', changePercent: null };
-  return { ...res, status: 'ok', changePercent: ((cur.kwh - trailingAvgKwh) / trailingAvgKwh) * 100 };
+  const has = (d: string) => slotIdx(d, expected).map((ms) => byTime.has(ms));
+  const cur = has(date);
+  const curSlots = cur.filter(Boolean).length;
+  const baseDays = Array.from({ length: SIM_TRAILING_DAYS }, (_, j) => has(addDays(date, -(j + 1)))).filter((h) => h.filter(Boolean).length >= expected * MIN_COVERAGE);
+  const res = { date, currentKwh: 0, trailingAvgKwh: 0, expectedSlots: expected, currentSlots: curSlots, baselineDays: baseDays.length };
+  if (curSlots < expected * MIN_COVERAGE) return { ...res, status: 'unavailable', reason: 'current_incomplete', changePercent: null };
+  if (baseDays.length < MIN_BASELINE_DAYS) return { ...res, status: 'unavailable', reason: 'baseline_incomplete', changePercent: null };
+  const matched = cur.map((c, i) => c && baseDays.every((h) => h[i]));
+  if (matched.filter(Boolean).length < expected * MIN_COVERAGE) return { ...res, status: 'unavailable', reason: 'baseline_incomplete', changePercent: null };
+  const sumOn = (d: string) => slotIdx(d, expected).reduce((t, ms, i) => t + (matched[i] ? (byTime.get(ms) as number) : 0), 0);
+  const currentKwh = sumOn(date);
+  const trailingAvgKwh = baseDays.length ? Array.from({ length: SIM_TRAILING_DAYS }, (_, j) => addDays(date, -(j + 1))).filter((d) => has(d).filter(Boolean).length >= expected * MIN_COVERAGE).reduce((t, d) => t + sumOn(d), 0) / baseDays.length : 0;
+  if (trailingAvgKwh <= 0) return { ...res, status: 'unavailable', reason: 'baseline_incomplete', changePercent: null };
+  return { ...res, currentKwh, trailingAvgKwh, status: 'ok', changePercent: ((currentKwh - trailingAvgKwh) / trailingAvgKwh) * 100 };
 }
 
 /** DB wrapper (org-scoped): one device of one org, local `date`, evaluated at `now` (a past date is evaluated over the whole day). */
@@ -62,5 +72,7 @@ export async function inverterTrailingComparison(m: EntityManager, organizationI
     'SELECT `recorded_at` AS t, `energy_interval_kwh` AS e FROM `telemetry_samples` WHERE `organization_id` = ? AND `device_id` = ? AND `recorded_at` >= ? AND `recorded_at` < ? ORDER BY `recorded_at`',
     [organizationId, deviceId, sqlDateTime(from), sqlDateTime(to)],
   );
+  const pending = (await m.query("SELECT 1 AS x FROM `site_simulations` sm JOIN `devices` d ON d.`site_id` = sm.`site_id` AND d.`organization_id` = sm.`organization_id` WHERE d.`id` = ? AND sm.`organization_id` = ? AND sm.`generation_status` = 'pending'", [deviceId, organizationId])).length > 0;
+  if (pending) return { date, status: 'unavailable', reason: 'regenerating', currentKwh: 0, trailingAvgKwh: 0, changePercent: null, expectedSlots: 0, currentSlots: 0, baselineDays: 0 }; // a regeneration is in flight: stored values may be mixed
   return compareWithTrailing(rows.map((r) => ({ at: new Date(r.t), kwh: Number(r.e) })), date, localDateOf(now) > date ? to : now);
 }

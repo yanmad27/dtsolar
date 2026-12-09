@@ -55,13 +55,15 @@ export class TelemetryService extends TenantCrudService<Site> {
       const floor = historyFloor(today);
       const earliest = [oldDay, newDay, addDays(today, -1)].filter((d): d is string => !!d).sort()[0];
       const fromDate = earliest < floor ? floor : earliest;
-      await m.update(SiteSimulation, { id: old.id }, { profile, anchorDate, updatedBy: u.userId, lastSimulateAt: wall });
+      const pendingFrom = old.generationStatus === 'pending' && old.pendingFrom && String(old.pendingFrom).slice(0, 10) < fromDate ? String(old.pendingFrom).slice(0, 10) : fromDate;
+      // pending + pending_from commit in the SAME transaction as the scenario change; only the last chunk of a covering run clears it
+      await m.update(SiteSimulation, { id: old.id }, { profile, anchorDate, updatedBy: u.userId, lastSimulateAt: wall, generationStatus: 'pending', pendingFrom, revision: old.revision + 1 });
       const devices = await m.getRepository(Device).count({ where: { siteId, organizationId: u.organizationId } });
       return { profile, anchorDate, dropPercent, fromDate, sync: estimateSampleRows(devices, fromDate, now) <= MAX_SYNC_ROWS };
     });
     const base = { siteId, profile: prepared.profile, anchorDate: prepared.anchorDate, dropPercent: prepared.dropPercent, from: prepared.fromDate, to: today, simulated: true as const };
     if (prepared.sync) {
-      const res = await generateSite(this.ds, u.organizationId, siteId, { now, fromDate: prepared.fromDate });
+      const res = await generateSite(this.ds, u.organizationId, siteId, { clock: () => this.clock.now(), fromDate: prepared.fromDate });
       if (!res) throw appError('NOT_FOUND', this.notFoundMessage); // deleted between the update and the generation
       return { ...base, status: 'completed', samples: res.samples };
     }

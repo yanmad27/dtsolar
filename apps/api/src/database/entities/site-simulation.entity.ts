@@ -16,4 +16,10 @@ export class SiteSimulation extends TenantEntity {
   @Column({ type: 'decimal', precision: 5, scale: 2, default: 18 }) dropPercent: string;
   /** Real (system) time of the last accepted simulate request: per-site cooldown. */
   @Column({ type: 'datetime', precision: 3, nullable: true }) lastSimulateAt: Date | null;
+  /** `pending` from the transaction that changes profile/anchor until the LAST chunk of a run covering `pending_from` commits (crash/enqueue failure => refresh-all resumes it). */
+  @Column({ type: 'varchar', length: 10, default: 'ready' }) generationStatus: 'ready' | 'pending';
+  /** Earliest local date still to regenerate while pending. */
+  @Column({ type: 'date', nullable: true }) pendingFrom: string | null;
+  /** Incremented on every re-arm. */
+  @Column({ type: 'int', default: 0 }) revision: number;
 }

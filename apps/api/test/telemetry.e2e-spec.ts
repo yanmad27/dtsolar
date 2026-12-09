@@ -352,6 +352,51 @@ describe('POST /sites/:id/telemetry/simulate', () => {
     expect(await counts(s.id)).toEqual(before);
   }, 60000);
 
+  it('a failure mid-generation leaves the site pending (detector unavailable, generating: true); refresh-all resumes it from pending_from', async () => {
+    const t = await signup();
+    const s = await mkSite(t, inverters(2));
+    await gen(t, s.id);
+    const orig = ds.transaction.bind(ds) as (...a: unknown[]) => Promise<unknown>;
+    let n = 0;
+    const tx = jest.spyOn(ds, 'transaction').mockImplementation(((...a: unknown[]) => (++n === 3 ? Promise.reject(new Error('crash mid-run')) : orig(...a))) as never);
+    spies.push(tx as unknown as jest.SpyInstance);
+    await simulate(t.token, s.id, { anchorDate: addDays(TODAY(), -10) }).expect(500); // tx 1 = scenario change, tx 2 = first chunk, tx 3 = crash
+    tx.mockRestore();
+    const sim = (await ds.query("SELECT generation_status st, DATE_FORMAT(pending_from, '%Y-%m-%d') pf, revision FROM site_simulations WHERE site_id = ?", [s.id]))[0];
+    expect(sim).toMatchObject({ st: 'pending', pf: addDays(TODAY(), -11), revision: 1 });
+    const inv = s.devices.map((d) => d.id).sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))[1];
+    expect(await inverterTrailingComparison(ds.manager, t.org, inv, addDays(TODAY(), -10), FIXED)).toMatchObject({ status: 'unavailable', reason: 'regenerating', changePercent: null });
+    expect((await monitoring(t.token, s.id, '?range=day').expect(200)).body.generating).toBe(true);
+    const r = await processor.refreshAll(FIXED, [t.org]);
+    expect(r.sites).toBeGreaterThanOrEqual(1);
+    expect((await ds.query('SELECT generation_status st, pending_from pf FROM site_simulations WHERE site_id = ?', [s.id]))[0]).toMatchObject({ st: 'ready', pf: null });
+    expect((await monitoring(t.token, s.id, '?range=day').expect(200)).body.generating).toBe(false);
+    expect(await affectedDrop(t, s, addDays(TODAY(), -10))).toBeCloseTo(-18, 0); // fully regenerated for the new anchor
+    expect(await affectedDrop(t, s, addDays(TODAY(), -11))).toBeCloseTo(-18, 0);
+  }, 120000);
+
+  it('the chunk cut-off is read under the lock per chunk, and an older clock never moves today\'s totals backwards', async () => {
+    const t = await signup();
+    const s = await mkSite(t, inverters(2));
+    const late = new Date('2026-06-15T09:00:00Z'); // 16:00 local
+    const early = new Date('2026-06-15T05:00:00Z'); // 12:00 local
+    await generateSite(ds, t.org, s.id, { now: late });
+    const snap = async () => ({
+      day: Number((await ds.query('SELECT energy_kwh e FROM telemetry_daily WHERE site_id = ? AND day = ?', [s.id, '2026-06-15']))[0].e),
+      dev: Number((await ds.query('SELECT SUM(energy_kwh) e FROM telemetry_device_daily WHERE site_id = ? AND day = ?', [s.id, '2026-06-15']))[0].e),
+      n: Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE site_id = ? AND recorded_at >= ?', [s.id, '2026-06-14 17:00:00']))[0].n),
+    });
+    const before = await snap();
+    await generateSite(ds, t.org, s.id, { now: early }); // an OLDER job finishing later
+    expect(await snap()).toEqual(before);
+    await generateSite(ds, t.org, s.id, { fromDate: '2026-06-14', clock: () => early });
+    expect(await snap()).toEqual(before);
+    let reads = 0;
+    await generateSite(ds, t.org, s.id, { clock: () => { reads++; return late; } });
+    expect(reads).toBeGreaterThanOrEqual(Math.floor(365 / generatorModule.CHUNK_DAYS)); // one read per chunk (plus the initial one)
+    expect(await snap()).toEqual(before);
+  }, 120000);
+
   it('re-arming when the old anchor is older than 30 days keeps counters and daily values coherent', async () => {
     const t = await signup();
     const s = await mkSite(t, inverters(2));
