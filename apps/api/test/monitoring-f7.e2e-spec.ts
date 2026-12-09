@@ -321,3 +321,12 @@ describe('malformed authored rows fall back to domain data (200, authored:false)
     expect([e.summary?.authored, e.total]).toEqual([false, 3]);
   });
 });
+
+describe('scalar string authored value', () => {
+  it('an S8 row whose JSON value is a scalar string -> 200, domain data, authored:false', async () => {
+    await ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'monitoring', 'curve.day', ?, 'D20', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [F.org, F.site, JSON.stringify('oops')]);
+    const d = (await sum(F, {}).expect(200)).body as SiteDaySummaryDto;
+    expect(d.curve.authored).toBe(false);
+    expect(d.energy.value).toBe(25.5);
+  });
+});

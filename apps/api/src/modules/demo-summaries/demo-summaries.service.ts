@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Clock } from '../../core/clock';
@@ -17,13 +17,18 @@ export function w7Window(now: Date): { from: Date; to: Date } {
  */
 @Injectable()
 export class DemoSummariesService {
+  private readonly log = new Logger(DemoSummariesService.name);
   constructor(@InjectRepository(DemoScreenSummary) private readonly repo: Repository<DemoScreenSummary>, private readonly clock: Clock) {}
 
-  /** The parsed JSON value or null. Always scoped by `organizationId`. */
+  /** The parsed JSON value or null (also null when a string value is not valid JSON). Always scoped by `organizationId`. */
   async find<T = unknown>(organizationId: string, screen: string, metricKey: string, scopeKey: string, rangeKey: string): Promise<T | null> {
     const row = await this.repo.findOne({ where: { organizationId, screen, metricKey, scopeKey, rangeKey } });
     if (!row) return null;
-    return (typeof row.value === 'string' ? JSON.parse(row.value) : row.value) as T;
+    if (typeof row.value !== 'string') return row.value as T;
+    try { return JSON.parse(row.value) as T; } catch { // a JSON scalar string is hydrated as a plain string: not parseable = absent
+      this.log.warn(`Ignoring unparseable demo summary ${screen}/${metricKey} (org ${organizationId}, scope ${scopeKey}, range ${rangeKey})`);
+      return null;
+    }
   }
 
   /** True when `[from, to)` equals the org's W7 window; false for orgs without `demo_now`. */
