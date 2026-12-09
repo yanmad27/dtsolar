@@ -37,7 +37,7 @@ vi.mock('@/lib/api/hooks', () => ({
   useIsDemoOrg: () => true,
   useOrgNow: () => orgNow,
 }));
-vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), useToast: () => ({ toast: vi.fn() }), Can: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), useToast: () => ({ toast: vi.fn() }), usePermission: () => true, Can: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
 beforeEach(() => { orgNow = okNow; search = ''; alerts = [mkAlert('7'), mkAlert('8')]; });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
