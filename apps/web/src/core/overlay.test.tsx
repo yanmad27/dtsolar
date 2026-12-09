@@ -285,11 +285,13 @@ describe('generic Popover inside a Drawer', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(screen.getByText('mở'));
     cleanup();
-    render(<Drawer open onClose={() => {}} title="D"><Popover initialFocus="none" trigger={(p) => <button {...p}>mở</button>}>x</Popover></Drawer>);
+    const onClose = vi.fn();
+    render(<Drawer open onClose={onClose} title="D"><Popover initialFocus="none" trigger={(p) => <button {...p}>mở</button>}>x</Popover></Drawer>);
     await u.click(screen.getByText('mở'));
     await u.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'mở' })).toBeNull();
     expect(screen.getByRole('dialog', { name: 'D' })).toBeTruthy();
+    expect(onClose).toHaveBeenCalledTimes(0);
     expect(document.activeElement).toBe(screen.getByText('mở'));
   });
 });
