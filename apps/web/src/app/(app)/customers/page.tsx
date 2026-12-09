@@ -62,9 +62,9 @@ export default function CustomersPage() {
   }
   function reset() { setSearch(''); setQ(''); setStatus(''); setType(''); setPage(1); }
 
-  const nw = 'px-1.5! whitespace-nowrap';
+  const nw = 'whitespace-nowrap';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-36 px-1.5!', cell: (c) => <span className="flex max-w-52 items-center gap-1.5"><CustomerIcon c={c} /><b>{c.name}</b></span> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-36', cell: (c) => <span className="flex items-center gap-1"><CustomerIcon c={c} /><b>{c.name}</b></span> },
     { key: 'type', header: 'Loại', sortable: true, className: nw, cell: (c) => <TypeBadge t={c.type} /> },
     { key: 'province', header: 'Khu vực', sortable: true, className: nw, cell: (c) => c.province ?? '—' },
     { key: 'siteCount', header: 'Số công trình', align: 'right', className: nw, cell: (c) => formatNumber(c.siteCount || 0) },
@@ -93,7 +93,7 @@ export default function CustomersPage() {
         </FilterBar>
       </div>
       {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} /> : (
-      <div className="grid grid-cols-[minmax(0,1fr)_310px] items-start gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_310px] items-stretch gap-2">
         <DataTable
           caption="Khách hàng"
           columns={columns}

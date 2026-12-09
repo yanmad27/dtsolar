@@ -20,8 +20,8 @@ const opts = <T extends string>(ids: readonly T[], labels: Record<string, string
 
 const twoLine = (a: AlertDto) => { const [d, t] = formatDateTime(a.detectedAt).split(' '); return <span className="block leading-tight">{d}<br />{t}</span>; };
 const columns: Column<AlertDto>[] = [
-  { key: 'detectedAt', header: 'Thời gian ↓', cell: twoLine },
-  { key: 'siteName', header: 'Công trình', cell: (a) => <span className="font-medium">{a.siteName ?? '–'}</span> },
+  { key: 'detectedAt', header: 'Thời gian', sortable: true, className: 'whitespace-nowrap', cell: twoLine },
+  { key: 'siteName', header: 'Công trình', className: 'min-w-28', cell: (a) => <span className="font-medium">{a.siteName ?? '–'}</span> },
   {
     key: 'type', header: 'Loại cảnh báo',
     cell: (a) => {
@@ -30,7 +30,7 @@ const columns: Column<AlertDto>[] = [
       return k < 0 ? <span>{full}</span> : <span className="block leading-tight">{full.slice(0, k)}<br />{full.slice(k + 1)}</span>;
     },
   },
-  { key: 'severity', header: 'Mức độ', cell: (a) => <StatusBadge kind="severity" value={a.severity} /> },
+  { key: 'severity', header: 'Mức độ', cell: (a) => <StatusBadge kind="severity" value={a.severity} size="sm" /> },
 ];
 
 function AlertsAnalysis({ now }: { now: Date }) {
@@ -41,13 +41,14 @@ function AlertsAnalysis({ now }: { now: Date }) {
   const demo = useIsDemoOrg();
 
   const [f, setF] = useState(() => initialFilters(now));
+  const [order, setOrder] = useState<'asc' | 'desc'>('desc');
   const [pageSize, setPageSize] = useState<number>(TABLE_PAGE_SIZES.alerts.default);
   const [version, setVersion] = useState<{ alertId: string; id: string } | null>(null);
   const [failure, setFailure] = useState<(AnalysisFailure & { alertId: string }) | null>(null);
   const [unchangedFor, setUnchangedFor] = useState('');
 
   const sites = useSites({ page: 1, pageSize: 100 });
-  const list = useAlerts({ siteId: f.siteId, type: f.type as AlertType | '', severity: f.severity as Severity | '', ...rangeParams(f.range), sort: 'detectedAt', page: f.page, pageSize });
+  const list = useAlerts({ siteId: f.siteId, type: f.type as AlertType | '', severity: f.severity as Severity | '', ...rangeParams(f.range), sort: 'detectedAt', order, page: f.page, pageSize });
   const items = list.data?.items ?? [];
   const inList = pickSelected(alertId, items);
   const direct = useAlert(inList || !alertId ? '' : alertId);
@@ -123,7 +124,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
       <PageHeader title="Cảnh báo & phân tích" />
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
         <DataTable
-          caption="Danh sách cảnh báo" columns={columns} rows={items} rowKey={(a) => a.id} density="comfortable" chevron noun="cảnh báo"
+          caption="Danh sách cảnh báo" columns={columns} rows={items} rowKey={(a) => a.id} density="compact" chevron sort={{ key: 'detectedAt', dir: order }} onSortChange={(s) => { setOrder(s?.dir === 'asc' ? 'asc' : s ? 'desc' : 'asc'); setF((c) => ({ ...c, page: 1 })); }} noun="cảnh báo"
           loading={list.isPending} error={list.isError ? 'Không tải được danh sách cảnh báo.' : undefined} onRetry={() => void list.refetch()}
           emptyTitle="Chưa có cảnh báo." emptyDescription="Không có cảnh báo trong bộ lọc hiện tại." pageSize={pageSize} total={total} page={f.page} onPageChange={(page) => setF((c) => ({ ...c, page }))}
           pageSizeOptions={TABLE_PAGE_SIZES.alerts.options} onPageSizeChange={(n) => { setPageSize(n); setF((c) => ({ ...c, page: 1 })); }}

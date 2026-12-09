@@ -12,12 +12,12 @@ export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
     <div className="space-y-2">
       <Card title="Phân tích nguyên nhân gốc (AI)" icon={<Network size={20} aria-hidden="true" />} tone="green">
         <div className="flex items-start justify-between gap-3">
-          <div className="rounded-control border border-brand-200 bg-white px-3 py-2"><Text><b>Nguyên nhân chính:</b> {a.cause}</Text></div>
+          <div className="rounded-control border border-brand-200 bg-white px-3 py-2"><Text className="text-[15px]"><b>Nguyên nhân chính:</b> {a.cause}</Text></div>
           <div className="shrink-0 text-center"><Text variant="muted">Độ tin cậy</Text><div className="text-2xl font-bold text-brand-600">{formatConfidence(a.confidence)}</div></div>
         </div>
         <div className="mt-3 flex gap-2">
           <FileText size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
-          <Text>{a.evidenceSummary}</Text>
+          <Text className="text-[15px]">{a.evidenceSummary}</Text>
         </div>
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">
           Xem bằng chứng <ChevronDown size={14} aria-hidden="true" className={open ? 'rotate-180' : undefined} />
@@ -43,13 +43,13 @@ export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
           </div>
         )}
       </Card>
-      <Card title="Giải thích ngắn gọn" icon={<Info size={20} aria-hidden="true" />} tone="blue"><Text>{a.explanation}</Text></Card>
+      <Card title="Giải thích ngắn gọn" icon={<Info size={20} aria-hidden="true" />} tone="blue"><Text className="text-[15px]">{a.explanation}</Text></Card>
       <Card title="Khuyến nghị xử lý" icon={<Wrench size={20} aria-hidden="true" />} tone="green">
         <ol className="space-y-2">
           {a.recommendations.map((r) => (
             <li key={r.step} className="flex items-start gap-2">
               <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">{r.step}</span>
-              <Text>{r.text}</Text>
+              <Text className="text-[15px]">{r.text}</Text>
             </li>
           ))}
         </ol>
@@ -65,10 +65,10 @@ export function AlertSummary({ alert }: { alert: AlertDto }) {
       <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-card bg-blue-50 text-blue-700"><Activity size={30} aria-hidden="true" /></div>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
-          <div><div className="text-xl font-bold text-ink">{alert.siteName ?? '–'}</div><Text>{alert.title}</Text></div>
+          <div><div className="text-xl font-bold text-ink">{alert.siteName ?? '–'}</div><Text className="text-base">{alert.title}</Text></div>
           <StatusBadge kind="severity" value={alert.severity} />
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-ink">
+        <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-[15px] text-ink">
           <span className="inline-flex items-center gap-1.5"><CalendarDays size={16} aria-hidden="true" />{formatDateTime(alert.detectedAt)}</span>
           <span className="inline-flex items-center gap-1.5 text-brand-700"><TrendingDown size={16} aria-hidden="true" />{`${alert.changePercent < 0 ? 'Giảm' : 'Tăng'} ${formatNumber(Math.abs(alert.changePercent), 1)}% so với mức trung bình 7 ngày`}</span>
         </div>
