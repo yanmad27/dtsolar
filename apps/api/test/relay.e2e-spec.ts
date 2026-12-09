@@ -20,6 +20,7 @@ describe('realtime relay resilience', () => {
       const app = (await Test.createTestingModule({ imports: [AppModule] }).compile()).createNestApplication();
       setupApp(app);
       await app.init();
+      await app.listen(0, '127.0.0.1'); // #112: loopback-only, see test/env.ts
       expect(Date.now() - started).toBeLessThan(10_000);
       const { default: request } = await import('supertest');
       const r = await request(app.getHttpServer()).get('/api/v1/health').expect(200);
@@ -38,7 +39,7 @@ describe('realtime relay resilience', () => {
     const { DataSource } = await import('typeorm');
     const app = (await Test.createTestingModule({ imports: [AppModule] }).compile()).createNestApplication();
     setupApp(app);
-    await app.listen(0);
+    await app.listen(0, '127.0.0.1');
     const url = await app.getUrl().then((u) => u.replace('[::1]', '127.0.0.1'));
     await runSeed(app.get(DataSource));
     const token = await app.get(JwtService).signAsync({ sub: '1', org: '7777', orgCode: 'X', role: 'OWNER', perms: [] });

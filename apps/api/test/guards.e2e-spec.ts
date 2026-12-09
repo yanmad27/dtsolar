@@ -62,7 +62,7 @@ beforeAll(async () => {
   const { setupApp } = await import('../src/app.setup');
   app = (await Test.createTestingModule({ imports: [AppModule], controllers: [PublicClassController], providers: [TestMessageGateway] }).compile()).createNestApplication();
   setupApp(app);
-  await app.listen(0);
+  await app.listen(0, '127.0.0.1');
   url = await app.getUrl().then((u) => u.replace('[::1]', '127.0.0.1'));
   await runSeed(app.get(DataSource));
 });

@@ -24,6 +24,7 @@ async function boot(grace: string) {
   const app: INestApplication = mod.createNestApplication();
   setupApp(app);
   await app.init();
+  await app.listen(0, '127.0.0.1'); // #112: loopback-only, see test/env.ts
   await runSeed(app.get(DataSource));
   const http = request(app.getHttpServer());
   const login = async () =>

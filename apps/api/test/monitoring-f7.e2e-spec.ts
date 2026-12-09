@@ -75,6 +75,7 @@ beforeAll(async () => {
   app = mod.createNestApplication();
   setupApp(app);
   await app.init();
+  await app.listen(0, '127.0.0.1'); // #112: loopback-only, see test/env.ts
   ds = app.get(DataSource);
   http = request(app.getHttpServer());
   A = await mkTenant(DEMO_NOW, 'FA'); B = await mkTenant(null, 'FB'); C = await mkTenant(DEMO_NOW, 'FC'); D = await mkTenant(null, 'FD');

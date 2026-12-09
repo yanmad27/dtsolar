@@ -73,6 +73,7 @@ beforeAll(async () => {
   app = mod.createNestApplication();
   setupApp(app);
   await app.init();
+  await app.listen(0, '127.0.0.1'); // #112: loopback-only, see test/env.ts
   ds = app.get(DataSource);
   detection = app.get(AlertDetectionService);
   detection.cooldownMs = 0; // the cooldown has its own test
