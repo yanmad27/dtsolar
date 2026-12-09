@@ -164,3 +164,55 @@ describe('refresh failure classification', () => {
     expect(f).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('refresh robustness', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); setAccessToken(null); bumpGeneration(); subscribeSession(null); });
+
+  it('403 ends the session without retrying', async () => {
+    const events: unknown[][] = [];
+    subscribeSession((...a) => events.push(a));
+    const f = vi.fn(async () => new Response('{}', { status: 403 }));
+    vi.stubGlobal('fetch', f);
+    expect(await refreshSession()).toBeNull();
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([[null]]);
+  });
+
+  it.each([
+    ['malformed JSON', () => new Response('{not json', { status: 200 })],
+    ['missing access token', () => new Response('{"user":{}}', { status: 200 })],
+    ['rejected body read', () => ({ ok: true, status: 200, headers: new Headers(), json: async () => { throw new TypeError('body'); } }) as unknown as Response],
+  ])('200 with %s is transient, not a logout', async (_n, mk) => {
+    setAccessToken('keep');
+    vi.useFakeTimers();
+    const events: unknown[][] = [];
+    subscribeSession((...a) => events.push(a));
+    vi.stubGlobal('fetch', vi.fn(async () => mk()));
+    const p = refreshSession();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await p).toBeNull();
+    expect(getAccessToken()).toBe('keep');
+    expect(events).toEqual([[null, true]]);
+  });
+
+  it('a stalled request times out (transient) and releases the cross-tab lock for the next refresh', async () => {
+    vi.useFakeTimers();
+    let tail: Promise<unknown> = Promise.resolve();
+    vi.stubGlobal('navigator', { locks: { request: (_n: string, cb: () => Promise<unknown>) => { const r = tail.then(cb); tail = r.catch(() => undefined); return r; } } });
+    let calls = 0;
+    const events: unknown[][] = [];
+    subscribeSession((...a) => events.push(a));
+    vi.stubGlobal('fetch', vi.fn((_u: string, init: RequestInit) => {
+      if (++calls <= 2) return new Promise<Response>((_res, rej) => init.signal!.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))); // stalls until aborted
+      return Promise.resolve(json(200, { accessToken: 'ok', expiresIn: 900, user: {} }));
+    }));
+    const first = refreshSession();
+    await vi.advanceTimersByTimeAsync(10_000); // attempt 1 aborted
+    await vi.advanceTimersByTimeAsync(1_000);  // retry delay
+    await vi.advanceTimersByTimeAsync(10_000); // attempt 2 aborted
+    expect(await first).toBeNull();
+    expect(events).toEqual([[null, true]]);
+    expect(await refreshSession()).not.toBeNull(); // lock free: next refresh proceeds
+    expect(getAccessToken()).toBe('ok');
+  });
+});

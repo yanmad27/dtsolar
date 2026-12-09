@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import type { AuthResponse, UserDto } from '@dt/shared';
@@ -52,7 +52,8 @@ export class AuthController {
       res.cookie(REFRESH_COOKIE, r.refreshToken, { ...this.cookieOpts(), maxAge: this.env.refreshTtlDays * 86_400_000 });
       return r.body;
     } catch (e) {
-      res.clearCookie(REFRESH_COOKIE, this.cookieOpts());
+      // Only a rejected token ends the session; a 5xx must leave the cookie so the client can retry.
+      if (e instanceof UnauthorizedException) res.clearCookie(REFRESH_COOKIE, this.cookieOpts());
       throw e;
     }
   }
