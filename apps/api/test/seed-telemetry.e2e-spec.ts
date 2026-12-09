@@ -180,4 +180,18 @@ describe('F4c seed: idempotent and convergent', () => {
     await runSeed(ds);
     expect((await one("SELECT status FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-1-INV-02'")).status).toBe('warning');
   });
+  it('device-daily completeness is per active inverter: a missing row is restored even when an obsolete device row pads the total', async () => {
+    const inv = (await one("SELECT id FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-1-INV-04'")).id;
+    const ghost = (await ds.query("INSERT INTO devices (organization_id, site_id, type, vendor, model, serial, status, deleted_at) VALUES (?, ?, 'inverter', 'sungrow', 'old', 'LONG-AN-1-INV-99', 'offline', NOW())", [org, la1])).insertId;
+    try {
+      await ds.query("DELETE FROM telemetry_device_daily WHERE device_id = ? AND day = '2025-01-10'", [inv]);
+      await ds.query("INSERT INTO telemetry_device_daily (organization_id, site_id, device_id, day, energy_kwh) VALUES (?, ?, ?, '2025-01-10', 1)", [org, la1, ghost]);
+      await runSeed(ds);
+      expect(Number((await ds.query("SELECT COUNT(*) n FROM telemetry_device_daily WHERE device_id = ? AND day = '2025-01-10'", [inv]))[0].n)).toBe(1);
+      expect(Number((await ds.query('SELECT COUNT(*) n FROM telemetry_device_daily WHERE device_id = ?', [inv]))[0].n)).toBe(20);
+    } finally {
+      await ds.query('DELETE FROM telemetry_device_daily WHERE device_id = ?', [ghost]);
+      await ds.query('DELETE FROM devices WHERE id = ?', [ghost]);
+    }
+  });
 });

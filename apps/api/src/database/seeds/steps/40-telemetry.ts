@@ -66,10 +66,12 @@ async function isComplete(ds: DataSource, siteId: string, anchor: string, demoNo
   const from = sqlDateTime(localDayStart(SIM_EPOCH));
   const to = sqlDateTime(demoNow);
   const devs = (await ds.query("SELECT id, type FROM `devices` WHERE `site_id` = ? AND `deleted_at` IS NULL AND `type` IN ('inverter', 'meter')", [siteId])) as { id: string; type: string }[];
-  const inverters = devs.filter((d) => d.type === 'inverter').length;
   const count = async (sql: string, args: unknown[]) => Number(((await ds.query(sql, args)) as { n: string }[])[0].n);
   if ((await count('SELECT COUNT(*) AS n FROM `telemetry_daily` WHERE `site_id` = ? AND `day` BETWEEN ? AND ?', [siteId, SIM_EPOCH, anchor])) !== days) return false;
-  if ((await count('SELECT COUNT(*) AS n FROM `telemetry_device_daily` WHERE `site_id` = ? AND `day` BETWEEN ? AND ?', [siteId, SIM_EPOCH, anchor])) !== days * inverters) return false;
+  // per ACTIVE inverter exactly `days` rows; rows of obsolete / soft-deleted devices do not count toward (or against) completeness
+  const dd = (await ds.query('SELECT `device_id`, COUNT(*) AS n FROM `telemetry_device_daily` WHERE `site_id` = ? AND `day` BETWEEN ? AND ? GROUP BY `device_id`', [siteId, SIM_EPOCH, anchor])) as { device_id: string; n: string }[];
+  const ddHave = new Map(dd.map((r) => [String(r.device_id), Number(r.n)]));
+  if (!devs.filter((d) => d.type === 'inverter').every((d) => ddHave.get(String(d.id)) === days)) return false;
   if ((await count('SELECT COUNT(*) AS n FROM `site_weather_samples` WHERE `site_id` = ? AND `recorded_at` BETWEEN ? AND ?', [siteId, from, to])) !== slots) return false;
   const per = (await ds.query('SELECT `device_id`, COUNT(*) AS n FROM `telemetry_samples` WHERE `site_id` = ? AND `recorded_at` BETWEEN ? AND ? GROUP BY `device_id`', [siteId, from, to])) as { device_id: string; n: string }[];
   const have = new Map(per.map((r) => [String(r.device_id), Number(r.n)]));
