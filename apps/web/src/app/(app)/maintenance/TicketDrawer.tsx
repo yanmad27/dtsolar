@@ -5,6 +5,7 @@ import { TICKET_NOTES_MAX, TICKET_STATUS_LABELS, type ChecklistItem as TicketChe
 import { AttachmentList, Button, Checklist, ErrorState, LoadingSkeleton, Menu, Modal, SidePanel, Stepper, StatusBadge, Textarea, type ChecklistItem } from '@/core';
 import { cardDate } from '@/components/maintenance/ticketLogic';
 import { useChangeTicketStatus, useTicket, useUpdateTicket } from '@/lib/api/hooks';
+import { HttpError } from '@/lib/api/client';
 import { allowedTransitions, stepperSteps, transitionGuard, transitionLabel, contactLine, NOTE_REQUIRED, type TransitionGuard } from './ticketDrawerLogic';
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
@@ -40,9 +41,15 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
   useEffect(() => { setError(null); setPrompt(null); setNotes(null); setNoteDraft(''); setNoteError(null); setOptimistic(null); }, [ticketId]);
 
   const t = q.data;
-  if (q.isPending) return <aside aria-label="Chi tiết" className="rounded-card border border-line bg-surface p-4 shadow-card"><LoadingSkeleton lines={8} /></aside>;
-  if (q.isError || !t) {
-    return <aside aria-label="Chi tiết" className="rounded-card border border-line bg-surface shadow-card"><ErrorState title="Không thể tải phiếu bảo trì" message={msg(q.error, undefined as never)} onRetry={() => void q.refetch()} /></aside>;
+  if (q.isPending || q.isError || !t) {
+    const notFound = q.error instanceof HttpError && q.error.status === 404;
+    return (
+      <SidePanel className="h-full" title={q.isPending ? 'Đang tải…' : 'Phiếu bảo trì'} onClose={onClose}>
+        {q.isPending ? <LoadingSkeleton lines={8} />
+          : notFound ? <ErrorState title="Không tìm thấy phiếu bảo trì" />
+          : <ErrorState title="Không thể tải phiếu bảo trì" message={msg(q.error, '')} onRetry={() => void q.refetch()} />}
+      </SidePanel>
+    );
   }
 
   const due = cardDate(t, today);
@@ -58,7 +65,9 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
   const saveNotes = () => {
     if (notes === null || notes === (t.notes ?? '') || notes.length > TICKET_NOTES_MAX) return;
     setError(null);
-    update.mutate({ notes: notes.trim() === '' ? null : notes }, { onError: (e) => setError(msg(e, 'Không thể lưu ghi chú')), onSuccess: () => setNotes(null) });
+    const sent = notes;
+    // Keep newer typing: only drop the draft when it is still the value that was saved.
+    update.mutate({ notes: sent.trim() === '' ? null : sent }, { onError: (e) => setError(msg(e, 'Không thể lưu ghi chú')), onSuccess: () => setNotes((cur) => (cur === sent ? null : cur)) });
   };
   const run = (to: TicketStatus, note?: string) => {
     setError(null);
@@ -106,7 +115,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
             </dl>
           </Section>
           <Section>
-            <Checklist title="Checklist công việc" items={items} onChange={toggle} readOnly={items.length === 0} />
+            <Checklist title="Checklist công việc" items={items} onChange={toggle} readOnly={items.length === 0 || update.isPending} />
           </Section>
           <Section>
             <Textarea id="ticket-notes" label="Ghi chú" className="text-xs" rows={3} limit={TICKET_NOTES_MAX} value={noteValue} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} />

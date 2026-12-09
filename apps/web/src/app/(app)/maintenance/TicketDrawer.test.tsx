@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { TicketDetailDto } from '@dt/shared';
+import { HttpError } from '@/lib/api/client';
 import { allowedTransitions, stepperSteps, transitionGuard, ASSIGNEE_REQUIRED, NOTE_REQUIRED } from './ticketDrawerLogic';
 
 const ev = (toStatus: string | null, at: string) => ({ id: at, type: 'status_changed', fromStatus: null, toStatus, assignee: null, actor: null, note: null, at });
@@ -12,14 +13,17 @@ const detail = (o: Partial<TicketDetailDto> = {}) => ({
 }) as unknown as TicketDetailDto;
 
 const mutate = vi.fn();
+const updateMutate = vi.fn();
 let current = detail();
+let ticketState: Record<string, unknown> = {};
+let updatePending = false;
 vi.mock('@/lib/api/hooks', () => ({
-  useTicket: () => ({ data: current, isPending: false, isError: false, refetch: vi.fn() }),
-  useUpdateTicket: () => ({ mutate: vi.fn(), isPending: false }),
+  useTicket: () => ({ data: current, isPending: false, isError: false, refetch: vi.fn(), ...ticketState }),
+  useUpdateTicket: () => ({ mutate: updateMutate, isPending: updatePending }),
   useChangeTicketStatus: () => ({ mutate, isPending: false }),
 }));
 vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), AttachmentList: () => null }));
-afterEach(() => { cleanup(); mutate.mockReset(); });
+afterEach(() => { cleanup(); mutate.mockReset(); updateMutate.mockReset(); ticketState = {}; updatePending = false; });
 
 describe('ticket drawer logic', () => {
   it('stepper uses the first event per status, dd/MM HH:mm in VN time, "—" when none', () => {
@@ -67,5 +71,42 @@ describe('TicketDrawer', () => {
     expect(mutate).not.toHaveBeenCalled(); // the main click only opens the menu
     fireEvent.click(await screen.findByRole('menuitem', { name: /Chờ khách xác nhận/ }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Không thể chuyển phiếu'));
+  });
+
+  it('C1: a note saved while newer text was typed does not erase the newer draft', async () => {
+    current = detail({ notes: 'cũ' });
+    let done: (() => void) | undefined;
+    updateMutate.mockImplementation((_v, o) => { done = o.onSuccess; });
+    const D = await load(); render(<D ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
+    const box = screen.getByLabelText('Ghi chú') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'A' } });
+    fireEvent.blur(box);
+    fireEvent.change(box, { target: { value: 'AB' } });
+    done?.();
+    await waitFor(() => expect((screen.getByLabelText('Ghi chú') as HTMLTextAreaElement).value).toBe('AB'));
+  });
+  it('C2: checklist toggles are disabled while a save is in flight', async () => {
+    current = detail({ checklist: [{ text: 'A', done: false }] });
+    updatePending = true;
+    const D = await load(); render(<D ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
+    expect((screen.getByLabelText('A') as HTMLInputElement).disabled).toBe(true);
+  });
+  it('C3: loading and error states keep the close button; 404 is terminal', async () => {
+    const onClose = vi.fn();
+    const D = await load();
+    ticketState = { data: undefined, isPending: true };
+    const { unmount } = render(<D ticketId="1" today={null} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng chi tiết' }));
+    unmount();
+    ticketState = { data: undefined, isPending: false, isError: true, error: new HttpError(500, 'Lỗi máy chủ') };
+    const e = render(<D ticketId="1" today={null} onClose={onClose} />);
+    expect(screen.getByRole('button', { name: 'Thử lại' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng chi tiết' }));
+    e.unmount();
+    ticketState = { data: undefined, isPending: false, isError: true, error: new HttpError(404, 'x') };
+    render(<D ticketId="1" today={null} onClose={onClose} />);
+    expect(screen.getByText('Không tìm thấy phiếu bảo trì')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Thử lại' })).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
