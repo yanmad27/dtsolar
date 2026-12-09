@@ -10,7 +10,8 @@ import type { CustomerDto, CustomerInput, CustomerListResponse, CustomerStatus, 
 import type {
   ConnectorInfo, ConnectorTestResult, ConnectorVendor, SiteDetailDto, SiteInput, SiteLifecycleStage, SiteListResponse, SiteStatus,
 } from '@dt/shared';
-import { api } from './client';
+import type { MonitoringRange, SimulateTelemetryResult, SiteMonitoringDto } from '@dt/shared';
+import { api, HttpError } from './client';
 
 export const useDashboard = () => useQuery({ queryKey: ['dashboard'], queryFn: () => api<DashboardData>('/dashboard') });
 export const useAnalysis = () =>
@@ -76,6 +77,35 @@ export const useCreateSite = () => {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['sites'] });
       void qc.invalidateQueries({ queryKey: ['customers'] });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+};
+
+export const useSiteMonitoring = (siteId: string, range: MonitoringRange, date: string) =>
+  useQuery({
+    queryKey: ['monitoring', siteId, range, date],
+    retry: (n, e) => !(e instanceof HttpError && e.status === 404) && n < 2,
+    // While a scenario is being regenerated the values are incomplete: refetch until it settles.
+    // A brand-new site has devices but no samples until the worker finishes: poll briefly (≈30 s) instead of forever.
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      if (d?.generating) return 3000;
+      return d && !d.hasData && d.inverters.length > 0 && q.state.dataUpdateCount < 10 ? 3000 : false;
+    },
+    queryFn: () => {
+      const qs = new URLSearchParams({ range });
+      if (date) qs.set('date', date);
+      return api<SiteMonitoringDto>(`/sites/${siteId}/monitoring?${qs}`);
+    },
+  });
+
+export const useSimulateTelemetry = (siteId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<SimulateTelemetryResult>(`/sites/${siteId}/telemetry/simulate`, json('POST', { profile: 'output_drop' })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['monitoring', siteId] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
