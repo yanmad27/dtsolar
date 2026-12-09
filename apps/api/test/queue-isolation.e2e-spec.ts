@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { QueueEvents } from 'bullmq';
+import { Queue, QueueEvents } from 'bullmq';
 import Redis from 'ioredis';
 import { loadEnv, readEnv, type AppEnv } from '../src/config/env';
 import { QueueProcessor, QueueProducer, type JobHandler } from '../src/core/queue';
@@ -28,33 +28,44 @@ class Proc extends QueueProcessor {
 
 describe('queue prefix isolation', () => {
   const producerA = new Producer(A);
+  const producerB = new Producer(B);
   const procA = new Proc('A', A);
   const procB = new Proc('B', B);
+  const connection = { host: base.redis.host, port: base.redis.port };
   let eventsA: QueueEvents;
+  let eventsB: QueueEvents;
+  const job = (p: Producer, id: string) => (p as unknown as { queue: Queue }).queue.getJob(id);
   beforeAll(async () => {
-    eventsA = new QueueEvents(QUEUE, { connection: { host: base.redis.host, port: base.redis.port }, prefix: A.queuePrefix });
-    await eventsA.waitUntilReady();
+    eventsA = new QueueEvents(QUEUE, { connection, prefix: A.queuePrefix });
+    eventsB = new QueueEvents(QUEUE, { connection, prefix: B.queuePrefix });
+    await Promise.all([eventsA.waitUntilReady(), eventsB.waitUntilReady()]);
   });
   afterAll(async () => {
     await eventsA.close();
+    await eventsB.close();
     await procA.onModuleDestroy();
     await procB.onModuleDestroy();
     await producerA.onModuleDestroy();
+    await producerB.onModuleDestroy();
     const raw = new Redis({ host: base.redis.host, port: base.redis.port });
     await purgeOwnQueueKeys(raw, A.queuePrefix);
     await purgeOwnQueueKeys(raw, B.queuePrefix);
     raw.disconnect();
   });
 
-  it('a job enqueued under prefix A is never processed by a worker on prefix B', async () => {
-    await procB.onModuleInit(); // only B is listening first
-    const id = await producerA.add('iso-1');
-    await new Promise((r) => setTimeout(r, 1500));
-    expect(ranOn).toEqual([]); // B ignored it, it still waits under A
+  it('a job enqueued under prefix A is never processed by a healthy worker on prefix B', async () => {
+    await procB.onModuleInit(); // only B is listening
+    const idA = await producerA.add('iso-a');
+    const idB = await producerB.add('iso-b');
+    // B is proven alive and consuming: its own job completes
+    await (await job(producerB, idB))!.waitUntilFinished(eventsB, 15000);
+    expect(ranOn).toEqual(['B:iso-b']);
+    // ...while A's job, enqueued before it, is still waiting in A's queue (state, not a timer)
+    expect(await (await job(producerA, idA))!.getState()).toBe('waiting');
+    // now A's own worker picks it up
     await procA.onModuleInit();
-    const job = await (producerA as unknown as { queue: { getJob(id: string): Promise<{ waitUntilFinished(e: QueueEvents, t: number): Promise<unknown> }> } }).queue.getJob(id);
-    await job.waitUntilFinished(eventsA, 15000);
-    expect(ranOn).toEqual(['A:iso-1']);
+    await (await job(producerA, idA))!.waitUntilFinished(eventsA, 15000);
+    expect(ranOn).toEqual(['B:iso-b', 'A:iso-a']);
   });
 
   it('the prefix is derived from DB_NAME unless QUEUE_PREFIX is set', () => {

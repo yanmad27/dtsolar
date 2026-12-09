@@ -5,7 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import coreBoundary from './tools/eslint-core-boundary.js';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', 'docs/**', '**/.next/**', '**/next-env.d.ts'] },
+  { ignores: ['**/dist/**', '**/dist-worker/**', '**/node_modules/**', 'docs/**', '**/.next/**', '**/next-env.d.ts'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   { languageOptions: { globals: { ...globals.node, ...globals.browser } } },
