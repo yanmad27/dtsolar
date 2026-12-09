@@ -90,3 +90,33 @@ describe('api client refresh-on-401', () => {
     subscribeSession(null);
   });
 });
+
+describe('cross-tab refresh serialization (Web Locks)', () => {
+  afterEach(() => { vi.unstubAllGlobals(); setAccessToken(null); bumpGeneration(); });
+
+  it('runs refreshes from two tabs one at a time so each presents the cookie the previous one received', async () => {
+    // Minimal Web Locks: one holder at a time per name, queued FIFO.
+    let tail: Promise<unknown> = Promise.resolve();
+    vi.stubGlobal('navigator', { locks: { request: (_n: string, cb: () => Promise<unknown>) => { const r = tail.then(cb); tail = r.catch(() => undefined); return r; } } });
+    let cookie = 'c0';
+    let inFlight = 0, maxInFlight = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+      const presented = cookie;
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight--;
+      if (presented !== cookie) return json(401, {}); // replay of a rotated token
+      cookie = `c${Number(cookie.slice(1)) + 1}`;
+      return json(200, { accessToken: 'ok', expiresIn: 900, user: {} });
+    }));
+    // Two tabs = two module instances; simulate by clearing the in-module single-flight between calls.
+    const first = refreshSession();
+    bumpGeneration(); // drops the shared promise, as a second tab (own module state) would not see it
+    const second = refreshSession();
+    const [a, b] = await Promise.all([first, second]);
+    expect(maxInFlight).toBe(1);
+    expect(cookie).toBe('c2');
+    expect(a === null || b === null).toBe(true); // `first` is stale after bumpGeneration, `second` applied
+    expect(getAccessToken()).toBe('ok');
+  });
+});

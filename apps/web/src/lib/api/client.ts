@@ -30,6 +30,17 @@ export function bumpGeneration() {
   refreshing = null; // never join a refresh started under an older session
 }
 
+/**
+ * Serialize the refresh request across tabs of the same origin (Web Locks). The refresh cookie rotates and is shared
+ * by all tabs: two tabs refreshing at once would present the same token, and the server treats the second as a replay
+ * and revokes the family. Under the lock the later tab reads the cookie the earlier tab just received.
+ */
+function postRefresh(): Promise<Response> {
+  const call = () => fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include' });
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  return locks ? (locks.request('dt-auth-refresh', call) as unknown as Promise<Response>) : call();
+}
+
 /** Single-flight refresh: concurrent callers share one request (refresh token rotates). */
 export function refreshSession(): Promise<AuthResponse | null> {
   if (refreshing) return refreshing;
@@ -37,7 +48,7 @@ export function refreshSession(): Promise<AuthResponse | null> {
   const self: { p?: Promise<AuthResponse | null> } = {};
   const p = (async () => {
     try {
-      const res = await fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include' });
+      const res = await postRefresh();
       if (!res.ok) throw new HttpError(res.status, res.statusText);
       const data = (await res.json()) as AuthResponse;
       if (gen !== generation) return null; // stale: a login/logout happened meanwhile
