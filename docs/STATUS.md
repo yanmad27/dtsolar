@@ -30,6 +30,8 @@ Features (in order):
 - #11 D7 Impact metrics (/reports) — p1
 - #12 Final end-to-end demo acceptance run — p0
 
+Demo fixture specification (every seeded figure with source tag and owner issue F4b/F4c/F4d, demo_screen_summaries rows, ticket KPI arithmetic): `docs/demo-fixture-spec.md` (#73).
+
 Known limits / follow-ups (p2): #13 throttle store → Redis · #14 two-tab refresh logout · #15 uploads (memory/quota/delete/scan) · #16 orphan file sweeper · #17 socket.io Redis adapter · #18 deploy verification (nginx -t, PM2, backup drill) · #19 tinyint migration diff · #20 Playwright in repo · #21 customers polish · #22 seed date anchor.
 
 ## Known residuals
