@@ -6,7 +6,7 @@
  * - Core components take `data/loading/error/onRetry` props, wired from `query.data/isPending/error/refetch`.
  */
 import { useEffect, useRef, useState } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MeDto } from '@dt/shared';
 import type { CustomerDetailDto, CustomerDto, CustomerInput, CustomerListResponse, CustomerStatus, CustomerType, DashboardData, RootCauseAnalysis } from '@dt/shared';
 import type {
@@ -19,6 +19,7 @@ import type {
 import type { ListResponse, SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, SiteEventsSummary } from '@dt/shared';
 import { SEARCH_MIN_LENGTH } from '@dt/shared';
 import type { AlertSeenResponse, NotificationsResponse, SearchResponse } from '@dt/shared';
+import type { TicketListResponse, TicketStatus } from '@dt/shared';
 import { api, HttpError } from './client';
 
 /** `range` = `toApiRange()` of the selected window (`from` inclusive, `to` exclusive); none = the API's default 7 VN days. */
@@ -297,3 +298,35 @@ export const useMarkNotificationSeen = () => {
     onSettled: () => { void qc.invalidateQueries({ queryKey: ['notifications'] }); },
   });
 };
+
+// ---- Tickets (maintenance board / list, D6b-1) ----
+export interface TicketFilters {
+  /** API range instants: `from` inclusive, `to` exclusive (core `toApiRange`). */
+  from: string; to: string; q?: string; status?: TicketStatus;
+  sort?: 'createdAt' | 'updatedAt' | 'dueDate' | 'code'; order?: 'asc' | 'desc';
+  page?: number; pageSize: number;
+}
+/** Query string of GET /tickets; empty values are omitted (pure; unit-tested). */
+export function ticketQuery(f: TicketFilters): string {
+  const qs = new URLSearchParams({ from: f.from, to: f.to, page: String(f.page ?? 1), pageSize: String(f.pageSize) });
+  const q = f.q?.trim();
+  if (q) qs.set('q', q);
+  for (const k of ['status', 'sort', 'order'] as const) if (f[k]) qs.set(k, f[k]!);
+  return qs.toString();
+}
+/** KPI snapshots + `byStatus` counts for the range (a one-row list: the summary does not depend on `q`/paging). */
+export const useTicketSummary = (f: { from: string; to: string } | null) =>
+  useQuery({
+    queryKey: ['ticket-summary', f], enabled: !!f, placeholderData: keepPreviousData,
+    queryFn: () => api<TicketListResponse>(`/tickets?${ticketQuery({ ...f!, pageSize: 1 })}`).then((r) => r.summary!),
+  });
+/** Paged list (list view). `null` filters = not ready (org clock still loading). */
+export const useTicketList = (f: TicketFilters | null) =>
+  useQuery({ queryKey: ['tickets', 'list', f], enabled: !!f, placeholderData: keepPreviousData, queryFn: () => api<TicketListResponse>(`/tickets?${ticketQuery(f!)}`) });
+/** One board column: cards of a status, page by page (`fetchNextPage` = "Tải thêm"). */
+export const useTicketColumn = (status: TicketStatus, f: Omit<TicketFilters, 'status' | 'page' | 'sort' | 'order'> | null) =>
+  useInfiniteQuery({
+    queryKey: ['tickets', 'column', status, f], enabled: !!f, initialPageParam: 1,
+    queryFn: ({ pageParam }) => api<TicketListResponse>(`/tickets?${ticketQuery({ ...f!, status, page: pageParam })}`),
+    getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
+  });
