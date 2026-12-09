@@ -17,7 +17,7 @@ export function PrepChecklist({ items, onToggle }: { items: PrepItem[]; onToggle
                 it.checked ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white', tickable ? 'cursor-pointer' : 'cursor-default')}>
               {it.checked && <Check size={14} strokeWidth={3} aria-hidden />}
             </button>
-            <span className="text-sm leading-snug text-ink">{it.label}</span>
+            <span className="text-[15px] leading-[23px] text-ink">{it.label}</span>
           </li>
         );
       })}

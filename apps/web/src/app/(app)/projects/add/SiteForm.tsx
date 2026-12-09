@@ -175,7 +175,7 @@ export function SiteForm() {
         </Link>
         <h1 className="text-[28px] font-bold leading-tight text-ink">Thêm công trình</h1>
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_484px] items-start gap-4">
+      <div className="grid grid-cols-[minmax(0,1fr)_484px] items-start gap-3">
         <div className="space-y-4">
           <Card title="Thông tin cơ bản" icon={cardIcon(FileText)}>
             <div className="grid grid-cols-2 gap-x-5 gap-y-2">
@@ -243,12 +243,19 @@ export function SiteForm() {
           <Card title="Thông tin cần chuẩn bị" icon={cardIcon(ClipboardCheck)}>
             <PrepChecklist items={checklist} onToggle={(id) => { if (id === 'docs') setDocsReady((v) => !v); }} />
           </Card>
-          <button type="button" aria-expanded={advanced} onClick={() => setAdvanced((v) => !v)} className="flex w-full items-center justify-between rounded-card border border-line bg-surface px-5 py-3 text-left text-sm font-semibold text-ink shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+        </div>
+      </div>
+      {serverErrors.form && <p role="alert" className="text-sm text-sev-high">{serverErrors.form}</p>}
+      <div className="flex gap-3">
+        <Button type="submit" loading={create.isPending} disabled={!canWrite || busy} className="h-10 px-5"><Save size={18} /> {create.isPending ? 'Đang lưu...' : 'Lưu công trình'}</Button>
+        <Button type="button" variant="secondary" loading={saveDraft.isPending} disabled={!canWrite || busy} className="h-10 px-5"
+          onClick={(e) => void onDraft(e.currentTarget.form)}><FileText size={18} /> Lưu nháp</Button>
+        <Link href="/projects" className="inline-flex h-10 items-center rounded-control border border-line bg-surface px-6 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">Hủy</Link>
+      </div>
+          <button type="button" aria-expanded={advanced} onClick={() => setAdvanced((v) => !v)} className="mt-1 flex w-full items-center justify-between rounded-card border border-line bg-surface px-5 py-3 text-left text-sm font-semibold text-ink shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
             <span>Tùy chọn nâng cao <span className="font-normal text-muted">(mã công trình, giai đoạn vòng đời, tài khoản kết nối, chi tiết inverter)</span></span>
             <ChevronDown size={18} className={advanced ? 'rotate-180' : ''} aria-hidden />
           </button>
-        </div>
-      </div>
             {advanced && (
               <Card title="Tùy chọn nâng cao" className="space-y-4">
                 <div className="grid grid-cols-2 gap-x-5 gap-y-2">
@@ -296,13 +303,6 @@ export function SiteForm() {
                 </div>
               </Card>
             )}
-      {serverErrors.form && <p role="alert" className="text-sm text-sev-high">{serverErrors.form}</p>}
-      <div className="flex gap-3">
-        <Button type="submit" loading={create.isPending} disabled={!canWrite || busy} className="h-10 px-5"><Save size={18} /> {create.isPending ? 'Đang lưu...' : 'Lưu công trình'}</Button>
-        <Button type="button" variant="secondary" loading={saveDraft.isPending} disabled={!canWrite || busy} className="h-10 px-5"
-          onClick={(e) => void onDraft(e.currentTarget.form)}><FileText size={18} /> Lưu nháp</Button>
-        <Link href="/projects" className="inline-flex h-10 items-center rounded-control border border-line bg-surface px-6 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">Hủy</Link>
-      </div>
     </form>
   );
 }
