@@ -33,7 +33,7 @@ export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TA
         <img src="/dt-logo.svg" alt="" width={44} height={30} />
         <span className="whitespace-nowrap text-[24px] font-extrabold tracking-tight">{brand}</span>
       </div>
-      <nav aria-label="Điều hướng chính" className="mt-6 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-3 pb-3">
+      <nav aria-label="Điều hướng chính" className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto scroll-py-4 px-3 pb-3 pt-6">
         {nav.map((item) => {
           const { to, label, icon: Icon } = item;
           const active = isActiveRoute(pathname, item);
