@@ -31,3 +31,17 @@ export interface SeedData {
   production: ProductionPoint[]; intraday: Record<string, IntradayPoint[]>;
   alerts: Alert[]; tickets: MaintenanceTicket[]; technicians: Technician[];
 }
+
+// API response / request shapes shared by api and web.
+export interface DashboardData {
+  today: string;
+  kpis: { customers: number; plants: number; capacityMwp: number; openIncidents: number };
+  production: { date: string; energyMwh: number; prPercent: number }[];
+  totalEnergyMwh: number;
+  plantStatus: { hoat_dong: number; giam_hieu_suat: number; su_co: number };
+  recentAlerts: (Alert & { plantName?: string; plantSlug?: string })[];
+  aiSuggestion: { alertId: string; plantSlug: string; headline: string; detail: string; recommendation: string };
+}
+export type TicketView = MaintenanceTicket & { plantName?: string; plantSlug?: string };
+export interface CreateTicketBody { alertId?: string; plantSlug: string; title: string; technicianId?: string; priority?: Severity }
+export interface UpdateTicketBody { status?: TicketStatus; technicianId?: string; note?: string }

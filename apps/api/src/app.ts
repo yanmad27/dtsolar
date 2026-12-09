@@ -2,7 +2,7 @@ import Fastify, { type FastifyServerOptions } from 'fastify';
 import cors from '@fastify/cors';
 import {
   buildSeed, StubRootCauseAnalyzer, TODAY,
-  type MaintenanceTicket, type RootCauseAnalyzer, type SeedData, type Severity, type TicketStatus,
+  type CreateTicketBody, type DashboardData, type MaintenanceTicket, type TicketView, type UpdateTicketBody, type RootCauseAnalyzer, type SeedData, type Severity, type TicketStatus,
 } from '@helio/domain';
 
 const STATUSES: TicketStatus[] = ['moi_tao', 'dang_xu_ly', 'cho_khach_xac_nhan', 'hoan_thanh'];
@@ -40,7 +40,7 @@ export function buildApp(opts: FastifyServerOptions = {}, analyzer: RootCauseAna
 
     r.get('/me', async () => ({ user: data.users[0], tenant: data.tenant }));
 
-    r.get('/dashboard', async () => {
+    r.get('/dashboard', async (): Promise<DashboardData> => {
       const mwh = (date: string) => data.production.filter((p) => p.date === date);
       const dates = [...new Set(data.production.map((p) => p.date))].sort();
       const daily = dates.map((date) => {
@@ -102,7 +102,7 @@ export function buildApp(opts: FastifyServerOptions = {}, analyzer: RootCauseAna
       return analyzer.analyze(alert, { plant: plantOf(alert.plantId) });
     });
     r.get('/tickets', async () => data.tickets.map(withPlant));
-    r.post<{ Body: { alertId?: string; plantSlug?: string; title?: string; technicianId?: string; priority?: string } }>('/tickets', async (req, reply) => {
+    r.post<{ Body: Partial<Omit<CreateTicketBody, 'priority'>> & { priority?: string } }>('/tickets', async (req, reply) => {
       const b = req.body ?? {};
       const plant = data.plants.find((p) => p.slug === b.plantSlug);
       if (!plant) return reply.code(404).send({ error: 'Không tìm thấy công trình' });
@@ -118,9 +118,9 @@ export function buildApp(opts: FastifyServerOptions = {}, analyzer: RootCauseAna
         severity: (b.priority as Severity | undefined) ?? alert?.severity ?? 'trung_binh',
       };
       data.tickets.push(ticket);
-      return reply.code(201).send(withPlant(ticket));
+      return reply.code(201).send(withPlant(ticket) satisfies TicketView);
     });
-    r.patch<{ Params: { id: string }; Body: { status?: string; technicianId?: string; note?: string } }>('/tickets/:id', async (req, reply) => {
+    r.patch<{ Params: { id: string }; Body: Omit<UpdateTicketBody, 'status'> & { status?: string } }>('/tickets/:id', async (req, reply) => {
       const t = data.tickets.find((x) => x.id === req.params.id);
       if (!t) return reply.code(404).send({ error: 'Không tìm thấy phiếu bảo trì' });
       const b = req.body ?? {};

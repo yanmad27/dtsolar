@@ -1,16 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Alert, MaintenanceTicket, RootCauseAnalysis, Severity, TicketStatus, Technician, Tenant, User } from '@helio/domain';
+import type { CreateTicketBody, DashboardData, RootCauseAnalysis, Technician, TicketView, UpdateTicketBody, Tenant, User } from '@helio/domain';
 import { api } from './client';
-
-export interface DashboardData {
-  today: string;
-  kpis: { customers: number; plants: number; capacityMwp: number; openIncidents: number };
-  production: { date: string; energyMwh: number; prPercent: number }[];
-  totalEnergyMwh: number;
-  plantStatus: { hoat_dong: number; giam_hieu_suat: number; su_co: number };
-  recentAlerts: (Alert & { plantName?: string })[];
-  aiSuggestion: { alertId: string; plantSlug: string; headline: string; detail: string; recommendation: string };
-}
 
 export const login = (b: { tenant: string; email: string; password: string }) =>
   api<{ token: string; user: User; tenant: Tenant }>('/auth/login', { method: 'POST', body: JSON.stringify(b) });
@@ -19,13 +9,12 @@ export const useDashboard = () => useQuery({ queryKey: ['dashboard'], queryFn: (
 export const useAnalysis = () =>
   useMutation({ mutationFn: (alertId: string) => api<RootCauseAnalysis>(`/alerts/${alertId}/analysis`, { method: 'POST' }) });
 
-export type TicketView = MaintenanceTicket & { plantName?: string; plantSlug?: string };
 export const useTickets = () => useQuery({ queryKey: ['tickets'], queryFn: () => api<TicketView[]>('/tickets') });
 export const useTechnicians = () => useQuery({ queryKey: ['technicians'], queryFn: () => api<Technician[]>('/technicians') });
 export const useCreateTicket = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (b: { alertId?: string; plantSlug: string; title: string; technicianId?: string; priority?: Severity }) =>
+    mutationFn: (b: CreateTicketBody) =>
       api<TicketView>('/tickets', { method: 'POST', body: JSON.stringify(b) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tickets'] }),
   });
@@ -33,7 +22,7 @@ export const useCreateTicket = () => {
 export const useUpdateTicket = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...b }: { id: string; status?: TicketStatus; technicianId?: string; note?: string }) =>
+    mutationFn: ({ id, ...b }: { id: string } & UpdateTicketBody) =>
       api<TicketView>(`/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(b) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tickets'] }),
   });
