@@ -42,7 +42,7 @@ export interface DataTableProps<T> {
   onPageChange?: (page: number) => void;
   sort?: SortState | null;
   onSortChange?: (s: SortState | null) => void;
-  /** `compact` = single-line rows (~34px). Default `comfortable` (unchanged). */
+  /** `compact` = design table scale (13px body, 12px header, px-2 cells, ~44px rows, tight action gaps; #128). Default `comfortable` (unchanged). */
   density?: 'comfortable' | 'compact';
   /** Adds a checkbox column with select-all (selects the rows shown). Opt-in. */
   selectable?: boolean;
@@ -117,7 +117,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
   if (propSize !== p.pageSize) { setPropSize(p.pageSize); setSizeLocal(null); }
   const pageSize = (sizeControlled ? p.pageSize : sizeLocal ?? p.pageSize) ?? p.pageSizeOptions?.[0] ?? 10;
   const compact = p.density === 'compact';
-  const cellPad = compact ? 'px-3 py-1.5' : 'px-3 py-2';
+  const cellPad = compact ? 'px-2 py-3' : 'px-3 py-2';
   const [selLocal, setSelLocal] = useState<string[]>([]);
   const selected = p.selectedKeys ?? selLocal;
   const setSelected = (keys: string[]) => { setSelLocal(keys); p.onSelectionChange?.(keys); };
@@ -179,7 +179,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
     <div className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
       {p.filters}
       <div className="overflow-x-auto">
-        <table className="w-full border-separate border-spacing-0 text-sm" aria-busy={loading || undefined}>
+        <table className={cn('w-full border-separate border-spacing-0', compact ? 'text-[13px]' : 'text-sm')} aria-busy={loading || undefined}>
           <caption className="sr-only">{caption}</caption>
           <thead className="bg-slate-50 text-left text-xs font-semibold text-muted">
             <tr>
@@ -236,11 +236,11 @@ export function DataTable<T>(p: DataTableProps<T>) {
                   </td>
                 )}
                 {columns.map((c, ci) => (
-                  <td key={c.key} style={sh(!p.selectable && ci === 0, !rowActions && !p.chevron && ci === columns.length - 1)} className={cn(cellPad, tdB, compact && 'whitespace-nowrap', c.align === 'right' && 'text-right', c.className)}>
+                  <td key={c.key} style={sh(!p.selectable && ci === 0, !rowActions && !p.chevron && ci === columns.length - 1)} className={cn(cellPad, tdB, c.align === 'right' && 'text-right', c.className)}>
                     {c.cell ? c.cell(row) : String((row as Record<string, unknown>)[c.key] ?? '–')}
                   </td>
                 ))}
-                {rowActions && <td style={sh(false, !p.chevron)} className={cn(cellPad, tdB, 'text-right')} onClick={(e) => e.stopPropagation()}><div className="flex justify-end gap-1">{rowActions(row)}</div></td>}
+                {rowActions && <td style={sh(false, !p.chevron)} className={cn(cellPad, tdB, 'text-right')} onClick={(e) => e.stopPropagation()}><div className={cn('flex justify-end', compact ? 'gap-0.5' : 'gap-1')}>{rowActions(row)}</div></td>}
                 {p.chevron && <td style={sh(false, true)} className={cn(tdB, 'w-8 pr-2 text-muted')}><ChevronRight className="h-4 w-4" aria-hidden="true" /></td>}
               </tr>
               );

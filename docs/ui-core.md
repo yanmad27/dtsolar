@@ -32,7 +32,7 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
 ```
 ### DataTable / FilterBar parity (#58)
 All new props are opt-in; defaults keep existing callers working. Restyled by default: sentence-case semibold headers (was uppercase), numbered pagination footer (replaces "Trước/Sau"), FilterBar reset label "Đặt lại bộ lọc" (was "Xóa bộ lọc") as a green link-button.
-- `density: 'comfortable' | 'compact'` (compact ≈ 34px single-line rows).
+- `density: 'comfortable' | 'compact'` (#128). `compact` = the design table scale of docs/design 04/02/06/07: 13px body, 12px headers, `px-2 py-3` cells (≈44px single-line rows), `gap-0.5` between row actions; cells wrap unless the column sets `whitespace-nowrap`. Default unchanged. Pair with `<Badge size="sm">` / `<StatusBadge size="sm">` (11px, `px-2`) for chips inside the table. Measured: /customers at 1448×1000 (7 columns + selection + actions, 310px side panel) fits with scrollWidth 822 = clientWidth 822 when the "Số công trình" header is allowed to wrap (`className: 'w-16'`); at the default density the same table needs 940px. Proof: `docs/design/proof/core-128-customers-compact.png`. Use it for dense lists with many columns beside a panel.
 - Sort: `Column.sortable` shows ⇅ / ↑ / ↓; controlled with `sort` + `onSortChange` (server sort: rows shown as given).
 - Selection: `selectable`, `selectedKeys?` (controlled) / `onSelectionChange(keys)`. Select-all toggles the rows shown (indeterminate when partial); selected row = light-green fill + green outline (`aria-selected`).
 - `chevron` adds a trailing › column; `rowActions` + `rowActionsHeader` (default "Thao tác").
