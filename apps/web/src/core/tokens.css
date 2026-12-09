@@ -1,0 +1,29 @@
+/* Design tokens (Tailwind v4 theme variables). Single source for colors, type, radii, shadows. */
+@theme {
+  --color-brand-50: #f0fdf4;
+  --color-brand-100: #dcfce7;
+  --color-brand-500: #22c55e;
+  --color-brand-600: #16a34a;
+  --color-brand-700: #15803d;
+  --color-brand-800: #0f3d30;
+  --color-brand-900: #0b2e24;
+
+  --color-sev-high: #dc2626;
+  --color-sev-high-bg: #fee2e2;
+  --color-sev-medium: #ea580c;
+  --color-sev-medium-bg: #ffedd5;
+  --color-sev-low: #2563eb;
+  --color-sev-low-bg: #dbeafe;
+
+  --color-surface: #ffffff;
+  --color-page: #f8fafc;
+  --color-line: #e2e8f0;
+  --color-ink: #1e293b;
+  --color-muted: #64748b;
+
+  --font-sans: Inter, system-ui, sans-serif;
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
+  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.06);
+  --shadow-pop: 0 10px 30px -8px rgb(15 23 42 / 0.25);
+}
