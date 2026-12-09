@@ -13,13 +13,14 @@ export const setAccessToken = (t: string | null) => { accessToken = t; };
 export const subscribeSession = (fn: typeof onSession) => { onSession = fn; };
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public details?: string[]) { super(message); }
 }
 
 async function toError(res: Response): Promise<HttpError> {
   const body = (await res.json().catch(() => ({}))) as Partial<ErrorBody>;
   const msg = Array.isArray(body.message) ? body.message.join(', ') : body.message;
-  return new HttpError(res.status, msg ?? res.statusText);
+  const details = Array.isArray(body.details) ? (body.details as unknown[]).map(String) : undefined;
+  return new HttpError(res.status, msg ?? res.statusText, details);
 }
 
 /** Bump on login/logout: refresh results from an older generation are discarded. */
