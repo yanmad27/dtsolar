@@ -1,9 +1,9 @@
 'use client';
-import type { ReactNode } from 'react';
-import { Bar, BarChart as RBarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart as RLineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useId, type ReactNode } from 'react';
+import { Area, Bar, BarChart as RBarChart, LabelList, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart as RLineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { colors } from '../tokens';
 import { Badge } from '../ui/Badge';
-import { formatDate, formatNumber } from '../format';
+import { formatDate, formatNumber, formatPercent } from '../format';
 
 export interface Series { key: string; label: string; color?: string }
 const palette = [colors.brand, colors.severity.low, colors.severity.medium, colors.severity.high, '#7c3aed', '#0891b2'];
@@ -19,17 +19,34 @@ export const chartFormat = {
   },
 };
 
-interface FrameProps { title: string; unit?: string; simulated?: boolean; height?: number; label: string; children: ReactNode }
-function Frame({ title, unit, simulated, height = 260, label, children }: FrameProps) {
+/** Text alternative: every value with its unit, rendered as a visually hidden table linked via aria-describedby. */
+export interface ChartTable { head: string[]; rows: string[][] }
+const withUnit = (v: unknown, unit?: string) => `${chartFormat.value(v, 1)}${unit ? ` ${unit}` : ''}`;
+/** Builds the table for x/y charts: one row per x, one column per series (value + unit). */
+export function xyTable(data: Array<Record<string, string | number | null>>, xKey: string, xType: 'date' | 'category', cols: Array<{ key: string; label: string; unit?: string }>): ChartTable {
+  return { head: ['', ...cols.map((c) => c.label)], rows: data.map((r) => [chartFormat.x(r[xKey], xType), ...cols.map((c) => withUnit(r[c.key], c.unit))]) };
+}
+
+interface FrameProps { title: string; unit?: string; simulated?: boolean; height?: number; label: string; header?: ReactNode; table?: ChartTable; children: ReactNode }
+function Frame({ title, unit, simulated, height = 260, label, header, table, children }: FrameProps) {
+  const tid = useId();
   return (
-    <figure aria-label={label} className="m-0">
-      {(title || simulated) && (
+    <figure aria-label={label} aria-describedby={table ? tid : undefined} className="m-0">
+      {(title || simulated || header) && (
         <figcaption className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink">
           {title}{unit && <span className="font-normal text-muted">({unit})</span>}
           {simulated && <Badge tone="warning">mô phỏng</Badge>}
+          {header && <span className="ml-auto font-normal">{header}</span>}
         </figcaption>
       )}
       <div style={{ height }}>{children}</div>
+      {table && (
+        <table id={tid} data-testid="chart-table" className="sr-only">
+          <caption>{label}</caption>
+          <thead><tr>{table.head.map((h, i) => <th key={i} scope="col">{h}</th>)}</tr></thead>
+          <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((c, j) => (j === 0 ? <th key={j} scope="row">{c}</th> : <td key={j}>{c}</td>))}</tr>)}</tbody>
+        </table>
+      )}
     </figure>
   );
 }
@@ -50,7 +67,7 @@ export interface XYChartProps {
 
 export function LineChart({ data, xKey, series, xType = 'category', shortDate, title, unit, simulated, height }: XYChartProps) {
   return (
-    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title}>
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title} table={xyTable(data, xKey, xType, series.map((x) => ({ ...x, unit })))}>
       <ResponsiveContainer width="100%" height="100%">
         <RLineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid stroke={colors.line} strokeDasharray="3 3" />
@@ -67,7 +84,7 @@ export function LineChart({ data, xKey, series, xType = 'category', shortDate, t
 
 export function BarChart({ data, xKey, series, xType = 'category', shortDate, title, unit, simulated, height }: XYChartProps) {
   return (
-    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title}>
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title} table={xyTable(data, xKey, xType, series.map((x) => ({ ...x, unit })))}>
       <ResponsiveContainer width="100%" height="100%">
         <RBarChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid stroke={colors.line} strokeDasharray="3 3" vertical={false} />
@@ -83,18 +100,93 @@ export function BarChart({ data, xKey, series, xType = 'category', shortDate, ti
 }
 
 export interface DonutDatum { name: string; value: number; color?: string }
-export function DonutChart({ data, title, unit, simulated, height }: { data: DonutDatum[]; title: string; unit?: string; simulated?: boolean; height?: number }) {
+
+/** Shares in tenths of a percent (largest-remainder), summing to exactly 1000 when total > 0. */
+function donutTenths(values: number[]): number[] {
+  const total = values.reduce((n, v) => n + v, 0);
+  if (total <= 0) return values.map(() => 0);
+  const raw = values.map((v) => (v / total) * 1000);
+  const out = raw.map(Math.floor);
+  let left = 1000 - out.reduce((n, v) => n + v, 0);
+  raw.map((r, i) => ({ i, f: r - Math.floor(r) })).sort((x, y) => y.f - x.f || x.i - y.i).forEach(({ i }) => { if (left-- > 0) out[i] += 1; });
+  return out;
+}
+/** Percent share of `values[i]`, `82,3%`; largest-remainder so all shares sum to exactly 100,0%. */
+export function donutPercent(values: number[], i: number, percents?: number[]): string {
+  return formatPercent(percents?.[i] ?? donutTenths(values)[i] / 10, 1);
+}
+/** Legend value text: `130 (82,3%)`. */
+export function donutLegendText(values: number[], i: number, percents?: number[]): string {
+  return `${formatNumber(values[i], 0)} (${donutPercent(values, i, percents)})`;
+}
+
+export interface DonutChartProps {
+  data: DonutDatum[];
+  title: string;
+  unit?: string;
+  simulated?: boolean;
+  height?: number;
+  /** Centre text, e.g. `{ value: '158', caption: 'công trình' }`. `true` = total + `centerCaption`. */
+  center?: { value: string; caption?: string };
+  /** Percent labels on the segments (e.g. `82,3%`). */
+  segmentLabels?: boolean;
+  /** `right`: legend with name and `count (percent)` beside the ring; `bottom`: default recharts legend. */
+  legend?: 'bottom' | 'right';
+  /** `default`: original radii (55 %/80 %, 2° gap). `wide`: thicker ring (52 %/98 %, no gap) as in design 07. */
+  ring?: 'default' | 'wide';
+  /** Authored percentages shown as given (segment labels, legend, text alternative) instead of computed shares. */
+  percents?: number[];
+}
+
+const RAD = Math.PI / 180;
+export function DonutChart({ data, title, unit, simulated, height, center, segmentLabels, legend = 'bottom', ring = 'default', percents }: DonutChartProps) {
+  const total = data.reduce((n, d) => n + d.value, 0);
+  const values = data.map((d) => d.value);
+  const fill = (d: DonutDatum, i: number) => d.color ?? palette[i % palette.length];
+  const renderLabel = (p: { index: number; cx: number; cy: number; midAngle: number; innerRadius: number; outerRadius: number; value: number }) => {
+    if (total > 0 && p.value / total < 0.04) return <g />;
+    const r = p.innerRadius + (p.outerRadius - p.innerRadius) / 2;
+    return (
+      <text x={p.cx + r * Math.cos(-p.midAngle * RAD)} y={p.cy + r * Math.sin(-p.midAngle * RAD)} fill="#fff" fontSize={11} fontWeight={600} textAnchor="middle" dominantBaseline="central">
+        {donutPercent(values, p.index, percents)}
+      </text>
+    );
+  };
+  const ringEl = (
+    <ResponsiveContainer width="100%" height="100%">
+      <PieChart>
+        <Pie data={data} dataKey="value" nameKey="name" innerRadius={ring === 'wide' ? '52%' : '55%'} outerRadius={ring === 'wide' ? '98%' : '80%'} paddingAngle={ring === 'wide' ? 0 : 2} isAnimationActive={false} label={segmentLabels ? renderLabel : undefined} labelLine={false}>
+          {data.map((d, i) => <Cell key={d.name} fill={fill(d, i)} />)}
+        </Pie>
+        <Tooltip formatter={(v) => chartFormat.value(v)} />
+        {legend === 'bottom' && <Legend wrapperStyle={{ fontSize: 14 }} />}
+      </PieChart>
+    </ResponsiveContainer>
+  );
   return (
-    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title}>
-      <ResponsiveContainer width="100%" height="100%">
-        <PieChart>
-          <Pie data={data} dataKey="value" nameKey="name" innerRadius="55%" outerRadius="80%" paddingAngle={2} isAnimationActive={false}>
-            {data.map((d, i) => <Cell key={d.name} fill={d.color ?? palette[i % palette.length]} />)}
-          </Pie>
-          <Tooltip formatter={(v) => chartFormat.value(v)} />
-          <Legend wrapperStyle={{ fontSize: 14 }} />
-        </PieChart>
-      </ResponsiveContainer>
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title}
+      table={{ head: ['', unit ? `Giá trị (${unit})` : 'Giá trị', 'Tỷ lệ'], rows: data.map((d, i) => [d.name, formatNumber(d.value, 0), donutPercent(values, i, percents)]) }}>
+      <div className="flex h-full items-center gap-4">
+        <div className="relative h-full min-w-0 flex-1">
+          {ringEl}
+          {center && (
+            <div data-testid="donut-center" className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span className="text-2xl font-bold text-ink">{center.value}</span>
+              {center.caption && <span className="text-sm text-ink">{center.caption}</span>}
+            </div>
+          )}
+        </div>
+        {legend === 'right' && (
+          <ul data-testid="donut-legend" className="m-0 flex list-none flex-col gap-3 p-0 text-sm">
+            {data.map((d, i) => (
+              <li key={d.name} className="flex items-start gap-2" aria-label={`${d.name}: ${donutLegendText(values, i, percents)}`}>
+                <span aria-hidden className="mt-1 inline-block size-3 shrink-0 rounded-sm" style={{ background: fill(d, i) }} />
+                <span><span className="block font-semibold text-ink">{d.name}</span><span className="text-ink">{donutLegendText(values, i, percents)}</span></span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </Frame>
   );
 }
@@ -106,7 +198,25 @@ export interface ComboChartProps extends Omit<XYChartProps, 'series' | 'unit'> {
   lines: Series[];
   barUnit?: string;
   lineUnit?: string;
+  /** Axis titles (rotated). Defaults to the unit when omitted. */
+  barAxisTitle?: string;
+  lineAxisTitle?: string;
+  /** Fixed axis ranges, e.g. `[0, 70]` and `[70, 100]`. */
+  barDomain?: [number, number];
+  lineDomain?: [number, number];
+  /** Number of Y ticks (e.g. 8 for 0–70 step 10, 7 for 70–100 step 5). */
+  barTickCount?: number;
+  lineTickCount?: number;
+  /** Value label above each bar (vi-VN, 1 decimal). */
+  barLabels?: boolean;
+  /** White-filled dot markers on the lines. */
+  lineMarkers?: boolean;
+  /** Content right-aligned in the header row (e.g. a total). */
+  header?: ReactNode;
 }
+
+/** Bar value label, `52,1`. */
+export const comboBarLabel = (v: unknown) => chartFormat.value(v, 1);
 
 /** Bars (left axis) + lines (right axis), e.g. energy (MWh) with PR (%). */
 /** Tooltip formatter for ComboChart: appends the unit of the series' axis, looked up by dataKey. */
@@ -118,20 +228,85 @@ export function comboTooltipFormatter(bars: Series[], lines: Series[], barUnit?:
   };
 }
 
-export function ComboChart({ data, xKey, bars, lines, xType = 'category', shortDate, title, barUnit, lineUnit, simulated, height }: ComboChartProps) {
-  const unit = [barUnit, lineUnit].filter(Boolean).join(' / ') || undefined;
+export function ComboChart({ data, xKey, bars, lines, xType = 'category', shortDate, title, barUnit, lineUnit, barAxisTitle, lineAxisTitle, barDomain, lineDomain, barTickCount, lineTickCount, barLabels, lineMarkers, header, simulated, height }: ComboChartProps) {
+  const lt = barAxisTitle ?? barUnit;
+  const rt = lineAxisTitle ?? lineUnit;
+  const unit = barAxisTitle || lineAxisTitle ? undefined : [barUnit, lineUnit].filter(Boolean).join(' / ') || undefined;
   return (
-    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title}>
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title} header={header}
+      table={xyTable(data, xKey, xType, [...bars.map((x) => ({ ...x, unit: barUnit })), ...lines.map((x) => ({ ...x, unit: lineUnit }))])}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
           <CartesianGrid stroke={colors.line} strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType, shortDate)} tick={{ fontSize: 12, fill: colors.muted }} />
-          <YAxis yAxisId="left" label={barUnit ? { value: barUnit, angle: -90, position: 'insideLeft', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
-          <YAxis yAxisId="right" orientation="right" label={lineUnit ? { value: lineUnit, angle: 90, position: 'insideRight', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={48} />
+          <YAxis yAxisId="left" domain={barDomain} tickCount={barTickCount} label={lt ? { value: lt, angle: -90, position: 'insideLeft', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
+          <YAxis yAxisId="right" orientation="right" domain={lineDomain} tickCount={lineTickCount} label={rt ? { value: rt, angle: 90, position: 'insideRight', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => `${chartFormat.value(v, 1)}${lineUnit === '%' ? '%' : ''}`} tick={{ fontSize: 12, fill: colors.muted }} width={48} />
           <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={comboTooltipFormatter(bars, lines, barUnit, lineUnit)} />
           <Legend wrapperStyle={{ fontSize: 14 }} />
-          {bars.map((s) => <Bar key={s.key} yAxisId="left" dataKey={s.key} name={s.label} fill={s.color ?? colors.brand} fillOpacity={0.45} radius={[3, 3, 0, 0]} isAnimationActive={false} />)}
-          {lines.map((s, i) => <Line key={s.key} yAxisId="right" type="monotone" dataKey={s.key} name={s.label} stroke={seriesColor(s, i + 1)} strokeWidth={2} dot={false} isAnimationActive={false} />)}
+          {bars.map((s) => <Bar key={s.key} yAxisId="left" dataKey={s.key} name={s.label} fill={s.color ?? colors.brand} fillOpacity={0.45} radius={[3, 3, 0, 0]} isAnimationActive={false}>{barLabels && <LabelList dataKey={s.key} position="top" formatter={comboBarLabel} fontSize={12} fontWeight={600} fill={colors.ink} />}</Bar>)}
+          {lines.map((s, i) => <Line key={s.key} yAxisId="right" type="monotone" dataKey={s.key} name={s.label} stroke={s.color ?? (lineMarkers ? colors.brand : seriesColor(s, i + 1))} strokeWidth={2} dot={lineMarkers ? { r: 4, fill: '#fff', stroke: s.color ?? colors.brand, strokeWidth: 2 } : false} isAnimationActive={false} />)}
+        </ComposedChart>
+      </ResponsiveContainer>
+    </Frame>
+  );
+}
+
+export interface AreaChartProps extends Omit<XYChartProps, 'series'> {
+  /** Primary series drawn as a smooth area + line. */
+  series: Series;
+  /** Optional secondary line series on the same axis. */
+  secondary?: Series;
+  /** Y axis title, e.g. `Công suất (MWp)`. */
+  yAxisTitle?: string;
+  /** Dotted markers on every point. */
+  markers?: boolean;
+  /** Extra tooltip rows, e.g. PR from another field: `[{ key: 'pr', label: 'PR', unit: '%' }]`. */
+  tooltipExtra?: Array<{ key: string; label: string; unit?: string }>;
+  /** Unit appended to the primary value in the tooltip. */
+  valueUnit?: string;
+  /** Bottom legend with the series label (e.g. `Công suất (MWp)`). */
+  legend?: boolean;
+}
+
+/** Tooltip rows `Công suất: 61,2 MWp` / `PR: 78,4 %`, exported for tests. */
+export function areaTooltipRows(row: Record<string, string | number | null>, series: Series, valueUnit?: string, extra: AreaChartProps['tooltipExtra'] = [], secondary?: Series) {
+  const fmtRow = (label: string, v: unknown, unit?: string) => `${label}: ${chartFormat.value(v, 1)}${unit ? ` ${unit}` : ''}`;
+  return [
+    fmtRow(series.label, row[series.key], valueUnit),
+    ...(secondary ? [fmtRow(secondary.label, row[secondary.key], valueUnit)] : []),
+    ...extra.map((e) => fmtRow(e.label, row[e.key], e.unit)),
+  ];
+}
+
+interface AreaTipProps { active?: boolean; payload?: Array<{ payload: Record<string, string | number | null> }>; label?: unknown }
+/** Smooth green area + line with hover tooltip (site monitoring). */
+export function AreaChart({ data, xKey, series, secondary, xType = 'category', shortDate, title, unit, yAxisTitle, markers, tooltipExtra, valueUnit, legend, simulated, height }: AreaChartProps) {
+  const color = series.color ?? colors.brand;
+  const gid = `area-${useId().replace(/:/g, '')}`;
+  const Tip = ({ active, payload, label }: AreaTipProps) => {
+    if (!active || !payload?.length) return null;
+    return (
+      <div data-testid="area-tooltip" className="rounded-md border border-line bg-white px-3 py-2 text-sm shadow-md">
+        <div className="mb-1 font-semibold text-ink">{chartFormat.x(label, xType)}</div>
+        {areaTooltipRows(payload[0].payload, series, valueUnit, tooltipExtra, secondary).map((t) => <div key={t}>{t}</div>)}
+      </div>
+    );
+  };
+  return (
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title}
+      table={xyTable(data, xKey, xType, [{ ...series, unit: valueUnit }, ...(secondary ? [{ ...secondary, unit: valueUnit }] : []), ...(tooltipExtra ?? []).map((e) => ({ key: e.key, label: e.label, unit: e.unit }))])}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+          <defs>
+            <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity={0.35} /><stop offset="100%" stopColor={color} stopOpacity={0.03} /></linearGradient>
+          </defs>
+          <CartesianGrid stroke={colors.line} strokeDasharray="3 3" vertical={false} />
+          <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType, shortDate)} tick={{ fontSize: 12, fill: colors.muted }} />
+          <YAxis label={yAxisTitle ? { value: yAxisTitle, angle: -90, position: 'insideLeft', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
+          <Tooltip content={<Tip />} />
+          {legend && <Legend wrapperStyle={{ fontSize: 14 }} />}
+          <Area type="monotone" dataKey={series.key} name={series.label} stroke={color} strokeWidth={2} fill={`url(#${gid})`} dot={markers ? { r: 3, fill: '#fff', stroke: color, strokeWidth: 1.5 } : false} activeDot={{ r: 5 }} isAnimationActive={false} />
+          {secondary && <Line type="monotone" dataKey={secondary.key} name={secondary.label} stroke={secondary.color ?? colors.severity.low} strokeWidth={2} dot={false} isAnimationActive={false} />}
         </ComposedChart>
       </ResponsiveContainer>
     </Frame>
