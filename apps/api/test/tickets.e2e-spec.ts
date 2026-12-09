@@ -15,7 +15,7 @@ import { loadEnv } from '../src/config/env';
 import { TechniciansPermissions1796812621954 } from '../src/database/migrations/1796812621954-TechniciansPermissions';
 import { runSeed } from '../src/database/seeds/seed';
 import { AlertDetectionService } from '../src/modules/alerts/alert-detection.service';
-import { Clock } from '../src/modules/telemetry/telemetry.clock';
+import { Clock } from '../src/core/clock';
 import { generateSite } from '../src/modules/telemetry/telemetry.generator';
 import { bearer } from './helpers';
 

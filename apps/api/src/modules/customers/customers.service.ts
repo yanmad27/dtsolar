@@ -3,7 +3,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { CustomerDto, CustomerListResponse } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
+import { Clock } from '../../core/clock';
 import { appError } from '../../core/errors';
+import { addDays, localDateOf, localDayStart } from '../telemetry/time';
 import { envelope, likeContains } from '../../core/pagination';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Customer } from '../../database/entities/customer.entity';
@@ -30,7 +32,7 @@ export class CustomersService extends TenantCrudService<Customer> {
   protected readonly duplicateMessage = DUP;
   protected readonly alias = 'c';
 
-  constructor(@InjectRepository(Customer) repo: Repository<Customer>) { super(repo); }
+  constructor(@InjectRepository(Customer) repo: Repository<Customer>, private readonly clock: Clock) { super(repo); }
 
   async list(u: AuthUser, q: ListCustomersQuery): Promise<CustomerListResponse> {
     const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
@@ -62,15 +64,18 @@ export class CustomersService extends TenantCrudService<Customer> {
   }
 
   async summary(u: AuthUser): Promise<CustomerListResponse['summary']> {
-    const since = new Date(Date.now() - 7 * 86_400_000);
+    // the 7 Vietnam days ending today on the org clock: [00:00 UTC+7 six days ago, next VN midnight)
+    const today = localDateOf(await this.clock.now(u.organizationId));
+    const since = localDayStart(addDays(today, -6));
+    const until = localDayStart(addDays(today, 1));
     const r = await this.queryOwned(u, (qb) => qb
       .select('COUNT(*)', 'total')
       .addSelect("SUM(c.type = 'doanh_nghiep')", 'enterprise')
       .addSelect("SUM(c.status = 'active')", 'active')
-      .addSelect('SUM(c.created_at >= :since)', 'nTotal')
-      .addSelect("SUM(c.created_at >= :since AND c.type = 'doanh_nghiep')", 'nEnterprise')
-      .addSelect("SUM(c.created_at >= :since AND c.status = 'active')", 'nActive')
-      .setParameter('since', since)).getRawOne<Record<string, string | null>>();
+      .addSelect('SUM(c.created_at >= :since AND c.created_at < :until)', 'nTotal')
+      .addSelect("SUM(c.created_at >= :since AND c.created_at < :until AND c.type = 'doanh_nghiep')", 'nEnterprise')
+      .addSelect("SUM(c.created_at >= :since AND c.created_at < :until AND c.status = 'active')", 'nActive')
+      .setParameter('since', since).setParameter('until', until)).getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(r?.[k] ?? 0);
     return { total: n('total'), enterprise: n('enterprise'), active: n('active'), newLast7Days: { total: n('nTotal'), enterprise: n('nEnterprise'), active: n('nActive') } };
   }

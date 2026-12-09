@@ -10,7 +10,7 @@ import { RuleBasedRootCauseAnalyzer } from '../../ai/rule-based-root-cause-analy
 import { AlertDetectionService } from '../../modules/alerts/alert-detection.service';
 import { AlertEvidenceService } from '../../modules/alerts/alert-evidence.service';
 import { AlertsService } from '../../modules/alerts/alerts.service';
-import { Clock } from '../../modules/telemetry/telemetry.clock';
+import { Clock } from '../../core/clock';
 
 export const FIXTURE_ALERT_KEY = 'alert-la1-output-drop';
 export const FIXTURE_SITE_SLUG = 'long-an-1';
@@ -23,7 +23,7 @@ export const FIXTURE_INVERTER_SERIAL = 'LONG-AN-1-INV-02';
  * with `POST /sites/:id/telemetry/simulate`, then `POST /sites/:id/detect`.
  */
 export async function seedDtsolarAlerts(ds: DataSource, organizationId: string, now = new Date()): Promise<void> {
-  const clock = Object.assign(new Clock(), { now: () => now });
+  const clock = Object.assign(new Clock(), { now: async () => now });
   const cfg = { alertDropThresholdPercent: readEnv().alertDropThresholdPercent } as AppConfig;
   const detection = new AlertDetectionService(ds, clock, cfg);
   const alerts = new AlertsService(ds.getRepository(Alert), ds, clock, new AlertEvidenceService(ds, detection), new RuleBasedRootCauseAnalyzer());

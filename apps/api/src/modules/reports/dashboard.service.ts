@@ -7,7 +7,7 @@ import { CustomersService } from '../customers/customers.service';
 import { TicketsService } from '../tickets/tickets.service';
 import { SitesService } from '../sites/sites.service';
 import { round } from '../telemetry/energy';
-import { Clock } from '../telemetry/telemetry.clock';
+import { Clock } from '../../core/clock';
 import { addDays, localDateOf } from '../telemetry/time';
 
 const WINDOW_DAYS = 7;
@@ -25,7 +25,7 @@ export class DashboardService {
   constructor(private readonly alerts: AlertsService, private readonly tickets: TicketsService, private readonly customers: CustomersService, private readonly sites: SitesService, private readonly ds: DataSource, private readonly clock: Clock) {}
 
   async get(u: AuthUser): Promise<DashboardData> {
-    const now = this.clock.now();
+    const now = await this.clock.now(u.organizationId);
     const [customers, sites, tel, al, tk] = await Promise.all([this.customers.count(u.organizationId), this.sites.summary(u), this.telemetry(u.organizationId, now), this.alerts.dashboard(u.organizationId), this.tickets.summary(u)]);
     const plantStatus = { hoat_dong: sites.byStatus.dang_hoat_dong, giam_hieu_suat: sites.byStatus.giam_hieu_suat, su_co: sites.byStatus.su_co };
     const kpis = { customers, plants: sites.total, capacityMwp: sites.capacityMwp, openIncidents: al.openIncidents };

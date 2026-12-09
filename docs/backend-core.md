@@ -131,3 +131,11 @@ Inject `RealtimeEmitter` in API **and** worker code: `await emitter.emitToOrg(or
 - Registry is populated by importing the feature file (via `@dt/shared` barrel) – always import from `@dt/shared`.
 - Socket message logs have no request id (no AsyncLocalStorage scope around socket events).
 - Redis must stay on a private network. `REDIS_PASSWORD` / `REDIS_TLS=true` are supported for every client (API, worker, queues, relay, health) but are not a substitute for network isolation.
+
+## Demo clock (`core/clock.ts`)
+
+`Clock.now(organizationId?)` is async and resolves the org's "now": `organizations.demo_now` (nullable DATETIME, UTC) when set, else real time. It is FIXED: it never advances and re-seeding does not move it. Without an organization (system code) or with a non-numeric id it returns real time. Inject `Clock` and `await this.clock.now(u.organizationId)` wherever an org is in scope (telemetry, detection, tickets, dashboard, monitoring); never call `new Date()` for business time. Jobs resolve per site org (`TelemetryProcessor.refreshAll` reads each site's org clock; an explicit `now` argument overrides, for tests). `generateSite({ clock })` accepts a sync or async reader. Real-time wall clock stays correct for non-business timing (cooldowns, token expiry).
+
+`GET /auth/me` returns `MeDto` = `UserDto` + `orgNow` (ISO, UTC). Seeding a value (DTSOLAR = 20/01/2025 12:45 UTC+7 = `2025-01-20 05:45:00` UTC) is the seed's job, not this module's.
+
+Clock rules (review repairs): inside a transaction pass its manager (`clock.now(org, m)`) so no second pool connection is taken; jobs/batches use `orgClock(clock, org)` (demo_now read once, real time computed fresh); cooldowns and throttles (e.g. `AlertDetectionService.wall`) use the wall clock, never org time, so a frozen demo org's cooldown still expires.

@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { Clock } from './telemetry.clock';
+import { Clock } from '../../core/clock';
 import { TelemetryController } from './telemetry.controller';
 import { TelemetryQueue } from './telemetry.queue';
 import { TelemetryService } from './telemetry.service';

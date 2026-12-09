@@ -12,6 +12,9 @@ export interface UserDto {
   permissions: string[];
 }
 
+/** `GET /auth/me`: the user plus the organization's "now" (ISO, UTC): `organizations.demo_now` when set, else real time. */
+export interface MeDto extends UserDto { orgNow: string }
+
 export interface LoginRequest { organizationCode: string; email: string; password: string }
 export interface SignupRequest { organizationName: string; organizationCode: string; fullName: string; email: string; password: string }
 export interface AuthResponse { accessToken: string; expiresIn: number; user: UserDto }

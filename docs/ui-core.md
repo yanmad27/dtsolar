@@ -64,3 +64,11 @@ All requests go through `api<T>()` (in-memory access token, single-flight refres
 - `StatCard({label, value, tone?: 'green'|'blue'|'teal'|'red'|'orange', icon?, valueDanger?, delta? (percent), deltaAbs?, deltaLabel?, invertDelta?})` — icon tile, 28px bold value; delta renders `+3 (+14,3%)` / `−2 (−33,3%)` (explicit `+`, Unicode minus, vi-VN) with ▲/▼; green when up, red when down, swapped by `invertDelta` (e.g. "Quá hạn"). `formatSigned(n, digits?)` is exported.
 - `Timeline({items: {date, time?, tone?, title, body?}[]})` — date/time left, tone dot on a rail, tinted card.
 - `Stepper({steps: {label, state: 'done'|'current'|'todo', at?}[]})` — done ✓ green, current ringed, todo grey; `at` or "—" under each label.
+
+## Dates and the org clock (`core/date.ts`, `useOrgNow`)
+
+Screens never call `new Date()` for business time. `useOrgNow()` (`lib/api/hooks.ts`) returns `{ now: Date | null, ready }` (null until loaded; there is no device-clock fallback, so gate on `ready`) from `GET /auth/me` `orgNow` (the org's demo clock or real time). Pure helpers in `core/date.ts` take that `now`; calendar days are Vietnam days (UTC+7) as `yyyy-MM-dd`:
+
+- `vnDateOf(instant)`, `vnDayStart(date)` (UTC instant of VN midnight), `addVnDays`, `isVnDate`, `formatVnDate`, `formatVnInstant` (dd/MM/yyyy).
+- `toApiRange({from, to})`: UI range with INCLUSIVE end day → `{from, to}` ISO instants, `from` inclusive, `to` EXCLUSIVE (next VN midnight). A same-day range is exactly that day.
+- `resolvePreset('7d'|'30d'|'90d', now)` → the N VN days ending today; `presetLabel` → `7 ngày qua (14/01/2025 – 20/01/2025)`; `formatRange`; `RANGE_PRESETS`.

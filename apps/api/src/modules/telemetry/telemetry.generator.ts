@@ -17,8 +17,8 @@ export interface SimulationInit { profile?: SimulationProfile; anchorDate?: stri
 export interface GenerateOptions {
   /** Fixed clock (tests, the seed). */
   now?: Date;
-  /** Clock read PER CHUNK under the site lock (job/endpoint code); wins over `now`. */
-  clock?: () => Date;
+  /** Clock read PER CHUNK under the site lock (job/endpoint code; may be async, per org); wins over `now`. */
+  clock?: (m?: EntityManager) => Date | Promise<Date>;
   /**
    * Regenerate local dates >= this (samples, weather AND aggregates, so counters and daily values stay coherent), clamped
    * to the 365-day / SIM_EPOCH floor. Default: samples for the last 30 days, aggregates for the whole 365 days.
@@ -82,8 +82,8 @@ async function lockSite(m: EntityManager, organizationId: string, siteId: string
  * Today is generated only up to `now`; future slots are never stored.
  */
 export async function generateSite(ds: DataSource, organizationId: string, siteId: string, opts: GenerateOptions = {}, init: SimulationInit = {}): Promise<GenerateResult | null> {
-  const nowAt = (): Date => (opts.clock ? opts.clock() : (opts.now ?? new Date()));
-  const now0 = nowAt();
+  const nowAt = async (m?: EntityManager): Promise<Date> => (opts.clock ? opts.clock(m) : (opts.now ?? new Date()));
+  const now0 = await nowAt();
   const today = localDateOf(now0);
   const floor = historyFloor(today);
   const from = opts.fromDate ? (opts.fromDate > floor ? opts.fromDate : floor) : undefined;
@@ -102,7 +102,7 @@ export async function generateSite(ds: DataSource, organizationId: string, siteI
       const site = await lockSite(m, organizationId, siteId);
       if (!site) return false;
       const devices = await m.find(Device, { where: { siteId, organizationId }, order: { id: 'ASC' } });
-      const now = nowAt(); // effective cut-off of THIS chunk, read under the lock
+      const now = await nowAt(m); // effective cut-off of THIS chunk, read under the lock
       const sim = await ensureSimulation(m, organizationId, siteId, now, init);
       if (revision === null) revision = sim.revision;
       const next: SimSite = {

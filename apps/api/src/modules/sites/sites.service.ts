@@ -12,7 +12,7 @@ import { Site } from '../../database/entities/site.entity';
 import { lockOwned } from '../../database/lock-owned';
 import { ConnectorRegistry } from '../connectors/connector.registry';
 import { ensureSimulation } from '../telemetry/telemetry.generator';
-import { Clock } from '../telemetry/telemetry.clock';
+import { Clock } from '../../core/clock';
 import { TelemetryQueue } from '../telemetry/telemetry.queue';
 import { DevicesService, toDeviceDto } from '../devices/devices.service';
 import type { CreateSiteDto, ListSitesQuery, UpdateSiteDto } from './sites.dto';
@@ -109,7 +109,7 @@ export class SitesService extends TenantCrudService<Site> {
               ratedKw: d.ratedKw === undefined || d.ratedKw === null ? null : String(d.ratedKw), status: d.status ?? 'online',
             }));
           }
-          await ensureSimulation(m, u.organizationId, site.id, this.clock.now(), { profile: dto.simulationProfile }); // scenario row; default output_drop
+          await ensureSimulation(m, u.organizationId, site.id, await this.clock.now(u.organizationId, m), { profile: dto.simulationProfile }); // scenario row; default output_drop
           return site.id;
         });
         await this.enqueueTelemetry(u, id);

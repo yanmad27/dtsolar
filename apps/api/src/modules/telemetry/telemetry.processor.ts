@@ -5,13 +5,12 @@ import { AppConfig } from '../../config/config.module';
 import { QueueProcessor, type JobHandler, type JobSchedule } from '../../core/queue';
 import { isDecimalId } from '../../core/validators';
 import { Site } from '../../database/entities/site.entity';
-import { Clock } from './telemetry.clock';
+import { Clock, orgClock, type OrgClock } from '../../core/clock';
 import { generateSite } from './telemetry.generator';
 import { JOB_GENERATE_SITE, JOB_REFRESH_ALL, TELEMETRY_QUEUE, type GenerateSiteData } from './telemetry.constants';
 import { addDays, isValidDate, localDateOf } from './time';
 
 /** Consumer (worker process). Both jobs are idempotent upserts, so retries and duplicates are harmless. */
-const yesterday0 = (): string => addDays(localDateOf(new Date()), -1);
 
 @Injectable()
 export class TelemetryProcessor extends QueueProcessor {
@@ -21,7 +20,7 @@ export class TelemetryProcessor extends QueueProcessor {
       const org = requireOrganizationId(); // from the enqueuing verified user / seed context, never from client data
       if (!isDecimalId(data.siteId)) throw new UnrecoverableError('telemetry.generate-site: invalid siteId');
       const fromDate = data.fromDate && isValidDate(data.fromDate) ? data.fromDate : undefined;
-      const res = await generateSite(this.ds, org, data.siteId, { clock: () => this.clock.now(), fromDate }); // takes the site lock per chunk
+      const res = await generateSite(this.ds, org, data.siteId, { clock: orgClock(this.clock, org), fromDate }); // takes the site lock per chunk
       return res ?? { skipped: 'site not found for this organization' }; // deleted/foreign site: nothing to do, no retry
     }) as JobHandler<GenerateSiteData>,
     [JOB_REFRESH_ALL]: async () => this.refreshAll(),
@@ -37,10 +36,10 @@ export class TelemetryProcessor extends QueueProcessor {
    * stops the others: it is logged (site id + message only) and the job fails at the end.
    * `onlyOrgs` restricts the run (tests); production passes nothing.
    */
-  async refreshAll(now = this.clock.now(), onlyOrgs?: string[]): Promise<{ sites: number; samples: number; full: number }> {
-    const yesterday = addDays(localDateOf(now), -1);
+  async refreshAll(nowOverride?: Date, onlyOrgs?: string[]): Promise<{ sites: number; samples: number; full: number }> {
     let sites = 0; let samples = 0; let full = 0;
     const failed: string[] = [];
+    const clocks = new Map<string, OrgClock>(); // demo_now read once per org for the whole run
     let lastId = '0';
     for (;;) {
       const qb = this.ds.getRepository(Site).createQueryBuilder('s').select(['s.id', 's.organizationId']).where('s.id > :lastId', { lastId });
@@ -49,8 +48,12 @@ export class TelemetryProcessor extends QueueProcessor {
       if (!batch.length) break;
       for (const s of batch) {
         try {
+          let oc = clocks.get(s.organizationId);
+          if (!oc) { oc = orgClock(this.clock, s.organizationId); clocks.set(s.organizationId, oc); }
+          const now = nowOverride ?? (await oc()); // per org: demo_now when set, else fresh real time
+          const yesterday = addDays(localDateOf(now), -1);
           const needsFull = await this.needsFullHistory(s.organizationId, s.id);
-          const pendingFrom = needsFull ? null : await this.pendingFrom(s.id); // interrupted/failed re-arm: resume from the earliest pending date
+          const pendingFrom = needsFull ? null : await this.pendingFrom(s.id, yesterday); // interrupted/failed re-arm: resume from the earliest pending date
           const r = await generateSite(this.ds, s.organizationId, s.id, { now, fromDate: needsFull ? undefined : (pendingFrom ?? yesterday) });
           if (r) { sites++; samples += r.samples; if (needsFull) full++; }
         } catch (e) {
@@ -64,9 +67,9 @@ export class TelemetryProcessor extends QueueProcessor {
     return { sites, samples, full };
   }
 
-  private async pendingFrom(siteId: string): Promise<string | null> {
+  private async pendingFrom(siteId: string, fallback: string): Promise<string | null> {
     const r = (await this.ds.query("SELECT DATE_FORMAT(`pending_from`, '%Y-%m-%d') AS f FROM `site_simulations` WHERE `site_id` = ? AND `generation_status` = 'pending'", [siteId]))[0];
-    return r ? (r.f ?? yesterday0()) : null;
+    return r ? (r.f ?? fallback) : null;
   }
 
   private async needsFullHistory(org: string, siteId: string): Promise<boolean> {

@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
 import { MaintenanceProcessor } from './modules/maintenance/maintenance.processor';
-import { Clock } from './modules/telemetry/telemetry.clock';
+import { Clock } from './core/clock';
 import { TelemetryProcessor } from './modules/telemetry/telemetry.processor';
 import { WorkerRealtimeModule } from './realtime/worker-realtime.module';
 

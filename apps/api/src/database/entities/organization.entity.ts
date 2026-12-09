@@ -7,6 +7,8 @@ export class Organization {
   @Column({ type: 'varchar', length: 255 }) name: string;
   /** True only for orgs created by the seed script (demo tenants). Never settable through the API. */
   @Column({ type: 'tinyint', width: 1, default: 0, transformer: { to: (v: boolean) => (v ? 1 : 0), from: (v: number) => !!v } }) isDemo: boolean;
+  /** Fixed demo "now" (UTC) for this org; null = real time. Never advances. */
+  @Column({ name: 'demo_now', type: 'datetime', nullable: true, default: null }) demoNow: Date | null;
   @CreateDateColumn() createdAt: Date;
   @UpdateDateColumn() updatedAt: Date;
   @DeleteDateColumn() deletedAt: Date | null;

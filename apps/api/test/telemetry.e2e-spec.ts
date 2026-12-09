@@ -13,7 +13,7 @@ import { MONITORING_GRANTS, MonitoringPermissions1796800050002 } from '../src/da
 import { runSeed } from '../src/database/seeds/seed';
 import { MAX_SYNC_ROWS } from '../src/modules/telemetry/telemetry.service';
 import * as generatorModule from '../src/modules/telemetry/telemetry.generator';
-import { Clock } from '../src/modules/telemetry/telemetry.clock';
+import { Clock } from '../src/core/clock';
 import { TelemetryQueue } from '../src/modules/telemetry/telemetry.queue';
 import { JOB_GENERATE_SITE, TELEMETRY_QUEUE } from '../src/modules/telemetry/telemetry.constants';
 import { generateSite } from '../src/modules/telemetry/telemetry.generator';
@@ -92,7 +92,7 @@ beforeAll(async () => {
   queue = new Queue(TELEMETRY_QUEUE, { connection: { host: redis.host, port: redis.port }, prefix: queuePrefix });
   // Redis is shared and outlives a dropped test DB: stale dedupe jobs (same site ids, other DB) would be reused. Drop finished/waiting ones.
   for (const j of await queue.getJobs(['completed', 'failed', 'waiting', 'delayed'], 0, 1000)) if (String(j.id).startsWith('telemetry-')) await j.remove().catch(() => undefined);
-  processor = new TelemetryProcessor(app.get(AppConfig), ds, { now: () => FIXED } as Clock);
+  processor = new TelemetryProcessor(app.get(AppConfig), ds, { now: () => FIXED } as unknown as Clock);
   dtAdmin = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
   dtViewer = await loginToken(app, 'DTSOLAR', 'viewer@dtsolar.vn');
   A = await signup();
