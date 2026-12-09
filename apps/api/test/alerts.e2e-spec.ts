@@ -325,7 +325,11 @@ describe('fixture alert-la1-output-drop (DTSOLAR seed, read-only)', () => {
     const v1 = analyses.find((a: { version: number }) => a.version === 1);
     expect(v1.evidence.find((e: { key: string }) => e.key === 'inverter_energy').changePercent).toBeCloseTo(-18.7, 1);
     expect(v1.explanation).toContain(formatVi(18.7, 1));
-    const dash = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body;
+    // the seeded alert is stamped at real time but this suite's clock is frozen in the past: backdate it for the snapshot KPI, then restore
+    const orig = (await ds.query("SELECT id, detected_at d FROM alerts WHERE fixture_key = 'alert-la1-output-drop' AND organization_id = (SELECT id FROM organizations WHERE code = 'DTSOLAR')"))[0];
+    await ds.query('UPDATE alerts SET detected_at = ? WHERE id = ?', ['2026-06-15 02:00:00', orig.id]);
+    let dash;
+    try { dash = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body; } finally { await ds.query('UPDATE alerts SET detected_at = ? WHERE id = ?', [orig.d, orig.id]); }
     expect(dash.kpis.openIncidents).toBeGreaterThanOrEqual(1);
     expect(dash.aiSuggestion).toMatchObject({ siteId: expect.stringMatching(/^\d+$/), alertId: expect.stringMatching(/^\d+$/), analysisId: expect.stringMatching(/^\d+$/) });
     expect(dash.recentAlerts.every((a: { id: string }) => /^\d+$/.test(a.id))).toBe(true);

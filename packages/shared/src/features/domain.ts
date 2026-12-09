@@ -43,7 +43,7 @@ export interface DashboardData {
   plantStatus: { hoat_dong: number; giam_hieu_suat: number; su_co: number };
   simulated: boolean;
   recentAlerts: (Alert & { plantName?: string; plantSlug?: string })[];
-  aiSuggestion: { alertId: string; siteId?: string; /** Additive (D5a). */ analysisId?: string; fixtureKey?: string | null; headline: string; detail: string; recommendation: string } | null;
+  aiSuggestion: { alertId: string; siteId?: string; /** Additive (D5a). */ analysisId?: string; fixtureKey?: string | null; headline: string; detail: string; recommendation: string; /** Additive (F5). */ siteName?: string; authored?: boolean } | null;
   /** Additive (D4a). Average PR (%) of `production`; null without telemetry. */
   prAvgPercent?: number | null;
   /** Additive (D4a). Energy of the 7 days before `production` (MWh) for the delta; null without data. */
@@ -52,6 +52,16 @@ export interface DashboardData {
   telemetry?: { hasData: boolean; lastSampleAt: string | null };
   /** Additive (D6a). Ticket counters from MySQL (open = not completed; completedThisWeek from Monday UTC+7). */
   tickets?: { open: number; inProgress: number; overdue: number; completedThisWeek: number };
+  /** Additive (F5). The resolved window: `[from, to)` UTC instants (VN midnights) and the start of the previous window of the same length (it ends at `from`). */
+  range?: { from: string; to: string; previousFrom: string };
+  /** Additive (F5). Same figures at the end of the previous window (snapshots) / over it (production). */
+  previous?: { kpis: { customers: number; plants: number; capacityMwp: number; openIncidents: number }; totalEnergyMwh: number | null; prAvgPercent: number | null };
+  /** Additive (F5). `totalEnergyMwh` vs `previous.totalEnergyMwh`, in %; null without a previous total. */
+  totalEnergyDeltaPct?: number | null;
+  /** Additive (F5). Donut legend percent labels per status ("82,3"); authored (S2) on the default demo window, else computed. */
+  plantStatusLabels?: { hoat_dong: string; giam_hieu_suat: string; su_co: string };
+  /** Additive (F5). Which figures/blocks came from authored summaries (R2); all false outside a demo org's default window. */
+  authored?: { openIncidentsPrevious: boolean; production: boolean; plantStatusLabels: boolean; aiSuggestion: boolean };
 }
 export type TicketView = MaintenanceTicket & { plantName?: string; plantSlug?: string };
 export interface CreateTicketBody { alertId?: string; plantSlug: string; title: string; technicianId?: string; priority?: Severity }
