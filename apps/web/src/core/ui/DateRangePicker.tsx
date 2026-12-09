@@ -40,7 +40,7 @@ export function DateRangePicker({ value, onChange, now, label = 'Khoảng thời
   const emit = (v: DateRangeValue) => onChange(v, toApiRange(v));
   return (
     <Popover
-      align="start" label={label} className={className} initialFocus="first"
+      align="start" label={label} className={className} initialFocus="none"
       onOpenChange={(o) => { if (!o) setPending(null); }}
       trigger={(p) => (
         <button {...p} type="button" aria-label={`${label}: ${rangeValueLabel(value)}`}
@@ -62,6 +62,7 @@ export function DateRangePicker({ value, onChange, now, label = 'Khoảng thời
             <div className={cn('rounded-control px-2 py-1.5 text-sm', value.preset === 'custom' ? 'bg-brand-50 font-semibold text-brand-700' : 'text-muted')}>Tùy chọn</div>
           </div>
           <DatePickerCalendar
+            autoFocus
             today={now ? vnDateOf(now) : undefined}
             focusDate={value.from}
             range={pending ? { from: pending } : { from: value.from, to: value.to }}

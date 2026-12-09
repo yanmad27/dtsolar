@@ -1,4 +1,5 @@
 'use client';
+import { useId } from 'react';
 import { cn } from '../cn';
 import { focusRing } from './styles';
 
@@ -18,13 +19,14 @@ export interface ChecklistProps {
 export const checklistProgress = (items: ChecklistItem[]) => `${items.filter((i) => i.checked).length}/${items.length}`;
 
 export function Checklist({ title, items, onChange, readOnly, className }: ChecklistProps) {
+  const uid = useId();
   const progress = checklistProgress(items);
   return (
     <div role="group" aria-label={title ? `${title} (${progress})` : `Danh sách (${progress})`} className={className}>
       {title && <div className="mb-2 text-sm font-semibold text-ink">{title} <span className="font-normal text-muted">({progress})</span></div>}
       <ul className="flex flex-col gap-2">
         {items.map((it) => {
-          const id = `chk-${it.id}`;
+          const id = `${uid}-${it.id}`;
           return (
             <li key={it.id} className="flex items-center gap-2">
               <input id={id} type="checkbox" checked={it.checked} disabled={it.disabled || readOnly}

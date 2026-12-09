@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { Checklist, DateRangePicker, DayNavigator, DatePickerCalendar, SegmentedControl, Select, Textarea, presetValue, rangeValueLabel, type DateRangeValue } from '@/core';
 
@@ -126,5 +127,75 @@ describe('SegmentedControl', () => {
     expect(onChange).toHaveBeenCalledWith('list');
     fireEvent.keyDown(radios[0], { key: 'ArrowLeft' });
     expect(onChange).toHaveBeenLastCalledWith('list'); // wraps
+  });
+});
+
+describe('review fixes', () => {
+  const focused = () => document.activeElement?.getAttribute('data-date');
+  it('click moves the roving focus', () => {
+    render(<DatePickerCalendar value="2025-01-15" onSelect={() => {}} />);
+    const d = screen.getByLabelText('20/01/2025');
+    fireEvent.click(d);
+    expect(d.tabIndex).toBe(0);
+    d.focus();
+    fireEvent.keyDown(screen.getByRole('grid'), { key: 'ArrowRight' });
+    expect(focused()).toBe('2025-01-21');
+  });
+  it('bounds: anchor clamped, month buttons disabled, tab stop stays enabled', () => {
+    render(<DatePickerCalendar value="2025-01-15" min="2025-01-10" max="2025-01-20" onSelect={() => {}} />);
+    expect((screen.getByLabelText('Tháng trước') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Tháng sau') as HTMLButtonElement).disabled).toBe(true);
+    const stop = document.querySelector('[data-date][tabindex="0"]') as HTMLButtonElement;
+    expect(stop.disabled).toBe(false);
+    cleanup();
+    render(<DatePickerCalendar value="2025-03-01" max="2025-01-20" onSelect={() => {}} />);
+    expect((document.querySelector('[data-date][tabindex="0"]') as HTMLButtonElement).dataset.date).toBe('2025-01-20');
+    cleanup();
+    render(<DatePickerCalendar value="2025-02-15" min="2025-01-10" onSelect={() => {}} />);
+    fireEvent.click(screen.getByLabelText('Tháng trước'));
+    fireEvent.click(screen.getByLabelText('Tháng trước'));
+    expect((document.querySelector('[data-date][tabindex="0"]') as HTMLButtonElement).disabled).toBe(false);
+  });
+  it('leap year and year rollover', () => {
+    render(<DatePickerCalendar value="2024-02-28" onSelect={() => {}} />);
+    const grid = screen.getByRole('grid');
+    fireEvent.keyDown(grid, { key: 'ArrowRight' });
+    expect(focused()).toBe('2024-02-29');
+    fireEvent.keyDown(grid, { key: 'ArrowRight' });
+    expect(focused()).toBe('2024-03-01');
+    cleanup();
+    render(<DatePickerCalendar value="2024-12-31" onSelect={() => {}} />);
+    fireEvent.keyDown(screen.getByRole('grid'), { key: 'ArrowRight' });
+    expect(focused()).toBe('2025-01-01');
+    fireEvent.keyDown(screen.getByRole('grid'), { key: 'PageUp' });
+    expect(focused()).toBe('2024-12-01');
+  });
+  it('Enter/Space activate via user-event; focus returns to trigger', async () => {
+    const user = userEvent.setup();
+    const Host = () => { const [d, setD] = useState('2025-01-31'); return <><DayNavigator value={d} onChange={setD} /><output>{d}</output></>; };
+    render(<Host />);
+    const trig = screen.getByText(/Ngày 31\/01\/2025/);
+    await user.click(trig);
+    await user.keyboard('{ArrowLeft}{Enter}');
+    expect(screen.getByText('2025-01-30')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByText(/Ngày 30\/01\/2025/).closest('button'));
+    await user.click(screen.getByText(/Ngày 30\/01\/2025/));
+    await user.keyboard('{ArrowLeft} ');
+    expect(screen.getByText('2025-01-29')).toBeTruthy();
+    await user.click(screen.getByText(/Ngày 29\/01\/2025/));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('grid')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByText(/Ngày 29\/01\/2025/).closest('button'));
+  });
+  it('checklists with overlapping item ids keep distinct DOM ids', () => {
+    const it1 = [{ id: 'a', label: 'Một', checked: false }], it2 = [{ id: 'a', label: 'Hai', checked: false }];
+    render(<><Checklist items={it1} /><Checklist items={it2} /></>);
+    expect((screen.getByLabelText('Hai') as HTMLInputElement).id).not.toBe((screen.getByLabelText('Một') as HTMLInputElement).id);
+  });
+  it('segmented control follows controlled value', () => {
+    const o = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }];
+    const { rerender } = render(<SegmentedControl label="x" value="a" onChange={() => {}} options={o} />);
+    rerender(<SegmentedControl label="x" value="b" onChange={() => {}} options={o} />);
+    expect(screen.getAllByRole('radio').map((r) => [r.getAttribute('aria-checked'), r.tabIndex])).toEqual([['false', -1], ['true', 0]]);
   });
 });
