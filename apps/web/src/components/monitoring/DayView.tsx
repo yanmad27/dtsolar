@@ -1,9 +1,10 @@
 'use client';
 import Link from 'next/link';
-import { AlertTriangle, ArrowRight, BarChart3, CheckCircle2, Clock, CloudSun, Droplets, Info, Layers, Thermometer, Wind, XCircle, Sun, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BarChart3, CheckCircle2, Clock, CloudSun, Droplets, Info, Layers, Server, Thermometer, Wind, XCircle, Sun, Zap } from 'lucide-react';
 import type { SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, MonitoringEventSeverity, DeviceHealth } from '@dt/shared';
 import { AreaChart, Badge, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, Timeline, formatNumber, type Column, type TimelineItem } from '@/core';
 import { KpiCard, type KpiDelta } from './KpiCard';
+import { DESIGN_CHART, DESIGN_TABLE, NUM_COL, STATUS_CHIP } from './designTable';
 import { DASH, eventDate, eventTime, fmtMwh, fmtMwp, fmtPct, shortDay, signed, splitLabel, tempNote, trendOf } from './format';
 
 type Tone = NonNullable<TimelineItem['tone']>;
@@ -67,7 +68,7 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
       )}
     >
       {rows.length === 0 ? <EmptyState title="Chưa có dữ liệu" description="Ngày này chưa có dữ liệu vận hành." /> : (
-        <div role="group" aria-label="Đường cong công suất trong ngày">
+        <div role="group" aria-label="Đường cong công suất trong ngày" className={DESIGN_CHART}>
           <AreaChart title="" data={rows} xKey="label" series={{ key: 'powerMw', label: 'Công suất' }} yAxisTitle="Công suất (MWp)" valueUnit="MWp" markers height={222} yTickStep={10} tooltipAbove
             tooltipExtra={[{ key: 'pr', label: 'PR', unit: '%' }]} />
           <p className="mt-1 flex items-center justify-center gap-2 text-sm text-brand-700"><span aria-hidden className="inline-flex items-center"><span className="h-0.5 w-4 bg-brand-600" /><span className="-mx-1 size-2.5 rounded-full border-2 border-brand-600 bg-white" /><span className="h-0.5 w-4 bg-brand-600" /></span>Công suất (MWp)</p>
@@ -116,18 +117,20 @@ const HEALTH: Record<DeviceHealth, { label: string; tone: 'success' | 'warning' 
 };
 const num = (v: number | null) => (v === null ? DASH : formatNumber(v, 1));
 export const deviceColumns: Column<SiteDeviceDto>[] = [
-  { key: 'label', header: 'Thiết bị (String/Inverter)', cell: (i) => { const l = splitLabel(i.label, i.code); return <><b>{l.code}</b> {l.rest}</>; } },
-  { key: 'health', header: 'Trạng thái', cell: (i) => { const h = HEALTH[i.health]; const Icon = h.icon; return <Badge tone={h.tone}><Icon size={14} aria-hidden /> {h.label}</Badge>; } },
-  { key: 'voltageV', header: 'Điện áp (V)', align: 'right', cell: (i) => num(i.voltageV) },
-  { key: 'currentA', header: 'Dòng điện (A)', align: 'right', cell: (i) => num(i.currentA) },
-  { key: 'temperatureC', header: 'Nhiệt độ (°C)', align: 'right', cell: (i) => num(i.temperatureC) },
+  { key: 'label', header: 'Thiết bị (String/Inverter)', cell: (i) => { const l = splitLabel(i.label, i.code); return <span className="inline-flex items-center gap-2"><Server size={20} className="text-slate-600" aria-hidden /><span><b>{l.code}</b> {l.rest}</span></span>; } },
+  { key: 'health', header: 'Trạng thái', cell: (i) => { const h = HEALTH[i.health]; const Icon = h.icon; return <Badge tone={h.tone} className={STATUS_CHIP}><Icon size={16} aria-hidden /> {h.label}</Badge>; } },
+  { key: 'voltageV', header: 'Điện áp (V)', className: NUM_COL, cell: (i) => num(i.voltageV) },
+  { key: 'currentA', header: 'Dòng điện (A)', className: NUM_COL, cell: (i) => num(i.currentA) },
+  { key: 'temperatureC', header: 'Nhiệt độ (°C)', className: NUM_COL, cell: (i) => num(i.temperatureC) },
 ];
 
 export function DevicesCard({ siteId, devices, total, loading, error, onRetry }: { siteId: string; devices: SiteDeviceDto[]; total: number; loading: boolean; error?: boolean; onRetry?: () => void }) {
   return (
     <Card headerDivider title={`Danh sách inverter (${formatNumber(devices.length)} thiết bị tiêu biểu)`} icon={<Layers size={22} />}
       actions={<Link href={`/sites/${siteId}/monitoring/devices`} aria-label={`Xem chi tiết ${total} thiết bị`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Xem chi tiết <ArrowRight size={14} aria-hidden /></Link>}>
-      <DataTable caption="Danh sách inverter" columns={deviceColumns} rows={devices} rowKey={(i) => i.id} loading={loading} error={error ? 'Không tải được danh sách inverter.' : undefined} onRetry={onRetry} emptyTitle="Chưa có inverter." />
+      <div className={DESIGN_TABLE}>
+        <DataTable caption="Danh sách inverter" density="compact" columns={deviceColumns} rows={devices} rowKey={(i) => i.id} loading={loading} error={error ? 'Không tải được danh sách inverter.' : undefined} onRetry={onRetry} emptyTitle="Chưa có inverter." />
+      </div>
     </Card>
   );
 }

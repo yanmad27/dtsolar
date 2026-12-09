@@ -15,7 +15,7 @@ export function KpiCard({ label, value, icon, tone, delta, note, simulated }: Kp
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-ink">{label}</p>
         <p className="mt-0.5 text-[1.75rem] font-bold leading-tight text-ink">{value}</p>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 text-sm">
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[15px]">
           {delta && (
             <span data-delta={delta.trend} className={cn('inline-flex items-center gap-1 whitespace-nowrap font-medium', delta.trend === 'up' ? 'text-brand-700' : delta.trend === 'down' ? 'text-sev-high' : 'text-muted')}>
               {delta.trend === 'up' && <span aria-hidden="true" className="text-[0.65rem] leading-none">▲</span>}
