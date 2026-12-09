@@ -181,6 +181,8 @@ export interface DetectResult {
   updated: AlertDto[];
   unchanged: AlertDto[];
   skipped: DetectSkip[];
+  /** True when the site was evaluated less than 30 s ago: nothing was recomputed or written, `unchanged` lists the open alerts. */
+  cooldown?: boolean;
   simulated: true;
 }
 

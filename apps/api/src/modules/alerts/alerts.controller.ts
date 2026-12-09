@@ -1,8 +1,8 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
-import { AlertPermission as P, type AlertAnalysisDto, type AlertDto, type AlertListResponse, type DetectResult } from '@dt/shared';
+import { AlertPermission as P, type AlertAnalysisDto, type AlertDto, type AlertListResponse, type DetectResult, type ListResponse } from '@dt/shared';
 import { CurrentUser, RequirePermissions, type AuthUser } from '../../common/decorators';
 import { AlertDetectionService } from './alert-detection.service';
-import { ListAlertsQuery, UpdateAlertDto } from './alerts.dto';
+import { ListAlertsQuery, ListAnalysesQuery, UpdateAlertDto } from './alerts.dto';
 import { AlertsService } from './alerts.service';
 
 @Controller('alerts')
@@ -23,7 +23,7 @@ export class AlertsController {
   analyze(@CurrentUser() u: AuthUser, @Param('id') id: string): Promise<AlertAnalysisDto> { return this.alerts.analyze(u, id); }
 
   @Get(':id/analyses') @RequirePermissions(P.READ)
-  analyses(@CurrentUser() u: AuthUser, @Param('id') id: string): Promise<AlertAnalysisDto[]> { return this.alerts.listAnalyses(u, id); }
+  analyses(@CurrentUser() u: AuthUser, @Param('id') id: string, @Query() q: ListAnalysesQuery): Promise<ListResponse<AlertAnalysisDto>> { return this.alerts.listAnalyses(u, id, q); }
 
   @Get(':id/analyses/:analysisId') @RequirePermissions(P.READ)
   analysis(@CurrentUser() u: AuthUser, @Param('id') id: string, @Param('analysisId') analysisId: string): Promise<AlertAnalysisDto> { return this.alerts.getAnalysis(u, id, analysisId); }

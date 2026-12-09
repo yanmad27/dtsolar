@@ -1,4 +1,4 @@
-import { ALERT_TIMEZONE, type AlertAnalysisDto, type AlertDto, type AnalysisWindow, type DataCoverage } from '@dt/shared';
+import { ALERT_TIMEZONE, severityForDrop, type AlertAnalysisDto, type AlertDto, type AnalysisWindow, type DataCoverage, type Severity } from '@dt/shared';
 import type { AlertAnalysis } from '../../database/entities/alert-analysis.entity';
 import type { Alert } from '../../database/entities/alert.entity';
 import { addDays, localDayStart } from '../telemetry/time';
@@ -41,4 +41,10 @@ export function toAnalysisDto(a: AlertAnalysis): AlertAnalysisDto {
     confidencePct: Math.round(confidence * 100), recommendedActions: a.recommendations.map((r) => r.text), generatedBy: a.analyzerVersion,
     window: a.window, coverage: a.coverage, createdAt: a.createdAt.toISOString(), simulated: true,
   };
+}
+
+/** Threshold and severity are decided on the RAW change (14.996 % is not 15 %); rounding is for storage and display only. */
+export function classifyDrop(changePercent: number, thresholdPercent: number): { breach: boolean; severity: Severity; dropPct: number } {
+  const raw = -changePercent;
+  return { breach: raw >= thresholdPercent, severity: severityForDrop(raw), dropPct: round(raw, 2) };
 }

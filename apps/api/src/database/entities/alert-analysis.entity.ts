@@ -19,5 +19,7 @@ export class AlertAnalysis extends TenantEntity {
   @Column({ type: 'json' }) window: AnalysisWindow;
   @Column({ type: 'json' }) coverage: DataCoverage;
   @Column({ type: 'varchar', length: 40 }) analyzerVersion: string;
+  /** sha256 of the analysis inputs; a re-run with the same hash returns this row instead of a new version. */
+  @Column({ type: 'varchar', length: 64, default: '' }) inputHash: string;
   @Column({ type: 'boolean', default: true }) simulated: boolean;
 }

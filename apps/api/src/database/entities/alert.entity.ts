@@ -40,5 +40,7 @@ export class Alert extends TenantEntity {
   @Column({ type: 'varchar', length: 60, nullable: true }) fixtureKey: string | null;
   @Column({ type: 'datetime', precision: 3, nullable: true }) seenAt: Date | null;
   @Column({ type: 'bigint', unsigned: true, nullable: true }) seenBy: string | null;
+  /** `site_simulations.revision` the numbers were measured under; an analysis is refused (409) once it moved. */
+  @Column({ type: 'int', default: -1 }) simRevision: number;
   @Column({ type: 'boolean', default: true }) simulated: boolean;
 }

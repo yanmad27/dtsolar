@@ -26,6 +26,9 @@ export class AlertEvidenceService {
     const end = alert.windowEnd;
     const m = this.ds.manager;
     const before = await this.detection.state(m, org, alert.siteId);
+    if (!before.ready) throw appError('CONFLICT', 'Dữ liệu mô phỏng đang được tạo lại, vui lòng thử lại sau ít phút');
+    // Energy is the alert's stored snapshot; peers/irradiation/temperature are read live: both must belong to the same simulation revision.
+    if (before.revision !== alert.simRevision) throw appError('CONFLICT', 'Dữ liệu mô phỏng đã được tạo lại sau lần phát hiện này. Vui lòng chạy phát hiện lại rồi phân tích.');
     const energy: MeasurementInput = {
       key: 'inverter_energy', baseline: Number(alert.baselineValue), current: Number(alert.currentValue), unit: alert.unit,
       coveragePct: alert.expectedSlots > 0 ? round((alert.currentSlots / alert.expectedSlots) * 100, 1) : 0,

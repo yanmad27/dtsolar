@@ -1,12 +1,13 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import type { Alert as DashboardAlert, AlertAnalysisDto, AlertDto, AlertListResponse, AlertSummary, DashboardData, RootCauseInput, Severity } from '@dt/shared';
+import type { Alert as DashboardAlert, AlertAnalysisDto, AlertDto, AlertListResponse, AlertSummary, DashboardData, ListResponse, RootCauseInput, Severity } from '@dt/shared';
 import { formatVi } from '../../ai/rule-based-root-cause-analyzer';
 import { ROOT_CAUSE_ANALYZER, type RootCauseAnalyzer } from '../../ai/root-cause-analyzer';
 import type { AuthUser } from '../../common/decorators';
 import { appError } from '../../core/errors';
-import { envelope } from '../../core/pagination';
+import { envelope, resolvePage } from '../../core/pagination';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { AlertAnalysis } from '../../database/entities/alert-analysis.entity';
 import { Alert } from '../../database/entities/alert.entity';
@@ -15,7 +16,8 @@ import { Site } from '../../database/entities/site.entity';
 import { lockOwned } from '../../database/lock-owned';
 import { Clock } from '../telemetry/telemetry.clock';
 import { AlertEvidenceService } from './alert-evidence.service';
-import { coverageOf, deviceCodeOf, toAlertDto, toAnalysisDto, windowOf } from './alert-mapper';
+import { hydrateAlerts } from './alert-hydrate';
+import { coverageOf, deviceCodeOf, toAnalysisDto, windowOf } from './alert-mapper';
 import type { ListAlertsQuery } from './alerts.dto';
 
 const NOT_FOUND = 'Không tìm thấy cảnh báo';
@@ -85,22 +87,27 @@ export class AlertsService extends TenantCrudService<Alert> {
       window, coverage: coverageOf(alert), measurements: await this.evidence.collect(alert),
     };
     const result = await this.analyzer.analyze(input);
+    // Same inputs (simulation revision, measurements, last detection, analyzer version) -> same analysis: no new row.
+    const inputHash = createHash('sha256').update(JSON.stringify({ rev: alert.simRevision, last: alert.lastDetectedAt.toISOString(), m: input.measurements, v: result.analyzerVersion })).digest('hex');
     const saved = await this.ds.transaction(async (m) => {
       await lockOwned(m, Alert, alert.id, u.organizationId, NOT_FOUND); // serialises version numbering per alert
+      const latest = await m.getRepository(AlertAnalysis).findOne({ where: { organizationId: u.organizationId, alertId: alert.id }, order: { version: 'DESC' } });
+      if (latest && latest.inputHash === inputHash) return latest;
       const last = await m.getRepository(AlertAnalysis).createQueryBuilder('x').select('MAX(x.version)', 'v').where('x.organization_id = :o AND x.alert_id = :a', { o: u.organizationId, a: alert.id }).getRawOne<{ v: string | null }>();
       return m.getRepository(AlertAnalysis).save(m.getRepository(AlertAnalysis).create({
         organizationId: u.organizationId, alertId: alert.id, version: Number(last?.v ?? 0) + 1, causeCode: result.causeCode, cause: result.cause,
         confidence: result.confidence.toFixed(3), evidence: result.evidence, explanation: result.explanation, recommendations: result.recommendations,
-        window, coverage: input.coverage, analyzerVersion: result.analyzerVersion, simulated: true, createdBy: u.userId, updatedBy: u.userId,
+        window, coverage: input.coverage, analyzerVersion: result.analyzerVersion, inputHash, simulated: true, createdBy: u.userId, updatedBy: u.userId,
       }));
     });
     return toAnalysisDto(saved);
   }
 
-  async listAnalyses(u: AuthUser, alertId: string): Promise<AlertAnalysisDto[]> {
+  async listAnalyses(u: AuthUser, alertId: string, q: { page?: number; pageSize?: number } = {}): Promise<ListResponse<AlertAnalysisDto>> {
     await this.visible(u, alertId);
-    const rows = await this.ds.getRepository(AlertAnalysis).find({ where: { organizationId: u.organizationId, alertId }, order: { version: 'DESC' } });
-    return rows.map(toAnalysisDto);
+    const { page, pageSize } = resolvePage(q, 20);
+    const [rows, total] = await this.ds.getRepository(AlertAnalysis).findAndCount({ where: { organizationId: u.organizationId, alertId }, order: { version: 'DESC' }, skip: (page - 1) * pageSize, take: pageSize });
+    return envelope(rows.map(toAnalysisDto), total, page, pageSize);
   }
 
   async getAnalysis(u: AuthUser, alertId: string, analysisId: string): Promise<AlertAnalysisDto> {
@@ -110,22 +117,7 @@ export class AlertsService extends TenantCrudService<Alert> {
     return toAnalysisDto(row);
   }
 
-  /** Names + latest analysis for a page of alerts (org-scoped lookups, no joins). */
-  async toDtos(org: string, rows: Alert[]): Promise<AlertDto[]> {
-    if (!rows.length) return [];
-    const sites = await this.ds.getRepository(Site).find({ where: rows.map((r) => ({ id: r.siteId, organizationId: org })), select: { id: true, name: true, slug: true }, withDeleted: true });
-    const devices = await this.ds.getRepository(Device).find({ where: rows.map((r) => ({ id: r.deviceId, organizationId: org })), select: { id: true, serial: true }, withDeleted: true });
-    const latest = await this.ds.query(
-      'SELECT x.`alert_id` AS a, x.`id` AS id, x.`version` AS v FROM `alert_analyses` x JOIN (SELECT `alert_id`, MAX(`version`) AS v FROM `alert_analyses` WHERE `organization_id` = ? AND `alert_id` IN (?) AND `deleted_at` IS NULL GROUP BY `alert_id`) m ON m.`alert_id` = x.`alert_id` AND m.v = x.`version` WHERE x.`organization_id` = ?',
-      [org, rows.map((r) => r.id), org],
-    ) as { a: string; id: string; v: number }[];
-    return rows.map((r) => {
-      const s = sites.find((x) => x.id === r.siteId);
-      const d = devices.find((x) => x.id === r.deviceId);
-      const l = latest.find((x) => String(x.a) === r.id);
-      return toAlertDto(r, { siteName: s?.name ?? null, siteSlug: s?.slug ?? null, deviceCode: d ? deviceCodeOf(d.serial) : null, latestAnalysisId: l ? String(l.id) : null, latestAnalysisVersion: l ? Number(l.v) : null });
-    });
-  }
+  toDtos(org: string, rows: Alert[]): Promise<AlertDto[]> { return hydrateAlerts(this.ds, org, rows); }
 
   /** Real dashboard parts: the 4 latest alerts, open-incident KPI and the AI hint of the most severe open alert that has an analysis (null when none). */
   async dashboard(org: string): Promise<{ openIncidents: number; recentAlerts: (DashboardAlert & { plantName?: string; plantSlug?: string })[]; aiSuggestion: DashboardData['aiSuggestion'] }> {

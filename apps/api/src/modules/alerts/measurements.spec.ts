@@ -1,5 +1,6 @@
 import { severityForDrop } from '@dt/shared';
 import { addDays, slotsOfDay } from '../telemetry/time';
+import { classifyDrop } from './alert-mapper';
 import { measureSeries, type SeriesPoint } from './measurements';
 
 const DAY = '2026-06-15';
@@ -34,5 +35,21 @@ describe('measureSeries', () => {
     const r = measureSeries(series(() => 1, (d, i) => i % 20 !== 3), DAY, END, 'mean');
     expect(r?.coveragePct).toBeGreaterThanOrEqual(90);
     expect(r?.coveragePct).toBeLessThan(100);
+  });
+});
+
+describe('classifyDrop (raw values decide, rounding is for storage)', () => {
+  it('14.996 % is below a 15 % threshold even though it stores as 15.00', () => {
+    expect(classifyDrop(-14.996, 15)).toMatchObject({ breach: false, dropPct: 15 });
+    expect(classifyDrop(-15, 15).breach).toBe(true);
+    expect(classifyDrop(-15.0001, 15)).toMatchObject({ breach: true, severity: 'trung_binh' });
+  });
+  it('24.999 % is trung_binh although it stores as 25.00; 25 % and 25.001 % are cao', () => {
+    expect(classifyDrop(-24.999, 15)).toMatchObject({ severity: 'trung_binh', dropPct: 25 });
+    expect(classifyDrop(-25, 15).severity).toBe('cao');
+    expect(classifyDrop(-25.001, 15).severity).toBe('cao');
+  });
+  it('a lowered threshold gives thap below 15 %', () => {
+    expect(classifyDrop(-10, 5)).toMatchObject({ breach: true, severity: 'thap' });
   });
 });

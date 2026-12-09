@@ -20,6 +20,7 @@ loadEnv();
 let app: INestApplication;
 let http: ReturnType<typeof request>;
 let ds: DataSource;
+let NOW: Date;
 let detection: AlertDetectionService;
 let dtAdmin: string;
 let dtViewer: string;
@@ -29,6 +30,7 @@ const uniq = () => `AL${Date.now().toString(36)}${Math.random().toString(36).sli
 const serial = () => `SN-${Math.random().toString(36).slice(2, 10)}`.toUpperCase();
 /** Business time is FIXED (16:00 local): nothing here depends on the wall clock. */
 const FIXED = new Date('2026-06-15T09:00:00Z');
+NOW = FIXED;
 const TODAY = localDateOf(FIXED);
 
 interface Tenant { token: string; org: string; customer: string }
@@ -42,12 +44,12 @@ async function signup(): Promise<Tenant> {
 }
 const inverters = (n: number) => Array.from({ length: n }, () => ({ type: 'inverter', vendor: 'growatt', serial: serial(), ratedKw: 100 }));
 /** A site with generated telemetry; `profile`/`drop` set before generation. */
-async function mkSite(t: Tenant, opts: { profile?: 'normal' | 'output_drop'; drop?: number; generate?: boolean; devices?: number } = {}) {
+async function mkSite(t: Tenant, opts: { profile?: 'normal' | 'output_drop'; drop?: number; generate?: boolean; devices?: number; genNow?: Date } = {}) {
   const res = await http.post('/api/v1/sites').set(bearer(t.token)).send({ customerId: t.customer, name: `Site ${uniq()}`, capacityKwp: 300, connectorVendor: 'growatt', simulationProfile: opts.profile ?? 'output_drop', devices: inverters(opts.devices ?? 3) }).expect(201);
   const site = res.body as { id: string; devices: { id: string }[] };
   site.devices.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); // the generator orders by id: devices[1] carries the scenario
   if (opts.drop !== undefined) await ds.query('UPDATE site_simulations SET drop_percent = ? WHERE site_id = ?', [opts.drop, site.id]);
-  if (opts.generate !== false) await generateSite(ds, t.org, site.id, { now: FIXED });
+  if (opts.generate !== false) await generateSite(ds, t.org, site.id, { now: opts.genNow ?? FIXED });
   return site;
 }
 const detect = (t: string, siteId: string) => http.post(`/api/v1/sites/${siteId}/detect`).set(bearer(t));
@@ -66,12 +68,13 @@ let alertA: AlertDto;
 
 beforeAll(async () => {
   process.env.AUTH_THROTTLE_LIMIT = '1000';
-  const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => FIXED }).compile();
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => NOW }).compile();
   app = mod.createNestApplication();
   setupApp(app);
   await app.init();
   ds = app.get(DataSource);
   detection = app.get(AlertDetectionService);
+  detection.cooldownMs = 0; // the cooldown has its own test
   await runSeed(ds);
   http = request(app.getHttpServer());
   dtAdmin = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
@@ -317,7 +320,7 @@ describe('fixture alert-la1-output-drop (DTSOLAR seed, read-only)', () => {
     expect(fx.dropPercent).toBeCloseTo(18.7, 1);
     expect(fx.changePercent).toBeCloseTo(-18.7, 1);
     expect(fx.latestAnalysisVersion).toBeGreaterThanOrEqual(1);
-    const analyses = (await http.get(`/api/v1/alerts/${fx.id}/analyses`).set(bearer(dtAdmin)).expect(200)).body;
+    const analyses = (await http.get(`/api/v1/alerts/${fx.id}/analyses`).set(bearer(dtAdmin)).expect(200)).body.items;
     const v1 = analyses.find((a: { version: number }) => a.version === 1);
     expect(v1.evidence.find((e: { key: string }) => e.key === 'inverter_energy').changePercent).toBeCloseTo(-18.7, 1);
     expect(v1.explanation).toContain(formatVi(18.7, 1));
@@ -362,23 +365,31 @@ describe('analysis', () => {
     expect(an.causeCode).toBe('thermal_derating');
   });
 
-  it('every run is a NEW version; old versions stay; the alert exposes the latest analysis id', async () => {
-    const v1 = (await http.get(`/api/v1/alerts/${alertA.id}/analyses`).set(bearer(A.token)).expect(200)).body[0];
+  it('same inputs return the latest version (no new row); changed inputs create a NEW version; old versions stay; the alert exposes the latest id', async () => {
+    const v1 = (await http.get(`/api/v1/alerts/${alertA.id}/analyses`).set(bearer(A.token)).expect(200)).body.items[0];
+    const again = (await analyze(A.token, alertA.id).expect(200)).body;
+    expect(again.id).toBe(v1.id);
+    expect(again.version).toBe(1);
+    await Promise.all([analyze(A.token, alertA.id), analyze(A.token, alertA.id)]); // concurrent identical runs: still one row
+    expect(Number((await ds.query('SELECT COUNT(*) n FROM alert_analyses WHERE alert_id = ?', [alertA.id]))[0].n)).toBe(1);
+    await ds.query('UPDATE alerts SET last_detected_at = DATE_ADD(last_detected_at, INTERVAL 1 MINUTE) WHERE id = ?', [alertA.id]); // a newer detection = changed input
     const v2 = (await analyze(A.token, alertA.id).expect(200)).body;
+    await ds.query('UPDATE alerts SET last_detected_at = DATE_ADD(last_detected_at, INTERVAL 1 MINUTE) WHERE id = ?', [alertA.id]);
     const v3 = (await analyze(A.token, alertA.id).expect(200)).body;
     expect([v1.version, v2.version, v3.version]).toEqual([1, 2, 3]);
     expect(new Set([v1.id, v2.id, v3.id]).size).toBe(3);
     const all = (await http.get(`/api/v1/alerts/${alertA.id}/analyses`).set(bearer(A.token)).expect(200)).body;
-    expect(all.map((a: { version: number }) => a.version)).toEqual([3, 2, 1]);
+    expect(all).toMatchObject({ total: 3, page: 1, pageSize: 20 });
+    expect(all.items.map((a: { version: number }) => a.version)).toEqual([3, 2, 1]);
     const old = (await http.get(`/api/v1/alerts/${alertA.id}/analyses/${v1.id}`).set(bearer(A.token)).expect(200)).body;
     expect(old).toEqual(v1); // immutable
     const got = (await http.get(`/api/v1/alerts/${alertA.id}`).set(bearer(A.token)).expect(200)).body as AlertDto;
     expect(got).toMatchObject({ latestAnalysisId: v3.id, latestAnalysisVersion: 3 });
     const listed = (await http.get(`/api/v1/alerts?siteId=${siteA.id}`).set(bearer(A.token)).expect(200)).body.items[0] as AlertDto;
     expect(listed.latestAnalysisId).toBe(v3.id);
-    await Promise.all([analyze(A.token, alertA.id), analyze(A.token, alertA.id)]); // concurrent runs get distinct versions
-    const versions = (await ds.query('SELECT version FROM alert_analyses WHERE alert_id = ? ORDER BY version', [alertA.id])).map((r: { version: number }) => r.version);
-    expect(versions).toEqual([1, 2, 3, 4, 5]);
+    const p = (await http.get(`/api/v1/alerts/${alertA.id}/analyses?pageSize=2&page=2`).set(bearer(A.token)).expect(200)).body;
+    expect([p.items.length, p.total, p.items[0].version]).toEqual([1, 3, 1]);
+    await http.get(`/api/v1/alerts/${alertA.id}/analyses?pageSize=101`).set(bearer(A.token)).expect(400);
     await http.get(`/api/v1/alerts/${alertA.id}/analyses/abc`).set(bearer(A.token)).expect(404);
   });
 
@@ -405,7 +416,7 @@ describe('tenancy', () => {
   it('cross-tenant read/patch/analysis/analyses/detect are all 404 and the foreign analysis id never resolves', async () => {
     const sB = await mkSite(B);
     const aB = (await detectOk(B, sB.id)).created[0];
-    const anA = (await http.get(`/api/v1/alerts/${alertA.id}/analyses`).set(bearer(A.token)).expect(200)).body[0] as { id: string };
+    const anA = (await http.get(`/api/v1/alerts/${alertA.id}/analyses`).set(bearer(A.token)).expect(200)).body.items[0] as { id: string };
     await http.get(`/api/v1/alerts/${alertA.id}`).set(bearer(B.token)).expect(404);
     await http.patch(`/api/v1/alerts/${alertA.id}`).set(bearer(B.token)).send({ seen: true }).expect(404);
     await analyze(B.token, alertA.id).expect(404);
@@ -415,6 +426,66 @@ describe('tenancy', () => {
     await http.get(`/api/v1/alerts?siteId=${siteA.id}`).set(bearer(B.token)).expect(200).expect((r) => expect(r.body.total).toBe(0));
     expect((await http.get(`/api/v1/alerts/${aB.id}`).set(bearer(A.token))).status).toBe(404);
     await http.get(`/api/v1/alerts/${alertA.id}`).set(bearer(A.token)).expect(200);
+  });
+});
+
+describe('repairs (review round 1)', () => {
+  it('1: analysis never mixes simulation revisions (409 after a regeneration, fine after re-detection)', async () => {
+    const t = await signup();
+    const s = await mkSite(t);
+    const al = (await detectOk(t, s.id)).created[0];
+    await analyze(t.token, al.id).expect(200);
+    await ds.query('UPDATE site_simulations SET revision = revision + 1 WHERE site_id = ?', [s.id]); // a regeneration completed after detection
+    const r = await analyze(t.token, al.id).expect(409);
+    expect(r.body.message).toContain('chạy phát hiện lại');
+    expect(Number((await ds.query('SELECT COUNT(*) n FROM alert_analyses WHERE alert_id = ?', [al.id]))[0].n)).toBe(1);
+    await detectOk(t, s.id); // re-detect under the new revision
+    expect((await analyze(t.token, al.id).expect(200)).body.version).toBe(2);
+  });
+
+  it('2: an older evaluation persisted after a newer one never moves the alert backwards', async () => {
+    const t = await signup();
+    const later = new Date(FIXED.getTime() + 3_600_000);
+    const s = await mkSite(t, { genNow: later });
+    NOW = later;
+    const first = (await detectOk(t, s.id)).created[0];
+    NOW = FIXED; // the "slower" request carries the earlier clock and lands last
+    const r = await detectOk(t, s.id);
+    NOW = FIXED;
+    expect(r.updated).toEqual([]);
+    expect(r.unchanged[0]).toMatchObject({ id: first.id, lastDetectedAt: later.toISOString(), coverage: first.coverage, currentValue: first.currentValue });
+    const row = (await ds.query('SELECT last_detected_at, current_slots FROM alerts WHERE id = ?', [first.id]))[0];
+    expect(new Date(row.last_detected_at).toISOString()).toBe(later.toISOString());
+    expect(row.current_slots).toBe(first.coverage.currentSlots);
+  });
+
+  it('3: the detect response keeps latestAnalysisId/Version', async () => {
+    const t = await signup();
+    const s = await mkSite(t);
+    const al = (await detectOk(t, s.id)).created[0];
+    const an = (await analyze(t.token, al.id).expect(200)).body;
+    const r = await detectOk(t, s.id);
+    expect(r.unchanged[0]).toMatchObject({ id: al.id, latestAnalysisId: an.id, latestAnalysisVersion: 1 });
+  });
+
+  it('6: detect cooldown (30 s, injected clock): no recompute, no write; after the window it evaluates again', async () => {
+    const t = await signup();
+    const s = await mkSite(t);
+    detection.cooldownMs = 30_000;
+    try {
+      const first = await detectOk(t, s.id);
+      expect(first.created).toHaveLength(1);
+      await ds.query('UPDATE alerts SET drop_pct = 1, updated_at = updated_at WHERE site_id = ?', [s.id]); // would be "updated" by a real evaluation
+      NOW = new Date(FIXED.getTime() + 10_000);
+      const cd = await detectOk(t, s.id);
+      expect(cd).toMatchObject({ cooldown: true, created: [], updated: [], evaluatedAt: first.evaluatedAt });
+      expect(cd.unchanged.map((a) => a.id)).toEqual([first.created[0].id]);
+      expect(Number((await ds.query('SELECT drop_pct FROM alerts WHERE site_id = ?', [s.id]))[0].drop_pct)).toBe(1); // untouched
+      NOW = new Date(FIXED.getTime() + 31_000);
+      const after = await detectOk(t, s.id);
+      expect(after.cooldown).toBeUndefined();
+      expect(after.updated).toHaveLength(1);
+    } finally { detection.cooldownMs = 0; NOW = FIXED; }
   });
 });
 
