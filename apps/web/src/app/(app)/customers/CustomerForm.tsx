@@ -1,7 +1,7 @@
 'use client';
 import { useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
 import { CUSTOMER_STATUS_LABELS, CUSTOMER_STATUSES, CUSTOMER_TYPE_LABELS, CUSTOMER_TYPES, type CustomerDto, type CustomerInput } from '@dt/shared';
+import { Badge, Button, Drawer, Input, Select, Textarea, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useCreateCustomer, useUpdateCustomer } from '@/lib/api/hooks';
 
@@ -16,6 +16,8 @@ const fromDto = (c: CustomerDto): Form => ({
 /** Client-side checks mirror the API rules so most mistakes are caught before the request. */
 function validate(f: Form): Partial<Record<keyof Form, string>> {
   const e: Partial<Record<keyof Form, string>> = {};
+  if (!f.type) e.type = 'Vui lòng chọn loại khách hàng';
+  if (!f.status) e.status = 'Vui lòng chọn trạng thái';
   if (!f.name.trim()) e.name = 'Tên khách hàng là bắt buộc';
   if (f.code.trim() && !/^[A-Za-z0-9._-]{1,30}$/.test(f.code.trim())) e.code = 'Mã chỉ gồm chữ, số, . _ - (tối đa 30 ký tự)';
   if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = 'Email không hợp lệ';
@@ -23,7 +25,7 @@ function validate(f: Form): Partial<Record<keyof Form, string>> {
   return e;
 }
 
-const input = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-600';
+const FORM_ID = 'customer-form';
 
 export function CustomerForm({ customer, onClose, onSaved }: { customer?: CustomerDto; onClose: () => void; onSaved: (c: CustomerDto) => void }) {
   const [f, setF] = useState<Form>(customer ? fromDto(customer) : blank);
@@ -31,6 +33,7 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
   const [serverErr, setServerErr] = useState<string | null>(null);
   const create = useCreateCustomer();
   const update = useUpdateCustomer();
+  const { toast } = useToast();
   const busy = create.isPending || update.isPending;
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
 
@@ -48,55 +51,41 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
     if (f.code.trim()) body.code = f.code.trim();
     try {
       const saved = customer ? await update.mutateAsync({ id: customer.id, input: body }) : await create.mutateAsync(body);
+      toast({ title: customer ? 'Đã cập nhật khách hàng' : 'Đã thêm khách hàng', tone: 'success' });
       onSaved(saved as CustomerDto);
     } catch (e) {
       setServerErr(e instanceof HttpError ? (e.details?.join('; ') ?? e.message) : 'Không lưu được khách hàng. Vui lòng thử lại.');
     }
   }
 
-  const field = (k: keyof Form, label: string, props: { required?: boolean; placeholder?: string; area?: boolean } = {}) => (
-    <label className="block text-sm">
-      <span className="mb-1 block font-medium text-slate-700">{label}{props.required && <span className="text-red-600"> *</span>}</span>
-      {props.area
-        ? <textarea className={input} rows={3} value={f[k]} onChange={set(k)} placeholder={props.placeholder} />
-        : <input className={input} value={f[k]} onChange={set(k)} placeholder={props.placeholder} aria-invalid={!!errors[k]} />}
-      {errors[k] && <span className="mt-1 block text-xs text-red-600">{errors[k]}</span>}
-    </label>
-  );
+  const field = (k: keyof Form, label: string, props: { required?: boolean; placeholder?: string; area?: boolean } = {}) => props.area
+    ? <Textarea id={`cf-${k}`} label={label} rows={3} value={f[k]} onChange={set(k)} placeholder={props.placeholder} error={errors[k]} />
+    : <Input id={`cf-${k}`} label={label} required={props.required} value={f[k]} onChange={set(k)} placeholder={props.placeholder} error={errors[k]} />;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40" role="dialog" aria-modal="true" aria-label={customer ? 'Chi tiết khách hàng' : 'Thêm khách hàng'}>
-      <form onSubmit={submit} noValidate className="flex h-full w-full max-w-md flex-col bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <h2 className="text-lg font-semibold">{customer ? 'Chi tiết khách hàng' : 'Thêm khách hàng'}</h2>
-          <button type="button" aria-label="Đóng" onClick={onClose} className="p-1 text-slate-500"><X size={18} /></button>
+    <Drawer
+      open
+      onClose={onClose}
+      title={customer ? 'Chi tiết khách hàng' : 'Thêm khách hàng'}
+      footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button type="submit" form={FORM_ID} loading={busy}>{busy ? 'Đang lưu...' : 'Lưu khách hàng'}</Button></>}
+    >
+      <form id={FORM_ID} onSubmit={submit} noValidate className="space-y-3">
+        {field('name', 'Tên khách hàng', { required: true, placeholder: 'VD: Công ty CP ABC Solar' })}
+        <div className="grid grid-cols-2 gap-3">
+          {field('code', 'Mã khách hàng', { placeholder: 'Tự động nếu để trống' })}
+          <Select id="cf-type" label="Loại khách hàng" placeholder="Chọn loại" value={f.type} onChange={set('type')} error={errors.type} options={CUSTOMER_TYPES.map((t) => ({ value: t, label: CUSTOMER_TYPE_LABELS[t] }))} />
         </div>
-        <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
-          {field('name', 'Tên khách hàng', { required: true, placeholder: 'VD: Công ty CP ABC Solar' })}
-          <div className="grid grid-cols-2 gap-3">
-            {field('code', 'Mã khách hàng', { placeholder: 'Tự động nếu để trống' })}
-            <label className="block text-sm"><span className="mb-1 block font-medium text-slate-700">Loại khách hàng</span>
-              <select className={input} value={f.type} onChange={set('type')}>{CUSTOMER_TYPES.map((t) => <option key={t} value={t}>{CUSTOMER_TYPE_LABELS[t]}</option>)}</select>
-            </label>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm"><span className="mb-1 block font-medium text-slate-700">Trạng thái</span>
-              <select className={input} value={f.status} onChange={set('status')}>{CUSTOMER_STATUSES.map((s) => <option key={s} value={s}>{CUSTOMER_STATUS_LABELS[s]}</option>)}</select>
-            </label>
-            {field('taxCode', 'Mã số thuế')}
-          </div>
-          <div className="grid grid-cols-2 gap-3">{field('contactName', 'Người liên hệ')}{field('contactTitle', 'Chức danh')}</div>
-          <div className="grid grid-cols-2 gap-3">{field('phone', 'Điện thoại')}{field('email', 'Email')}</div>
-          {field('province', 'Khu vực (tỉnh/thành)', { placeholder: 'VD: Long An' })}
-          {field('address', 'Địa chỉ')}
-          {field('notes', 'Ghi chú', { area: true })}
-          {serverErr && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{serverErr}</p>}
+        <div className="grid grid-cols-2 gap-3">
+          <Select id="cf-status" label="Trạng thái" placeholder="Chọn trạng thái" value={f.status} onChange={set('status')} error={errors.status} options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
+          {field('taxCode', 'Mã số thuế')}
         </div>
-        <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
-          <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Hủy</button>
-          <button type="submit" disabled={busy} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{busy ? 'Đang lưu...' : 'Lưu khách hàng'}</button>
-        </div>
+        <div className="grid grid-cols-2 gap-3">{field('contactName', 'Người liên hệ')}{field('contactTitle', 'Chức danh')}</div>
+        <div className="grid grid-cols-2 gap-3">{field('phone', 'Điện thoại')}{field('email', 'Email')}</div>
+        {field('province', 'Khu vực (tỉnh/thành)', { placeholder: 'VD: Long An' })}
+        {field('address', 'Địa chỉ')}
+        {field('notes', 'Ghi chú', { area: true })}
+        {serverErr && <div role="alert"><Badge tone="danger" className="whitespace-normal">{serverErr}</Badge></div>}
       </form>
-    </div>
+    </Drawer>
   );
 }
