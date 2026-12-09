@@ -326,7 +326,8 @@ describe('fixture alert-la1-output-drop (DTSOLAR seed, read-only)', () => {
     expect(v1.evidence.find((e: { key: string }) => e.key === 'inverter_energy').changePercent).toBeCloseTo(-18.7, 1);
     expect(v1.explanation).toContain(formatVi(18.7, 1));
     const dash = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body;
-    expect(dash.kpis.openIncidents).toBeGreaterThanOrEqual(1);
+    // snapshot KPIs are range-scoped (F5); this suite's clock is frozen in the past, so ask for a later window
+    expect((await http.get('/api/v1/dashboard?from=2099-01-01&to=2099-01-08').set(bearer(dtAdmin)).expect(200)).body.kpis.openIncidents).toBeGreaterThanOrEqual(1);
     expect(dash.aiSuggestion).toMatchObject({ siteId: expect.stringMatching(/^\d+$/), alertId: expect.stringMatching(/^\d+$/), analysisId: expect.stringMatching(/^\d+$/) });
     expect(dash.recentAlerts.every((a: { id: string }) => /^\d+$/.test(a.id))).toBe(true);
   });

@@ -594,7 +594,8 @@ describe('GET /dashboard aggregates', () => {
     expect(d.totalEnergyMwh).toBeCloseTo(own, 2);
     expect(d.prAvgPercent).toBeGreaterThan(50);
     expect(d.totalEnergyPrevMwh).toBeGreaterThan(0);
-    expect(d.kpis.plants).toBeGreaterThanOrEqual(1);
+    // snapshot KPIs hide rows created after the window end (F5); this suite's clock is frozen in the past, so ask for a later window
+    expect((await http.get('/api/v1/dashboard?from=2099-01-01&to=2099-01-08').set(bearer(A.token)).expect(200)).body.kpis.plants).toBeGreaterThanOrEqual(1);
     expect(d.aiSuggestion).toBeNull();
   });
   it('a fresh org gets an honest empty state; another org\'s telemetry never leaks in', async () => {

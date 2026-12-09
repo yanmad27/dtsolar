@@ -364,7 +364,8 @@ describe('DTSOLAR seed, cutover and permissions', () => {
     try {
       const d = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body;
       expect(d.aiSuggestion).toBeNull();
-      expect(d.kpis.plants).toBe(157);
+      // DTSOLAR has a frozen demo_now (Jan 2025) and its rows are created now, so the dashboard snapshot KPIs are range-scoped (F5): count via the sites summary
+      expect((await http.get('/api/v1/sites').set(bearer(dtAdmin)).expect(200)).body.summary.total).toBe(157);
     } finally {
       await ds.query("UPDATE sites SET deleted_at = NULL WHERE slug = 'long-an-1' AND organization_id = (SELECT id FROM organizations WHERE code = 'DTSOLAR')");
     }
