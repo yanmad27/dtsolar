@@ -16,7 +16,6 @@ Updated: 2026-12-09
 ## Known residuals
 - Auth throttle storage is in-memory (per PM2 instance, not shared).
 - Two tabs refreshing concurrently with the same token log the user out (replay detection).
-- Empty `refresh_token_families` rows are not purged (tokens are, by the worker).
 - Files: whole upload buffered in memory (50 MB cap); no virus scan, no file delete endpoint, no per-entity authorization beyond org + permission.
 - socket.io is single-instance only until the Redis adapter/sticky sessions are added (docs/stack.md).
 - Demo endpoints (customers/plants/tickets/dashboard) are in-memory, no DTO validation, simulated.

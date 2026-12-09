@@ -6,7 +6,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
-    "dev:worker": "nest start --watch --entryFile worker",
+    "dev:worker": "node scripts/dev-worker.cjs",
     "start:worker": "node dist/worker.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typeorm": "npm run build && node ../../node_modules/typeorm/cli.js -d dist/database/data-source.js",

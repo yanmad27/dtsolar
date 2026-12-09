@@ -35,6 +35,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await ds.query("DELETE FROM refresh_tokens WHERE token_hash LIKE 'test-purge-%'");
+  await ds.query('DELETE f FROM refresh_token_families f WHERE NOT EXISTS (SELECT 1 FROM refresh_tokens t WHERE t.family_id = f.id)');
   await events?.close();
   await queue?.close();
   await worker?.close();
@@ -42,25 +43,51 @@ afterAll(async () => {
 });
 
 describe('worker maintenance.purge-refresh-tokens', () => {
-  it('consumes the job and deletes only old expired/revoked tokens', async () => {
-    const [{ id: orgId, uid }] = await ds.query('SELECT o.id, u.id AS uid FROM organizations o JOIN users u ON u.organization_id = o.id WHERE o.code = ? LIMIT 1', ['DTSOLAR']);
-    const fam = await ds.query('INSERT INTO refresh_token_families (organization_id, user_id) VALUES (?, ?)', [orgId, uid]);
-    const day = 86_400_000;
-    const at = (d: number) => new Date(Date.now() + d * day);
-    const rows: [string, Date, Date | null][] = [
-      ['test-purge-old-expired', at(-30), null],
-      ['test-purge-old-revoked', at(5), at(-30)],
-      ['test-purge-recent-expired', at(-1), null],
-      ['test-purge-active', at(5), null],
-    ];
-    for (const [h, exp, rev] of rows) {
-      await ds.query('INSERT INTO refresh_tokens (organization_id, user_id, family_id, token_hash, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)', [orgId, uid, fam.insertId, h, exp, rev]);
-    }
-    const job = await queue.add(JOB_PURGE_REFRESH_TOKENS, { retentionDays: 7 });
-    const result = (await job.waitUntilFinished(events, 20000)) as PurgeRefreshTokensResult;
-    expect(result.deleted).toBeGreaterThanOrEqual(2);
-    const left: { token_hash: string }[] = await ds.query("SELECT token_hash FROM refresh_tokens WHERE token_hash LIKE 'test-purge-%'");
-    expect(left.map((r) => r.token_hash).sort()).toEqual(['test-purge-active', 'test-purge-recent-expired']);
+  const DAY = 86_400_000;
+  const at = (d: number) => new Date(Date.now() + d * DAY);
+  const run = async (retentionDays = 7) => {
+    const job = await queue.add(JOB_PURGE_REFRESH_TOKENS, { retentionDays });
+    return (await job.waitUntilFinished(events, 20000)) as PurgeRefreshTokensResult;
+  };
+  const ids = async () => (await ds.query("SELECT o.id AS orgId, u.id AS uid FROM organizations o JOIN users u ON u.organization_id = o.id WHERE o.code = 'DTSOLAR' LIMIT 1"))[0];
+  const family = async (revokedAt: Date | null, createdAt: Date) => {
+    const { orgId, uid } = await ids();
+    return (await ds.query('INSERT INTO refresh_token_families (organization_id, user_id, revoked_at, created_at) VALUES (?, ?, ?, ?)', [orgId, uid, revokedAt, createdAt])).insertId as number;
+  };
+  const token = async (fam: number, hash: string, exp: Date, rev: Date | null) => {
+    const { orgId, uid } = await ids();
+    await ds.query('INSERT INTO refresh_tokens (organization_id, user_id, family_id, token_hash, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)', [orgId, uid, fam, hash, exp, rev]);
+  };
+  const left = async () => (await ds.query("SELECT token_hash FROM refresh_tokens WHERE token_hash LIKE 'test-purge-%'")).map((r: { token_hash: string }) => r.token_hash).sort();
+
+  it('purges only dead old families (tokens + family rows), never tombstones of a live family', async () => {
+    const deadRevoked = await family(at(-30), at(-40));
+    await token(deadRevoked, 'test-purge-dead-revoked', at(5), at(-30));
+    const deadExpired = await family(null, at(-40));
+    await token(deadExpired, 'test-purge-dead-expired-a', at(-30), at(-35));
+    await token(deadExpired, 'test-purge-dead-expired-b', at(-20), null);
+    const recentRevoked = await family(at(-1), at(-40));
+    await token(recentRevoked, 'test-purge-recent-revoked', at(5), at(-1));
+    const live = await family(null, at(-40)); // old rotated tombstone + a usable token
+    await token(live, 'test-purge-live-tombstone', at(-20), at(-30));
+    await token(live, 'test-purge-live-active', at(5), null);
+    const result = await run();
+    expect(result.deleted).toBeGreaterThanOrEqual(3);
+    expect(result.families).toBeGreaterThanOrEqual(2);
+    expect(await left()).toEqual(['test-purge-live-active', 'test-purge-live-tombstone', 'test-purge-recent-revoked']);
+    const fams: { id: number }[] = await ds.query('SELECT id FROM refresh_token_families WHERE id IN (?, ?, ?, ?)', [deadRevoked, deadExpired, recentRevoked, live]);
+    expect(fams.map((f) => Number(f.id)).sort()).toEqual([recentRevoked, live].sort());
+  });
+
+  it('replay detection survives a purge: replaying a rotated token still revokes the live one', async () => {
+    const http = request(api.getHttpServer());
+    const cookieOf = (r: request.Response) => ([] as string[]).concat(r.headers['set-cookie'] ?? []).find((c) => c.startsWith('dt_refresh='))!.split(';')[0];
+    const first = cookieOf(await http.post('/api/v1/auth/login').send({ organizationCode: 'DTSOLAR', email: 'tech@dtsolar.vn', password: 'demo123' }).expect(200));
+    const second = cookieOf(await http.post('/api/v1/auth/refresh').set('Cookie', first).expect(200));
+    const third = cookieOf(await http.post('/api/v1/auth/refresh').set('Cookie', second).expect(200));
+    await run(1);
+    await http.post('/api/v1/auth/refresh').set('Cookie', first).expect(401); // replay of an old rotated token
+    await http.post('/api/v1/auth/refresh').set('Cookie', third).expect(401); // live token revoked with the family
   });
 
   it('API enqueue endpoint: OWNER 202 with jobId, MANAGER 403, anonymous 401', async () => {

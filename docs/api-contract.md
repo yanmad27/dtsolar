@@ -28,7 +28,7 @@ Schema conventions: tables snake_case, entities PascalCase, props camelCase; PK 
 
 ## Known limits (accepted for now)
 - Concurrent refresh from two tabs presenting the same refresh token is treated as replay: the whole family is revoked (the user is logged out). Web must keep refresh single-flight.
-- Expired/revoked `refresh_tokens` are purged by the worker job `maintenance.purge-refresh-tokens` (daily 03:00, retention `PURGE_RETENTION_DAYS`, default 7). Empty `refresh_token_families` rows are not purged yet.
+- Dead refresh-token families (revoked, or all tokens expired, more than `PURGE_RETENTION_DAYS` ago, default 7) are purged with their tokens by the worker job `maintenance.purge-refresh-tokens` (daily 03:00). Rotated tombstones of a family that still has a usable token are kept so replay detection keeps working.
 - The transitional demo controller (customers, plants, tickets, ...) has no DTO validation; it goes away when those areas move into MySQL.
 - Login/refresh are rate-limited per IP (`AUTH_THROTTLE_LIMIT`, default 10/min); behind Nginx set `TRUST_PROXY=loopback` (Express `trust proxy`) so the bucket key is the real client IP from X-Forwarded-For; without it all clients share Nginx's IP and the header is ignored.
 
@@ -38,8 +38,8 @@ Schema conventions: tables snake_case, entities PascalCase, props camelCase; PK 
 - Permissions: OWNER/MANAGER/TECHNICIAN read+write, VIEWER read only.
 
 ## Realtime (socket.io)
-- Namespace `/realtime` (path `/socket.io`). Handshake: `io(origin + '/realtime', { auth: { token: <access JWT> } })`. Missing/invalid/expired token -> `connect_error` with message `unauthorized`. On connect the socket joins room `org:{organizationId}` (from the JWT only). Server code emits with `RealtimeService.emitToOrg(orgId, event, payload)`. Cluster mode needs a Redis adapter or sticky sessions (docs/stack.md).
+- Namespace `/realtime` (path `/socket.io`). Handshake: `io(origin + '/realtime', { auth: { token: <access JWT> } })`. Missing/invalid/expired token -> `connect_error` with message `unauthorized`. The server disconnects the socket when the JWT expires (`exp`); the client must reconnect with a fresh token. On connect the socket joins room `org:{organizationId}` (from the JWT only). Server code emits with `RealtimeService.emitToOrg(orgId, event, payload)`. Cluster mode needs a Redis adapter or sticky sessions (docs/stack.md).
 
 ## Background jobs (worker)
 - Separate process `apps/api/src/worker.ts` (`npm run dev:worker` / `start:worker`, PM2 `dt-energy-worker`), BullMQ on Redis (`REDIS_HOST`/`REDIS_PORT`), queue `maintenance`.
-- Job `maintenance.purge-refresh-tokens` `{retentionDays?}` deletes refresh tokens expired, or revoked, more than N days ago; scheduled daily 03:00 and enqueueable via POST /api/v1/maintenance/jobs/purge-refresh-tokens (`system:jobs`, OWNER only) -> 202 `{jobId}`.
+- Job `maintenance.purge-refresh-tokens` `{retentionDays?}` deletes dead refresh-token families (tokens + family rows) older than N days; scheduled daily 03:00 and enqueueable via POST /api/v1/maintenance/jobs/purge-refresh-tokens (`system:jobs`, OWNER only) -> 202 `{jobId}`.

@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { io, type Socket } from 'socket.io-client';
+import { JwtService } from '@nestjs/jwt';
 import { DataSource } from 'typeorm';
 import { loadEnv } from '../src/config/env';
 import { runSeed } from '../src/database/seeds/seed';
@@ -54,5 +55,14 @@ describe('socket.io /realtime', () => {
     expect(await gotA).toEqual({ ok: 1 });
     await new Promise((r) => setTimeout(r, 200));
     expect(gotB).toBe(false);
+  });
+
+  it('disconnects the socket when its JWT expires', async () => {
+    const jwt = app.get(JwtService);
+    const token = await jwt.signAsync({ sub: '1', org: '1', orgCode: 'DTSOLAR', role: 'OWNER', perms: [] }, { expiresIn: 2 });
+    const s = connect({ token });
+    expect(await outcome(s)).toBe('connected');
+    const reason = await new Promise<string>((res) => s.on('disconnect', res));
+    expect(reason).toBe('io server disconnect');
   });
 });
