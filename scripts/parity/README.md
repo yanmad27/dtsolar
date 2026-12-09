@@ -8,7 +8,9 @@
 Screens: `dashboard`, `projects-add`, `alerts-analysis`, `customers`, `maintenance`, `site-monitoring`.
 
 ## Capture settings
-- Browser: Chromium via `playwright-core` 1.65.2 (headless Chrome for Testing 159.0.8154.6, macOS arm64). No app or repo dependency; not in `package.json`.
+- Browser: Playwright's own Chromium (headless, Chrome for Testing **159.0.8154.6**, revision 1255, macOS arm64), the revision that `playwright-core` **1.65.2** pins. `playwright-core` ships no browser: install it with `npx playwright-core@1.65.2 install chromium` (cached under `~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux; on Linux add `--with-deps` for system libraries). Override with `BROWSER_PATH=/path/to/chrome` or `BROWSER_CHANNEL=chrome` (system Chrome; the script logs the browser version, and pixels may differ from the pinned build).
+- Node: version from `.nvmrc` (26; run with 26.10.0). Neither playwright-core nor the browser is in `package.json`.
+- Every screen asserts its state before a file is written (range text, form values, selected row + panel, drawer ticket, 12:00 tooltip values); a mismatch throws and no proof is written for that screen.
 - Viewport 1448×1000, DPR 1, locale `vi-VN`, timezone `Asia/Ho_Chi_Minh`, `reducedMotion: reduce`.
 - Before each capture: `document.fonts.ready`, network idle, +1.5 s; CSS injected only into the capture page disables animations/transitions/caret and hides the Next dev indicator (`nextjs-portal`). Mouse parked at (0,0) except on site-monitoring.
 - Login via UI: organization `DTSOLAR`, `admin@dtsolar.vn` / `demo123` (demo seed values), pristine seed.
@@ -16,7 +18,7 @@ Screens: `dashboard`, `projects-add`, `alerts-analysis`, `customers`, `maintenan
 
 ## Setup (own compose project; never touch other projects or `npm run db:down`)
 ```
-npm i --prefix /tmp/pwtool playwright-core@1.65.2     # once; or set PW_NODE_MODULES to any node_modules containing playwright-core
+npm i --prefix /tmp/pwtool playwright-core@1.65.2 && npx playwright-core@1.65.2 install chromium   # once; or set PW_NODE_MODULES to any node_modules containing playwright-core
 npm install
 cp .env.example .env   # then set PORT=3801, DB_PORT=3318, REDIS_PORT=6388, CORS_ORIGIN=http://localhost:3802,
                        # AUTH_THROTTLE_LIMIT=1000, AUTH_REFRESH_THROTTLE_LIMIT=1000, STORAGE_ROOT=/tmp/helio-parfinal-storage, QUEUE_PREFIX=helio-parfinal
@@ -32,7 +34,7 @@ Teardown: `docker compose -p helio-parfinal down -v` and kill only your own api/
 BASE_URL=http://localhost:3802 API_URL=http://localhost:3801 node scripts/parity/shoot.mjs          # all six
 BASE_URL=http://localhost:3802 API_URL=http://localhost:3801 node scripts/parity/shoot.mjs customers # one
 ```
-Reproducibility: two full runs gave identical pixels for all six; PNG bytes were identical for 4/6 (maintenance and projects-add re-encode differently, 0 differing pixels).
+Reproducibility: repeated full runs gave identical pixels for all six; PNG bytes were identical for 4/6 (maintenance and projects-add re-encode differently, 0 differing pixels).
 
 ## Per-screen state
 | Screen | URL | State | Design file |
