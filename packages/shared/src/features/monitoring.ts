@@ -1,4 +1,5 @@
 import { definePermissions } from '../core/permissions';
+import type { ConnectorVendor } from './sites';
 
 /** Telemetry + site monitoring contract (docs/api-contract.md "Telemetry & monitoring"). All data is simulated ("mô phỏng"). */
 export const MonitoringPermission = definePermissions(
@@ -72,6 +73,7 @@ export interface MonitoringInverter {
   code: string;
   serial: string;
   model: string | null;
+  vendor: ConnectorVendor;
   status: 'online' | 'offline' | 'warning';
   voltageV: number | null;
   currentA: number | null;
@@ -153,6 +155,7 @@ export interface SiteDeviceDto {
   label: string;
   serial: string;
   model: string | null;
+  vendor: ConnectorVendor;
   health: DeviceHealth;
   /** Latest sample at or before the org's now; null when offline or no sample yet. */
   voltageV: number | null;

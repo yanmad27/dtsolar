@@ -5,11 +5,12 @@ import { useState } from 'react';
 import type { SiteDaySummaryDto, SiteEventDto } from '@dt/shared';
 import { DayNavigator } from '@/core';
 import { SiteHeaderCard } from './SiteHeaderCard';
-import { DayKpis, DevicesCard, EventsCard, eventItems, energyDelta, powerDelta, prDelta } from './DayView';
+import { DayKpis, DevicesCard, deviceColumnsFor, EventsCard, eventItems, energyDelta, powerDelta, prDelta } from './DayView';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(cleanup);
 const d = {
+  capacityKwp: { value: 86240, authored: true },
   power: { value: 61200, previous: 58400, delta: 2800, deltaPct: 4.8, authored: true },
   energy: { value: 405800, previous: 382109, delta: 23691, deltaPct: 6.2, authored: true, deltaLabel: 'so với hôm qua' },
   pr: { percent: 78.4, previousPercent: 77.1, deltaPoints: 1.3, authored: false },
@@ -85,5 +86,24 @@ describe('error states and connection chip', () => {
     });
     expect(boxed([ev('ok', 4), ev('warning', 3), ev('info', 2), ev('ok', 1)])).toEqual([true, true, false, false]);
     expect(boxed([ev('ok', 4), ev('info', 3), ev('warning', 1)])).toEqual([true, false, true]);
+  });
+});
+
+describe('small sites and multi-vendor (#151, #153)', () => {
+  it('shows kW / kWh KPIs below 1 MWp', () => {
+    const small = { ...d, capacityKwp: { value: 200, authored: false }, power: { ...d.power, value: 150.5, delta: -12.3, deltaPct: -7.6 }, energy: { ...d.energy, value: 820 } } as unknown as SiteDaySummaryDto;
+    render(<DayKpis d={small} demo />);
+    expect(screen.getByText('150,5 kW')).toBeTruthy();
+    expect(screen.getByText('820,0 kWh')).toBeTruthy();
+    expect(screen.getByText('−12,3 kW (−7,6%)')).toBeTruthy();
+  });
+  const dev = (id: string, vendor: 'huawei_fusionsolar' | 'growatt') => ({ id, code: `INV-0${id}`, label: `INV-0${id} (String ${id})`, serial: id, model: null, vendor, health: 'healthy', voltageV: 1, currentA: 1, temperatureC: 1, powerKw: 1, sampleAt: null }) as never;
+  it('adds a "Hãng" column only for multi-vendor device lists (design 06 stays unchanged)', () => {
+    expect(deviceColumnsFor([dev('1', 'huawei_fusionsolar'), dev('2', 'huawei_fusionsolar')]).map((c) => c.header)).not.toContain('Hãng');
+    expect(deviceColumnsFor([dev('1', 'huawei_fusionsolar'), dev('2', 'growatt')]).map((c) => c.header)).toContain('Hãng');
+  });
+  it('lists every vendor in the site header', () => {
+    render(<SiteHeaderCard site={{ id: '1', name: 'X', province: null, connectorVendor: 'huawei_fusionsolar' }} capacityKwp={200} vendors={['huawei_fusionsolar', 'growatt']} />);
+    expect(screen.getByText('Inverter: Huawei, Growatt')).toBeTruthy();
   });
 });

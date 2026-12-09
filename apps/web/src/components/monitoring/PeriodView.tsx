@@ -1,6 +1,7 @@
 'use client';
 import { Droplets, Gauge, Sun, Thermometer, Wind, Zap, BarChart3 } from 'lucide-react';
 import type { MonitoringInverter, MonitoringRange } from '@dt/shared';
+import { vendorShort, vendorsOf } from './format';
 import { DESIGN_TABLE, NUM_COL, STATUS_CHIP } from './designTable';
 import { Badge, BarChart, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, StatCard, Text, formatDate, formatNumber, type Column } from '@/core';
 import { HttpError } from '@/lib/api/client';
@@ -57,7 +58,7 @@ export function PeriodView({ siteId, range, date, demo }: { siteId: string; rang
           ) : <EmptyState title="Chưa có dữ liệu thời tiết" />}
         </Card>
       </div>
-      <div className={DESIGN_TABLE}><DataTable density="compact" caption={`Danh sách inverter (${formatNumber(d.inverters.length)} thiết bị) — ${formatDate(d.date.length === 10 ? d.date : date)}`} columns={inverterColumns} rows={d.inverters} rowKey={(i) => i.deviceId} emptyTitle="Chưa có inverter." /></div>
+      <div className={DESIGN_TABLE}><DataTable density="compact" caption={`Danh sách inverter (${formatNumber(d.inverters.length)} thiết bị) — ${formatDate(d.date.length === 10 ? d.date : date)}`} columns={vendorsOf(d.inverters).length > 1 ? [inverterColumns[0], { key: 'vendor', header: 'Hãng', cell: (i) => vendorShort(i.vendor) }, ...inverterColumns.slice(1)] : inverterColumns} rows={d.inverters} rowKey={(i) => i.deviceId} emptyTitle="Chưa có inverter." /></div>
     </div>
   );
 }

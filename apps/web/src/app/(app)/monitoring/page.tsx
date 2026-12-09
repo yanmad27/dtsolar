@@ -1,8 +1,9 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CONNECTOR_VENDORS, CONNECTOR_VENDOR_LABELS, SITE_STATUSES, SITE_STATUS_LABELS, type ConnectorVendor, type SiteDto, type SiteStatus } from '@dt/shared';
-import { Badge, DataTable, EmptyState, FilterBar, LinkButton, PageHeader, Select, StatusBadge, formatMWp, formatNumber, type Column } from '@/core';
+import { DataTable, EmptyState, FilterBar, Input, LinkButton, PageHeader, Select, StatusBadge, formatMWp, formatNumber, type Column } from '@/core';
 import { useSites } from '@/lib/api/hooks';
+import { VendorBadges } from '@/components/monitoring/VendorBadges';
 
 const PAGE_SIZE = 10;
 const formatCapacity = (kwp: number) => (kwp >= 1000 ? formatMWp(kwp / 1000) : `${formatNumber(kwp, 2)} kWp`);
@@ -11,21 +12,28 @@ const columns: Column<SiteDto>[] = [
   { key: 'name', header: 'Công trình', cell: (s) => <LinkButton href={`/sites/${s.id}/monitoring`} variant="ghost" size="sm">{s.name}</LinkButton> },
   { key: 'customer', header: 'Khách hàng', cell: (s) => s.customerName ?? '—' },
   { key: 'province', header: 'Khu vực', cell: (s) => s.province ?? '—' },
-  { key: 'vendor', header: 'Hãng inverter', cell: (s) => (s.connectorVendor ? <Badge tone="info">{CONNECTOR_VENDOR_LABELS[s.connectorVendor]}</Badge> : '—') },
+  { key: 'vendor', header: 'Hãng inverter', cell: (s) => <VendorBadges vendors={s.vendors} /> },
   { key: 'capacityKwp', header: 'Công suất', align: 'right', cell: (s) => formatCapacity(s.capacityKwp) },
   { key: 'status', header: 'Trạng thái', cell: (s) => <StatusBadge kind="site" value={s.status} /> },
 ];
 
 export default function MonitoringPage() {
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
   const [vendor, setVendor] = useState<ConnectorVendor | ''>('');
   const [status, setStatus] = useState<SiteStatus | ''>('');
-  const { data, isLoading, error, refetch } = useSites({ page, pageSize: PAGE_SIZE, connectorVendor: vendor, status });
-  const filtered = !!vendor || !!status;
+  const { data, isLoading, error, refetch } = useSites({ q, page, pageSize: PAGE_SIZE, connectorVendor: vendor, status });
+  useEffect(() => {
+    const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+  const filtered = !!q || !!vendor || !!status;
   const empty = !isLoading && !error && data?.total === 0 && !filtered;
-  const reset = () => { setVendor(''); setStatus(''); setPage(1); };
+  const reset = () => { setSearch(''); setQ(''); setVendor(''); setStatus(''); setPage(1); };
   const filters = (
     <FilterBar onReset={filtered ? reset : undefined}>
+      <Input id="mon-search" label="Tìm công trình" placeholder="Tìm theo tên công trình..." value={search} onChange={(e) => setSearch(e.target.value)} />
       <Select id="mon-vendor" label="Hãng inverter" placeholder="Tất cả" value={vendor} onChange={(e) => { setVendor(e.target.value as ConnectorVendor | ''); setPage(1); }}
         options={CONNECTOR_VENDORS.map((v) => ({ value: v, label: CONNECTOR_VENDOR_LABELS[v] }))} />
       <Select id="mon-status" label="Trạng thái" placeholder="Tất cả" value={status} onChange={(e) => { setStatus(e.target.value as SiteStatus | ''); setPage(1); }}

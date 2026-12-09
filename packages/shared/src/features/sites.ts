@@ -96,6 +96,8 @@ export interface SiteDto {
   lifecycleStage: SiteLifecycleStage;
   status: SiteStatus;
   connectorVendor: ConnectorVendor | null;
+  /** Distinct vendors of the site's devices (sorted); falls back to `[connectorVendor]` when it has no devices. */
+  vendors: ConnectorVendor[];
   connectorConfig: ConnectorConfig | null;
   systemType: SiteSystemType | null;
   inverterCount: number | null;

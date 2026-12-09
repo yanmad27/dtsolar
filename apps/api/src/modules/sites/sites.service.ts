@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { SITE_PUBLISH_REQUIRED, type SiteDetailDto, type SiteDto, type SiteListResponse, type SiteStatus, type SiteSummary } from '@dt/shared';
+import { SITE_PUBLISH_REQUIRED, type ConnectorVendor, type SiteDetailDto, type SiteDto, type SiteListResponse, type SiteStatus, type SiteSummary } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError, isDupKey } from '../../core/errors';
 import { envelope, likeContains } from '../../core/pagination';
@@ -23,11 +23,11 @@ const PUBLISH_LABELS: Record<(typeof SITE_PUBLISH_REQUIRED)[number], string> = {
 };
 const num = (v: string | null): number | null => (v === null ? null : Number(v));
 
-export const toSiteDto = (s: Site, customerName: string | null, deviceCount: number): SiteDto => ({
+export const toSiteDto = (s: Site, customerName: string | null, deviceCount: number, vendors: ConnectorVendor[] = s.connectorVendor ? [s.connectorVendor] : []): SiteDto => ({
   id: s.id, customerId: s.customerId, customerName, name: s.name, slug: s.slug, code: s.code, address: s.address, province: s.province,
   latitude: num(s.latitude), longitude: num(s.longitude), capacityKwp: Number(s.capacityKwp),
   commissioningDate: s.commissioningDate, lifecycleStage: s.lifecycleStage, status: s.status,
-  connectorVendor: s.connectorVendor, connectorConfig: s.connectorConfig, deviceCount,
+  connectorVendor: s.connectorVendor, vendors: vendors.length ? vendors : s.connectorVendor ? [s.connectorVendor] : [], connectorConfig: s.connectorConfig, deviceCount,
   systemType: s.systemType, inverterCount: s.inverterCount, connectionStatus: s.connectionStatus, notes: s.notes, isDraft: s.status === 'ban_nhap',
   createdAt: s.createdAt.toISOString(), updatedAt: s.updatedAt.toISOString(),
 });
@@ -56,7 +56,8 @@ export class SitesService extends TenantCrudService<Site> {
     }).getPage(q, { sortable: { name: 's.name', capacityKwp: 's.capacity_kwp', status: 's.status', createdAt: 's.created_at' }, defaultSort: 'name' });
     const names = await this.customerNames(u, rows.map((r) => r.customerId));
     const counts = await this.deviceCounts(u, rows.map((r) => r.id));
-    return { ...envelope(rows.map((r) => toSiteDto(r, names.get(r.customerId) ?? null, counts.get(r.id) ?? 0)), total, page, pageSize), summary: await this.summary(u) };
+    const vendors = await this.deviceVendors(u, rows.map((r) => r.id));
+    return { ...envelope(rows.map((r) => toSiteDto(r, names.get(r.customerId) ?? null, counts.get(r.id) ?? 0, vendors.get(r.id))), total, page, pageSize), summary: await this.summary(u) };
   }
 
   async summary(u: AuthUser): Promise<SiteSummary> {
@@ -84,7 +85,7 @@ export class SitesService extends TenantCrudService<Site> {
     const customer = await this.assertOwned(Customer, site.customerId, u, NO_CUSTOMER);
     const devices = await this.devices.devicesOfSites(u, [site.id]);
     return {
-      ...toSiteDto(site, customer.name, devices.length),
+      ...toSiteDto(site, customer.name, devices.length, [...new Set(devices.map((d) => d.vendor))].sort()),
       customer: { id: customer.id, code: customer.code, name: customer.name, type: customer.type, status: customer.status, province: customer.province },
       devices: devices.map(toDeviceDto),
     };
@@ -198,6 +199,17 @@ export class SitesService extends TenantCrudService<Site> {
     const rows = await this.repo.manager.getRepository(Customer).createQueryBuilder('c')
       .select(['c.id', 'c.name']).where('c.organization_id = :org AND c.id IN (:...ids)', { org: u.organizationId, ids: [...new Set(ids)] }).getMany();
     return new Map(rows.map((c) => [c.id, c.name]));
+  }
+
+  /** Distinct device vendors per site (sorted), for multi-vendor sites. */
+  private async deviceVendors(u: AuthUser, siteIds: string[]): Promise<Map<string, ConnectorVendor[]>> {
+    if (!siteIds.length) return new Map();
+    const rows = await this.repo.manager.getRepository(Device).createQueryBuilder('d')
+      .select('d.site_id', 'siteId').addSelect('d.vendor', 'vendor').distinct(true)
+      .where('d.organization_id = :org AND d.deleted_at IS NULL AND d.site_id IN (:...siteIds)', { org: u.organizationId, siteIds }).orderBy('d.vendor').getRawMany<{ siteId: string; vendor: ConnectorVendor }>();
+    const out = new Map<string, ConnectorVendor[]>();
+    for (const r of rows) out.set(String(r.siteId), [...(out.get(String(r.siteId)) ?? []), r.vendor]);
+    return out;
   }
 
   private async deviceCounts(u: AuthUser, siteIds: string[]): Promise<Map<string, number>> {

@@ -1,3 +1,4 @@
+import { CONNECTOR_VENDOR_LABELS, type ConnectorVendor } from '@dt/shared';
 import { formatNumber } from '@/core';
 import { formatVnDate, vnDateOf } from '@/core';
 
@@ -6,6 +7,9 @@ const ok = (n: number | null | undefined): n is number => n !== null && n !== un
 
 /** kW → "61,2 MWp" (the design shows site-scale power in MWp). */
 export const fmtMwp = (kw: number | null | undefined, digits = 1) => (ok(kw) ? `${formatNumber(kw / 1000, digits)} MWp` : DASH);
+/** Power / energy in the site's display scale: MWp / MWh for MWp-scale sites (design 06), kW / kWh below 1 MWp. */
+export const fmtPowerU = (kw: number | null | undefined, small: boolean, digits = 1) => (small ? (ok(kw) ? `${formatNumber(kw, digits)} kW` : DASH) : fmtMwp(kw, digits));
+export const fmtEnergyU = (kwh: number | null | undefined, small: boolean, digits = 1) => (small ? (ok(kwh) ? `${formatNumber(kwh, digits)} kWh` : DASH) : fmtMwh(kwh, digits));
 /** kWh → "405,8 MWh". */
 export const fmtMwh = (kwh: number | null | undefined, digits = 1) => (ok(kwh) ? `${formatNumber(kwh / 1000, digits)} MWh` : DASH);
 export const fmtPct = (p: number | null | undefined, digits = 1) => (ok(p) ? `${formatNumber(p, digits)} %` : DASH);
@@ -33,3 +37,8 @@ export const tempNote = (meanC: number | null) => (meanC === null ? DASH : meanC
 export function splitLabel(label: string, code: string): { code: string; rest: string } {
   return label.startsWith(code) ? { code, rest: label.slice(code.length).trim() } : { code: label, rest: '' };
 }
+
+/** "Huawei FusionSolar" → "Huawei" (first word of the connector label). */
+export const vendorShort = (v: string): string => (CONNECTOR_VENDOR_LABELS[v as ConnectorVendor] ?? v).split(' ')[0];
+/** Distinct vendors of a device list, in first-seen order. */
+export const vendorsOf = (rows: { vendor: ConnectorVendor }[]): ConnectorVendor[] => [...new Set(rows.map((r) => r.vendor))];

@@ -41,6 +41,21 @@ export function shiftDate(iso: string, range: MonitoringRange, delta: 1 | -1): s
   return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
 }
 
+/**
+ * URL `date` → a full valid ISO day, or '' (the default). Accepts a real calendar day `yyyy-MM-dd`, and for coarser ranges
+ * `yyyy-MM` (month, year) or `yyyy` (year), expanded to the first day. A coarser value than the range needs (e.g. `2025-01`
+ * for the day view) is also expanded to its first day, so switching range never leaves a mismatched precision.
+ */
+export function normalizeUrlDate(raw: string | null | undefined, range: MonitoringRange): string {
+  const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(raw ?? '');
+  if (!m) return '';
+  const [y, mo, d] = [Number(m[1]), m[2] ? Number(m[2]) : 1, m[3] ? Number(m[3]) : 1];
+  if (!m[2] && range !== 'year') return ''; // `yyyy` only makes sense for the year view
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  if (y < 1900 || t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return '';
+  return `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
 export type ChartRow = { label: string; powerKw: number | null; irradianceWm2: number | null; energyKwh: number };
 export const toChartRows = (points: MonitoringPoint[]): ChartRow[] =>
   points.map((p) => ({ label: p.label, powerKw: p.powerKw, irradianceWm2: p.irradianceWm2, energyKwh: p.energyKwh }));

@@ -1,22 +1,43 @@
 'use client';
-import { use, useState } from 'react';
+import { Suspense, use, useCallback } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { MONITORING_RANGES, type MonitoringRange } from '@dt/shared';
-import { DayNavigator, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, SegmentedControl } from '@/core';
+import { DayNavigator, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, SegmentedControl, vnDateOf } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useIsDemoOrg, useSiteDaySummary, useSiteDetail, useSiteDevices, useSiteEvents } from '@/lib/api/hooks';
 import { DayCurveCard, DayKpis, DevicesCard, EventsCard, WeatherCard } from '@/components/monitoring/DayView';
 import { PeriodView } from '@/components/monitoring/PeriodView';
 import { SiteHeaderCard } from '@/components/monitoring/SiteHeaderCard';
 import { DateField } from './DateField';
-import { RANGE_LABELS } from './helpers';
+import { RANGE_LABELS, normalizeUrlDate } from './helpers';
 
 const FEATURED_DEVICES = 3;
 const FEATURED_EVENTS = 4;
 
 export default function SiteMonitoringPage({ params }: { params: Promise<{ siteId: string }> }) {
+  return <Suspense fallback={<LoadingSkeleton lines={6} />}><SiteMonitoring params={params} /></Suspense>;
+}
+
+/** Mode and date live in the URL (`?range=month&date=2025-01`) so a reload or a shared link restores the view; defaults (day, today) leave the URL clean. */
+function useMonitoringQuery(): { range: MonitoringRange; date: string; setRange: (r: MonitoringRange) => void; setDate: (d: string) => void } {
+  const router = useRouter();
+  const pathname = usePathname();
+  const sp = useSearchParams();
+  const r = sp.get('range');
+  const range = (MONITORING_RANGES as readonly string[]).includes(r ?? '') ? (r as MonitoringRange) : 'day';
+  const date = normalizeUrlDate(sp.get('date'), range);
+  const write = useCallback((key: 'range' | 'date', value: string, def: string) => {
+    const next = new URLSearchParams(sp.toString());
+    if (value === def) next.delete(key); else next.set(key, value);
+    const qs = next.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [sp, router, pathname]);
+  return { range, date, setRange: (v) => write('range', v, 'day'), setDate: (v) => write('date', v, '') };
+}
+
+function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
   const { siteId } = use(params);
-  const [range, setRange] = useState<MonitoringRange>('day');
-  const [date, setDate] = useState('');
+  const { range, date, setRange, setDate } = useMonitoringQuery();
   const demo = useIsDemoOrg();
   const summary = useSiteDaySummary(siteId, range === 'day' ? date : '');
   const detail = useSiteDetail(siteId);
@@ -27,7 +48,20 @@ export default function SiteMonitoringPage({ params }: { params: Promise<{ siteI
     return <EmptyState title="Không tìm thấy công trình" description="Công trình không tồn tại hoặc bạn không có quyền truy cập." action={<LinkButton href="/monitoring">Về danh sách giám sát</LinkButton>} />;
   }
   if (summary.isPending) return <LoadingSkeleton lines={6} />;
-  if (summary.error || !summary.data) return <ErrorState message="Không tải được dữ liệu giám sát." onRetry={() => void summary.refetch()} />;
+  if (summary.error || !summary.data) {
+    // keep the mode and date controls so the user can pick another period instead of being stuck on a bad date
+    return (
+      <div className="space-y-5">
+        <PageHeader title="Giám sát công trình" actions={(
+          <>
+            <SegmentedControl label="Khoảng thời gian" value={range} onChange={setRange} options={MONITORING_RANGES.map((r) => ({ value: r, label: RANGE_LABELS[r] }))} />
+            <DateField committed={date || vnDateOf(new Date())} range={range} onCommit={setDate} />
+          </>
+        )} />
+        <ErrorState message="Không tải được dữ liệu giám sát." onRetry={() => void summary.refetch()} />
+      </div>
+    );
+  }
 
   const d = summary.data;
   const picked = date || d.today;
@@ -44,7 +78,7 @@ export default function SiteMonitoringPage({ params }: { params: Promise<{ siteI
           </>
         )}
       />
-      <SiteHeaderCard site={d.site} capacityKwp={d.capacityKwp.value} connection={detail.data?.connectionStatus} />
+      <SiteHeaderCard site={d.site} capacityKwp={d.capacityKwp.value} vendors={detail.data?.vendors} connection={detail.data?.connectionStatus} />
       {range === 'day' ? (
         <>
           <DayKpis d={d} demo={demo} />

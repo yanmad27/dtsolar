@@ -1,8 +1,9 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Link2, LayoutGrid, MapPin, Package, Zap } from 'lucide-react';
-import { CONNECTOR_VENDOR_LABELS, type ConnectorVendor, type SiteConnectionStatus } from '@dt/shared';
+import type { ConnectorVendor, SiteConnectionStatus } from '@dt/shared';
 import { Badge, Card, LinkButton, Menu, formatMWp, formatNumber } from '@/core';
+import { vendorShort } from './format';
 
 export interface SiteHeaderInfo { id: string; name: string; province: string | null; connectorVendor: string | null }
 
@@ -19,9 +20,10 @@ export function ConnectionChip({ status }: { status: SiteConnectionStatus }) {
 const chip = 'inline-flex items-center gap-2 rounded-control border border-line bg-surface px-3 py-1.5 text-sm text-ink';
 
 /** Design-06 header: back arrow, panel icon + bold name, province / capacity / vendor / connection chips and a kebab menu. */
-export function SiteHeaderCard({ site, capacityKwp, connection, generating }: { site: SiteHeaderInfo; capacityKwp: number; connection?: SiteConnectionStatus | null; generating?: boolean }) {
+export function SiteHeaderCard({ site, capacityKwp, vendors, connection, generating }: { site: SiteHeaderInfo; capacityKwp: number; vendors?: ConnectorVendor[]; connection?: SiteConnectionStatus | null; generating?: boolean }) {
   const router = useRouter();
   const base = `/sites/${site.id}/monitoring`;
+  const shown = vendors?.length ? vendors : site.connectorVendor ? [site.connectorVendor] : [];
   return (
     <Card className="!py-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -30,7 +32,7 @@ export function SiteHeaderCard({ site, capacityKwp, connection, generating }: { 
         <div className="ml-auto flex flex-wrap items-center gap-3">
           {site.province && <span className={chip}><MapPin size={16} className="text-brand-600" aria-hidden />{site.province}, Việt Nam</span>}
           <span className={chip}><Zap size={16} className="text-brand-600" aria-hidden />{capacityKwp >= 1000 ? formatMWp(capacityKwp / 1000) : `${formatNumber(capacityKwp, 2)} kWp`}</span>
-          {site.connectorVendor && <span className={chip}><Package size={16} className="text-muted" aria-hidden />Inverter: {(CONNECTOR_VENDOR_LABELS[site.connectorVendor as ConnectorVendor] ?? site.connectorVendor).split(' ')[0]}</span>}
+          {shown.length > 0 && <span className={chip}><Package size={16} className="text-muted" aria-hidden />Inverter: {shown.map(vendorShort).join(', ')}</span>}
           {connection && <ConnectionChip status={connection} />}
           {generating && <Badge tone="info" aria-live="polite">Đang tạo dữ liệu…</Badge>}
           <Menu label="Thao tác công trình" items={[

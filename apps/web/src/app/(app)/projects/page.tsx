@@ -7,6 +7,7 @@ import {
 } from '@dt/shared';
 import { Badge, Can, DataTable, FilterBar, Input, LinkButton, PageHeader, Select, StatCard, StatusBadge, formatDate, formatMWp, formatNumber, type Column } from '@/core';
 import { useSites } from '@/lib/api/hooks';
+import { VendorBadges } from '@/components/monitoring/VendorBadges';
 
 const PAGE_SIZE = 10;
 const formatCapacity = (kwp: number) => (kwp >= 1000 ? formatMWp(kwp / 1000) : `${formatNumber(kwp, 2)} kWp`);
@@ -33,7 +34,7 @@ export default function ProjectsPage() {
     { key: 'name', header: 'Công trình', cell: (s) => <><b>{s.name}</b><br /><small>{s.code ?? s.slug}</small></> },
     { key: 'customerName', header: 'Khách hàng', cell: (s) => s.customerName ?? '—' },
     { key: 'capacityKwp', header: 'Công suất', align: 'right', cell: (s) => formatCapacity(s.capacityKwp) },
-    { key: 'vendor', header: 'Hãng / kết nối', cell: (s) => (s.connectorVendor ? <Badge tone="info">{CONNECTOR_VENDOR_LABELS[s.connectorVendor]}</Badge> : '—') },
+    { key: 'vendor', header: 'Hãng / kết nối', cell: (s) => <VendorBadges vendors={s.vendors} /> },
     { key: 'deviceCount', header: 'Thiết bị', align: 'right', cell: (s) => formatNumber(s.deviceCount) },
     { key: 'lifecycleStage', header: 'Giai đoạn', cell: (s) => <Badge tone="neutral">{SITE_LIFECYCLE_LABELS[s.lifecycleStage]}</Badge> },
     { key: 'status', header: 'Trạng thái', cell: (s) => <StatusBadge kind="site" value={s.status} /> },
