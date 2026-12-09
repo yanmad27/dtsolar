@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { Building2, Calendar, ChevronDown, CircleAlert, FileText, Mail, Phone, RefreshCw, User } from 'lucide-react';
 import { TICKET_NOTES_MAX, TICKET_STATUS_LABELS, type ChecklistItem as TicketChecklistItem, type TicketStatus } from '@dt/shared';
 import { AttachmentList, Button, Checklist, ErrorState, LoadingSkeleton, Menu, Modal, SidePanel, Stepper, StatusBadge, Textarea, type ChecklistItem } from '@/core';
+import { useAuth } from '@/lib/api/auth';
+import { canWorkOnTicket } from '@/components/maintenance/ticketPermissions';
 import { cardDate } from '@/components/maintenance/ticketLogic';
 import { useChangeTicketStatus, useTicket, useUpdateTicket } from '@/lib/api/hooks';
 import { HttpError } from '@/lib/api/client';
@@ -30,6 +32,7 @@ function Row({ icon, label, children }: { icon: React.ReactNode; label: string; 
 
 export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; today: string | null; onClose: () => void }) {
   const q = useTicket(ticketId);
+  const { user } = useAuth();
   const update = useUpdateTicket(ticketId);
   const change = useChangeTicketStatus(ticketId);
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +83,8 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
     run(to);
   };
 
-  const next = allowedTransitions(t.status);
+  const mayWork = canWorkOnTicket(user, t);
+  const next = mayWork ? allowedTransitions(t.status) : [];
   const menu = next.map((to) => ({ key: to, label: transitionLabel(to), onSelect: () => request(to) }));
   const customer = t.customer;
 
@@ -94,7 +98,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
                 <RefreshCw className="h-4 w-4" aria-hidden="true" /><span className="flex-1 text-center">Cập nhật trạng thái</span><ChevronDown className="h-4 w-4" aria-hidden="true" />
               </button>
             )} />
-        ) : <p className="w-full text-center text-xs text-muted">Phiếu đã hoàn thành, không thể đổi trạng thái</p>}>
+        ) : <p className="w-full text-center text-xs text-muted">{t.status === 'hoan_thanh' ? 'Phiếu đã hoàn thành, không thể đổi trạng thái' : 'Bạn không có quyền đổi trạng thái phiếu này'}</p>}>
         <div className="space-y-1">
           <Stepper steps={stepperSteps(t)} className="pb-3" />
           {error && <p role="alert" className="flex items-start gap-1.5 rounded-md bg-red-50 px-2.5 py-2 text-xs text-sev-high"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{error}</p>}
@@ -115,10 +119,10 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
             </dl>
           </Section>
           <Section>
-            <Checklist title="Checklist công việc" items={items} onChange={toggle} readOnly={items.length === 0 || update.isPending} />
+            <Checklist title="Checklist công việc" items={items} onChange={toggle} strikeDone={false} readOnly={!mayWork || items.length === 0 || update.isPending} />
           </Section>
           <Section>
-            <Textarea id="ticket-notes" label="Ghi chú" className="text-xs" rows={3} limit={TICKET_NOTES_MAX} value={noteValue} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} />
+            <Textarea id="ticket-notes" label="Ghi chú" className="text-xs" rows={3} limit={TICKET_NOTES_MAX} readOnly={!mayWork} value={noteValue} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} />
           </Section>
           <AttachmentList entityType="ticket" entityId={t.id} upload={{ module: 'tickets' }} />
         </div>

@@ -19,13 +19,13 @@ export function validateCreate(f: CreateForm, today: string | null): Partial<Rec
   return e;
 }
 
-/** Request body: the alert (when picked) is the source of site/title/priority unless the user overrides title/priority. */
-export function toCreateInput(f: CreateForm, base: { alertSeverity?: Severity }) {
+/** Request body: a picked alert is the source of the site (and of the title when left blank). */
+export function toCreateInput(f: CreateForm) {
   return {
     ...(f.alertId ? { alertId: f.alertId } : { siteId: f.siteId }),
     ...(f.title.trim() ? { title: f.title.trim() } : {}),
     ...(f.issue.trim() ? { issue: f.issue.trim() } : {}),
-    priority: f.alertId && !f.title.trim() && f.priority === (base.alertSeverity ?? f.priority) ? undefined : f.priority,
+    priority: f.priority,
     ...(f.assigneeId ? { assigneeId: f.assigneeId } : {}),
     ...(f.dueDate ? { dueDate: f.dueDate } : {}),
     ...(f.useTemplate ? { checklist: CHECKLIST_TEMPLATE.map((text) => ({ text, done: false })) } : {}),

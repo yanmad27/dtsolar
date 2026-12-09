@@ -41,7 +41,7 @@ export function MaintenanceBoard({ filters, summary, today, selectedId, onOpen, 
     return { id: status, title: TICKET_STATUS_LABELS[status], icon: ICONS[status], tone, count, items, hasMore: !!q.hasNextPage, loading: q.isPending && !!f, loadingMore: q.isFetchingNextPage };
   });
   return (
-    <Kanban
+    <Kanban density="compact"
       columns={columns} cardKey={(t) => t.id} selectedId={selectedId} onSelect={(t) => onOpen(t.id)}
       onLoadMore={(id) => queries[id as TicketStatus].fetchNextPage()}
       cardLabel={(t) => `Mở phiếu ${t.code}`} emptyText="Không có phiếu" renderActions={renderActions}
