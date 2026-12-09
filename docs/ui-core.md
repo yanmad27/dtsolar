@@ -55,3 +55,12 @@ All requests go through `api<T>()` (in-memory access token, single-flight refres
 
 ## Tests
 `npm test -w @dt/web` — `src/core/core.test.tsx` renders primitives with `react-dom/server` (no extra deps); `core/composites.test.tsx` covers the composites (keyboard policy as a pure function); `core/dom.test.tsx` uses jsdom + Testing Library (`// @vitest-environment jsdom` per file) for Modal/Drawer focus, trap, scroll lock and DataTable page reconciliation.
+
+## Visual foundations (#59)
+- Tokens (`core/tokens.css`): `--text-page-title` 28px, `--text-card-title` 18px, `--text-kpi` 28px, card radius 12px, softer card shadow; controls are 40px high (`Input`).
+- `Input({leadingIcon?})` — icon inside the field, left.
+- `Card({tone: 'default'|'green'|'blue'|'highlight', icon?, title, badge?, actions?})` — `green` (= `highlight`) AI tint, `blue` info tint; the icon takes the tone colour; 18px bold title, 20px padding.
+- `Badge({tone, icon?})`; `StatusBadge({kind, value, icon?=true})` with kinds `severity` (Cao ⚠ red / Trung bình ⓘ orange / Thấp ⓘ blue), `priority`, `ticket`, `site`, `customerStatus` (Đang hoạt động / Tạm ngừng), `customerType` (Doanh nghiệp building / Hộ sản xuất house). Icon keys live in `status.ts` (`StatusMeta.icon`).
+- `StatCard({label, value, tone?: 'green'|'blue'|'teal'|'red'|'orange', icon?, valueDanger?, delta? (percent), deltaAbs?, deltaLabel?, invertDelta?})` — icon tile, 28px bold value; delta renders `+3 (+14,3%)` / `−2 (−33,3%)` (explicit `+`, Unicode minus, vi-VN) with ▲/▼; green when up, red when down, swapped by `invertDelta` (e.g. "Quá hạn"). `formatSigned(n, digits?)` is exported.
+- `Timeline({items: {date, time?, tone?, title, body?}[]})` — date/time left, tone dot on a rail, tinted card.
+- `Stepper({steps: {label, state: 'done'|'current'|'todo', at?}[]})` — done ✓ green, current ringed, todo grey; `at` or "—" under each label.
