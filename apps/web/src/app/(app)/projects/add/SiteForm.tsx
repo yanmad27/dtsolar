@@ -1,5 +1,5 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import {
@@ -8,18 +8,11 @@ import {
 } from '@dt/shared';
 import { Badge, Button, Card, Checkbox, DatePicker, Input, LinkButton, PageHeader, Select, Text, usePermission, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
+import { commissioningDateError, createTokenGate, parseDecimal } from './siteFormLogic';
 import { useConnectors, useCreateSite, useCustomers, useTestConnector } from '@/lib/api/hooks';
 
 interface Row { key: number; vendor: ConnectorVendor; model: string; serial: string; ratedKw: string }
 type Errors = Partial<Record<'customerId' | 'name' | 'code' | 'capacity' | 'latitude' | 'longitude' | 'commissioningDate' | 'connector' | 'devices' | 'form', string>>;
-
-/** Parses vi-VN ("1.000,5") or plain ("1000.5") decimals; NaN when not a number. */
-function parseDecimal(text: string): number {
-  const t = text.trim();
-  if (!t) return NaN;
-  const n = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t;
-  return /^-?\d+(\.\d+)?$/.test(n) ? Number(n) : NaN;
-}
 
 let rowKey = 0;
 const newRow = (): Row => ({ key: ++rowKey, vendor: 'huawei_fusionsolar', model: '', serial: '', ratedKw: '' });
@@ -28,7 +21,12 @@ export function SiteForm() {
   const router = useRouter();
   const { toast } = useToast();
   const canWrite = usePermission(SitePermission.WRITE);
-  const customers = useCustomers({ page: 1, pageSize: 100 });
+  const [custSearch, setCustSearch] = useState('');
+  const [custQ, setCustQ] = useState('');
+  const [pickedCustomer, setPickedCustomer] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => { const t = setTimeout(() => setCustQ(custSearch.trim()), 300); return () => clearTimeout(t); }, [custSearch]);
+  const customers = useCustomers({ q: custQ, page: 1, pageSize: 100 });
+  const testGate = useRef(createTokenGate()).current;
   const connectors = useConnectors();
   const test = useTestConnector();
   const create = useCreateSite();
@@ -49,6 +47,8 @@ export function SiteForm() {
   const [rows, setRows] = useState<Row[]>([newRow()]);
   const [errors, setErrors] = useState<Errors>({});
 
+  const customerOptions = (customers.data?.items ?? []).map((c) => ({ value: c.id, label: c.name }));
+  if (pickedCustomer && !customerOptions.some((o) => o.value === pickedCustomer.id)) customerOptions.unshift({ value: pickedCustomer.id, label: pickedCustomer.name });
   const fields = connectors.data?.find((c) => c.vendor === vendor)?.configFields ?? [];
   const missingRequired = fields.filter((f) => f.required && !config[f.key]?.trim());
   const cleanConfig = (): ConnectorConfig => Object.fromEntries(fields.filter((f) => config[f.key]?.trim()).map((f) => [f.key, config[f.key].trim()]));
@@ -66,12 +66,21 @@ export function SiteForm() {
     if (!vendor) return;
     setErrors((e) => ({ ...e, connector: undefined }));
     if (missingRequired.length) { setErrors((e) => ({ ...e, connector: `Thiếu thông tin bắt buộc: ${missingRequired.map((f) => f.label).join(', ')}` })); return; }
-    try { setTestResult(await test.mutateAsync({ vendor, config: cleanConfig() })); }
-    catch (e) { setTestResult(null); setErrors((p) => ({ ...p, connector: e instanceof HttpError ? e.message : 'Không kiểm tra được kết nối.' })); }
+    const token = testGate.begin();
+    try {
+      const result = await test.mutateAsync({ vendor, config: cleanConfig() });
+      if (testGate.isCurrent(token)) setTestResult(result);
+    } catch (e) {
+      if (!testGate.isCurrent(token)) return;
+      setTestResult(null);
+      setErrors((p) => ({ ...p, connector: e instanceof HttpError ? e.message : 'Không kiểm tra được kết nối.' }));
+    }
   }
 
-  function validate(): Errors {
+  function validate(dateText: string): Errors {
     const e: Errors = {};
+    const dateErr = commissioningDateError(dateText);
+    if (dateErr) e.commissioningDate = dateErr;
     if (!customerId) e.customerId = 'Vui lòng chọn khách hàng';
     if (!name.trim()) e.name = 'Tên công trình là bắt buộc';
     const cap = parseDecimal(capacity);
@@ -87,7 +96,7 @@ export function SiteForm() {
 
   async function submit(ev: FormEvent) {
     ev.preventDefault();
-    const errs = validate();
+    const errs = validate((ev.currentTarget.querySelector('#sf-date') as HTMLInputElement | null)?.value ?? '');
     setErrors(errs);
     if (Object.keys(errs).length) return;
     const devices: DeviceInput[] = rows.map((r) => ({
@@ -125,8 +134,12 @@ export function SiteForm() {
           <Card title="Thông tin cơ bản">
             <div className="grid grid-cols-2 gap-3">
               <Input id="sf-name" label="Tên công trình" required value={name} onChange={(e) => setName(e.target.value)} error={errors.name} placeholder="VD: NM ĐMT Long An 2" />
-              <Select id="sf-customer" label="Khách hàng" required value={customerId} onChange={(e) => setCustomerId(e.target.value)} error={errors.customerId}
-                placeholder={customers.isPending ? 'Đang tải...' : 'Chọn khách hàng'} options={(customers.data?.items ?? []).map((c) => ({ value: c.id, label: c.name }))} />
+              <div className="space-y-2">
+                <Input id="sf-customer-search" label="Tìm khách hàng" value={custSearch} onChange={(e) => setCustSearch(e.target.value)} placeholder="Tên, mã hoặc số điện thoại" />
+                <Select id="sf-customer" label="Khách hàng" required value={customerId} error={errors.customerId}
+                  onChange={(e) => { setCustomerId(e.target.value); const o = customerOptions.find((x) => x.value === e.target.value); setPickedCustomer(o ? { id: o.value, name: o.label } : null); }}
+                  placeholder={customers.isPending ? 'Đang tải...' : 'Chọn khách hàng'} options={customerOptions} />
+              </div>
               <Input id="sf-address" label="Địa chỉ" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Xã, huyện" />
               <Input id="sf-province" label="Tỉnh/Thành phố" value={province} onChange={(e) => setProvince(e.target.value)} placeholder="VD: Long An" />
               <Input id="sf-capacity" label="Công suất (kWp)" required inputMode="decimal" value={capacity} onChange={(e) => setCapacity(e.target.value)} error={errors.capacity} placeholder="1.000,00" />
@@ -140,13 +153,13 @@ export function SiteForm() {
           <Card title="Kết nối dữ liệu">
             <div className="space-y-3">
               <Select id="sf-vendor" label="Bộ chuyển đổi (Adapter)" placeholder="Không kết nối" value={vendor}
-                onChange={(e) => { setVendor(e.target.value as ConnectorVendor | ''); setConfig({}); setTestResult(null); setErrors((p) => ({ ...p, connector: undefined })); }}
+                onChange={(e) => { testGate.invalidate(); setVendor(e.target.value as ConnectorVendor | ''); setConfig({}); setTestResult(null); setErrors((p) => ({ ...p, connector: undefined })); }}
                 options={(connectors.data ?? CONNECTOR_VENDORS.map((v) => ({ vendor: v, label: CONNECTOR_VENDOR_LABELS[v] }))).map((c) => ({ value: c.vendor, label: c.label }))} />
               {vendor && (
                 <div className="grid grid-cols-2 gap-3">
                   {fields.map((f) => (
                     <Input key={f.key} id={`sf-cfg-${f.key}`} label={f.label} required={f.required} value={config[f.key] ?? ''}
-                      onChange={(e) => { setConfig((c) => ({ ...c, [f.key]: e.target.value })); setTestResult(null); }} />
+                      onChange={(e) => { testGate.invalidate(); setConfig((c) => ({ ...c, [f.key]: e.target.value })); setTestResult(null); }} />
                   ))}
                 </div>
               )}
