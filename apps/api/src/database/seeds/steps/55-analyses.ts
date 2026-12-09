@@ -21,7 +21,7 @@ const step: SeedStep = {
         ON DUPLICATE KEY UPDATE ${COLS.filter((c) => c !== 'alert_id' && c !== 'version').map((c) => `\`${c}\` = VALUES(\`${c}\`)`).join(', ')}`, [organizationId, ...vals]);
     }
     // The API shows the HIGHEST version, so a live re-run (v2+) would hide the pinned text: fixture-owned alerts keep ONLY v1. Tickets that pointed at a dropped version move to v1.
-    const ids = [...alerts.values()];
+    const ids = buildAnalyses().map((x) => alerts.get(x.alertKey)).filter((x): x is string => !!x); // only the twelve authored alerts
     if (ids.length) {
       const keep = '`organization_id` = ? AND `alert_id` IN (?) AND `version` > 1';
       await ds.query(`UPDATE \`tickets\` t JOIN \`alert_analyses\` x ON x.id = t.analysis_id AND x.organization_id = t.organization_id AND x.version > 1 JOIN \`alert_analyses\` v1 ON v1.organization_id = x.organization_id AND v1.alert_id = x.alert_id AND v1.version = 1

@@ -207,7 +207,7 @@ describe('F4d seed: invariants', () => {
     expect(await snapshot()).toEqual(before);
   });
 
-  it('an old dev DB converges: a stale interim alert/analysis, a future-dated detection and a wrong ticket are repaired in place', async () => {
+  it('an old dev DB converges: a stale fixture alert/analysis and a wrong ticket are repaired in place', async () => {
     const [la1] = await rows("SELECT id FROM alerts WHERE organization_id = ? AND fixture_key = 'alert-la1-output-drop'");
     const [an] = await rows('SELECT id FROM alert_analyses WHERE organization_id = ? AND alert_id = ? AND version = 1', [la1.id]);
     const [tk] = await rows("SELECT id FROM tickets WHERE organization_id = ? AND code = 'BT-250116-0043'");
@@ -225,13 +225,14 @@ describe('F4d seed: invariants', () => {
     expect((await ds.query('SELECT status, priority, open_alert_id IS NOT NULL AS linked FROM tickets WHERE id = ?', [tk.id]))[0]).toMatchObject({ status: 'dang_xu_ly', priority: 'cao' });
     expect(Number((await ds.query('SELECT open_alert_id IS NOT NULL AS linked FROM tickets WHERE id = ?', [tk.id]))[0].linked)).toBe(1);
     expect(await ds.query('SELECT type FROM ticket_events WHERE ticket_id = ? ORDER BY id', [tk.id])).toEqual([{ type: 'created' }, { type: 'assigned' }, { type: 'status_changed' }]);
-    expect((await get('/alerts?pageSize=1')).total).toBe(12);
+    expect((await get('/alerts?pageSize=1')).total).toBe(13); // the unkeyed detector-style row is never deleted by the seed
+    await ds.query("DELETE FROM alerts WHERE organization_id = ? AND fixture_key IS NULL", [org]);
     expect((await get(`/tickets?${W7}&pageSize=1`)).summary).toMatchObject({ open: 24, inProgress: 12, overdue: 4, completed: 38 });
   });
 });
 
 describe('F4d seed: reseed repairs fixture-owned state only', () => {
-  it('re-analysing alert #1 (v2) and marking it seen are undone by a reseed; a live unkeyed non-simulated alert after demo_now survives', async () => {
+  it('re-analysing alert #1 (v2) and marking it seen are undone by a reseed; an unkeyed detector-style alert (simulated, detector title) after demo_now survives', async () => {
     const la1 = (await get('/alerts?pageSize=20')).items.find((a: { fixtureKey: string }) => a.fixtureKey === 'alert-la1-output-drop');
     // (the API refuses a re-run on a fixture alert with 409 once the sim revision differs; an old DB can still hold a v2 from the rule-based analyzer)
     await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) SELECT organization_id, alert_id, 2, 'undetermined', 'v2 stub', 0.5, evidence, 'v2', recommendations, `window`, coverage, 'rules-v1', 'x', 1 FROM alert_analyses WHERE alert_id = ? AND version = 1", [la1.id]);
@@ -239,14 +240,25 @@ describe('F4d seed: reseed repairs fixture-owned state only', () => {
     expect((await get('/notifications')).unseenCount).toBe(2);
     const [{ site_id }] = await ds.query('SELECT site_id FROM alerts WHERE id = ?', [la1.id]);
     const day = new Date(Date.now() - (4000 + Math.floor(Math.random() * 3000)) * 86_400_000).toISOString().slice(0, 10);
-    await ds.query("INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, sim_revision, simulated) VALUES (?, ?, NULL, 'output_drop', 'cao', 'da_xu_ly', 'live', 'live', ?, NOW(), NOW(), NOW(), 20, 1, 1, 'kWh', 15, 1, 1, 7, 0, 0)", [org, site_id, day]);
+    await ds.query("INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, sim_revision, simulated) VALUES (?, ?, NULL, 'output_drop', 'cao', 'mo', 'Sản lượng giảm bất thường', 'live', ?, NOW(), NOW(), NOW(), 20, 1, 1, 'kWh', 15, 1, 1, 7, 0, 1)", [org, site_id, day]);
     await runSeed(ds);
     const an = (await get(`/alerts/${la1.id}/analyses`)).items;
     expect(an.map((x: { version: number }) => x.version)).toEqual([1]);
     expect(an[0]).toMatchObject({ causeCode: 'soiling', confidence: 0.86, analyzerVersion: 'fixture-v1' });
-    expect((await get('/notifications')).unseenCount).toBe(3);
-    expect(Number((await rows("SELECT COUNT(*) n FROM alerts WHERE organization_id = ? AND title = 'live' AND deleted_at IS NULL"))[0].n)).toBe(1);
-    await ds.query("DELETE FROM alerts WHERE organization_id = ? AND title = 'live'", [org]);
+    expect((await get('/notifications')).unseenCount).toBe(4); // the live alert is open and unseen: it counts
+    expect(Number((await rows("SELECT COUNT(*) n FROM alerts WHERE organization_id = ? AND description = 'live' AND deleted_at IS NULL"))[0].n)).toBe(1);
+    await ds.query("DELETE FROM alerts WHERE organization_id = ? AND description = 'live'", [org]);
+  });
+
+  it('a keyed alert outside the twelve keeps its later analysis versions', async () => {
+    const [site] = await rows('SELECT id FROM sites WHERE organization_id = ? LIMIT 1');
+    await ds.query("INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, fixture_key, sim_revision, simulated) VALUES (?, ?, NULL, 'output_drop', 'thap', 'da_xu_ly', 'x', 'x', '2025-01-10', '2025-01-10', '2025-01-10', '2025-01-10', 1, 1, 1, 'kWh', 15, 1, 1, 7, 'alert-other-key', 0, 1)", [org, site.id]);
+    const [o] = await rows("SELECT id FROM alerts WHERE organization_id = ? AND fixture_key = 'alert-other-key'");
+    for (const v of [1, 2]) await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) VALUES (?, ?, ?, 'undetermined', 'c', 0.5, '[]', 'e', '[]', '{}', '{}', 'rules-v1', 'h', 1)", [org, o.id, v]);
+    await runSeed(ds);
+    expect(Number((await rows('SELECT COUNT(*) n FROM alert_analyses WHERE organization_id = ? AND alert_id = ?', [o.id]))[0].n)).toBe(2);
+    await ds.query('DELETE FROM alert_analyses WHERE alert_id = ?', [o.id]);
+    await ds.query('DELETE FROM alerts WHERE id = ?', [o.id]);
   });
 
   it('attachments: a row with another path and missing bytes is repaired in place; the photo is a decodable JPEG (SOI..EOI)', async () => {
