@@ -63,13 +63,11 @@ const screens = {
       const sel = await pg.evaluate(() => Object.fromEntries(['f-site', 'f-type', 'f-sev'].map((id) => [id, document.getElementById(id)?.selectedOptions?.[0]?.text])));
       must(sel['f-site'] === 'Tất cả công trình' && sel['f-type'] === 'Tất cả loại' && sel['f-sev'] === 'Tất cả', 'default filters (got ' + JSON.stringify(sel) + ')');
       must((await bodyText(pg)).includes('7 ngày qua'), 'default range 7 ngày qua');
-      // scope to the analysis section: smallest ancestor of its heading that holds the analysis content
-      const an = await pg.evaluate(() => {
-        const h = [...document.querySelectorAll('h1,h2,h3,h4')].find((e) => e.textContent.trim() === 'Phân tích nguyên nhân gốc (AI)');
-        let n = h; while (n && !(n.innerText.includes('86%') && /Giảm 18,7%/.test(n.innerText))) n = n.parentElement;
-        return n ? n.innerText : '';
-      });
-      must(an.includes('Phân tích nguyên nhân gốc (AI)') && an.includes('86%') && /Giảm 18,7%/.test(an), 'analysis panel for NM ĐMT Long An 1 (86%, Giảm 18,7%)');
+      // scope strictly to the analysis section (never climbs to body)
+      const sec = pg.locator('section[aria-label="Phân tích sự cố"]');
+      must((await sec.count()) === 1, 'exactly one section[aria-label="Phân tích sự cố"]');
+      const an = await sec.innerText();
+      must(an.includes('Phân tích nguyên nhân gốc (AI)') && an.includes('NM ĐMT Long An 1') && an.includes('86%') && /Giảm 18,7%/.test(an), 'analysis section shows NM ĐMT Long An 1 with 86% and Giảm 18,7% (got ' + JSON.stringify(an.slice(0, 200)) + ')');
     },
   },
   customers: {
