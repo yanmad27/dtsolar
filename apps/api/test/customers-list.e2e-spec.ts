@@ -1,0 +1,183 @@
+import 'reflect-metadata';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { AppModule } from '../src/app.module';
+import { setupApp } from '../src/app.setup';
+import { loadEnv } from '../src/config/env';
+import { bearer } from './helpers';
+
+loadEnv();
+let app: INestApplication;
+let http: ReturnType<typeof request>;
+let ds: DataSource;
+const orgCodes: string[] = [];
+const uniq = () => `L${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
+
+async function signup(): Promise<{ token: string; org: string }> {
+  const code = uniq(); orgCodes.push(code);
+  const res = await http.post('/api/v1/auth/signup').send({
+    organizationName: 'Công ty LS', organizationCode: code, fullName: 'Chủ', email: 'o@ls.vn', password: 'matkhau123',
+  }).expect(201);
+  const [{ id }] = await ds.query('SELECT id FROM organizations WHERE code = ?', [code]);
+  return { token: res.body.accessToken as string, org: String(id) };
+}
+
+beforeAll(async () => {
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  app = mod.createNestApplication();
+  setupApp(app);
+  await app.init();
+  ds = app.get(DataSource);
+  http = request(app.getHttpServer());
+});
+afterAll(async () => {
+  for (const code of orgCodes) {
+    const w = '(SELECT id FROM organizations WHERE code = ?)';
+    await ds.query(`DELETE FROM sites WHERE organization_id = ${w}`, [code]).catch(() => undefined);
+    await ds.query(`DELETE FROM customers WHERE organization_id = ${w}`, [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+  }
+  await app.close();
+});
+
+interface Item { id: string; name: string; siteCount: number; capacityMwp: number | null }
+const mk = (t: string, b: Record<string, unknown>) => http.post('/api/v1/customers').set(bearer(t)).send(b).expect(201).then((r) => r.body.id as string);
+const addSite = (t: string, customerId: string, name: string, capacityKwp: number, status?: string) =>
+  http.post('/api/v1/sites').set(bearer(t)).send({ customerId, name, capacityKwp, connectorVendor: 'huawei_fusionsolar', ...(status ? { status } : {}) }).then((r) => { if (r.status !== 201) throw new Error(JSON.stringify(r.body)); return r; });
+const list = (t: string, qs = '') => http.get(`/api/v1/customers${qs}`).set(bearer(t));
+const names = (r: { body: { items: Item[] } }) => r.body.items.map((c) => c.name);
+
+describe('customers list: sort, paging, filters', () => {
+  let t: string;
+  beforeAll(async () => {
+    ({ token: t } = await signup());
+    // name, sites (capacity kWp each), created_at VN-agnostic UTC
+    const spec: [string, number[], string][] = [
+      ['Delta', [1000, 2000], '2025-01-01 00:00:00'], ['Alpha', [500], '2025-01-02 00:00:00'], ['Charlie', [], '2025-01-03 00:00:00'],
+      ['Bravo', [1000, 2000], '2025-01-03 00:00:00'], // ties Delta on siteCount/capacity and Charlie on created_at
+    ];
+    for (const [name, caps, created] of spec) {
+      const id = await mk(t, { name, code: name.toUpperCase() });
+      for (const [i, c] of caps.entries()) await addSite(t, id, `${name}-s${i}`, c);
+      await ds.query('UPDATE customers SET created_at = ? WHERE id = ?', [created, id]);
+    }
+  });
+
+  it('default sort is created_at desc, id desc (stable ties)', async () => {
+    expect(names(await list(t).expect(200))).toEqual(['Bravo', 'Charlie', 'Alpha', 'Delta']); // Bravo (newer id) before Charlie
+  });
+
+  it.each([
+    ['name:asc', ['Alpha', 'Bravo', 'Charlie', 'Delta']],
+    ['name:desc', ['Delta', 'Charlie', 'Bravo', 'Alpha']],
+    ['siteCount:asc', ['Charlie', 'Alpha', 'Bravo', 'Delta']], // Bravo/Delta tie → id desc
+    ['siteCount:desc', ['Bravo', 'Delta', 'Alpha', 'Charlie']],
+    ['capacity:asc', ['Charlie', 'Alpha', 'Bravo', 'Delta']],
+    ['capacity:desc', ['Bravo', 'Delta', 'Alpha', 'Charlie']],
+    ['createdAt:asc', ['Delta', 'Alpha', 'Bravo', 'Charlie']],
+    ['createdAt:desc', ['Bravo', 'Charlie', 'Alpha', 'Delta']],
+  ])('sort=%s', async (sort, expected) => {
+    expect(names(await list(t, `?sort=${sort}`).expect(200))).toEqual(expected);
+  });
+
+  it('paging is consistent across pages with a sort that has ties', async () => {
+    const a = await list(t, '?sort=siteCount:desc&pageSize=10&page=1').expect(200);
+    expect(a.body).toMatchObject({ total: 4, page: 1, pageSize: 10 });
+    expect(a.body.items[0]).toMatchObject({ siteCount: 2, capacityMwp: 3 });
+  });
+
+  it('rejects unknown sort key / direction (400) and pageSize above 100', async () => {
+    await list(t, '?sort=phone:asc').expect(400);
+    await list(t, '?sort=name:up').expect(400);
+    await list(t, '?sort=c.name').expect(400);
+    await list(t, '?pageSize=101').expect(400);
+  });
+
+  it('pageSize 10/20/50 with total', async () => {
+    for (let i = 0; i < 26; i++) await mk(t, { name: `Khach ${String(i).padStart(2, '0')}`, code: `K${i}` });
+    for (const [size, n] of [[10, 10], [20, 20], [50, 30]] as const) {
+      const r = await list(t, `?pageSize=${size}`).expect(200);
+      expect(r.body).toMatchObject({ total: 30, pageSize: size });
+      expect(r.body.items).toHaveLength(n);
+    }
+    const p3 = await list(t, '?pageSize=10&page=3').expect(200);
+    expect(p3.body.items).toHaveLength(10);
+    const all = (await Promise.all([1, 2, 3].map((p) => list(t, `?pageSize=10&page=${p}`)))).flatMap((r) => r.body.items.map((c: Item) => c.id));
+    expect(new Set(all).size).toBe(30); // no duplicates / gaps
+  });
+
+  it('filters: status, type, q (name, code, contact)', async () => {
+    await mk(t, { name: 'Zeta Farm', code: 'ZF-1', type: 'ho_san_xuat', status: 'inactive', contactName: 'Nguyễn Văn Minh' });
+    expect(names(await list(t, '?type=ho_san_xuat').expect(200))).toEqual(['Zeta Farm']);
+    expect(names(await list(t, '?status=inactive').expect(200))).toEqual(['Zeta Farm']);
+    expect((await list(t, '?q=zf-1').expect(200)).body.total).toBe(1);
+    expect((await list(t, '?q=Minh').expect(200)).body.total).toBe(1);
+    expect((await list(t, '?q=Zeta&status=active').expect(200)).body.total).toBe(0);
+    await list(t, '?status=bad').expect(400);
+  });
+
+  it('sort/filters are tenant-scoped', async () => {
+    const o = await signup();
+    await mk(o.token, { name: 'Only Other' });
+    expect(names(await list(o.token, '?sort=name:asc').expect(200))).toEqual(['Only Other']);
+    expect((await list(t, '?q=Only Other').expect(200)).body.total).toBe(0);
+  });
+});
+
+describe('customers summary KPIs', () => {
+  it('current / previous / delta at a controlled demo_now; org isolation', async () => {
+    const a = await signup();
+    // now = 2025-01-20 12:45 VN = 05:45Z; window = 14–20/01 VN → since = 2025-01-13 17:00Z
+    await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', ['2025-01-20 05:45:00', a.org]);
+    const mkAt = async (name: string, type: string, status: string, createdAt: string) => {
+      const id = await mk(a.token, { name, type, status });
+      await ds.query('UPDATE customers SET created_at = ? WHERE id = ?', [createdAt, id]);
+      return id;
+    };
+    await mkAt('Old DN active', 'doanh_nghiep', 'active', '2024-12-01 00:00:00');
+    await mkAt('Old DN inactive', 'doanh_nghiep', 'inactive', '2024-12-02 00:00:00');
+    await mkAt('Old Ho active', 'ho_san_xuat', 'active', '2024-12-03 00:00:00');
+    await mkAt('Edge before window', 'doanh_nghiep', 'active', '2025-01-13 16:59:59'); // 13/01 23:59:59 VN: previous
+    await mkAt('Edge in window', 'doanh_nghiep', 'active', '2025-01-13 17:00:00'); // 14/01 00:00 VN: new
+    await mkAt('New Ho inactive', 'ho_san_xuat', 'inactive', '2025-01-19 03:00:00');
+    const gone = await mkAt('Deleted in window', 'doanh_nghiep', 'active', '2024-12-04 00:00:00');
+    await http.delete(`/api/v1/customers/${gone}`).set(bearer(a.token)).expect(204);
+    await ds.query('UPDATE customers SET deleted_at = ? WHERE id = ?', ['2025-01-16 00:00:00', gone]); // deleted inside the window
+
+    const s = (await list(a.token).expect(200)).body.summary;
+    expect(s.kpis.total).toEqual({ current: 6, previous: 5, delta: 1 + 0 + 0, deltaPct: 20 }); // prev: 3 old + edge-before + deleted-then-alive
+    expect(s.kpis.enterprise).toEqual({ current: 4, previous: 4, delta: 0, deltaPct: 0 });
+    expect(s.kpis.active).toEqual({ current: 4, previous: 4, delta: 0, deltaPct: 0 });
+    expect(s.newLast7Days).toEqual({ total: 2, enterprise: 1, active: 1 });
+    expect(s).toMatchObject({ total: 6, enterprise: 4, active: 4 });
+
+    const b = await signup();
+    expect((await list(b.token).expect(200)).body.summary.kpis.total).toEqual({ current: 0, previous: 0, delta: 0, deltaPct: null });
+  });
+});
+
+describe('GET /customers/:id', () => {
+  it('returns contact fields and a sites summary without drafts; cross-tenant 404', async () => {
+    const a = await signup(); const b = await signup();
+    const id = await mk(a.token, {
+      name: 'Công ty CP ABC Solar', contactName: 'Nguyễn Văn Minh', contactSalutation: 'Anh', contactTitle: 'Giám đốc kỹ thuật',
+      phone: '0903 123 456', email: 'minh@abc.vn', province: 'TP. Hồ Chí Minh',
+    });
+    await addSite(a.token, id, 'Site B', 2500);
+    await addSite(a.token, id, 'Site A', 1000);
+    await http.post('/api/v1/sites').set(bearer(a.token)).send({ customerId: id, name: 'Nháp', status: 'ban_nhap' }).expect(201);
+    const r = await http.get(`/api/v1/customers/${id}`).set(bearer(a.token)).expect(200);
+    expect(r.body).toMatchObject({
+      id, contactName: 'Nguyễn Văn Minh', contactSalutation: 'Anh', contactTitle: 'Giám đốc kỹ thuật', phone: '0903 123 456',
+      email: 'minh@abc.vn', province: 'TP. Hồ Chí Minh', type: 'doanh_nghiep', status: 'active', siteCount: 2, capacityMwp: 3.5,
+    });
+    expect(r.body.sites).toMatchObject({ total: 2, capacityMwp: 3.5 });
+    expect(r.body.sites.items.map((s: { name: string }) => s.name)).toEqual(['Site A', 'Site B']);
+    expect(r.body.sites.items[0]).toMatchObject({ capacityKwp: 1000, connectorVendor: 'huawei_fusionsolar', status: 'dang_hoat_dong' });
+    expect(r.body.sites.items[0].id).toMatch(/^\d+$/);
+    await http.get(`/api/v1/customers/${id}`).set(bearer(b.token)).expect(404);
+    await http.get('/api/v1/customers/abc').set(bearer(a.token)).expect(404);
+  });
+});

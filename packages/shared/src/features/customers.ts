@@ -56,12 +56,33 @@ export interface CustomerInput {
   notes?: string | null;
 }
 
+/** One KPI card: `delta = current - previous`, `deltaPct = delta / previous * 100` rounded to 1 decimal (null when previous is 0). */
+export interface CustomerKpi { current: number; previous: number; delta: number; deltaPct: number | null }
+
 export interface CustomerSummary {
   total: number;
   enterprise: number;
   active: number;
   /** Customers created in the last 7 days, per card. */
   newLast7Days: { total: number; enterprise: number; active: number };
+  /** Cards "so với 7 ngày trước": previous = state at the start of the 7 VN-day window ending today (org clock). */
+  kpis: { total: CustomerKpi; enterprise: CustomerKpi; active: CustomerKpi };
+}
+
+export const CUSTOMER_SORT_KEYS = ['name', 'siteCount', 'capacity', 'createdAt'] as const;
+export type CustomerSortKey = (typeof CUSTOMER_SORT_KEYS)[number];
+
+export interface CustomerSiteSummaryItem {
+  id: string;
+  name: string;
+  capacityKwp: number;
+  connectorVendor: string | null;
+  status: string;
+}
+
+/** `GET /customers/:id`: the customer plus its non-draft sites. */
+export interface CustomerDetailDto extends CustomerDto {
+  sites: { total: number; capacityMwp: number; items: CustomerSiteSummaryItem[] };
 }
 
 export type CustomerListResponse = ListResponse<CustomerDto, CustomerSummary> & { summary: CustomerSummary };
