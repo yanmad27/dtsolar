@@ -1,0 +1,24 @@
+import type { SeedStep } from '../seed-step';
+import { buildAlerts } from '../dtsolar-alerts';
+
+/**
+ * Per-user "seen" marks (the bell, F3) for the authored alerts that spec 6 gives a `seen_at`, for EVERY DTSOLAR user: only alerts #1-#3 stay
+ * unseen, so each user sees `unseenCount = 3`. Insert-only (a mark a user later removed or added by hand is not touched); `created_at` = the seen time.
+ */
+const step: SeedStep = {
+  name: 'alert-seen',
+  async run({ ds, organizationId: org }) {
+    const users = (await ds.query('SELECT id FROM `users` WHERE `organization_id` = ? AND `deleted_at` IS NULL', [org])) as { id: string }[];
+    const alerts = new Map(((await ds.query('SELECT fixture_key k, id FROM `alerts` WHERE `organization_id` = ? AND `deleted_at` IS NULL AND `fixture_key` IS NOT NULL', [org])) as { k: string; id: string }[]).map((a) => [a.k, a.id]));
+    const rows: unknown[][] = [];
+    for (const a of buildAlerts()) {
+      const alertId = alerts.get(a.key);
+      if (alertId && a.seenAt) for (const u of users) rows.push([org, u.id, alertId, a.seenAt, a.seenAt]);
+    }
+    for (let i = 0; i < rows.length; i += 200) {
+      const part = rows.slice(i, i + 200);
+      await ds.query(`INSERT INTO \`alert_seen_states\` (\`organization_id\`, \`user_id\`, \`alert_id\`, \`seen_at\`, \`created_at\`) VALUES ${part.map(() => '(?, ?, ?, ?, ?)').join(', ')} ON DUPLICATE KEY UPDATE \`id\` = \`id\``, part.flat());
+    }
+  },
+};
+export default step;

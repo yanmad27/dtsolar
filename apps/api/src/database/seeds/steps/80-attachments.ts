@@ -1,0 +1,47 @@
+import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import type { SeedStep } from '../seed-step';
+import { readEnv } from '../../../config/env';
+import { vn } from '../dtsolar-fixture';
+import { DRAWER_ATTACHMENTS, DRAWER_TICKET } from '../dtsolar-tickets';
+
+// A valid 1x1 JPEG, stands in for the on-site photo.
+const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
+const LOG = Buffer.from([
+  '[2025-01-16 09:31:12] INV-02 communication timeout (SmartLogger -> inverter), retry 3/3',
+  '[2025-01-16 09:31:42] INV-02 status: offline; DC input present, AC output 0 kW',
+  '[2025-01-16 09:40:05] SCADA link to INV-02 lost; other inverters (INV-01, INV-03..07) reachable',
+  '[2025-01-16 10:15:00] Technician on site: network cable between SmartLogger and INV-02 suspected',
+  '',
+].join('\n'), 'utf8');
+const CONTENT = [LOG, JPEG];
+const AT = [vn(2025, 1, 16, 10, 30), vn(2025, 1, 16, 11, 0)];
+
+/**
+ * The 2 attachments of ticket BT-250116-0043 (spec 7.6): `files` rows (module `tickets`, entity `ticket`) keyed by `(entity, original name)` plus the
+ * small placeholder bytes under the configured storage root (outside the source tree). Missing rows/files are created; a re-run changes nothing.
+ */
+const step: SeedStep = {
+  name: 'attachments',
+  async run({ ds, organizationId: org }) {
+    const [ticket] = (await ds.query('SELECT id, assignee_id FROM `tickets` WHERE `organization_id` = ? AND `code` = ? AND `deleted_at` IS NULL', [org, DRAWER_TICKET])) as { id: string; assignee_id: string }[];
+    if (!ticket) return;
+    const root = resolve(readEnv().storageRoot);
+    for (const [i, att] of DRAWER_ATTACHMENTS.entries()) {
+      const ext = att.name.slice(att.name.lastIndexOf('.'));
+      const storedName = `seed-${DRAWER_TICKET.toLowerCase()}-${i + 1}${ext}`;
+      const relativePath = ['organizations', org, 'tickets', '2025', '01', storedName].join('/');
+      const abs = resolve(root, relativePath);
+      const bytes = CONTENT[i];
+      if (!(await stat(abs).then((s) => s.isFile() && s.size === bytes.length, () => false))) {
+        await mkdir(dirname(abs), { recursive: true });
+        await writeFile(abs, bytes);
+      }
+      const [row] = (await ds.query('SELECT id FROM `files` WHERE `organization_id` = ? AND `entity_type` = ? AND `entity_id` = ? AND `original_name` = ? AND `deleted_at` IS NULL', [org, 'ticket', ticket.id, att.name])) as { id: string }[];
+      if (row) continue;
+      await ds.query('INSERT INTO `files` (`organization_id`, `module`, `entity_type`, `entity_id`, `original_name`, `stored_name`, `mime_type`, `file_size`, `relative_path`, `uploaded_by`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [org, 'tickets', 'ticket', ticket.id, att.name, storedName, att.mime, bytes.length, relativePath, ticket.assignee_id, AT[i], AT[i]]);
+    }
+  },
+};
+export default step;
