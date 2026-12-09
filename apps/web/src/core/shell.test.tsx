@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { House, Users } from 'lucide-react';
 import { AppShell, DEFAULT_SEARCH_PLACEHOLDER, useShellSearch, type AppShellProps } from '@/core';
 
-const path = '/customers/12';
+let path = '/customers/12';
 vi.mock('next/navigation', () => ({ usePathname: () => path }));
 afterEach(cleanup);
 
@@ -72,5 +72,48 @@ describe('AppShell', () => {
     shell();
     fireEvent.click(screen.getByRole('button', { name: /DTSOLAR/ }));
     expect(screen.queryByTestId('tenant-extra')).toBeNull();
+  });
+});
+
+describe('search owners', () => {
+  const Reg = ({ ph }: { ph: string }) => { useShellSearch({ placeholder: ph }); return null; };
+  const ph = () => screen.getByRole('searchbox').getAttribute('placeholder');
+  const App = ({ a, b }: { a: boolean; b: boolean }) => <AppShell nav={nav} onLogout={() => {}}>{a && <Reg ph="A" />}{b && <Reg ph="B" />}</AppShell>;
+  it('unmounting A keeps B; unmounting B restores A; none restores default', () => {
+    const { rerender } = render(<App a b={false} />);
+    rerender(<App a b />);
+    expect(ph()).toBe('B');
+    rerender(<App a={false} b />);
+    expect(ph()).toBe('B');
+    rerender(<App a b />); // A remounts and registers last
+    expect(ph()).toBe('A');
+    rerender(<App a b={false} />);
+    expect(ph()).toBe('A');
+    rerender(<App a={false} b={false} />);
+    expect(ph()).toBe(DEFAULT_SEARCH_PLACEHOLDER);
+  });
+  it('route switch: new page registers while the old one unmounts', () => {
+    const Page = ({ p }: { p: string }) => <Reg key={p} ph={p} />;
+    const { rerender } = render(<AppShell nav={nav} onLogout={() => {}}><Page p="một" /></AppShell>);
+    rerender(<AppShell nav={nav} onLogout={() => {}}><Page p="hai" /></AppShell>);
+    expect(ph()).toBe('hai');
+  });
+});
+
+describe('nav aliases', () => {
+  const aliasNav = [{ to: '/projects', label: 'Công trình', icon: House }, { to: '/monitoring', label: 'Giám sát', icon: Users, match: ['/sites'] }];
+  const active = (p: string) => { path = p; render(<AppShell nav={aliasNav} onLogout={() => {}}>x</AppShell>); const r = ['Công trình', 'Giám sát'].filter((l) => screen.getByText(l).closest('a')?.getAttribute('aria-current') === 'page'); cleanup(); return r; };
+  it('/sites/12/monitoring → Giám sát; /projects/add → Công trình', () => {
+    expect(active('/sites/12/monitoring')).toEqual(['Giám sát']);
+    expect(active('/projects/add')).toEqual(['Công trình']);
+    expect(active('/monitoring')).toEqual(['Giám sát']);
+  });
+});
+
+describe('simulated marker', () => {
+  it('shows "Dữ liệu mô phỏng" only when simulated', () => {
+    shell({ simulated: true });
+    fireEvent.click(screen.getByRole('button', { name: /DTSOLAR/ }));
+    expect(screen.getByText('Dữ liệu mô phỏng')).toBeTruthy();
   });
 });

@@ -1,17 +1,17 @@
 'use client';
 import type { ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChartColumn, House, Monitor, Settings, TriangleAlert, Users, Wrench } from 'lucide-react';
-import { AppShell, SolarPanelIcon, type NavItem } from '@/core';
+import { ChartColumn, House, Monitor, Settings, TriangleAlert, Users } from 'lucide-react';
+import { AppShell, SolarPanelIcon, ToolsIcon, type NavItem } from '@/core';
 import { useAuth } from '@/lib/api/auth';
 
 const nav: NavItem[] = [
   { to: '/dashboard', label: 'Tổng quan', icon: House },
   { to: '/customers', label: 'Khách hàng', icon: Users },
   { to: '/projects', label: 'Công trình', icon: SolarPanelIcon },
-  { to: '/monitoring', label: 'Giám sát', icon: Monitor },
+  { to: '/monitoring', label: 'Giám sát', icon: Monitor, match: ['/sites'] },
   { to: '/alerts-analysis', label: 'Cảnh báo', icon: TriangleAlert },
-  { to: '/maintenance', label: 'Bảo trì', icon: Wrench },
+  { to: '/maintenance', label: 'Bảo trì', icon: ToolsIcon },
   { to: '/reports', label: 'Báo cáo', icon: ChartColumn },
   { to: '/settings', label: 'Cài đặt', icon: Settings },
 ];

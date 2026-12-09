@@ -5,7 +5,11 @@ import { usePathname } from 'next/navigation';
 import { cn } from '../cn';
 import { focusRing } from '../ui/styles';
 
-export interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number; strokeWidth?: number }> }
+export interface NavItem {
+  to: string; label: string; icon: ComponentType<{ size?: number; strokeWidth?: number }>;
+  /** Extra route prefixes that also activate this entry (e.g. `/sites` → Giám sát). */
+  match?: string[];
+}
 
 export interface SidebarProps {
   nav: NavItem[];
@@ -16,7 +20,10 @@ export interface SidebarProps {
 
 export const DEFAULT_TAGLINE_LINES = ['Quản lý toàn diện', 'hệ thống điện mặt trời', 'với sức mạnh AI'];
 
-export const isActiveRoute = (pathname: string, to: string) => pathname === to || pathname.startsWith(`${to}/`);
+const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
+
+/** An entry is active on its own route, its sub-routes (`/projects/add`) and any `match` alias (`/sites/12/monitoring`). */
+export const isActiveRoute = (pathname: string, item: Pick<NavItem, 'to' | 'match'>) => under(pathname, item.to) || (item.match ?? []).some((m) => under(pathname, m));
 
 export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TAGLINE_LINES }: SidebarProps) {
   const pathname = usePathname();
@@ -27,19 +34,21 @@ export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TA
         <span className="text-[22px] font-bold tracking-tight">{brand}</span>
       </div>
       <nav aria-label="Điều hướng chính" className="mt-6 flex flex-col gap-1.5 px-3">
-        {nav.map(({ to, label, icon: Icon }) => {
-          const active = isActiveRoute(pathname, to);
+        {nav.map((item) => {
+          const { to, label, icon: Icon } = item;
+          const active = isActiveRoute(pathname, item);
           return (
             <Link key={to} href={to} aria-current={active ? 'page' : undefined}
               className={cn('flex h-11 items-center gap-3.5 rounded-lg px-3.5 text-base', focusRing, active ? 'bg-brand-600 font-semibold shadow-sm' : 'text-white/90 hover:bg-white/10')}>
-              <Icon size={22} strokeWidth={1.75} /> {label}
+              <span aria-hidden="true" className="flex"><Icon size={22} strokeWidth={1.75} /></span> {label}
             </Link>
           );
         })}
       </nav>
-      <div className="relative mt-auto h-64">
-        <img src="/sidebar-art.svg" alt="" aria-hidden="true" className="absolute inset-x-0 bottom-0 h-full w-full object-cover" />
-        <p className="absolute inset-x-0 top-10 px-6 text-[17px] italic leading-snug text-white/90" data-testid="sidebar-tagline">
+      <div className="relative mt-auto h-[232px]">
+        <img src="/sidebar-art.jpg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover object-[50%_50%]" />
+        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-b from-[#0f3d30] from-0% via-[#0f3d30]/35 via-30% to-transparent to-60%" />
+        <p className="absolute inset-x-0 top-7 px-6 text-[17px] italic leading-snug text-white" data-testid="sidebar-tagline">
           {taglineLines.map((l) => <span key={l} className="block">{l}</span>)}
         </p>
       </div>

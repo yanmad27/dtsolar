@@ -22,9 +22,11 @@ export interface TopBarProps {
   bell?: BellSlot;
   /** Optional extra line in the tenant dropdown (e.g. the "mô phỏng" marker). Nothing is rendered by default. */
   tenantExtra?: ReactNode;
+  /** Org-level simulated-data marker (R5): shows "Dữ liệu mô phỏng" in the tenant dropdown. Off by default; P0 wires it from the org demo clock. */
+  simulated?: boolean;
 }
 
-export function TopBar({ organizationName, organizationCode, userName, onLogout, bell, tenantExtra }: TopBarProps) {
+export function TopBar({ organizationName, organizationCode, userName, onLogout, bell, tenantExtra, simulated }: TopBarProps) {
   const count = bell?.count ?? 0;
   const bellLabel = bell?.label ?? 'Thông báo';
   const bellButton = (p: object = {}) => (
@@ -43,7 +45,7 @@ export function TopBar({ organizationName, organizationCode, userName, onLogout,
       <Popover align="end" label="Tài khoản và tổ chức" panelClassName="w-64"
         trigger={(p) => (
           <button type="button" {...p} className={cn('flex items-center gap-2.5 rounded-control px-2 py-1.5 text-base font-medium text-ink', focusRing)}>
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100"><Building2 size={22} strokeWidth={1.75} aria-hidden="true" /></span>
+            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-slate-50"><Building2 size={22} strokeWidth={1.75} aria-hidden="true" /></span>
             <span title={organizationName}>{organizationCode ?? organizationName}</span>
             <ChevronDown size={18} aria-hidden="true" />
           </button>
@@ -53,7 +55,7 @@ export function TopBar({ organizationName, organizationCode, userName, onLogout,
             <div className="border-b border-line px-4 py-3">
               {userName && <p className="font-semibold text-ink">{userName}</p>}
               {organizationName && <p className="text-muted">{organizationName}</p>}
-              {tenantExtra && <div className="mt-1" data-testid="tenant-extra">{tenantExtra}</div>}
+              {(simulated || tenantExtra) && <div className="mt-1" data-testid="tenant-extra">{simulated && <p className="text-xs font-medium text-sev-medium">Dữ liệu mô phỏng</p>}{tenantExtra}</div>}
             </div>
             <button type="button" onClick={() => { close(); onLogout(); }} className={cn('flex w-full items-center gap-2 px-4 py-2.5 text-left hover:bg-slate-100', focusRing)}>
               <LogOut size={16} aria-hidden="true" /> Đăng xuất
