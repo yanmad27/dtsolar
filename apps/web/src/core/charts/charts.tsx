@@ -270,6 +270,14 @@ export interface AreaChartProps extends Omit<XYChartProps, 'series'> {
   yTickStep?: number;
   /** Place the tooltip above the hovered point instead of following the cursor. */
   tooltipAbove?: boolean;
+  /** Fixed y axis top (e.g. 80 for data max ≈61); with `yTickStep` every step tick up to it renders. */
+  yMax?: number;
+  /** Rich tooltip rows: series colour dot, label and bold value. Default: plain text rows. */
+  tooltipRich?: boolean;
+  /** `right`: tooltip sits right of the hovered point (top ≈ point − 40 px), clamped inside the plot. */
+  tooltipPlacement?: 'right';
+  /** Y axis title font size in px (default 12); the axis widens so the title is not clipped. */
+  yAxisTitleSize?: number;
 }
 
 /** Ticks 0..max at `step`, exported for tests. */
@@ -291,19 +299,61 @@ export function areaTooltipRows(row: Record<string, string | number | null>, ser
   ];
 }
 
-interface AreaTipProps { active?: boolean; payload?: Array<{ payload: Record<string, string | number | null> }>; label?: unknown }
+/** Right placement: x = point + 12 (flips left of the point when it would pass the plot's right edge), y = point − 40 clamped to the plot. Exported for tests. */
+export function tooltipRightPosition({ pointX, pointY, width, height, plot, gap = 12, lift = 40 }: { pointX: number; pointY: number; width: number; height: number; plot: { left: number; top: number; width: number; height: number }; gap?: number; lift?: number }) {
+  const right = plot.left + plot.width;
+  const bottom = plot.top + plot.height;
+  let x = pointX + gap;
+  if (x + width > right) x = Math.max(plot.left, pointX - gap - width);
+  const y = Math.max(plot.top, Math.min(pointY - lift, bottom - height));
+  return { x, y };
+}
+
+/** Rich tooltip rows `{label, value, color}`, exported for tests. */
+export function areaTooltipItems(row: Record<string, string | number | null>, series: Series, valueUnit?: string, extra: AreaChartProps['tooltipExtra'] = [], secondary?: Series) {
+  const val = (v: unknown, unit?: string) => `${chartFormat.value(v, 1)}${unit ? ` ${unit}` : ''}`;
+  return [
+    { label: series.label, value: val(row[series.key], valueUnit), color: series.color ?? colors.brand },
+    ...(secondary ? [{ label: secondary.label, value: val(row[secondary.key], valueUnit), color: secondary.color ?? colors.severity.low }] : []),
+    ...extra.map((e) => ({ label: e.label, value: val(row[e.key], e.unit), color: colors.muted })),
+  ];
+}
+
+interface AreaTipProps { active?: boolean; payload?: Array<{ payload: Record<string, string | number | null> }>; label?: unknown; coordinate?: { x?: number; y?: number }; viewBox?: { x?: number; y?: number; width?: number; height?: number } }
 /** Smooth green area + line with hover tooltip (site monitoring). */
-export function AreaChart({ data, xKey, series, secondary, xType = 'category', shortDate, title, unit, yAxisTitle, markers, tooltipExtra, valueUnit, legend, yTickStep, tooltipAbove, simulated, height }: AreaChartProps) {
+export function AreaChart({ data, xKey, series, secondary, xType = 'category', shortDate, title, unit, yAxisTitle, markers, tooltipExtra, valueUnit, legend, yTickStep, tooltipAbove, yMax, tooltipRich, tooltipPlacement, yAxisTitleSize, simulated, height }: AreaChartProps) {
   const maxV = Math.max(0, ...data.flatMap((d) => [series.key, ...(secondary ? [secondary.key] : [])].map((k) => Number(d[k]) || 0)));
-  const ticks = yTickStep && Number.isFinite(yTickStep) && yTickStep > 0 ? yTicks(maxV, yTickStep) : undefined;
+  const stepOk = yTickStep !== undefined && Number.isFinite(yTickStep) && yTickStep > 0;
+  const yMaxOk = yMax !== undefined && Number.isFinite(yMax) && yMax > 0;
+  // yMax is headroom: the domain top is never below the (step-rounded) data max.
+  const topNeeded = yMaxOk ? Math.max(yMax!, maxV) : maxV;
+  const ticks = stepOk ? yTicks(yMaxOk ? Math.max(topNeeded, 0) : maxV, yTickStep!) : undefined;
+  const domainMax = ticks ? ticks[ticks.length - 1] : yMaxOk ? topNeeded : undefined;
+  const titleSize = yAxisTitleSize && yAxisTitleSize > 0 ? yAxisTitleSize : 12;
   const color = series.color ?? colors.brand;
   const gid = `area-${useId().replace(/:/g, '')}`;
-  const Tip = ({ active, payload, label }: AreaTipProps) => {
+  const Tip = ({ active, payload, label, coordinate, viewBox }: AreaTipProps) => {
     if (!active || !payload?.length) return null;
+    const rightWins = tooltipPlacement === 'right';
+    const above = tooltipAbove && !rightWins;
+    const right = rightWins && coordinate?.x !== undefined && coordinate?.y !== undefined && !!viewBox;
+    const place = (el: HTMLDivElement | null) => {
+      if (!el || !right || !viewBox) return;
+      const pos = tooltipRightPosition({ pointX: coordinate!.x!, pointY: coordinate!.y!, width: el.offsetWidth, height: el.offsetHeight, plot: { left: viewBox.x ?? 0, top: viewBox.y ?? 0, width: viewBox.width ?? 0, height: viewBox.height ?? 0 } });
+      el.style.left = `${pos.x}px`; el.style.top = `${pos.y}px`;
+    };
     return (
-      <div data-testid="area-tooltip" data-above={tooltipAbove ? 'true' : undefined} className={`rounded-md border border-line bg-white px-3 py-2 text-sm shadow-md${tooltipAbove ? ' -translate-y-full -mt-3' : ''}`}>
+      <div ref={place} data-testid="area-tooltip" data-above={above ? 'true' : undefined} data-placement={right ? 'right' : undefined}
+        style={right ? { position: 'absolute', left: 0, top: 0, whiteSpace: 'nowrap' } : undefined}
+        className={`rounded-md border border-line bg-white px-3 py-2 text-sm shadow-md${above ? ' -translate-y-full -mt-3' : ''}`}>
         <div className="mb-1 font-semibold text-ink">{chartFormat.x(label, xType)}</div>
-        {areaTooltipRows(payload[0].payload, series, valueUnit, tooltipExtra, secondary).map((t) => <div key={t}>{t}</div>)}
+        {tooltipRich
+          ? areaTooltipItems(payload[0].payload, series, valueUnit, tooltipExtra, secondary).map((t) => (
+            <div key={t.label} data-testid="area-tooltip-row" className="flex items-center gap-2">
+              <span data-testid="area-tooltip-dot" aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: t.color }} />
+              <span>{t.label}</span><b className="ml-auto pl-3 font-semibold text-ink">{t.value}</b>
+            </div>))
+          : areaTooltipRows(payload[0].payload, series, valueUnit, tooltipExtra, secondary).map((t) => <div key={t}>{t}</div>)}
       </div>
     );
   };
@@ -317,8 +367,8 @@ export function AreaChart({ data, xKey, series, secondary, xType = 'category', s
           </defs>
           <CartesianGrid stroke={colors.line} strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType, shortDate)} tick={{ fontSize: 12, fill: colors.muted }} />
-          <YAxis ticks={ticks} domain={ticks ? [0, ticks[ticks.length - 1]] : undefined} label={yAxisTitle ? { value: yAxisTitle, angle: -90, position: 'insideLeft', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
-          <Tooltip content={<Tip />} />
+          <YAxis ticks={ticks} interval={yMaxOk && ticks ? 0 : undefined} domain={domainMax !== undefined ? [0, domainMax] : undefined} label={yAxisTitle ? { value: yAxisTitle, angle: -90, position: 'insideLeft', fontSize: titleSize, fill: colors.muted, ...(yAxisTitleSize ? { style: { textAnchor: 'middle' } } : {}) } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56 + Math.max(0, titleSize - 12) * 2} />
+          <Tooltip content={<Tip />} {...(tooltipPlacement === 'right' ? { position: { x: 0, y: 0 }, allowEscapeViewBox: { x: true, y: true } } : {})} />
           {legend && <Legend wrapperStyle={{ fontSize: 14 }} />}
           <Area type="monotone" dataKey={series.key} name={series.label} stroke={color} strokeWidth={2} fill={`url(#${gid})`} dot={markers ? { r: 3, fill: '#fff', stroke: color, strokeWidth: 1.5 } : false} activeDot={{ r: 5 }} isAnimationActive={false} />
           {secondary && <Line type="monotone" dataKey={secondary.key} name={secondary.label} stroke={secondary.color ?? colors.severity.low} strokeWidth={2} dot={false} isAnimationActive={false} />}
