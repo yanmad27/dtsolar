@@ -9,7 +9,8 @@ import { DataSource } from 'typeorm';
 import { loadEnv, readEnv } from '../src/config/env';
 import { runSeed } from '../src/database/seeds/seed';
 import { JOB_PURGE_REFRESH_TOKENS, MAINTENANCE_QUEUE, type PurgeRefreshTokensResult } from '../src/queue/queue.constants';
-import { bearer, loginToken } from './helpers';
+import Redis from 'ioredis';
+import { bearer, loginToken, purgeOwnQueueKeys } from './helpers';
 
 loadEnv();
 let api: INestApplication;
@@ -28,10 +29,10 @@ beforeAll(async () => {
   ds = api.get(DataSource);
   await runSeed(ds);
   worker = await NestFactory.createApplicationContext(WorkerModule, { logger: false });
-  const { redis } = readEnv();
+  const { redis, queuePrefix } = readEnv();
   const connection = { host: redis.host, port: redis.port };
-  queue = new Queue(MAINTENANCE_QUEUE, { connection });
-  events = new QueueEvents(MAINTENANCE_QUEUE, { connection });
+  queue = new Queue(MAINTENANCE_QUEUE, { connection, prefix: queuePrefix });
+  events = new QueueEvents(MAINTENANCE_QUEUE, { connection, prefix: queuePrefix });
   await events.waitUntilReady();
 });
 afterAll(async () => {
@@ -41,6 +42,9 @@ afterAll(async () => {
   await queue?.close();
   await worker?.close();
   await api?.close();
+  const raw = new Redis({ host: readEnv().redis.host, port: readEnv().redis.port });
+  await purgeOwnQueueKeys(raw, readEnv().queuePrefix);
+  raw.disconnect();
 });
 
 describe('worker maintenance.purge-refresh-tokens', () => {

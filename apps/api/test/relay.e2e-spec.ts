@@ -4,7 +4,7 @@ import { io } from 'socket.io-client';
 import Redis from 'ioredis';
 import { JwtService } from '@nestjs/jwt';
 import { loadEnv, readEnv } from '../src/config/env';
-import { REALTIME_CHANNEL } from '../src/core/realtime';
+import { realtimeChannel } from '../src/core/realtime';
 
 loadEnv();
 
@@ -46,12 +46,15 @@ describe('realtime relay resilience', () => {
     await new Promise<void>((res, rej) => { s.on('connect', () => res()); s.on('connect_error', rej); });
     const got: unknown[] = [];
     s.on('realtime.ping', (m) => got.push(m));
-    const { redis } = readEnv();
+    const { redis, queuePrefix } = readEnv();
     const raw = new Redis({ host: redis.host, port: redis.port });
     for (const event of ['connect', 'disconnect', 'error', 'newListener', 'removeListener', 'Bad Event', 'x'.repeat(100)]) {
-      await raw.publish(REALTIME_CHANNEL, JSON.stringify({ organizationId: '7777', event, payload: { message: 'bad' } }));
+      await raw.publish(realtimeChannel(queuePrefix), JSON.stringify({ organizationId: '7777', event, payload: { message: 'bad' } }));
     }
-    await raw.publish(REALTIME_CHANNEL, JSON.stringify({ organizationId: '7777', event: 'realtime.ping', payload: { message: 'good' } }));
+    await raw.publish(realtimeChannel(queuePrefix), JSON.stringify({ organizationId: '7777', event: 'realtime.ping', payload: { message: 'good' } }));
+    // another database's prefix (another worktree's worker) must never reach this API's sockets
+    await raw.publish(realtimeChannel(`${queuePrefix}-other-db`), JSON.stringify({ organizationId: '7777', event: 'realtime.ping', payload: { message: 'foreign' } }));
+    await raw.publish(realtimeChannel('helio-someone-else'), JSON.stringify({ organizationId: '7777', event: 'realtime.ping', payload: { message: 'foreign' } }));
     await new Promise((r) => setTimeout(r, 600));
     expect(got).toEqual([{ message: 'good' }]);
     const { default: request } = await import('supertest');

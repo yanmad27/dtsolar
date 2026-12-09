@@ -20,7 +20,8 @@ import { generateSite } from '../src/modules/telemetry/telemetry.generator';
 import { TelemetryProcessor } from '../src/modules/telemetry/telemetry.processor';
 import { inverterTrailingComparison } from '../src/modules/telemetry/trailing-comparison';
 import { addDays, localDateOf, localDayStart, sqlDateTime } from '../src/modules/telemetry/time';
-import { bearer, loginToken } from './helpers';
+import Redis from 'ioredis';
+import { bearer, loginToken, purgeOwnQueueKeys } from './helpers';
 
 loadEnv();
 let app: INestApplication;
@@ -87,8 +88,8 @@ beforeAll(async () => {
   ds = app.get(DataSource);
   await runSeed(ds);
   http = request(app.getHttpServer());
-  const { redis } = readEnv();
-  queue = new Queue(TELEMETRY_QUEUE, { connection: { host: redis.host, port: redis.port } });
+  const { redis, queuePrefix } = readEnv();
+  queue = new Queue(TELEMETRY_QUEUE, { connection: { host: redis.host, port: redis.port }, prefix: queuePrefix });
   // Redis is shared and outlives a dropped test DB: stale dedupe jobs (same site ids, other DB) would be reused. Drop finished/waiting ones.
   for (const j of await queue.getJobs(['completed', 'failed', 'waiting', 'delayed'], 0, 1000)) if (String(j.id).startsWith('telemetry-')) await j.remove().catch(() => undefined);
   processor = new TelemetryProcessor(app.get(AppConfig), ds, { now: () => FIXED } as Clock);
@@ -100,6 +101,9 @@ beforeAll(async () => {
   await gen(A, siteA.id);
 }, 120000);
 afterAll(async () => {
+  const own = new Redis({ host: readEnv().redis.host, port: readEnv().redis.port });
+  await purgeOwnQueueKeys(own, readEnv().queuePrefix);
+  own.disconnect();
   for (const code of created) {
     const org = '(SELECT id FROM organizations WHERE code = ?)';
     for (const t of ['telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'site_simulations', 'devices', 'sites', 'customers']) {
