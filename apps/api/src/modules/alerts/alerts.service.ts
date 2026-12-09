@@ -134,7 +134,7 @@ export class AlertsService extends TenantCrudService<Alert> {
 
   toDtos(org: string, rows: Alert[]): Promise<AlertDto[]> { return hydrateAlerts(this.ds, org, rows); }
 
-  /** Real dashboard parts: the 4 latest alerts, open-incident KPI and the AI hint of the most severe open alert that has an analysis (null when none). */
+  /** Real dashboard parts: the 4 latest alerts, open-incident KPI and the AI hint of the most severe open `output_drop` alert that has an analysis (null when none; other types never produce a drop sentence). */
   async dashboard(org: string): Promise<{ openIncidents: number; recentAlerts: (DashboardAlert & { plantName?: string; plantSlug?: string })[]; aiSuggestion: DashboardData['aiSuggestion'] }> {
     const u = { organizationId: org };
     const [recent, summary] = await Promise.all([
@@ -146,7 +146,7 @@ export class AlertsService extends TenantCrudService<Alert> {
       inverterCode: a.deviceCode ?? undefined, siteId: a.siteId, fixtureKey: a.fixtureKey, dropPercent: a.dropPercent, simulated: true, plantName: a.siteName ?? undefined, plantSlug: a.siteSlug ?? undefined,
     }));
     const pick = (await this.queryOwned(u, (qb) => qb
-      .where(`a.status = 'mo' AND ${SITE_ACTIVE} AND EXISTS (SELECT 1 FROM alert_analyses x WHERE x.alert_id = a.id AND x.organization_id = a.organization_id AND x.deleted_at IS NULL)`)
+      .where(`a.status = 'mo' AND a.type = 'output_drop' AND ${SITE_ACTIVE} AND EXISTS (SELECT 1 FROM alert_analyses x WHERE x.alert_id = a.id AND x.organization_id = a.organization_id AND x.deleted_at IS NULL)`)
       .orderBy("FIELD(a.severity, 'cao', 'trung_binh', 'thap')").addOrderBy('a.detected_at', 'DESC').addOrderBy('a.id', 'DESC').limit(1)).getMany())[0];
     let aiSuggestion: DashboardData['aiSuggestion'] = null;
     if (pick) {

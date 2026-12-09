@@ -712,9 +712,25 @@ describe('alert types, detail, evidenceSummary, lastDetectionAt (F1)', () => {
     expect(dash.recentAlerts.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('migration AlertTypesDetail: reverts cleanly with existing alerts (site-level ones are removed) and re-applies', async () => {
+  it('dashboard AI suggestion stays an output_drop drop sentence even when a higher-severity inverter_offline alert has an analysis', async () => {
+    await analyze(A.token, alertA.id).expect(200);
+    await ds.query("UPDATE alerts SET severity = 'thap' WHERE id = ?", [alertA.id]);
+    await analyze(C.token, ids.off).expect(200); // `off` is severity cao
+    const s = (await http.get('/api/v1/dashboard').set(bearer(C.token)).expect(200)).body.aiSuggestion;
+    expect(s === null || (s.alertId !== ids.off && !/INV-03/.test(s.detail))).toBe(true);
+    const a = (await http.get('/api/v1/dashboard').set(bearer(A.token)).expect(200)).body.aiSuggestion;
+    expect(a).toMatchObject({ alertId: alertA.id });
+    expect(a.detail).toContain('thấp hơn');
+  });
+
+  it('migration AlertTypesDetail: down refuses while site-level alerts exist (nothing changed); reverts cleanly without them and re-applies', async () => {
     const qr = ds.createQueryRunner();
     const mig = new AlertTypesDetail1796812621956();
+    const n = Number((await ds.query('SELECT COUNT(*) n FROM alerts WHERE device_id IS NULL'))[0].n);
+    expect(n).toBeGreaterThan(0);
+    await expect(mig.down(qr)).rejects.toThrow(`Cannot revert AlertTypesDetail: ${n} site-level alerts exist`);
+    expect(await ds.query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'alerts' AND COLUMN_NAME = 'detail'")).toHaveLength(1);
+    await ds.query('UPDATE alerts SET device_id = ? WHERE device_id IS NULL', [siteC.devices[0].id]); // reassigned
     const kept = Number((await ds.query('SELECT COUNT(*) n FROM alerts WHERE device_id IS NOT NULL'))[0].n);
     await mig.down(qr);
     try {
