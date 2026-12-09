@@ -1,0 +1,93 @@
+'use client';
+import type { ReactNode } from 'react';
+import { Bar, BarChart as RBarChart, CartesianGrid, Cell, Legend, Line, LineChart as RLineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { colors } from '../tokens';
+import { Badge } from '../ui/Badge';
+import { formatDate, formatNumber } from '../format';
+
+export interface Series { key: string; label: string; color?: string }
+const palette = [colors.brand, colors.severity.low, colors.severity.medium, colors.severity.high, '#7c3aed', '#0891b2'];
+const seriesColor = (s: Series, i: number) => s.color ?? palette[i % palette.length];
+
+/** Tick/tooltip formatters, exported for tests and custom charts. */
+export const chartFormat = {
+  value: (v: unknown, digits = 2) => (typeof v === 'number' ? formatNumber(v, v % 1 === 0 ? 0 : digits) : String(v ?? '–')),
+  x: (v: unknown, xType: 'date' | 'category') => (xType === 'date' ? formatDate(typeof v === 'string' || v instanceof Date ? v : null) : String(v ?? '')),
+};
+
+interface FrameProps { title?: string; unit?: string; simulated?: boolean; height?: number; label: string; children: ReactNode }
+function Frame({ title, unit, simulated, height = 260, label, children }: FrameProps) {
+  return (
+    <figure aria-label={label} className="m-0">
+      {(title || simulated) && (
+        <figcaption className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink">
+          {title}{unit && <span className="font-normal text-muted">({unit})</span>}
+          {simulated && <Badge tone="warning">mô phỏng</Badge>}
+        </figcaption>
+      )}
+      <div style={{ height }}>{children}</div>
+    </figure>
+  );
+}
+
+export interface XYChartProps {
+  data: Array<Record<string, string | number | null>>;
+  xKey: string;
+  series: Series[];
+  xType?: 'date' | 'category';
+  title?: string;
+  unit?: string;
+  simulated?: boolean;
+  height?: number;
+}
+
+export function LineChart({ data, xKey, series, xType = 'category', title, unit, simulated, height }: XYChartProps) {
+  return (
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title ?? 'Biểu đồ đường'}>
+      <ResponsiveContainer width="100%" height="100%">
+        <RLineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+          <CartesianGrid stroke={colors.line} strokeDasharray="3 3" />
+          <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType)} tick={{ fontSize: 12, fill: colors.muted }} />
+          <YAxis tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
+          <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={(v) => chartFormat.value(v)} />
+          {series.length > 1 && <Legend />}
+          {series.map((s, i) => <Line key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={seriesColor(s, i)} strokeWidth={2} dot={false} isAnimationActive={false} />)}
+        </RLineChart>
+      </ResponsiveContainer>
+    </Frame>
+  );
+}
+
+export function BarChart({ data, xKey, series, xType = 'category', title, unit, simulated, height }: XYChartProps) {
+  return (
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title ?? 'Biểu đồ cột'}>
+      <ResponsiveContainer width="100%" height="100%">
+        <RBarChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+          <CartesianGrid stroke={colors.line} strokeDasharray="3 3" vertical={false} />
+          <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType)} tick={{ fontSize: 12, fill: colors.muted }} />
+          <YAxis tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
+          <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={(v) => chartFormat.value(v)} />
+          {series.length > 1 && <Legend />}
+          {series.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.label} fill={seriesColor(s, i)} radius={[3, 3, 0, 0]} isAnimationActive={false} />)}
+        </RBarChart>
+      </ResponsiveContainer>
+    </Frame>
+  );
+}
+
+export interface DonutDatum { name: string; value: number; color?: string }
+export function DonutChart({ data, title, unit, simulated, height }: { data: DonutDatum[]; title?: string; unit?: string; simulated?: boolean; height?: number }) {
+  return (
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title ?? 'Biểu đồ tròn'}>
+      <ResponsiveContainer width="100%" height="100%">
+        <PieChart>
+          <Pie data={data} dataKey="value" nameKey="name" innerRadius="55%" outerRadius="80%" paddingAngle={2} isAnimationActive={false}>
+            {data.map((d, i) => <Cell key={d.name} fill={d.color ?? palette[i % palette.length]} />)}
+          </Pie>
+          <Tooltip formatter={(v) => chartFormat.value(v)} />
+          <Legend />
+        </PieChart>
+      </ResponsiveContainer>
+    </Frame>
+  );
+}
