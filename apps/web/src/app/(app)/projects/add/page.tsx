@@ -1,5 +1,5 @@
-import { Placeholder } from '@/components/Placeholder';
+import { SiteForm } from './SiteForm';
 
 export default function Page() {
-  return <Placeholder title="Thêm công trình" />;
+  return <SiteForm />;
 }
