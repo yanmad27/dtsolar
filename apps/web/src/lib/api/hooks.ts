@@ -8,7 +8,7 @@
 import { useRef } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MeDto } from '@dt/shared';
-import type { CustomerDto, CustomerInput, CustomerListResponse, CustomerStatus, CustomerType, DashboardData, RootCauseAnalysis } from '@dt/shared';
+import type { CustomerDetailDto, CustomerDto, CustomerInput, CustomerListResponse, CustomerStatus, CustomerType, DashboardData, RootCauseAnalysis } from '@dt/shared';
 import type {
   ConnectorInfo, ConnectorTestResult, ConnectorVendor, SiteDetailDto, SiteDraftInput, SiteInput, SiteLifecycleStage, SiteListResponse, SiteStatus,
 } from '@dt/shared';
@@ -23,19 +23,29 @@ export const useDashboard = () => useQuery({ queryKey: ['dashboard'], queryFn: (
 export const useAnalysis = () =>
   useMutation({ mutationFn: (alertId: string) => api<RootCauseAnalysis>(`/alerts/${alertId}/analysis`, { method: 'POST' }) });
 
-export interface CustomerFilters { q?: string; status?: CustomerStatus | ''; type?: CustomerType | ''; page: number; pageSize: number }
+export interface CustomerFilters {
+  q?: string; status?: CustomerStatus | ''; type?: CustomerType | ''; province?: string;
+  /** `name|siteCount|capacity:asc|desc` (API default: newest first). */
+  sort?: string;
+  /** KPI window (ISO instants, `from` inclusive, `to` exclusive); omit for the API default 7 VN days. */
+  from?: string; to?: string;
+  page: number; pageSize: number;
+  /** Hold the request (e.g. until the org clock is known). */
+  enabled?: boolean;
+}
 export const useCustomers = (f: CustomerFilters) =>
   useQuery({
-    queryKey: ['customers', f],
+    queryKey: ['customers', 'list', f],
     placeholderData: keepPreviousData,
+    enabled: f.enabled ?? true,
     queryFn: () => {
       const qs = new URLSearchParams({ page: String(f.page), pageSize: String(f.pageSize) });
-      if (f.q) qs.set('q', f.q);
-      if (f.status) qs.set('status', f.status);
-      if (f.type) qs.set('type', f.type);
+      for (const k of ['q', 'status', 'type', 'province', 'sort', 'from', 'to'] as const) if (f[k]) qs.set(k, f[k]);
       return api<CustomerListResponse>(`/customers?${qs}`);
     },
   });
+export const useCustomer = (id: string | null) =>
+  useQuery({ queryKey: ['customers', 'detail', id], enabled: !!id, queryFn: () => api<CustomerDetailDto>(`/customers/${id}`) });
 
 function useCustomerMutation<V>(fn: (v: V) => Promise<CustomerDto | void>) {
   const qc = useQueryClient();

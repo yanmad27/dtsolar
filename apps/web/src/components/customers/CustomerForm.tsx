@@ -5,11 +5,11 @@ import { Badge, Button, Drawer, Input, Select, Textarea, useToast } from '@/core
 import { HttpError } from '@/lib/api/client';
 import { useCreateCustomer, useUpdateCustomer } from '@/lib/api/hooks';
 
-type Form = Record<'code' | 'name' | 'type' | 'status' | 'contactName' | 'contactTitle' | 'phone' | 'email' | 'taxCode' | 'province' | 'address' | 'notes', string>;
+type Form = Record<'code' | 'name' | 'type' | 'status' | 'contactName' | 'contactSalutation' | 'contactTitle' | 'phone' | 'email' | 'taxCode' | 'province' | 'address' | 'notes', string>;
 
-const blank: Form = { code: '', name: '', type: 'doanh_nghiep', status: 'active', contactName: '', contactTitle: '', phone: '', email: '', taxCode: '', province: '', address: '', notes: '' };
+const blank: Form = { code: '', name: '', type: 'doanh_nghiep', status: 'active', contactName: '', contactSalutation: '', contactTitle: '', phone: '', email: '', taxCode: '', province: '', address: '', notes: '' };
 const fromDto = (c: CustomerDto): Form => ({
-  code: c.code, name: c.name, type: c.type, status: c.status, contactName: c.contactName ?? '', contactTitle: c.contactTitle ?? '',
+  code: c.code, name: c.name, type: c.type, status: c.status, contactName: c.contactName ?? '', contactSalutation: c.contactSalutation ?? '', contactTitle: c.contactTitle ?? '',
   phone: c.phone ?? '', email: c.email ?? '', taxCode: c.taxCode ?? '', province: c.province ?? '', address: c.address ?? '', notes: c.notes ?? '',
 });
 
@@ -45,7 +45,7 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
     if (Object.keys(errs).length) return;
     const body: CustomerInput = {
       name: f.name.trim(), type: f.type as CustomerInput['type'], status: f.status as CustomerInput['status'],
-      contactName: f.contactName, contactTitle: f.contactTitle, phone: f.phone, email: f.email, taxCode: f.taxCode,
+      contactName: f.contactName, contactSalutation: f.contactSalutation, contactTitle: f.contactTitle, phone: f.phone, email: f.email, taxCode: f.taxCode,
       province: f.province, address: f.address, notes: f.notes,
     };
     if (f.code.trim()) body.code = f.code.trim();
@@ -79,7 +79,7 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
           <Select id="cf-status" label="Trạng thái" placeholder={false} value={f.status} onChange={set('status')} error={errors.status} options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
           {field('taxCode', 'Mã số thuế')}
         </div>
-        <div className="grid grid-cols-2 gap-3">{field('contactName', 'Người liên hệ')}{field('contactTitle', 'Chức danh')}</div>
+        <div className="grid grid-cols-3 gap-3">{field('contactSalutation', 'Xưng hô', { placeholder: 'Anh / Chị' })}{field('contactName', 'Người liên hệ')}{field('contactTitle', 'Chức danh')}</div>
         <div className="grid grid-cols-2 gap-3">{field('phone', 'Điện thoại')}{field('email', 'Email')}</div>
         {field('province', 'Khu vực (tỉnh/thành)', { placeholder: 'VD: Long An' })}
         {field('address', 'Địa chỉ')}
