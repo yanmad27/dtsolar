@@ -13,7 +13,7 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
 - `PageHeader({title, description?, actions?})`, `Card({title?, actions?})`.
 
 ## Primitives
-`Button` (primary/secondary/danger/ghost, sm/md, `loading`), `Input`, `Textarea`, `Select` (`options`, `placeholder`), `Checkbox`, `DatePicker` (ISO value, shows dd/MM/yyyy; helpers `formatDateVi`/`parseDateVi`), `Badge`, `StatusBadge({kind:'severity'|'ticket'|'site', value})`, `Tabs` (controlled, arrow-key navigation).
+`Button` (primary/secondary/danger/ghost, sm/md, `loading`), `Input`, `Textarea`, `Select` (`options`, `placeholder`), `Checkbox`, `DatePicker` (masked dd/MM/yyyy text input, ISO value in/out, native picker button; helpers `formatDateVi`/`parseDateVi`), `Badge`, `StatusBadge({kind:'severity'|'ticket'|'site', value})`, `Tabs` (controlled, arrow-key navigation).
 - Text fields take `id` + `label` (always labelled), optional `error` (`aria-invalid`, `role=alert`) and `hint`.
 - Status maps live in `core/status.ts` (`ticketStatus`, `siteStatus`, `severityStatus`); unknown values fall back to a neutral badge with the raw value.
 - Focus rings on every interactive element; all built-in copy is Vietnamese.

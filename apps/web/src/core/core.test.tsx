@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup as html } from 'react-dom/server';
-import { Button, Checkbox, DatePicker, Input, Select, StatusBadge, Tabs, Textarea, formatDateVi, parseDateVi, resolveStatus } from '@/core';
+import { Button, Checkbox, DatePicker, Input, Select, StatusBadge, Tabs, Textarea, formatDateVi, maskDateVi, parseDateVi, resolveDateText, resolveStatus } from '@/core';
 
 describe('Button', () => {
   it('renders variant, type=button default and disabled', () => {
@@ -44,6 +44,15 @@ describe('date helpers', () => {
     expect(parseDateVi('31/12/2026')).toBe('2026-12-31');
     expect(parseDateVi('31/02/2026')).toBeNull();
     expect(parseDateVi('2026-12-31')).toBeNull();
+    expect(parseDateVi(formatDateVi('2026-02-28')!)).toBe('2026-02-28');
+  });
+  it('masks, validates and emits ISO', () => {
+    expect(maskDateVi('31122026')).toBe('31/12/2026');
+    expect(maskDateVi('3112')).toBe('31/12');
+    expect(resolveDateText('09/03/2026')).toEqual({ iso: '2026-03-09' });
+    expect(resolveDateText('31/02/2026').iso).toBe('');
+    expect(resolveDateText('31/02/2026').error).toContain('không hợp lệ');
+    expect(resolveDateText('')).toEqual({ iso: '' });
   });
 });
 

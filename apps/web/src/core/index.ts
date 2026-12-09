@@ -7,7 +7,7 @@ export { Input, type InputProps } from './ui/Input';
 export { Textarea, type TextareaProps } from './ui/Textarea';
 export { Select, type SelectProps, type SelectOption } from './ui/Select';
 export { Checkbox, type CheckboxProps } from './ui/Checkbox';
-export { DatePicker, formatDateVi, parseDateVi, type DatePickerProps } from './ui/DatePicker';
+export { DatePicker, formatDateVi, parseDateVi, maskDateVi, resolveDateText, type DatePickerProps } from './ui/DatePicker';
 export { Badge, StatusBadge } from './ui/Badge';
 export { Tabs, type TabItem } from './ui/Tabs';
 export { Card } from './layout/Card';
