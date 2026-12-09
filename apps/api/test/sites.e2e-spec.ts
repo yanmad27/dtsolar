@@ -227,7 +227,7 @@ describe('sites CRUD', () => {
   });
 
   it('VIEWER can read but not write; TECHNICIAN reads; unauthenticated is 401', async () => {
-    const dtSite = (await http.get('/api/v1/sites').set(bearer(viewer)).expect(200)).body.items[0];
+    const dtSite = (await http.get('/api/v1/sites?q=long-an-1').set(bearer(viewer)).expect(200)).body.items[0]; // a named site (filler sites have no devices)
     await http.get(`/api/v1/sites/${dtSite.id}`).set(bearer(viewer)).expect(200);
     await http.get(`/api/v1/sites/${dtSite.id}/devices`).set(bearer(viewer)).expect(200);
     await http.get('/api/v1/connectors').set(bearer(viewer)).expect(200);
@@ -326,35 +326,36 @@ describe('DTSOLAR seed, cutover and permissions', () => {
     expect(cust).toMatchObject({ siteCount: 3, capacityMwp: 5.96 });
   });
 
-  it('has 10 sites incl. long-an-1 across >=3 vendors, idempotently', async () => {
+  it('has 158 sites incl. long-an-1 across >=3 vendors, idempotently', async () => {
     const q = () => http.get('/api/v1/sites?pageSize=100').set(bearer(dtAdmin)).expect(200).then((r) => r.body);
     const list = await q();
-    expect(list.total).toBe(10);
+    expect(list.total).toBe(158);
     expect(new Set(list.items.map((s: { connectorVendor: string }) => s.connectorVendor)).size).toBeGreaterThanOrEqual(3);
-    const la1 = list.items.find((s: { slug: string }) => s.slug === 'long-an-1');
-    expect(la1).toMatchObject({ name: 'NM ĐMT Long An 1', capacityKwp: 5200, status: 'giam_hieu_suat', customerName: 'Công ty CP Năng lượng Long An' });
+    const la1 = (await http.get('/api/v1/sites?q=long-an-1').set(bearer(dtAdmin)).expect(200)).body.items.find((s: { slug: string }) => s.slug === 'long-an-1'); // 158 rows > one page
+    expect(la1).toMatchObject({ name: 'NM ĐMT Long An 1', capacityKwp: 5200, status: 'giam_hieu_suat', customerName: 'Công ty CP DT Solar Long An' });
     const ds = app.get(DataSource);
     const dev = async () => Number((await ds.query('SELECT COUNT(*) n FROM devices d JOIN sites s ON s.id = d.site_id WHERE s.slug = ?', ['long-an-1']))[0].n);
     const before = await dev();
     await runSeed(ds);
-    expect((await q()).total).toBe(10);
+    expect((await q()).total).toBe(158);
     expect(await dev()).toBe(before);
     expect(Number((await ds.query('SELECT COUNT(*) n FROM devices'))[0].n)).toBeGreaterThan(0);
   });
 
   it('dashboard counts and customer site counts come from sites; aiSuggestion.siteId is a real decimal id', async () => {
     const d = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body;
-    expect(d.kpis).toMatchObject({ plants: 10, capacityMwp: 28.45 });
-    expect(d.plantStatus).toEqual({ hoat_dong: 6, giam_hieu_suat: 3, su_co: 1 });
+    expect(d.kpis).toMatchObject({ plants: 158, capacityMwp: 86.24 });
+    expect(d.plantStatus).toEqual({ hoat_dong: 130, giam_hieu_suat: 20, su_co: 8 });
     expect(d.aiSuggestion).toMatchObject({ alertId: expect.stringMatching(/^\d+$/), fixtureKey: 'alert-la1-output-drop' });
     expect(d.aiSuggestion.siteId).toMatch(/^\d+$/);
     const la1 = (await http.get('/api/v1/sites?q=long-an-1').set(bearer(dtAdmin)).expect(200)).body.items[0];
     expect(d.aiSuggestion.siteId).toBe(la1.id);
     const detail = (await http.get(`/api/v1/sites/${la1.id}`).set(bearer(dtAdmin)).expect(200)).body;
     expect(detail.devices.some((x: { serial: string; status: string }) => x.serial === 'LONG-AN-1-INV-02' && x.status === 'warning')).toBe(true);
-    const cs = (await http.get('/api/v1/customers?pageSize=100').set(bearer(dtAdmin)).expect(200)).body.items as { name: string; siteCount: number; capacityMwp: number }[];
-    expect(cs.find((c) => c.name === 'Công ty CP Năng lượng Long An')).toMatchObject({ siteCount: 2, capacityMwp: 9 });
-    expect(cs.reduce((n, c) => n + c.siteCount, 0)).toBe(10);
+    const pages = [1, 2].map((p) => http.get(`/api/v1/customers?pageSize=100&page=${p}`).set(bearer(dtAdmin)).expect(200).then((r) => r.body.items));
+    const cs = (await Promise.all(pages)).flat() as { name: string; siteCount: number; capacityMwp: number }[]; // 126 customers > one page
+    expect(cs.find((c) => c.name === 'Công ty CP Năng Lượng Long An')).toMatchObject({ siteCount: 2, capacityMwp: 3.86 });
+    expect(cs.reduce((n, c) => n + c.siteCount, 0)).toBe(158);
   });
 
   it('the dashboard drops the AI hint instead of leaking a slug when long-an-1 is gone', async () => {
@@ -363,7 +364,7 @@ describe('DTSOLAR seed, cutover and permissions', () => {
     try {
       const d = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body;
       expect(d.aiSuggestion).toBeNull();
-      expect(d.kpis.plants).toBe(9);
+      expect(d.kpis.plants).toBe(157);
     } finally {
       await ds.query("UPDATE sites SET deleted_at = NULL WHERE slug = 'long-an-1' AND organization_id = (SELECT id FROM organizations WHERE code = 'DTSOLAR')");
     }

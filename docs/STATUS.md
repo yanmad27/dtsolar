@@ -47,5 +47,8 @@ Known limits / follow-ups (p2): #13 throttle store → Redis · #14 two-tab refr
 - Customers: no restore/hard delete, no bulk actions or sorting controls, "Xem chi tiết" opens the edit drawer (no separate detail page), list/summary `newLast7Days` counts creations not status changes.
 - Playwright proof scripts are ad hoc (not in repo).
 
+## Seed (F4b, #74)
+`npm run db:seed` = orgs/users, then every `apps/api/src/database/seeds/steps/<NN>-<name>.ts` (default export `SeedStep`) in filename order: 10 org clock (`demo_now` 20/01/2025 12:45 VN, set only while NULL), 20 customers (126), 30 sites + devices (158 sites, 86,24 MWp; devices only on the 11 named sites), 40 telemetry (named sites only), 50 alerts. F4c/F4d add a file with the next free number; the runner is not edited. Data: `seeds/dtsolar-fixture.ts` (pure, deterministic, spec sections 2-3). Idempotent: rows keyed by code/slug/serial, only differing rows are updated, soft-deleted rows are never resurrected, a re-run is a no-op (`test/seed-fixture.e2e-spec.ts`). Runtime (local docker MySQL): fresh DB ~3 s, re-run ~0.8 s, plus ~1 s build. In jest, `runSeed` takes ~5 s. Limit: the customers API still defaults to `name` sort; page 1 of the spec needs `created_at desc, id desc` (Q1, not in this PR).
+
 ## Readiness roadmap
 UI prototype with simulated data → complete business workflows + inverter data integration → pilot at DTSOLAR measuring KPIs → trial customers + paid validation.

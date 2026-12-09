@@ -253,7 +253,7 @@ describe('DTSOLAR fixture scenario', () => {
   }, 60000);
   it('every DTSOLAR site has the drop scenario on one inverter (~ -18 %)', async () => {
     const sites = await rows();
-    expect(sites).toHaveLength(10);
+    expect(sites).toHaveLength(11); // the 11 named sites; filler sites have no telemetry
     const org = await dtOrg();
     for (const s of sites) {
       expect(s.profile).toBe('output_drop');
@@ -604,7 +604,7 @@ describe('GET /dashboard aggregates', () => {
   it('DTSOLAR keeps its dashboard contract (kpis, plantStatus, AI hint with a decimal site id, alerts)', async () => {
     const d = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body;
     expect(d.simulated).toBe(true);
-    expect(d.kpis).toMatchObject({ plants: 10, capacityMwp: 28.45 });
+    expect(d.kpis).toMatchObject({ plants: 158, capacityMwp: 86.24 });
     expect(d.aiSuggestion.siteId).toMatch(/^\d+$/);
     expect(d.recentAlerts.length).toBeGreaterThan(0);
     expect(Array.isArray(d.production)).toBe(true);
