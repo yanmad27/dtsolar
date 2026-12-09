@@ -3,6 +3,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Columns3, List, Plus } from 'lucide-react';
 import { Button, DateRangePicker, PageHeader, SegmentedControl, presetValue, toApiRange, useShellSearch, vnDateOf, type DateRangeValue } from '@/core';
+import { TicketDrawer } from './TicketDrawer';
 import { MaintenanceBoard } from '@/components/maintenance/MaintenanceBoard';
 import { MaintenanceList } from '@/components/maintenance/MaintenanceList';
 import { TicketKpis } from '@/components/maintenance/TicketKpis';
@@ -38,7 +39,8 @@ function Maintenance() {
   const changeView = (v: MaintenanceView) => { setView(v); writeView(v); };
 
   return (
-    <div className="space-y-5">
+    <div className="flex items-start gap-5">
+      <div className="min-w-0 flex-1 space-y-5">
       <PageHeader title="Bảo trì" actions={
         <>
           <SegmentedControl label="Chế độ xem" options={VIEWS} value={view} onChange={changeView} />
@@ -51,6 +53,8 @@ function Maintenance() {
       {view === 'board'
         ? <MaintenanceBoard filters={filters} summary={summary.data} today={today} selectedId={selectedId} onOpen={setSelectedId} />
         : <MaintenanceList filters={filters} today={today} selectedId={selectedId} onOpen={setSelectedId} />}
+      </div>
+      {selectedId && <div className="sticky top-4 w-[22rem] shrink-0"><TicketDrawer ticketId={selectedId} today={today} onClose={() => setSelectedId(null)} /></div>}
     </div>
   );
 }

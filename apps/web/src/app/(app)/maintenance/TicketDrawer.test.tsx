@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { TicketDetailDto } from '@dt/shared';
+import { allowedTransitions, stepperSteps, transitionGuard, ASSIGNEE_REQUIRED, NOTE_REQUIRED } from './ticketDrawerLogic';
+
+const ev = (toStatus: string | null, at: string) => ({ id: at, type: 'status_changed', fromStatus: null, toStatus, assignee: null, actor: null, note: null, at });
+const detail = (o: Partial<TicketDetailDto> = {}) => ({
+  id: '1', code: 'BT-250116-0043', siteName: 'NM', title: 'T', issue: 'I', priority: 'cao', status: 'dang_xu_ly', dueDate: '2025-01-20', completedAt: null, notes: null,
+  assignee: { id: '2', fullName: 'Phạm Quốc Duy', email: 'a@b' }, customer: null, checklist: [{ text: 'A', done: true }],
+  events: [ev('moi_tao', '2025-01-16T02:24:00Z'), ev('dang_xu_ly', '2025-01-16T03:15:00Z'), ev('dang_xu_ly', '2025-01-17T03:15:00Z')], ...o,
+}) as unknown as TicketDetailDto;
+
+const mutate = vi.fn();
+let current = detail();
+vi.mock('@/lib/api/hooks', () => ({
+  useTicket: () => ({ data: current, isPending: false, isError: false, refetch: vi.fn() }),
+  useUpdateTicket: () => ({ mutate: vi.fn(), isPending: false }),
+  useChangeTicketStatus: () => ({ mutate, isPending: false }),
+}));
+vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), AttachmentList: () => null }));
+afterEach(() => { cleanup(); mutate.mockReset(); });
+
+describe('ticket drawer logic', () => {
+  it('stepper uses the first event per status, dd/MM HH:mm in VN time, "—" when none', () => {
+    const s = stepperSteps(detail());
+    expect(s.map((x) => [x.label, x.state, x.at])).toEqual([['Mới tạo', 'done', '16/01 09:24'], ['Đang xử lý', 'current', '16/01 10:15'], ['Chờ xác nhận', 'todo', null], ['Hoàn thành', 'todo', null]]);
+  });
+  it('lists only valid transitions', () => {
+    expect(allowedTransitions('cho_khach_xac_nhan')).toEqual(['hoan_thanh', 'dang_xu_ly']);
+    expect(allowedTransitions('hoan_thanh')).toEqual([]);
+  });
+  it('guards assignee and note', () => {
+    expect(transitionGuard({ status: 'moi_tao', assignee: null }, 'dang_xu_ly')?.message).toBe(ASSIGNEE_REQUIRED);
+    expect(transitionGuard({ status: 'cho_khach_xac_nhan', assignee: detail().assignee }, 'dang_xu_ly')?.message).toBe(NOTE_REQUIRED);
+    expect(transitionGuard({ status: 'dang_xu_ly', assignee: null }, 'cho_khach_xac_nhan')).toBeNull();
+  });
+});
+
+describe('TicketDrawer', () => {
+  const load = async () => (await import('./TicketDrawer')).TicketDrawer;
+  it('blocks dang_xu_ly without an assignee, without calling the API', async () => {
+    current = detail({ status: 'moi_tao', assignee: null });
+    const D = await load(); render(<D ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(ASSIGNEE_REQUIRED);
+    expect(mutate).not.toHaveBeenCalled();
+  });
+  it('asks for a note when sending back from cho_khach_xac_nhan', async () => {
+    current = detail({ status: 'cho_khach_xac_nhan' });
+    const D = await load(); render(<D ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Chọn trạng thái' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Đang xử lý/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Xác nhận/ }));
+    expect(await screen.findByText(NOTE_REQUIRED, { selector: '[role="alert"], p' })).toBeTruthy();
+    expect(mutate).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(new RegExp(NOTE_REQUIRED)), { target: { value: 'Khách chưa đồng ý' } });
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận/ }));
+    expect(mutate.mock.calls[0][0]).toEqual({ status: 'dang_xu_ly', note: 'Khách chưa đồng ý' });
+  });
+  it('shows the Vietnamese 409 message', async () => {
+    current = detail();
+    mutate.mockImplementation((_v, o) => o.onError(new Error('Không thể chuyển phiếu từ "Đang xử lý" sang "Hoàn thành"')));
+    const D = await load(); render(<D ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Không thể chuyển phiếu'));
+  });
+});

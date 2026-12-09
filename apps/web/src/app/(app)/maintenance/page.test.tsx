@@ -21,6 +21,7 @@ const fetchNext = vi.fn<(status: string) => Promise<void>>(() => Promise.resolve
 const columnCalls: Array<[string, unknown]> = [];
 const listCalls: unknown[] = [];
 const summaryCalls: unknown[] = [];
+vi.mock('./TicketDrawer', () => ({ TicketDrawer: ({ ticketId }: { ticketId: string }) => <aside aria-label="Chi tiết">drawer {ticketId}</aside> }));
 vi.mock('@/lib/api/hooks', async (orig) => ({
   ...(await orig<typeof import('@/lib/api/hooks')>()),
   useOrgNow: () => ({ now: new Date('2025-01-20T05:45:00Z'), ready: true, error: false, refetch: vi.fn() }),
