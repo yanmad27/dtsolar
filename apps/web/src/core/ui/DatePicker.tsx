@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState, type InputHTMLAttributes } from 'react';
+import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { cn } from '../cn';
 import { Field } from './Field';
 import { controlBase, focusRing } from './styles';
@@ -51,11 +51,15 @@ export interface DatePickerProps extends Omit<InputHTMLAttributes<HTMLInputEleme
  * Text input masked as dd/MM/yyyy regardless of browser locale; value in/out is ISO.
  * A button opens the native picker as a helper. Invalid text shows a Vietnamese error and emits ''.
  */
-export function DatePicker({ id, label, value, onChange, error, hint, required, className, ...rest }: DatePickerProps) {
+export function DatePicker({ id, label, value, onChange, error, hint, required, className, disabled, readOnly, ...rest }: DatePickerProps) {
   const [draft, setDraft] = useState(formatDateVi(value));
   const [localError, setLocalError] = useState<string | undefined>();
   const lastEmitted = useRef(value);
   const nativeRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLInputElement>(null);
+  const invalid = resolveDateText(draft).error;
+  // block native form submission while the text is not a valid date
+  useEffect(() => { textRef.current?.setCustomValidity(invalid ?? ''); }, [invalid]);
   if (value !== lastEmitted.current) {
     // external change (reset / loaded data): resync the visible text
     lastEmitted.current = value;
@@ -71,8 +75,11 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
     <Field id={id} label={label} required={required} error={shownError} hint={hint ?? 'dd/MM/yyyy'}>
       <div className="flex gap-2">
         <input
+          ref={textRef}
           id={id}
           type="text"
+          disabled={disabled}
+          readOnly={readOnly}
           inputMode="numeric"
           autoComplete="off"
           placeholder="dd/MM/yyyy"
@@ -88,18 +95,19 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
             const r = resolveDateText(text);
             // only complete (or empty) input is validated while typing
             setLocalError(text.length === 10 ? r.error : undefined);
-            if (text.length === 10 || text === '') emit(r.iso);
+            if (r.iso !== lastEmitted.current) emit(r.iso); // partial/invalid text emits ''
           }}
           onBlur={() => setLocalError(resolveDateText(draft).error)}
           {...rest}
         />
-        <button type="button" aria-label="Mở lịch" className={cn('rounded-control border border-line px-2 text-muted hover:bg-slate-50', focusRing)} onClick={() => nativeRef.current?.showPicker?.()}>
+        <button type="button" aria-label="Mở lịch" className={cn('rounded-control border border-line px-2 text-muted hover:bg-slate-50', focusRing)} disabled={disabled || readOnly} onClick={() => nativeRef.current?.showPicker?.()}>
           📅
         </button>
         <input
           ref={nativeRef}
           type="date"
           tabIndex={-1}
+          disabled={disabled || readOnly}
           aria-hidden="true"
           className="sr-only"
           value={value}

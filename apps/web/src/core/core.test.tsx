@@ -38,6 +38,15 @@ describe('form controls', () => {
   });
 });
 
+describe('DatePicker disabled', () => {
+  it('propagates disabled/readOnly to helper controls', () => {
+    const d = html(<DatePicker id="d" label="Ngày" value="" onChange={() => {}} disabled />);
+    expect(d).toMatch(/aria-label="Mở lịch"[^>]*disabled|disabled[^>]*aria-label="Mở lịch"/);
+    expect(d).toMatch(/type="date"[^>]*disabled|disabled[^>]*type="date"/);
+    expect(html(<DatePicker id="d" label="Ngày" value="" onChange={() => {}} readOnly />)).toMatch(/disabled[^>]*aria-label="Mở lịch"|aria-label="Mở lịch"[^>]*disabled/);
+  });
+});
+
 describe('date helpers', () => {
   it('formats and parses', () => {
     expect(formatDateVi('2026-12-31')).toBe('31/12/2026');
@@ -53,6 +62,7 @@ describe('date helpers', () => {
     expect(resolveDateText('31/02/2026').iso).toBe('');
     expect(resolveDateText('31/02/2026').error).toContain('không hợp lệ');
     expect(resolveDateText('')).toEqual({ iso: '' });
+    expect(resolveDateText('31/12/202')).toEqual({ iso: '', error: expect.stringContaining('không hợp lệ') });
   });
 });
 
