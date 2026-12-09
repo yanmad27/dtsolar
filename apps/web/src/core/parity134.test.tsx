@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderToStaticMarkup as html } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, render } from '@testing-library/react';
 import { Checklist, DataTable, Kanban, PageHeader, StatCard } from '@/core';
 
@@ -13,7 +14,7 @@ const table = (extra: object) => html(<DataTable caption="t" columns={cols} rows
 describe('parity scale #134', () => {
   it('page title token is the design 32px (measured 04/05/07)', () => {
     expect(html(<PageHeader title="X" />)).toContain('var(--text-page-title)');
-    const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+    const css = readFileSync(join(process.cwd(), 'src/core/tokens.css'), 'utf8');
     expect(css).toMatch(/--text-page-title:\s*2rem\s*;/); // 2rem = 32px at the 16px root
   });
   it('DataTable compact: px-1.5 py-[9px] cells, nowrap custom actions header; default unchanged', () => {
