@@ -10,7 +10,7 @@ const box: Record<Tone, string> = { neutral: 'bg-slate-50 border-line', success:
 /** Vertical history: date+time on the left, coloured dot on the rail, tinted card on the right. */
 export function Timeline({ items, className }: { items: TimelineItem[]; className?: string }) {
   return (
-    <ol className={cn('m-0 list-none p-0', className)}>
+    <ol role="list" className={cn('m-0 list-none p-0', className)}>
       {items.map((it, i) => {
         const tone = it.tone ?? 'neutral';
         return (

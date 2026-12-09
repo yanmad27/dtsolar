@@ -52,6 +52,11 @@ describe('StatCard delta', () => {
     expect(out).toContain('text-brand-700');
     expect(out).toContain('data-delta="up"');
   });
+  it('delta number stays in one nowrap, non-shrinking element with solid triangles', () => {
+    const out = html(<StatCard label="a" value="1" deltaAbs={5} delta={4.1} deltaLabel="so với 7 ngày trước" />);
+    expect(out).toMatch(/shrink-0[^"]*whitespace-nowrap[^>]*>.*▲.*\+5 \(\+4,1%\)<\/span>/);
+    expect(out).not.toContain('<svg');
+  });
   it('down is red', () => {
     const out = html(<StatCard label="Tổng" value="24" deltaAbs={-4} delta={-36.4} />);
     expect(text(out)).toContain('−4 (−36,4%)');
@@ -88,7 +93,11 @@ describe('Stepper', () => {
     expect(out).toContain('data-state="todo"');
     expect(out).toContain('09/12 08:00');
     expect(out.match(/—/g)).toHaveLength(2);
-    expect(out).toContain('<svg');
+    expect(out).toContain('role="list"');
+    expect(out).toContain('Đã hoàn thành');
+    expect(out).toContain('Đang thực hiện');
+    expect(out).toContain('Chưa thực hiện');
+    expect(out).not.toMatch(/>[123]</);
   });
 });
 
@@ -99,6 +108,7 @@ describe('Timeline', () => {
     expect(out).toContain('08:30');
     expect(out).toContain('bg-sev-high');
     expect(out).toContain('Sản lượng giảm');
+    expect(out).toContain('role="list"');
   });
 });
 

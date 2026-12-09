@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp } from 'lucide-react';
 import { cn } from '../cn';
 import { formatNumber } from '../format';
 import { Badge } from '../ui/Badge';
@@ -53,12 +52,14 @@ export function StatCard({ label, value, tone = 'green', valueDanger, delta, del
         )}
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           {!loading && change !== undefined && (
-            <span className={cn('inline-flex items-center gap-0.5 font-medium', color)} data-delta={dir > 0 ? 'up' : dir < 0 ? 'down' : 'flat'}>
-              {dir > 0 && <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />}
-              {dir < 0 && <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />}
-              {dir === 0 && delta === undefined ? '—' : parts}
-              {deltaLabel && <span className="ml-1 font-normal text-muted">{deltaLabel}</span>}
-            </span>
+            <>
+              <span className={cn('inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium', color)} data-delta={dir > 0 ? 'up' : dir < 0 ? 'down' : 'flat'}>
+                {dir > 0 && <span aria-hidden="true" className="text-[0.65rem] leading-none">▲</span>}
+                {dir < 0 && <span aria-hidden="true" className="text-[0.65rem] leading-none">▼</span>}
+                {dir === 0 && delta === undefined ? '—' : parts}
+              </span>
+              {deltaLabel && <span className="min-w-0 text-muted">{deltaLabel}</span>}
+            </>
           )}
           {simulated && <Badge tone="warning">mô phỏng</Badge>}
         </div>
