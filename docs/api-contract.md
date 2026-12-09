@@ -111,6 +111,8 @@ Everything is **simulated** ("mô phỏng"): `simulated: true` on every alert/an
 
 ## Files
 - POST /api/v1/files  (`files:write`) multipart/form-data: `file` (max 50 MB, else 413), `module` (whitelist: customers, leads, surveys, quotations, projects, sites, inventory, documents, devices, alerts, tickets, maintenance, reports, general), `entityType` (`[a-z0-9_-]{1,50}`), optional `entityId` (decimal string). -> 201 `{id, module, entityType, entityId, originalName, mimeType, fileSize, createdAt}`. Stored at `${STORAGE_ROOT}/organizations/{orgId}/{module}/{yyyy}/{mm}/{uuid}.ext` (`STORAGE_ROOT` absolute; default `~/.dt-energy/storage`; never inside the repo). The stored path is never exposed.
+- GET /api/v1/files?entityType=&entityId=  (`files:read`) -> 200 `{items: FileDto[], total}` (newest first, items max 200). Unregistered `entityType` or missing/invalid param -> 400; unknown or other-tenant entity -> 404.
+- DELETE /api/v1/files/:id  (`files:write`) -> 204 (soft delete; unlinked files only by the uploader). Unknown/other-tenant file or entity -> 404.
 - GET /api/v1/files/:id/download  (`files:read`) streams the file as `attachment` (RFC 6266 filename + `filename*`), `nosniff`, `no-store`. Another tenant's or unknown id -> 404. There is no static/public file route.
 - Permissions: OWNER/MANAGER/TECHNICIAN read+write, VIEWER read only.
 

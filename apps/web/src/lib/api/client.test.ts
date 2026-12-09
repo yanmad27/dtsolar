@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, bumpGeneration, getAccessToken, refreshSession, setAccessToken, subscribeSession } from './client';
+import { api, bumpGeneration, withSession, getAccessToken, refreshSession, setAccessToken, subscribeSession } from './client';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -88,6 +88,72 @@ describe('api client refresh-on-401', () => {
     expect(getAccessToken()).toBe('new-session');
     expect(events).toHaveLength(0);
     subscribeSession(null);
+  });
+});
+
+describe('session guards for 401 replay', () => {
+  afterEach(() => { vi.unstubAllGlobals(); setAccessToken(null); subscribeSession(null); });
+
+  it('a login/logout while the first response is in flight → no refresh, no replay, session untouched (api and withSession)', async () => {
+    for (const via of ['api', 'withSession'] as const) {
+      setAccessToken('A');
+      let deliver!: () => void;
+      const gate = new Promise<void>((r) => { deliver = r; });
+      const f = vi.fn(async (url: string) => { if (url.endsWith('/auth/refresh')) return json(200, { accessToken: 'X', expiresIn: 900, user: {} }); await gate; return json(401, { message: 'x' }); });
+      vi.stubGlobal('fetch', f);
+      const onSession = vi.fn();
+      subscribeSession(onSession);
+      const p = via === 'api'
+        ? api('/dashboard').then(() => 'ok', (e: { status: number }) => e.status)
+        : withSession(() => fetch('/x'), (r) => r.status).then((r) => r.status);
+      bumpGeneration(); setAccessToken('B'); // logout/login happened meanwhile
+      deliver();
+      expect(await p).toBe(401);
+      expect(f.mock.calls.filter((c) => String(c[0]).endsWith('/auth/refresh'))).toHaveLength(0);
+      expect(f.mock.calls).toHaveLength(1);
+      expect(getAccessToken()).toBe('B');
+      expect(onSession).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a logout between the refresh and the replay → no replay', async () => {
+    setAccessToken('A');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const f = vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/refresh')) { await gate; return json(200, { accessToken: 'N', expiresIn: 900, user: {} }); }
+      return json(401, { message: 'x' });
+    });
+    vi.stubGlobal('fetch', f);
+    const p = withSession(() => fetch('/x'), (r) => r.status);
+    await vi.waitFor(() => expect(f.mock.calls.some((c) => String(c[0]).endsWith('/auth/refresh'))).toBe(true));
+    bumpGeneration();
+    release();
+    expect((await p).status).toBe(401);
+    expect(f.mock.calls.filter((c) => c[0] === '/x')).toHaveLength(1);
+  });
+
+  it('staggered 401s with the same old token → exactly one refresh; the late one reuses the new token', async () => {
+    setAccessToken('A');
+    const gates: (() => void)[] = [];
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      const auth = new Headers(init?.headers).get('Authorization');
+      calls.push(`${url} ${auth ?? '-'}`);
+      if (url.endsWith('/auth/refresh')) return json(200, { accessToken: 'B', expiresIn: 900, user: {} });
+      if (auth === 'Bearer A') await new Promise<void>((r) => gates.push(r));
+      return auth === 'Bearer B' ? json(200, { ok: true }) : json(401, { message: 'x' });
+    }));
+    const first = api('/one');
+    const second = api('/two');
+    await vi.waitFor(() => expect(gates).toHaveLength(2));
+    gates[0](); // first 401 → refresh → token B
+    expect(await first).toEqual({ ok: true });
+    expect(getAccessToken()).toBe('B');
+    gates[1](); // second 401 arrives after the refresh finished, it carried A
+    expect(await second).toEqual({ ok: true });
+    expect(calls.filter((c) => c.includes('/auth/refresh'))).toHaveLength(1);
+    expect(calls.filter((c) => c.endsWith('Bearer B'))).toHaveLength(2);
   });
 });
 

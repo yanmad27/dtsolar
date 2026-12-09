@@ -125,18 +125,31 @@ function send(path: string, init: RequestInit): Promise<Response> {
   return fetch(`${BASE}${path}`, { ...init, headers, credentials: 'include' });
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * Shared 401 handling for `api()` and transports that bypass it (file upload/download): on a 401 refresh once and replay;
+ * a 401 on the replay is terminal (session cleared). Guards: nothing is refreshed or replayed (and the session is never
+ * cleared) once the session generation changed (login/logout meanwhile), and when the token already changed since the
+ * failed attempt (another request refreshed) the replay just uses the current token, without a redundant refresh.
+ * `run` must read the token at call time.
+ */
+export async function withSession<R>(run: () => Promise<R>, statusOf: (r: R) => number): Promise<R> {
   const gen = generation;
-  let res = await send(path, init);
-  if (res.status === 401 && !path.startsWith('/auth/')) {
-    if (await refreshSession()) {
-      res = await send(path, init); // retry exactly once
-      if (res.status === 401 && gen === generation) { // terminal: session is unusable, no further refresh
-        accessToken = null;
-        onSession?.(null);
-      }
-    }
+  const usedToken = accessToken;
+  let r = await run();
+  if (statusOf(r) !== 401 || gen !== generation) return r;
+  if (!(accessToken && accessToken !== usedToken)) {
+    if (!(await refreshSession()) || gen !== generation) return r;
   }
+  r = await run(); // replay exactly once
+  if (statusOf(r) === 401 && gen === generation) { // terminal: session is unusable, no further refresh
+    accessToken = null;
+    onSession?.(null);
+  }
+  return r;
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = path.startsWith('/auth/') ? await send(path, init) : await withSession(() => send(path, init), (r) => r.status);
   if (!res.ok) throw await toError(res);
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }

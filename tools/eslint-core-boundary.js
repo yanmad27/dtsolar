@@ -26,6 +26,8 @@ export const ALLOWLIST = [
   'apps/api/src/database/entities/organization.entity',
   // web: core permission gate reads the session from the auth client
   'apps/web/src/lib/api/auth',
+  // web: core file upload/download need the in-memory access token + single-flight refresh of the API client
+  'apps/web/src/lib/api/client',
 ];
 
 const rel = (abs) => path.relative(ROOT, abs).split(path.sep).join('/');

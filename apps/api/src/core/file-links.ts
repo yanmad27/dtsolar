@@ -6,6 +6,9 @@ import { appError } from './errors';
 import { assertOwned } from './tenant-crud.service';
 import type { TenantEntity } from './tenant.entity';
 
+/** Extra per-entity authorization for linked files; runs after the org check. Return false → 404. */
+export type CanAccess = (user: AuthUser, entityId: string) => boolean | Promise<boolean>;
+
 const TYPE_RE = /^[a-z0-9_-]{1,50}$/;
 
 /**
@@ -15,11 +18,17 @@ const TYPE_RE = /^[a-z0-9_-]{1,50}$/;
 @Injectable()
 export class FileLinkRegistry {
   private readonly map = new Map<string, EntityTarget<TenantEntity>>();
-  register(entityType: string, entity: EntityTarget<TenantEntity>): void {
+  private readonly access = new Map<string, CanAccess>();
+  /** `opts.canAccess` adds a per-entity rule on top of the org check (e.g. technicians only on assigned tickets). */
+  register(entityType: string, entity: EntityTarget<TenantEntity>, opts: { canAccess?: CanAccess } = {}): void {
     if (!TYPE_RE.test(entityType)) throw new Error(`FileLinkRegistry: invalid entityType "${entityType}"`);
     const prev = this.map.get(entityType);
     if (prev && prev !== entity) throw new Error(`FileLinkRegistry: entityType "${entityType}" already registered for another entity`);
     this.map.set(entityType, entity);
+    if (opts.canAccess) this.access.set(entityType, opts.canAccess);
+  }
+  canAccess(entityType: string): CanAccess | undefined {
+    return this.access.get(entityType);
   }
   get(entityType: string): EntityTarget<TenantEntity> | undefined {
     return this.map.get(entityType);
@@ -40,9 +49,16 @@ export class FileLinkService {
   }
 
   /** 400 for an unregistered entityType; 404 when the entity is missing, malformed or belongs to another org. */
-  async assertLinkable(user: Pick<AuthUser, 'organizationId'>, entityType: string, entityId: unknown): Promise<void> {
+  async assertLinkable(user: AuthUser, entityType: string, entityId: unknown): Promise<void> {
     this.assertType(entityType);
     await assertOwned(this.ds.manager, this.registry.get(entityType)!, entityId, user.organizationId, 'Không tìm thấy đối tượng để đính kèm');
+    await this.assertAccess(user, entityType, String(entityId));
+  }
+
+  /** Applies only the registered `canAccess` rule (no existence check): used for download/delete of already linked files. */
+  async assertAccess(user: AuthUser, entityType: string, entityId: string): Promise<void> {
+    const rule = this.registry.canAccess(entityType);
+    if (rule && !(await rule(user, entityId))) throw appError('NOT_FOUND', 'Không tìm thấy đối tượng để đính kèm');
   }
 
   /** Re-point an existing file of the caller's org at an entity (after the same ownership check). */
