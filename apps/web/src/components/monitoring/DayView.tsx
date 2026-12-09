@@ -4,12 +4,12 @@ import { AlertTriangle, ArrowRight, BarChart3, CheckCircle2, Clock, CloudSun, Dr
 import type { SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, MonitoringEventSeverity, DeviceHealth } from '@dt/shared';
 import { AreaChart, Badge, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, Timeline, formatNumber, type Column, type TimelineItem } from '@/core';
 import { KpiCard, type KpiDelta } from './KpiCard';
-import { DESIGN_CHART, DESIGN_TABLE, NUM_COL, STATUS_CHIP } from './designTable';
+import { CARD_TIGHT, DESIGN_CHART, DESIGN_TIMELINE, DESIGN_TABLE, NUM_COL, STATUS_CHIP } from './designTable';
 import { DASH, eventDate, eventTime, fmtMwh, fmtMwp, fmtPct, shortDay, signed, splitLabel, tempNote, trendOf } from './format';
 
 type Tone = NonNullable<TimelineItem['tone']>;
 const SEVERITY: Record<MonitoringEventSeverity, { tone: Tone; icon: typeof CheckCircle2; color: string }> = {
-  ok: { tone: 'success', icon: CheckCircle2, color: 'text-brand-600' },
+  ok: { tone: 'success', icon: CheckCircle2, color: 'fill-brand-600 text-white' },
   info: { tone: 'neutral', icon: Info, color: 'text-sev-low' },
   warning: { tone: 'warning', icon: AlertTriangle, color: 'text-sev-medium' },
   critical: { tone: 'danger', icon: XCircle, color: 'text-sev-high' },
@@ -22,7 +22,7 @@ export function eventItems(events: SiteEventDto[]): TimelineItem[] {
     const Icon = s.icon;
     return {
       id: `${e.at}-${e.type}-${i}`, date: eventDate(e.at), time: eventTime(e.at), tone: s.tone,
-      title: <span className="flex items-center gap-2"><Icon size={20} className={s.color} aria-hidden />{e.title}</span>,
+      title: <span className="flex items-center gap-2"><Icon size={22} className={s.color} aria-hidden />{e.title}</span>,
       body: e.detail,
     };
   });
@@ -44,11 +44,11 @@ export function prDelta(pr: SiteDaySummaryDto['pr']): KpiDelta | null {
 export function DayKpis({ d, demo }: { d: SiteDaySummaryDto; demo: boolean }) {
   const sim = !demo;
   return (
-    <div className="grid grid-cols-4 gap-4">
-      <KpiCard label="Công suất hiện tại" value={fmtMwp(d.power.value)} icon={<Zap size={24} />} tone="green" delta={powerDelta(d.power)} simulated={sim} />
-      <KpiCard label="Sản lượng hôm nay" value={fmtMwh(d.energy.value)} icon={<BarChart3 size={24} />} tone="blue" delta={energyDelta(d.energy)} simulated={sim} />
-      <KpiCard label="PR" value={fmtPct(d.pr.percent)} icon={<Layers size={24} />} tone="teal" delta={prDelta(d.pr)} simulated={sim} />
-      <KpiCard label="Nhiệt độ inverter" value={d.inverterTemp.meanC === null ? DASH : `${formatNumber(d.inverterTemp.meanC, 1)} °C`} icon={<Thermometer size={24} />} tone="red" note={tempNote(d.inverterTemp.meanC)} simulated={sim} />
+    <div className="grid grid-cols-4 gap-5">
+      <KpiCard label="Công suất hiện tại" value={fmtMwp(d.power.value)} icon={<Zap size={24} fill="currentColor" />} tone="green" delta={powerDelta(d.power)} simulated={sim} />
+      <KpiCard label="Sản lượng hôm nay" value={fmtMwh(d.energy.value)} icon={<BarChart3 size={24} strokeWidth={3.5} />} tone="blue" delta={energyDelta(d.energy)} simulated={sim} />
+      <KpiCard label="PR" value={fmtPct(d.pr.percent)} icon={<Layers size={24} fill="currentColor" fillOpacity={0.3} />} tone="teal" delta={prDelta(d.pr)} simulated={sim} />
+      <KpiCard label="Nhiệt độ inverter" value={d.inverterTemp.meanC === null ? DASH : `${formatNumber(d.inverterTemp.meanC, 1)} °C`} icon={<Thermometer size={24} fill="currentColor" fillOpacity={0.35} />} tone="red" note={tempNote(d.inverterTemp.meanC)} simulated={sim} />
     </div>
   );
 }
@@ -57,7 +57,7 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
   const rows = d.curve.points.map((p) => ({ label: p.label, powerMw: p.powerKw / 1000, pr: p.prPercent }));
   const c = d.curve;
   return (
-    <Card
+    <Card className={CARD_TIGHT}
       title={<>Đường cong sản lượng trong ngày <Info size={16} className="text-muted" aria-label="Công suất theo giờ của công trình" /></>}
       headerDivider icon={<BarChart3 size={20} />} badge={demo ? undefined : <Badge tone="warning">mô phỏng</Badge>}
       actions={(
@@ -69,7 +69,7 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
     >
       {rows.length === 0 ? <EmptyState title="Chưa có dữ liệu" description="Ngày này chưa có dữ liệu vận hành." /> : (
         <div role="group" aria-label="Đường cong công suất trong ngày" className={DESIGN_CHART}>
-          <AreaChart title="" data={rows} xKey="label" series={{ key: 'powerMw', label: 'Công suất' }} yAxisTitle="Công suất (MWp)" valueUnit="MWp" markers height={222} yTickStep={10} tooltipAbove
+          <AreaChart title="" data={rows} xKey="label" series={{ key: 'powerMw', label: 'Công suất' }} yAxisTitle="Công suất (MWp)" valueUnit="MWp" markers height={224} yTickStep={10} tooltipAbove
             tooltipExtra={[{ key: 'pr', label: 'PR', unit: '%' }]} />
           <p className="mt-1 flex items-center justify-center gap-2 text-sm text-brand-700"><span aria-hidden className="inline-flex items-center"><span className="h-0.5 w-4 bg-brand-600" /><span className="-mx-1 size-2.5 rounded-full border-2 border-brand-600 bg-white" /><span className="h-0.5 w-4 bg-brand-600" /></span>Công suất (MWp)</p>
         </div>
@@ -87,7 +87,7 @@ export function WeatherCard({ w, demo }: { w: SiteDaySummaryDto['weather']; demo
             <CloudSun size={52} className="text-amber-400" aria-hidden />
             <div><p className="text-3xl font-bold text-ink">{formatNumber(w.temperatureC, 0)} °C</p><p className="text-muted">{w.condition}</p></div>
           </div>
-          <dl className="m-0 min-w-0 flex-1 space-y-2.5 whitespace-nowrap border-l border-line pl-3 text-sm">
+          <dl className="m-0 min-w-0 flex-1 space-y-2 whitespace-nowrap border-l border-line pl-3 text-sm">
             <Row icon={<Droplets size={16} />} label="Độ ẩm" value={`${formatNumber(w.humidityPercent, 0)} %`} />
             <Row icon={<Wind size={16} />} label="Gió" value={`${formatNumber(w.windMs, 1)} m/s${w.windDirection ? ` (${w.windDirection})` : ''}`} />
             <Row icon={<Sun size={16} />} label="Bức xạ" value={<>{formatNumber(w.irradianceWm2, 0)} W/m<sup>2</sup></>} />
@@ -103,9 +103,9 @@ const Row = ({ icon, label, value }: { icon: React.ReactNode; label: string; val
 
 export function EventsCard({ siteId, events, date, loading, error, onRetry }: { siteId: string; events: SiteEventDto[]; date: string; loading?: boolean; error?: boolean; onRetry?: () => void }) {
   return (
-    <Card headerDivider title="Sự kiện gần đây" icon={<Clock size={22} />}
+    <Card className={CARD_TIGHT} headerDivider title="Sự kiện gần đây" icon={<Clock size={22} />}
       actions={<Link href={`/sites/${siteId}/monitoring/events${date ? `?date=${date}` : ''}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Xem tất cả <ArrowRight size={14} aria-hidden /></Link>}>
-      {loading ? <LoadingSkeleton lines={4} /> : error ? <ErrorState message="Không tải được sự kiện." onRetry={onRetry} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <Timeline ringDots items={eventItems(events)} />}
+      {loading ? <LoadingSkeleton lines={4} /> : error ? <ErrorState message="Không tải được sự kiện." onRetry={onRetry} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <div className={DESIGN_TIMELINE}><Timeline ringDots items={eventItems(events)} /></div>}
     </Card>
   );
 }
@@ -126,7 +126,7 @@ export const deviceColumns: Column<SiteDeviceDto>[] = [
 
 export function DevicesCard({ siteId, devices, total, loading, error, onRetry }: { siteId: string; devices: SiteDeviceDto[]; total: number; loading: boolean; error?: boolean; onRetry?: () => void }) {
   return (
-    <Card headerDivider title={`Danh sách inverter (${formatNumber(devices.length)} thiết bị tiêu biểu)`} icon={<Layers size={22} />}
+    <Card className="!py-4" title={<>Danh sách inverter <span className="font-normal">({formatNumber(devices.length)} thiết bị tiêu biểu)</span></>} icon={<Layers size={22} />}
       actions={<Link href={`/sites/${siteId}/monitoring/devices`} aria-label={`Xem chi tiết ${total} thiết bị`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Xem chi tiết <ArrowRight size={14} aria-hidden /></Link>}>
       <div className={DESIGN_TABLE}>
         <DataTable caption="Danh sách inverter" density="compact" columns={deviceColumns} rows={devices} rowKey={(i) => i.id} loading={loading} error={error ? 'Không tải được danh sách inverter.' : undefined} onRetry={onRetry} emptyTitle="Chưa có inverter." />

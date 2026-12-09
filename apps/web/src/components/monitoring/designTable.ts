@@ -15,3 +15,11 @@ export const NUM_COL = 'num !text-center';
 export const STATUS_CHIP = 'px-3 py-1 text-[13.5px] [&>span>svg]:!h-4 [&>span>svg]:!w-4';
 /** Recharts axis text of design 06: ink colour, 13 px ticks (core hard-codes 12 px muted); axis title stays 12 px, larger clips in core label placement. */
 export const DESIGN_CHART = '[&_.recharts-cartesian-axis-tick_text]:!fill-ink [&_.recharts-cartesian-axis-tick_text]:!text-[13px] [&_.recharts-label]:!fill-ink [&_[data-testid=area-tooltip]]:!text-[12.5px] [&_[data-testid=area-tooltip]]:!px-2.5 [&_[data-testid=area-tooltip]]:!py-1.5';
+
+/** Tighter card chrome (design 06: ≈16 px vertical padding, short header rule). */
+export const CARD_TIGHT = '!py-4 [&>div:first-child]:!mb-3 [&>div:first-child]:!pb-2.5';
+/** Timeline skin of design 06: dark 13 px date/time column, 14 px titles, 12.5 px bodies, tighter rows. */
+export const DESIGN_TIMELINE = [
+  '[&_li>div:first-child]:!text-[13px] [&_li>div:first-child]:!text-ink [&_li>div:first-child>div]:!font-normal',
+  '[&_li>div:last-child]:!mb-1.5 [&_li>div:last-child]:!py-1.5 [&_li>div:last-child]:!text-[12.5px] [&_li>div:last-child>p]:!text-[14px]',
+].join(' ');

@@ -32,7 +32,7 @@ export default function SiteMonitoringPage({ params }: { params: Promise<{ siteI
   const d = summary.data;
   const picked = date || d.today;
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <PageHeader
         title="Giám sát công trình"
         actions={(
@@ -48,12 +48,12 @@ export default function SiteMonitoringPage({ params }: { params: Promise<{ siteI
       {range === 'day' ? (
         <>
           <DayKpis d={d} demo={demo} />
-          <div className="grid grid-cols-[708fr_422fr] gap-4">
-            <div className="min-w-0 space-y-4">
+          <div className="grid grid-cols-[708fr_422fr] gap-5">
+            <div className="min-w-0 space-y-5">
               <DayCurveCard d={d} demo={demo} />
               <DevicesCard siteId={siteId} devices={devices.data?.items ?? []} total={devices.data?.total ?? 0} loading={devices.isPending} error={devices.isError} onRetry={() => void devices.refetch()} />
             </div>
-            <div className="space-y-4">
+            <div className="space-y-5">
               <WeatherCard w={d.weather} demo={demo} />
               <EventsCard siteId={siteId} events={events.data?.items ?? []} date={date} loading={events.isPending} error={events.isError} onRetry={() => void events.refetch()} />
             </div>
