@@ -7,6 +7,7 @@ import type { Response } from 'express';
 import { Repository } from 'typeorm';
 import { PermissionCode } from '@dt/shared';
 import { CurrentUser, RequirePermissions, type AuthUser } from '../../common/decorators';
+import { FileLinkService } from '../../core/file-links';
 import { File } from '../../database/entities/file.entity';
 import { FileStorageService } from './file-storage.service';
 import { UploadFileDto } from './files.dto';
@@ -38,13 +39,18 @@ export function contentDisposition(name: string): string {
 
 @Controller('files')
 export class FilesController {
-  constructor(@InjectRepository(File) private readonly repo: Repository<File>, private readonly storage: FileStorageService) {}
+  constructor(
+    @InjectRepository(File) private readonly repo: Repository<File>, private readonly storage: FileStorageService,
+    private readonly links: FileLinkService,
+  ) {}
 
   @Post()
   @RequirePermissions(PermissionCode.FILES_WRITE)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1 } }))
   async upload(@CurrentUser() user: AuthUser, @Body() body: UploadFileDto, @UploadedFile() file?: UploadedBlob): Promise<FileDto> {
     if (!file) throw new BadRequestException('Thiếu tệp (trường "file")');
+    // A linked upload must point at an entity of the caller's org (unknown type → 400, foreign/missing → 404).
+    if (body.entityId) await this.links.assertLinkable(user, body.entityType, body.entityId);
     // busboy decodes multipart filenames as latin1; browsers send UTF-8 bytes.
     const originalName = Buffer.from(file.originalname || 'file', 'latin1').toString('utf8').replace(CONTROL_CHARS, '').slice(0, 255) || 'file';
     const { storedName, relativePath } = this.storage.buildRelativePath(user.organizationId, body.module, originalName);

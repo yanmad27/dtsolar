@@ -1,12 +1,15 @@
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { loadEnv } from './config/env';
+import { loadEnv, readEnv } from './config/env';
+import { AppLogger } from './core/logging';
 import { WorkerModule } from './worker.module';
 
 async function bootstrap() {
   loadEnv();
-  const app = await NestFactory.createApplicationContext(WorkerModule);
+  const env = readEnv();
+  const app = await NestFactory.createApplicationContext(WorkerModule, { bufferLogs: true });
+  app.useLogger(new AppLogger({ format: env.logFormat, level: env.logLevel }));
   app.enableShutdownHooks();
   new Logger('Worker').log('worker started');
 }

@@ -16,7 +16,7 @@ Reference implementation: `apps/api/src/modules/customers`.
 | LIKE | `likeContains(term)` / `escapeLike` – always escape user input |
 | Validators | `trim`, `blankToNull`, `notNull` (NOT NULL columns: explicit `null` → 400), `IsDecimalId`, `isDecimalId` (IDs are decimal strings) |
 | Default-deny | A route needs `@Public()`, `@AuthOnly()` (any authenticated user) or `@RequirePermissions(...)`; otherwise **403**. Class + handler permissions are merged (all required). |
-| Decorators/guards (`common/`) | `@Public`, `@RequirePermissions(...)` (throws at boot on no args / unregistered codes), `@CurrentUser`, `@CurrentOrg`; global JwtAuthGuard → TenantGuard → PermissionsGuard |
+| Decorators/guards (`common/`) | `@Public`, `@AuthOnly` (any authenticated user), `@RequirePermissions(...)` (throws at boot on no args / unregistered codes), `@CurrentUser`, `@CurrentOrg` (work for HTTP and socket handlers); global JwtAuthGuard → TenantGuard → PermissionsGuard. Access is resolved fail-closed (`resolveAccess`): handler first, then class, the first level that declares anything decides; a level with `@RequirePermissions`/`@AuthOnly` is never public, so a class-level `@Public()` cannot open a handler that declares its own requirement |
 | Permission grants in migrations | `grantPermissions(q, {ROLE: [codes]})` / `revokePermissions` (`database/migrations/helpers/permissions.ts`) – idempotent, all orgs; revoke matches codes exactly (no JSON_SEARCH wildcards) |
 
 ## Shared package layout (`@dt/shared`)
@@ -85,7 +85,49 @@ export const SitePermission = definePermissions(
 - `stripProtected` in `createOwned`/`updateOwned` is a **denylist** of server-controlled columns only. FK/relation ids from a body (e.g. `customerId`) are NOT checked by it: call `assertOwned(Entity, id, u)` for each.
 - `OwnedQuery` relies on TypeORM 0.3.x `expressionMap` (wheres/queryType/aliases); `test/core.e2e-spec.ts` pins the behaviour (bypass cases: parameter override, clone, function conditions, delete/update/from).
 
+## Infrastructure helpers (issue #2)
+All exported from `core/index.ts` unless noted. Features never read `process.env`, build loggers, `new Queue/Worker`, touch Redis or hand-roll file linkage.
+
+### Config
+Inject `AppConfig` (class token from `config/config.module`, same shape as `AppEnv`): `constructor(private readonly cfg: AppConfig) {}`. New keys are added in `config/env.ts` (validated at boot, fail fast). A spec fails if feature code mentions `process.env`. Logging keys: `LOG_FORMAT=json|pretty` (default json in production), `LOG_LEVEL=error|warn|log|debug|verbose`.
+
+### Logging
+`app.setup.ts` installs `AppLogger` (JSON, one object per line: `ts, level, context, msg, requestId, organizationId, userId, jobId, jobName, stack?`) and a middleware that sets/propagates `X-Request-Id` and writes one access line per response. Use plain `new Logger('X')`; ids come from the ambient `RequestContext` (AsyncLocalStorage): guards add org/user after JWT verification, the queue base adds job ids. `runWithContext` / `setContext` / `currentContext` in `core/request-context.ts`. Limit: socket message handlers run outside the context (no request id), org/user are still logged by guards only via `setContext` when a context exists.
+
+### Queues (`core/queue.ts`)
+```ts
+// API side – producer
+@Injectable() export class SitesQueue extends QueueProducer {
+  constructor(@Inject(AppConfig) cfg: AppConfig) { super(SITES_QUEUE, cfg); }
+  enqueueAnalyze(user: AuthUser, alertId: string) {
+    return this.enqueue('alerts.analyze', { alertId }, { user, jobId: `alerts-analyze-${alertId}` }); // org from the verified user
+  }
+}
+// worker side – consumer; add to WorkerModule.providers
+@Injectable() export class SitesProcessor extends QueueProcessor {
+  protected readonly queueName = SITES_QUEUE;
+  protected readonly handlers = { 'alerts.analyze': async ({ data, requireOrganizationId }) => { const org = requireOrganizationId(); … } };
+  constructor(cfg: AppConfig) { super(cfg); }
+}
+```
+- Defaults: 3 attempts, exponential backoff from 2 s, keep last 100 completed / 500 failed. Override per call.
+- **Jobs must be idempotent** (retries and duplicates happen): upsert / set-state, never blind increment. `jobId` dedupes while the job exists in Redis (BullMQ forbids `:` in ids). Throw `UnrecoverableError` for permanent failures.
+- Tenant: the producer copies `organizationId` from the verified user into the payload; handlers call `requireOrganizationId()` and scope every query by it. System jobs have no org. `schedules` upserts repeatable jobs.
+- Example: `modules/maintenance` (`MaintenanceQueueService`, `MaintenanceProcessor`, job `maintenance.purge-refresh-tokens`). Tests: `test/queue.e2e-spec.ts`.
+
+### Realtime (`core/realtime.ts`, `realtime/`)
+Inject `RealtimeEmitter` in API **and** worker code: `await emitter.emitToOrg(orgId, 'ticket.updated', payload)`.
+- API: local socket.io emit to room `org:<id>`. Worker: publishes `{organizationId, event, payload}` on Redis channel `dt:realtime:org-events:v1`; `RealtimeRelay` (API) validates it (decimal org id, event name) and emits into the room. Malformed messages are dropped.
+- Typing: declare server→client events by augmenting `RealtimeEventMap`, client→server messages by augmenting `RealtimeClientMessageMap` (`declare module '../../core/realtime' { interface RealtimeEventMap { 'ticket.updated': {...} } }`).
+- Socket handlers: put `@SecureGateway()` (`common/ws-security`) on the `@WebSocketGateway({ namespace: '/realtime' })` class: Nest does **not** apply the global APP_GUARD guards to gateways, so it attaches JwtAuthGuard → TenantGuard → PermissionsGuard, which read `socket.data.user` (set from the verified handshake JWT; the token expiry is re-checked per message). Every `@SubscribeMessage` needs `@RequirePermissions`/`@AuthOnly` (default-deny); `@CurrentUser()`/`@CurrentOrg()` work. A gateway with handlers and no `@SecureGateway()` refuses to boot (`GatewayGuardCheck`). Guard errors reach the client as the `exception` event with the standard `{statusCode, error, message}`. Global ValidationPipe does not apply to gateways: add `@UsePipes(new ValidationPipe({ whitelist: true }))`.
+- Out of scope: socket.io cluster adapter / sticky sessions (a Redis relay already works per API instance, but each instance only reaches its own sockets).
+
+### File attachment (`core/file-links.ts`)
+`FileLinkRegistry.register('site', Site)` in your module's constructor declares a linkable `entityType`. `FileLinkService.assertLinkable(user, type, id)` (unknown type → 400, missing/malformed/foreign id → 404) runs on `POST /files` whenever `entityId` is sent, before anything is written; `FileLinkService.link(user, fileId, type, id)` re-points an existing file after checking both the file and the entity. Registered now: `customer`. An upload without `entityId` stays unlinked and its `entityType` is only a label.
+
 ## Known limits
 - `PermissionCode` (enum) now covers only legacy base codes; feature codes come from their `XxxPermission` objects. Permission types are `string`.
 - Error catalogue keeps the wire body unchanged (no machine `code` field).
 - Registry is populated by importing the feature file (via `@dt/shared` barrel) – always import from `@dt/shared`.
+- Socket message logs have no request id (no AsyncLocalStorage scope around socket events).
+- `entityType` of an upload without `entityId` is unverified (a label only); linking requires `entityId`.

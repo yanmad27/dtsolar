@@ -1,6 +1,19 @@
-import { Module } from '@nestjs/common';
+import { Global, Module, OnModuleInit } from '@nestjs/common';
+import { FileLinkRegistry, FileLinkService } from '../../core/file-links';
+import { Customer } from '../../database/entities/customer.entity';
 import { FileStorageService } from './file-storage.service';
 import { FilesController } from './files.controller';
 
-@Module({ controllers: [FilesController], providers: [FileStorageService], exports: [FileStorageService] })
-export class FilesModule {}
+@Global()
+@Module({
+  controllers: [FilesController],
+  providers: [FileStorageService, FileLinkRegistry, FileLinkService],
+  exports: [FileStorageService, FileLinkRegistry, FileLinkService],
+})
+export class FilesModule implements OnModuleInit {
+  constructor(private readonly links: FileLinkRegistry) {}
+  onModuleInit() {
+    // Features register their own linkable entities (FileLinkRegistry.register); customers is the existing one.
+    this.links.register('customer', Customer);
+  }
+}

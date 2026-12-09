@@ -2,12 +2,17 @@ import 'reflect-metadata';
 import { mkdtempSync, existsSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { INestApplication } from '@nestjs/common';
+import { BadRequestException, NotFoundException, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import request from 'supertest';
+import { JwtService } from '@nestjs/jwt';
+import { allPermissions } from '@dt/shared';
 import { DataSource, Repository } from 'typeorm';
 import { loadEnv } from '../src/config/env';
+import { FileLinkRegistry, FileLinkService } from '../src/core/file-links';
+import { Organization } from '../src/database/entities/organization.entity';
+import { Customer } from '../src/database/entities/customer.entity';
 import { File } from '../src/database/entities/file.entity';
 import { runSeed } from '../src/database/seeds/seed';
 import { FileStorageService, safeExtension } from '../src/modules/files/file-storage.service';
@@ -19,6 +24,8 @@ process.env.STORAGE_ROOT = STORAGE;
 
 let app: INestApplication;
 let owner: string, other: string, viewer: string;
+type Fx = { orgId: string; customerId: string; token: string };
+let mine: Fx, foreign: Fx;
 
 beforeAll(async () => {
   const { AppModule } = await import('../src/app.module');
@@ -31,8 +38,27 @@ beforeAll(async () => {
   owner = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
   viewer = await loginToken(app, 'DTSOLAR', 'viewer@dtsolar.vn');
   other = await loginToken(app, 'DEMO2', 'admin@demo2.vn');
+  // Link fixtures live in throwaway orgs, never in the seeded demo orgs.
+  const ds = app.get(DataSource);
+  const jwt = app.get(JwtService);
+  const mk = async (tag: string) => {
+    const code = `FL${tag}${Date.now().toString(36)}`.toUpperCase();
+    const org = await ds.getRepository(Organization).save({ code, name: code });
+    const c = await ds.getRepository(Customer).save({ organizationId: org.id, code: 'LT1', name: 'Link target' });
+    const token = await jwt.signAsync({ sub: '1', org: org.id, orgCode: code, role: 'OWNER', perms: allPermissions() });
+    return { orgId: org.id, customerId: c.id, token };
+  };
+  mine = await mk('M');
+  foreign = await mk('F');
 });
 afterAll(async () => {
+  const ds = app.get(DataSource);
+  for (const o of [mine, foreign]) {
+    if (!o) continue;
+    await ds.query('DELETE FROM files WHERE organization_id = ?', [o.orgId]);
+    await ds.query('DELETE FROM customers WHERE organization_id = ?', [o.orgId]);
+    await ds.query('DELETE FROM organizations WHERE id = ?', [o.orgId]);
+  }
   await app.close();
   rmSync(STORAGE, { recursive: true, force: true });
 });
@@ -46,8 +72,8 @@ const upload = (token: string, name = 'báo cáo.PDF', fields: Record<string, st
 
 describe('files', () => {
   it('uploads outside the repo under organizations/{org}/{module}/yyyy/mm/uuid.ext and downloads it', async () => {
-    const up = await upload(owner, 'báo cáo.PDF', { entityId: '12' }).expect(201);
-    expect(up.body).toMatchObject({ module: 'documents', entityType: 'project', entityId: '12', originalName: 'báo cáo.PDF', fileSize: '11' });
+    const up = await upload(mine.token, 'báo cáo.PDF', { entityType: 'customer', entityId: mine.customerId }).expect(201);
+    expect(up.body).toMatchObject({ module: 'documents', entityType: 'customer', entityId: mine.customerId, originalName: 'báo cáo.PDF', fileSize: '11' });
     expect(up.body.relativePath).toBeUndefined(); // storage layout is not exposed
     const row = await app.get<Repository<File>>(getRepositoryToken(File)).findOneByOrFail({ id: up.body.id });
     expect(row.relativePath).toMatch(new RegExp(`^organizations/${row.organizationId}/documents/\\d{4}/\\d{2}/[0-9a-f-]{36}\\.pdf$`));
@@ -56,7 +82,7 @@ describe('files', () => {
     expect(readFileSync(abs, 'utf8')).toBe('hello helio');
     expect(abs.startsWith(process.cwd())).toBe(false);
 
-    const dl = await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(owner)).expect(200);
+    const dl = await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(mine.token)).expect(200);
     expect(dl.body.toString()).toBe('hello helio');
     expect(dl.headers['content-disposition']).toContain(`filename*=UTF-8''b%C3%A1o%20c%C3%A1o.PDF`);
     expect(dl.headers['content-disposition']).toMatch(/^attachment;/);
@@ -118,5 +144,45 @@ describe('files', () => {
     const r = await request(app.getHttpServer()).post('/api/v1/files').set(bearer(owner))
       .field('module', 'documents').field('entityType', 'p').attach('file', big, { filename: 'big.bin' });
     expect(r.status).toBe(413);
+  });
+});
+
+describe('file attachment helper (entity ownership)', () => {
+  it('links an upload to an entity of the caller org', async () => {
+    const r = await upload(mine.token, 'a.pdf', { entityType: 'customer', entityId: mine.customerId }).expect(201);
+    expect(r.body.entityId).toBe(mine.customerId);
+  });
+
+  it("foreign org's entity → 404 and nothing is written to disk or DB", async () => {
+    const repo = app.get<Repository<File>>(getRepositoryToken(File));
+    const before = await repo.count();
+    const r = await upload(mine.token, 'a.pdf', { entityType: 'customer', entityId: foreign.customerId }).expect(404);
+    expect(r.body).toMatchObject({ statusCode: 404, error: 'Not Found' });
+    expect(await repo.count()).toBe(before);
+    await upload(foreign.token, 'a.pdf', { entityType: 'customer', entityId: mine.customerId }).expect(404);
+  });
+
+  it('unknown entityType with an entityId → 400; missing entity id → 404; no entityId stays an unlinked upload', async () => {
+    await upload(mine.token, 'a.pdf', { entityType: 'spaceship', entityId: mine.customerId }).expect(400);
+    await upload(mine.token, 'a.pdf', { entityType: 'customer', entityId: '999999999' }).expect(404);
+    await upload(mine.token, 'a.pdf', { entityType: 'spaceship' }).expect(201);
+  });
+
+  it('FileLinkService.link verifies both the file and the entity; registry rejects conflicting registrations', async () => {
+    const links = app.get(FileLinkService);
+    const ds = app.get(DataSource);
+    const up = await upload(mine.token, 'a.pdf', { entityType: 'customer' }).expect(201);
+    const ownerUser = { userId: '1', organizationId: mine.orgId } as never;
+    const otherUser = { userId: '1', organizationId: foreign.orgId } as never;
+    await expect(links.link(ownerUser, up.body.id, 'customer', foreign.customerId)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(links.link(otherUser, up.body.id, 'customer', foreign.customerId)).rejects.toBeInstanceOf(NotFoundException); // foreign file
+    await expect(links.link(ownerUser, up.body.id, 'nope', mine.customerId)).rejects.toBeInstanceOf(BadRequestException);
+    const linked = await links.link(ownerUser, up.body.id, 'customer', mine.customerId);
+    expect(linked.entityId).toBe(mine.customerId);
+    expect((await ds.getRepository(File).findOneByOrFail({ id: up.body.id })).entityId).toBe(mine.customerId);
+    const reg = app.get(FileLinkRegistry);
+    expect(reg.types()).toContain('customer');
+    expect(() => reg.register('customer', File as never)).toThrow(/already registered/);
+    expect(() => reg.register('Bad Type', Customer)).toThrow(/invalid entityType/);
   });
 });

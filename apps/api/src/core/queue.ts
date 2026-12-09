@@ -1,0 +1,127 @@
+import { Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Job, Queue, Worker, type JobsOptions, type RepeatOptions } from 'bullmq';
+import type { AppEnv } from '../config/env';
+import type { AuthUser } from '../common/decorators';
+import { isDecimalId } from './validators';
+import { currentContext, runWithContext } from './request-context';
+
+/**
+ * Background jobs. Producer (API) = `QueueProducer`, consumer (worker process) = `QueueProcessor`.
+ *
+ * Tenant rule: `organizationId` is never read from user input. The producer copies it from the verified JWT user
+ * (`enqueue(name, data, { user })`) into the job payload; the processor only trusts that field.
+ *
+ * Retry / idempotency pattern:
+ *  - jobs retry (default 3 attempts, exponential backoff from 2 s) – so a handler MUST be safe to run twice
+ *    (upserts / "set state" instead of "increment", or check-then-skip on a marker row).
+ *  - pass `jobId` to enqueue to dedupe: while a job with that id exists in Redis, a second enqueue is ignored
+ *    (e.g. `jobId: `alert-analysis-${alertId}``). BullMQ rejects ':' in custom ids – use '-' or '_'.
+ *  - throw `UnrecoverableError` (from 'bullmq') for permanent failures (bad payload) to skip the retries.
+ */
+export interface JobMeta {
+  /** Tenant the job works for; absent for system jobs (e.g. purge across all orgs). */
+  organizationId?: string;
+  /** Request id of the API call that enqueued it (log correlation). */
+  requestId?: string;
+}
+export type JobData<T extends object = object> = T & JobMeta;
+
+export const DEFAULT_JOB_OPTIONS: JobsOptions = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 2000 },
+  removeOnComplete: 100,
+  removeOnFail: 500,
+};
+
+const connectionOf = (env: Pick<AppEnv, 'redis'>) => ({ host: env.redis.host, port: env.redis.port });
+
+export interface EnqueueOptions extends Omit<JobsOptions, 'jobId'> {
+  /** Verified caller: the job runs for this user's organization. */
+  user?: Pick<AuthUser, 'organizationId'>;
+  /** Idempotency key: an existing job with the same id makes this call a no-op returning the same id. */
+  jobId?: string;
+}
+
+/** Producer side (API process). Extend with the queue name and typed `enqueueXxx` methods. */
+export abstract class QueueProducer implements OnModuleDestroy {
+  protected readonly queue: Queue;
+  protected constructor(queueName: string, env: Pick<AppEnv, 'redis'>) {
+    this.queue = new Queue(queueName, { connection: connectionOf(env), defaultJobOptions: DEFAULT_JOB_OPTIONS });
+    this.queue.on('error', () => undefined);
+  }
+  protected async enqueue<T extends object>(jobName: string, data: T, opts: EnqueueOptions = {}): Promise<string> {
+    const { user, ...jobOpts } = opts;
+    if (user && !isDecimalId(user.organizationId)) throw new Error('enqueue: user.organizationId must be a decimal id');
+    const payload: JobData<T> = { ...data, organizationId: user?.organizationId, requestId: currentContext()?.requestId };
+    const job = await this.queue.add(jobName, payload, jobOpts);
+    return String(job.id);
+  }
+  async onModuleDestroy() {
+    await this.queue.close();
+  }
+}
+
+export interface JobContext<T extends object = object> {
+  job: Job<JobData<T>>;
+  data: JobData<T>;
+  /** Organization of the job; throws for system jobs. Use in every handler that touches tenant data. */
+  requireOrganizationId(): string;
+}
+
+export type JobHandler<T extends object = object, R = unknown> = (ctx: JobContext<T>) => Promise<R>;
+
+export interface JobSchedule { id: string; pattern: string; jobName: string; data?: object; repeat?: Omit<RepeatOptions, 'pattern'> }
+
+/**
+ * Consumer side: runs only in the worker process. Subclass, implement `queueName` + `handlers`, add the class to
+ * WorkerModule providers. Each job runs inside a request context (jobId/jobName/organizationId) so logs correlate.
+ */
+export abstract class QueueProcessor implements OnModuleInit, OnModuleDestroy {
+  protected readonly log = new Logger(this.constructor.name);
+  protected abstract readonly queueName: string;
+  protected readonly concurrency: number = 2;
+  /** job name → handler. Unknown names fail permanently. */
+  protected abstract readonly handlers: Record<string, JobHandler<never, unknown>>;
+  /** Repeatable jobs, upserted at startup (one schedule per id, survives restarts). */
+  protected readonly schedules: JobSchedule[] = [];
+  private worker?: Worker;
+  private scheduler?: Queue;
+  protected constructor(private readonly env: Pick<AppEnv, 'redis'>) {}
+
+  async onModuleInit() {
+    const connection = connectionOf(this.env);
+    this.worker = new Worker(this.queueName, (job) => this.run(job as Job<JobData>), { connection, concurrency: this.concurrency });
+    this.worker.on('completed', (j) => this.log.log(`job ${j.name}#${j.id} completed`));
+    this.worker.on('failed', (j, e) => this.log.error(`job ${j?.name}#${j?.id} failed (attempt ${j?.attemptsMade}/${j?.opts.attempts ?? 1}): ${e.message}`));
+    this.worker.on('error', (e) => this.log.error(e.message));
+    if (this.schedules.length) {
+      this.scheduler = new Queue(this.queueName, { connection, defaultJobOptions: DEFAULT_JOB_OPTIONS });
+      this.scheduler.on('error', () => undefined);
+      for (const s of this.schedules) {
+        await this.scheduler.upsertJobScheduler(s.id, { pattern: s.pattern, ...s.repeat }, { name: s.jobName, data: s.data ?? {} });
+      }
+    }
+    this.log.log(`worker listening on queue "${this.queueName}"`);
+  }
+
+  /** Public so tests can run a job without Redis round-trips. */
+  run(job: Job<JobData>): Promise<unknown> {
+    const handler = this.handlers[job.name] as JobHandler<object, unknown> | undefined;
+    if (!handler) throw new Error(`Unknown job ${job.name}`);
+    const organizationId = job.data?.organizationId;
+    if (organizationId !== undefined && !isDecimalId(organizationId)) throw new Error('Job payload has an invalid organizationId');
+    const ctx: JobContext = {
+      job, data: job.data ?? {},
+      requireOrganizationId: () => {
+        if (!organizationId) throw new Error(`Job ${job.name} needs an organizationId`);
+        return organizationId;
+      },
+    };
+    return runWithContext({ requestId: job.data?.requestId, organizationId, jobId: String(job.id), jobName: job.name }, () => handler(ctx));
+  }
+
+  async onModuleDestroy() {
+    await this.worker?.close();
+    await this.scheduler?.close();
+  }
+}

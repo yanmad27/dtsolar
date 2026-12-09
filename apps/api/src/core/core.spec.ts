@@ -188,7 +188,7 @@ describe('default-deny PermissionsGuard', () => {
   it('class-level requirement still applies to @AuthOnly handlers (non-empty need wins)', () => {
     expect(() => run(Strict, 'authOnly', [])).toThrow();
   });
-  it('skips non-http contexts', () => {
-    expect(guard.canActivate({ getType: () => 'ws' } as never)).toBe(true);
+  it('skips only non-http/non-ws contexts (ws is enforced since F2, see test/guards.e2e-spec.ts)', () => {
+    expect(guard.canActivate({ getType: () => 'rpc' } as never)).toBe(true);
   });
 });

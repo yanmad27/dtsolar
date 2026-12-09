@@ -89,6 +89,34 @@ describe('core write helpers (DB)', () => {
     });
   });
 
+  describe('queryOwned: object conditions and soft-deleted fixtures', () => {
+    const uA = () => ({ userId: '1', organizationId: orgA });
+    beforeAll(async () => {
+      await svc.create(uA(), { code: 'OBJ-A', name: 'Obj shared' });
+      await svc.create({ userId: '1', organizationId: orgB }, { code: 'OBJ-B', name: 'Obj shared' });
+    });
+    it('object where/andWhere/orWhere cannot reach another tenant (even naming organizationId)', async () => {
+      const mine = await svc.q(uA(), (qb) => qb.where({ name: 'Obj shared' })).getMany();
+      expect(mine.map((r) => r.code)).toEqual(['OBJ-A']);
+      expect(await svc.q(uA(), (qb) => qb.where({ organizationId: orgB } as never)).getMany()).toEqual([]);
+      expect(await svc.q(uA(), (qb) => qb.where({ code: 'OBJ-B' }).orWhere({ name: 'Obj shared' })).getMany().then((r) => r.map((x) => x.code))).toEqual(['OBJ-A']);
+      expect(await svc.q(uA(), (qb) => qb.where({ code: 'OBJ-A' }).orWhere({ organizationId: orgB } as never)).getMany().then((r) => r.every((x) => x.organizationId === orgA))).toBe(true);
+      const [sql] = svc.q(uA(), (qb) => qb.where({ code: 'OBJ-A' }).orWhere({ name: 'z' })).getQueryAndParameters();
+      expect(sql).toMatch(/AND `e`\.`organization_id` = \?/);
+    });
+    it('soft-deleted rows stay hidden; withDeleted() shows only the caller org\'s own deleted rows', async () => {
+      const a = await svc.create(uA(), { code: 'SD-A', name: 'Soft A' });
+      const b = await svc.create({ userId: '1', organizationId: orgB }, { code: 'SD-B', name: 'Soft B' });
+      await ds.getRepository(Customer).softDelete([a.id, b.id]);
+      expect(await svc.q(uA(), (qb) => qb.where({ code: 'SD-A' })).getMany()).toEqual([]);
+      expect(await svc.q(uA(), (qb) => qb.where({ code: 'SD-B' })).getMany()).toEqual([]);
+      const withDel = await svc.q(uA(), (qb) => qb.withDeleted().where('e.code IN (:...c)', { c: ['SD-A', 'SD-B'] })).getMany();
+      expect(withDel.map((r) => r.code)).toEqual(['SD-A']); // never SD-B of the other tenant
+      expect(await svc.q(uA(), (qb) => qb.withDeleted().where({ code: 'SD-B' }).orWhere('1=1')).getMany().then((r) => r.every((x) => x.organizationId === orgA))).toBe(true);
+      expect(await svc.q(uA(), (qb) => qb.where('e.code LIKE :p', { p: 'SD-%' })).getCount()).toBe(0);
+    });
+  });
+
   it('revokePermissions uses exact matching in the DB', async () => {
     const qr = ds.createQueryRunner();
     const [role] = await ds.query("SELECT id, permissions FROM roles WHERE code = 'VIEWER' LIMIT 1");

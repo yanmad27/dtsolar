@@ -31,9 +31,11 @@ export const RequirePermissions = (...p: string[]) => {
   return SetMetadata(PERMISSIONS_KEY, p);
 };
 
-export const CurrentUser = createParamDecorator((_d: unknown, ctx: ExecutionContext): AuthUser =>
-  ctx.switchToHttp().getRequest().user);
+/** HTTP: `request.user`; socket message: `socket.data.user` (both set only from a verified JWT). */
+export const userOf = (ctx: ExecutionContext): AuthUser =>
+  ctx.getType() === 'ws' ? ctx.switchToWs().getClient().data.user : ctx.switchToHttp().getRequest().user;
+
+export const CurrentUser = createParamDecorator((_d: unknown, ctx: ExecutionContext): AuthUser => userOf(ctx));
 
 /** Tenant of the verified JWT (the only legitimate source of organizationId). */
-export const CurrentOrg = createParamDecorator((_d: unknown, ctx: ExecutionContext): string =>
-  ctx.switchToHttp().getRequest().user.organizationId);
+export const CurrentOrg = createParamDecorator((_d: unknown, ctx: ExecutionContext): string => userOf(ctx).organizationId);
