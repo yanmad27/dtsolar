@@ -16,13 +16,17 @@ const SEVERITY: Record<MonitoringEventSeverity, { tone: Tone; icon: typeof Check
 };
 
 /** Timeline items for site events (shared by the card and the full list). */
+export function isBoxedEvent(severity: MonitoringEventSeverity, index: number): boolean {
+  return index === 0 || severity === 'warning' || severity === 'critical';
+}
+
 export function eventItems(events: SiteEventDto[]): TimelineItem[] {
   return events.map((e, i) => {
     const s = SEVERITY[e.severity];
     const Icon = s.icon;
     return {
       id: `${e.at}-${e.type}-${i}`, date: eventDate(e.at), time: eventTime(e.at), tone: s.tone,
-      title: <span data-sev={e.severity} className="flex items-center gap-2"><Icon size={22} className={s.color} aria-hidden />{e.title}</span>,
+      title: <span data-boxed={isBoxedEvent(e.severity, i)} className="flex items-center gap-2"><Icon size={22} className={s.color} aria-hidden />{e.title}</span>,
       body: e.detail,
     };
   });
