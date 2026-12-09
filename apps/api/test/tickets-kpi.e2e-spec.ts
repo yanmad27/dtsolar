@@ -96,8 +96,8 @@ afterAll(async () => {
 
 /**
  * Window (header range 09/06 – 14/06 inclusive): from=2026-06-09 (= 2026-06-08T17:00Z), to=2026-06-15 exclusive (= 2026-06-14T17:00Z).
- * Previous window (same length, 6 days): 03/06 – 08/06 = [2026-06-02T17:00Z, 2026-06-08T17:00Z). Today is 16/06, so the current
- * snapshot is taken at the window end (06-14T17:00Z), not "now".
+ * Previous window (same length, 6 days): 03/06 – 08/06 = [2026-06-02T17:00Z, 2026-06-08T17:00Z). Today is 16/06, so the snapshots are taken at
+ * T = window end (events AT T count; "today" = VN date of T: 15/06 for the current window, 09/06 for the previous one).
  */
 const FROM = '2026-06-09';
 const TO = '2026-06-15';
@@ -121,16 +121,16 @@ describe('KPI snapshots rebuilt from ticket_events + board range', () => {
         moves: [['dang_xu_ly', vn('2026-06-05 09:00')], ['cho_khach_xac_nhan', vn('2026-06-07 09:00')], ['hoan_thanh', vn('2026-06-10 10:00')]] },
       // created inside the window, overdue at the end of it (due 13/06 < 14/06)
       { key: 'T4', created: vn('2026-06-10 10:00'), status: 'moi_tao', due: '2026-06-13', title: 'Thay quạt tản nhiệt', issue: 'Tiếng ồn bất thường ở inverter 3', updated: vn('2026-06-10 11:00') },
-      // due == last day of the window: NOT overdue (strict)
+      // due 14/06 < 15/06 (VN date of T): overdue at the current snapshot
       { key: 'T5', created: vn('2026-06-12 08:00'), status: 'dang_xu_ly', due: '2026-06-14', assignee: tech.id, moves: [['dang_xu_ly', vn('2026-06-13 08:00')]], updated: vn('2026-06-13 08:00') },
-      // created at exactly VN midnight of `from`: inside the current window, absent from the previous snapshot
+      // created at exactly VN midnight of `from` (an event AT T counts): present in the previous snapshot too
       { key: 'T6', created: EDGE_FROM, status: 'moi_tao', due: '2026-06-07', updated: vn('2026-06-09 09:00') },
-      // created 1 s before `from`; the move to in-progress happens exactly AT `from` => previous snapshot still moi_tao
+      // created 1 s before `from`; the move to in-progress happens exactly AT `from` => already in progress in the previous snapshot
       { key: 'T7', created: utc('2026-06-08T16:59:59Z'), status: 'dang_xu_ly', moves: [['dang_xu_ly', EDGE_FROM]], assignee: tech.id },
       // completed 1 s before `to`: counted
       { key: 'T8', created: vn('2026-06-11 09:00'), status: 'hoan_thanh', due: '2026-06-12', completed: utc('2026-06-14T16:59:59Z'), updated: utc('2026-06-14T16:59:59Z'),
         moves: [['dang_xu_ly', vn('2026-06-12 09:00')], ['cho_khach_xac_nhan', vn('2026-06-13 09:00')], ['hoan_thanh', utc('2026-06-14T16:59:59Z')]] },
-      // completed exactly AT `to`: not in the window (to exclusive); at the window-end snapshot it is still waiting (open, overdue)
+      // completed exactly AT `to`: not in the window flow (to exclusive), but the snapshot at T includes the event => already closed
       { key: 'T9', created: vn('2026-06-11 09:00'), status: 'hoan_thanh', due: '2026-06-10', completed: EDGE_TO,
         moves: [['dang_xu_ly', vn('2026-06-12 09:00')], ['cho_khach_xac_nhan', vn('2026-06-13 09:00')], ['hoan_thanh', EDGE_TO]] },
       // completed inside the previous window
@@ -150,10 +150,11 @@ describe('KPI snapshots rebuilt from ticket_events + board range', () => {
 
   it('current and previous KPIs: snapshots at both window ends, strict overdue, completed as a flow, VN-midnight edges', async () => {
     const r = await get(`from=${FROM}&to=${TO}`);
-    // current @ 2026-06-14T17:00Z (day 14/06): open T1 T2 T4 T5 T6 T7 T9; in progress T2 T5 T7; overdue T2 T4 T6 T9 (T5 due == last day: no; T1 due later); completed T3 T8
-    expect(r.summary).toMatchObject({ open: 7, inProgress: 3, overdue: 4, completed: 2 });
-    // previous @ 2026-06-08T17:00Z (day 08/06): open T1 T2 T3 T7; in progress T2 (T7 moved AT the edge, T3 waits); overdue T2 T3; completed T10
-    expect(r.summary.previous).toEqual({ open: 4, inProgress: 1, overdue: 2, completed: 1 });
+    // current @ T=2026-06-14T17:00Z (VN date 15/06, events AT T count): open T1 T2 T4 T5 T6 T7; in progress T2 T5 T7; overdue T2 T4 T5 T6
+    // (T1 due later; T9 closed by its event AT T); completed flow [from, to): T3 T8 (T9 completes exactly AT `to`: out)
+    expect(r.summary).toMatchObject({ open: 6, inProgress: 3, overdue: 4, completed: 2 });
+    // previous @ T=2026-06-08T17:00Z (VN date 09/06): open T1 T2 T3 T6 T7 (T6 created AT T, T7 moved AT T); in progress T2 T7; overdue T2 T3 T6; completed T10
+    expect(r.summary.previous).toEqual({ open: 5, inProgress: 2, overdue: 3, completed: 1 });
     expect(r.summary.range).toEqual({ from: EDGE_FROM.toISOString(), to: EDGE_TO.toISOString(), previousFrom: '2026-06-02T17:00:00.000Z' });
   });
 
@@ -167,14 +168,31 @@ describe('KPI snapshots rebuilt from ticket_events + board range', () => {
     expect(keys(r.items)[0]).toBe('T8'); // updated_at = completion, the latest
   });
 
+  it('board ties on updated_at are ordered by id DESC (asc when asked)', async () => {
+    const at = vn('2026-06-12 15:00');
+    await ds.query('UPDATE tickets SET updated_at = ? WHERE id IN (?, ?, ?)', [at, ids.T4, ids.T5, ids.T6]);
+    const r = await get(`from=${FROM}&to=${TO}&pageSize=50`);
+    const tied = r.items.filter((t: TicketDto) => ['T4', 'T5', 'T6'].includes(t.code.replace('BT-', ''))).map((t: TicketDto) => t.id);
+    expect(tied).toEqual([ids.T6, ids.T5, ids.T4]); // creation order T4 < T5 < T6 => ids ascend, so DESC
+    const asc = await get(`from=${FROM}&to=${TO}&pageSize=50&sort=updatedAt&order=asc`);
+    expect(asc.items.filter((t: TicketDto) => tied.includes(t.id)).map((t: TicketDto) => t.id)).toEqual([ids.T4, ids.T5, ids.T6]);
+    const p2 = await get(`from=${FROM}&to=${TO}&pageSize=2&page=2`);
+    expect(p2.items).toHaveLength(2);
+    expect(p2.total).toBe(5);
+  });
+
   it('a range is checked: both bounds, order, validity; an ISO instant works like the VN date', async () => {
     await http.get('/api/v1/tickets?from=2026-06-09').set(bearer(o.token)).expect(400);
     await http.get('/api/v1/tickets?from=2026-06-15&to=2026-06-09').set(bearer(o.token)).expect(400);
     await http.get('/api/v1/tickets?from=2026-02-30&to=2026-03-02').set(bearer(o.token)).expect(400);
+    await http.get('/api/v1/tickets?from=2026-02-30T00:00:00Z&to=2026-03-05').set(bearer(o.token)).expect(400); // would roll over to 02/03
+    await http.get('/api/v1/tickets?from=2026-06-09&to=2026-06-31T00:00:00Z').set(bearer(o.token)).expect(400);
+    await http.get('/api/v1/tickets?from=1999-12-01&to=1999-12-05').set(bearer(o.token)).expect(400); // before 2000
+    await http.get('/api/v1/tickets?from=1970-01-01T00:00:00Z&to=2026-06-09').set(bearer(o.token)).expect(400);
     await http.get('/api/v1/tickets?from=abc&to=2026-06-09').set(bearer(o.token)).expect(400);
     await http.get('/api/v1/tickets?from=2020-01-01&to=2026-06-09').set(bearer(o.token)).expect(400); // > 366 days
     const iso = await get(`from=${encodeURIComponent(EDGE_FROM.toISOString())}&to=${encodeURIComponent(EDGE_TO.toISOString())}`);
-    expect(iso.summary).toMatchObject({ open: 7, completed: 2 });
+    expect(iso.summary).toMatchObject({ open: 6, completed: 2 });
     // `to` = 16:59:59Z is exclusive: the T8 completion at exactly that instant drops out
     const early = await get(`from=${FROM}&to=${encodeURIComponent('2026-06-14T16:59:59Z')}`);
     expect(early.summary.completed).toBe(1);
@@ -212,6 +230,14 @@ describe('KPI snapshots rebuilt from ticket_events + board range', () => {
     expect((await q('Hòa Phát')).length).toBe(11); // site name
     expect(await q('%')).toEqual([]);
     expect(await q('nothing-matches')).toEqual([]);
+  });
+
+  it('q never returns another org\'s tickets', async () => {
+    const other = await mkOrg();
+    await build(other, { key: 'ZQ1', created: vn('2026-06-10 09:00'), status: 'moi_tao', title: 'Trùng khóa tìm kiếm ZQKEY', assignee: undefined });
+    expect(keys((await get('q=ZQKEY&pageSize=50', other.token)).items)).toEqual(['ZQ1']);
+    expect((await get('q=ZQKEY&pageSize=50')).items).toEqual([]);
+    expect((await get('q=BT-ZQ1&pageSize=50')).total).toBe(0);
   });
 
   it('TicketDto carries the customer contact: name, salutation, role title, phone, email; attachmentCount is 0 without files', async () => {
@@ -273,10 +299,33 @@ describe('KPI snapshots rebuilt from ticket_events + board range', () => {
     expect(count('T4')).toBe(2);
     expect(count('T1')).toBe(0);
     expect((await http.get(`/api/v1/tickets/${notMine}`).set(bearer(o.token)).expect(200)).body.attachmentCount).toBe(2);
-    // a soft-deleted ticket's files: the technician rule decides by id, owner still passes
+    // another technician's ticket: download AND delete are 404 for a technician who is not the assignee
+    const tech2 = await mkUser(o, RoleCode.TECHNICIAN, 'Phạm Kỹ Thuật Hai');
+    const t2 = (await http.post('/api/v1/tickets').set(bearer(o.token)).send({ siteId: o.site, title: 'Của KTV hai', assigneeId: tech2.id }).expect(201)).body as TicketDto;
+    const f3 = (await up(o.token, t2.id).expect(201)).body.id as string;
+    await http.get(`/api/v1/files/${f3}/download`).set(bearer(tech.token)).expect(404);
+    await http.delete(`/api/v1/files/${f3}`).set(bearer(tech.token)).expect(404);
+    await http.get(`/api/v1/files/${f3}/download`).set(bearer(tech2.token)).expect(200);
+    // a soft-deleted ticket: the technician is refused (404, like the list); a manager still passes (orphan cleanup)
+    const manager = await mkUser(o, RoleCode.MANAGER, 'Quản lý');
     await ds.query('UPDATE tickets SET deleted_at = NOW() WHERE id = ?', [mine]);
-    await http.get(`/api/v1/files/${f1}/download`).set(bearer(tech.token)).expect(200); // assigned ticket, row soft-deleted: still resolved by id
-    await http.get(`/api/v1/files/${f2}/download`).set(bearer(tech.token)).expect(404);
+    await http.get(`/api/v1/files/${f1}/download`).set(bearer(tech.token)).expect(404);
+    await http.delete(`/api/v1/files/${f1}`).set(bearer(tech.token)).expect(404);
+    await http.get(`/api/v1/files/${f1}/download`).set(bearer(manager.token)).expect(200);
     await ds.query('UPDATE tickets SET deleted_at = NULL WHERE id = ?', [mine]);
+  });
+});
+
+describe('fixture case: tickets due the day before the previous window\'s end are overdue in it', () => {
+  it('due 13/01, previous window ends 14/01 00:00 VN => overdue there (and now)', async () => {
+    const o = await mkOrg();
+    NOW = vn('2026-01-20 12:45');
+    try {
+      for (const k of ['A', 'B', 'C']) await build(o, { key: k, created: vn('2026-01-05 09:00'), status: 'moi_tao', due: '2026-01-13' });
+      await build(o, { key: 'D', created: vn('2026-01-05 09:00'), status: 'moi_tao', due: '2026-01-14' }); // due == today of T: not overdue
+      const r = (await http.get('/api/v1/tickets?from=2026-01-14&to=2026-01-21').set(bearer(o.token)).expect(200)).body;
+      expect(r.summary.previous).toMatchObject({ open: 4, overdue: 3 }); // previous window [07/01, 14/01): T = 14/01 00:00 VN
+      expect(r.summary).toMatchObject({ open: 4, overdue: 4 }); // current: T = now (20/01 12:45): D is overdue too
+    } finally { NOW = vn('2026-06-16 12:45'); }
   });
 });

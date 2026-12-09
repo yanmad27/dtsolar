@@ -18,12 +18,11 @@ import { TicketsService } from './tickets.service';
 export class TicketsModule {
   constructor(registry: FileLinkRegistry, @InjectRepository(Ticket) tickets: Repository<Ticket>) {
     // A technician reaches the files of tickets assigned to them only; every other role sees all tickets of its org
-    // (the org check itself is core's). Decided by id: a missing / soft-deleted ticket is looked up with deleted rows
-    // and, if it is gone, a technician is refused (404) while other roles still pass (orphan cleanup).
+    // (the org check itself is core's). A missing / soft-deleted ticket is refused (404) for a technician, while other roles still pass (orphan cleanup).
     registry.register('ticket', Ticket, {
       canAccess: async (user, ticketId) => {
         if (user.role !== RoleCode.TECHNICIAN) return true;
-        const t = await tickets.findOne({ where: { id: ticketId, organizationId: user.organizationId }, select: { id: true, assigneeId: true }, withDeleted: true });
+        const t = await tickets.findOne({ where: { id: ticketId, organizationId: user.organizationId }, select: { id: true, assigneeId: true } });
         return t?.assigneeId === user.userId;
       },
     });

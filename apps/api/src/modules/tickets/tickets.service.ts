@@ -1,13 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository, type EntityManager } from 'typeorm';
+import { DataSource, In, Repository, type EntityManager, type SelectQueryBuilder } from 'typeorm';
 import {
   RoleCode, TICKET_STATUS_LABELS, TICKET_TRANSITIONS,
   type TicketDetailDto, type TicketDto, type TicketEventDto, type TicketListResponse, type TicketKpis, type TicketStatus, type TicketSummary,
 } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError, isDupKey } from '../../core/errors';
-import { envelope, likeContains } from '../../core/pagination';
+import { envelope, likeContains, resolvePage } from '../../core/pagination';
 import { RealtimeEmitter } from '../../core/realtime';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { isDecimalId } from '../../core/validators';
@@ -28,6 +28,7 @@ import type { ChangeStatusDto, CreateTicketDto, ListTicketsQuery, UpdateTicketDt
 /** Board membership of the range `[:from, :to)`: open tickets by creation, completed tickets by completion. */
 const BOARD_RANGE = "((t.status <> 'hoan_thanh' AND t.created_at >= :from AND t.created_at < :to) OR (t.status = 'hoan_thanh' AND t.completed_at >= :from AND t.completed_at < :to))";
 const MAX_RANGE_DAYS = 366;
+const MIN_YEAR = 2000;
 interface Range { explicit: boolean; from: Date; to: Date }
 const NOT_FOUND = 'Không tìm thấy phiếu bảo trì';
 const ASSIGNABLE_ROLES: string[] = [RoleCode.OWNER, RoleCode.MANAGER, RoleCode.TECHNICIAN];
@@ -57,7 +58,7 @@ export class TicketsService extends TenantCrudService<Ticket> {
   /** Board of the header range `[from, to)`: open tickets CREATED in it plus completed tickets COMPLETED in it. No range = every ticket. */
   async list(u: AuthUser, q: ListTicketsQuery): Promise<TicketListResponse> {
     const range = await this.parseRange(u.organizationId, q.from, q.to);
-    const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
+    const filters = (qb: SelectQueryBuilder<Ticket>): void => {
       if (q.status) qb.andWhere('t.status = :status', { status: q.status });
       if (q.priority) qb.andWhere('t.priority = :priority', { priority: q.priority });
       if (q.siteId) qb.andWhere('t.site_id = :siteId', { siteId: q.siteId });
@@ -71,7 +72,18 @@ export class TicketsService extends TenantCrudService<Ticket> {
           { l: likeContains(q.q) },
         );
       }
-    }).getPage({ ...q, pageSize: q.pageSize ?? 20 }, { sortable: { createdAt: 't.created_at', updatedAt: 't.updated_at', dueDate: 't.due_date', code: 't.code' }, defaultSort: 'updatedAt', defaultOrder: 'desc', defaultPageSize: 20 });
+    };
+    // Own paging (core's `getPage` ties on id ASC; the board needs `updated_at DESC, id DESC`): ids first, then the rows.
+    const { page, pageSize } = resolvePage(q, 20);
+    const sortable: Record<string, string> = { createdAt: 't.created_at', updatedAt: 't.updated_at', dueDate: 't.due_date', code: 't.code' };
+    const known = q.sort !== undefined && Object.prototype.hasOwnProperty.call(sortable, q.sort);
+    const col = known ? sortable[q.sort!] : sortable.updatedAt;
+    const dir = ((known ? q.order : undefined) ?? 'desc').toUpperCase() as 'ASC' | 'DESC';
+    const total = await this.queryOwned(u, filters).getCount();
+    const idRows = await this.queryOwned(u, (qb) => { filters(qb); qb.select('t.id', 'id').orderBy(col, dir).addOrderBy('t.id', dir).offset((page - 1) * pageSize).limit(pageSize); }).getRawMany<{ id: string }>();
+    const ids = idRows.map((r) => String(r.id));
+    const found = ids.length ? await this.repo.find({ where: { organizationId: u.organizationId, id: In(ids) } }) : [];
+    const rows = ids.map((id) => found.find((t) => t.id === id)).filter((t): t is Ticket => !!t);
     return envelope(await this.toDtos(u.organizationId, rows), total, page, pageSize, await this.summary(u, range));
   }
 
@@ -84,11 +96,13 @@ export class TicketsService extends TenantCrudService<Ticket> {
     if (!from || !to) throw appError('VALIDATION', 'Cần nhập cả ngày bắt đầu và ngày kết thúc');
     const bound = (v: string): Date => {
       if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { if (!isValidDate(v)) throw appError('VALIDATION', 'Ngày không hợp lệ'); return localDayStart(v); }
+      if (!isValidDate(v.slice(0, 10))) throw appError('VALIDATION', 'Ngày không hợp lệ'); // 2026-02-30T00:00:00Z would roll over
       const d = new Date(v);
       if (Number.isNaN(d.getTime())) throw appError('VALIDATION', 'Ngày không hợp lệ');
       return d;
     };
     const r = { explicit: true, from: bound(from), to: bound(to) };
+    if (r.from.getFullYear() < MIN_YEAR || r.to.getFullYear() < MIN_YEAR) throw appError('VALIDATION', `Ngày phải từ năm ${MIN_YEAR}`);
     if (r.to.getTime() <= r.from.getTime()) throw appError('VALIDATION', 'Khoảng thời gian không hợp lệ');
     if (r.to.getTime() - r.from.getTime() > MAX_RANGE_DAYS * DAY_MS) throw appError('VALIDATION', `Khoảng thời gian tối đa ${MAX_RANGE_DAYS} ngày`);
     return r;
@@ -96,9 +110,9 @@ export class TicketsService extends TenantCrudService<Ticket> {
 
   /**
    * KPIs of the whole organization for the window `[from, to)` and the window of the same length before it.
-   * open / in progress / overdue are SNAPSHOTS at each window end rebuilt from `ticket_events` (status at T = `to_status` of the latest
-   * event before T; a ticket with none yet and `created_at < T` is `moi_tao`; the due date is the stored one; overdue = due strictly before the
-   * last VN day of the window, capped at the org's today). Completed is a flow: `completed_at` inside the window.
+   * open / in progress / overdue are SNAPSHOTS at T = min(window end, org now) rebuilt from `ticket_events`: status at T = `to_status` of the
+   * latest event with `created_at <= T`; a ticket with none yet and `created_at <= T` is `moi_tao`; the due date is the stored one; overdue =
+   * not completed and due strictly before the VN date of T. Completed is a flow: `completed_at` inside `[from, to)`.
    */
   async summary(u: Pick<AuthUser, 'organizationId'>, range?: Range): Promise<TicketSummary> {
     const org = u.organizationId;
@@ -107,7 +121,7 @@ export class TicketsService extends TenantCrudService<Ticket> {
     const r = range ?? (await this.parseRange(org));
     const len = r.to.getTime() - r.from.getTime();
     const previousFrom = new Date(r.from.getTime() - len);
-    const [current, previous] = await Promise.all([this.kpis(org, r.from, r.to, today), this.kpis(org, previousFrom, r.from, today)]);
+    const [current, previous] = await Promise.all([this.kpis(org, r.from, r.to, now), this.kpis(org, previousFrom, r.from, now)]);
     const byStatus: Record<TicketStatus, number> = { moi_tao: 0, dang_xu_ly: 0, cho_khach_xac_nhan: 0, hoan_thanh: 0 };
     const rows = await this.queryOwned(u, (qb) => {
       qb.select('t.status', 'status').addSelect('COUNT(*)', 'n').groupBy('t.status');
@@ -119,17 +133,17 @@ export class TicketsService extends TenantCrudService<Ticket> {
     return { ...current, previous, range: { from: r.from.toISOString(), to: r.to.toISOString(), previousFrom: previousFrom.toISOString() }, completedThisWeek: Number(week), byStatus };
   }
 
-  private async kpis(org: string, from: Date, to: Date, today: string): Promise<TicketKpis> {
-    const lastDay = localDateOf(new Date(to.getTime() - 1));
-    const day = lastDay < today ? lastDay : today;
+  private async kpis(org: string, from: Date, to: Date, now: Date): Promise<TicketKpis> {
+    const at = to.getTime() < now.getTime() ? to : now; // snapshot instant T = min(window end, org now); events AT T are included
+    const day = localDateOf(at); // "today" at T (VN date of T itself)
     const [snap] = await this.ds.query(
       `SELECT COALESCE(SUM(s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan')), 0) AS open, COALESCE(SUM(s.st = 'dang_xu_ly'), 0) AS in_progress,
               COALESCE(SUM(s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan') AND s.due_date < ?), 0) AS overdue
          FROM (SELECT t.due_date,
-                      COALESCE((SELECT e.to_status FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.to_status IS NOT NULL AND e.created_at < ?
-                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), CASE WHEN t.created_at < ? THEN 'moi_tao' END) AS st
+                      COALESCE((SELECT e.to_status FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.to_status IS NOT NULL AND e.created_at <= ?
+                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), CASE WHEN t.created_at <= ? THEN 'moi_tao' END) AS st
                  FROM tickets t WHERE t.organization_id = ? AND t.deleted_at IS NULL) s`,
-      [day, to, to, org],
+      [day, at, at, org],
     );
     const [{ n }] = await this.ds.query("SELECT COUNT(*) n FROM tickets WHERE organization_id = ? AND deleted_at IS NULL AND status = 'hoan_thanh' AND completed_at >= ? AND completed_at < ?", [org, from, to]);
     return { open: Number(snap.open), inProgress: Number(snap.in_progress), overdue: Number(snap.overdue), completed: Number(n) };
