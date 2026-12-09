@@ -14,7 +14,7 @@
     "db:down": "docker compose down",
     "db:migrate": "npm run build -w @dt/shared && npm run migration:run -w @dt/api",
     "db:seed": "npm run build -w @dt/shared && npm run seed -w @dt/api",
-    "build": "npm run build -w @dt/shared && npm run build -w @dt/api && npm run build -w @helio/web --if-present",
+    "build": "npm run build -w @dt/shared && npm run build -w @dt/api",
     "lint": "eslint .",
     "typecheck": "npm run build -w @dt/shared && npm run typecheck -w @dt/shared -w @dt/api",
     "test": "npm run build -w @dt/shared && npm run test -w @dt/api"
