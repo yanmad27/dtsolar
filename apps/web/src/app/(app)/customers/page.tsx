@@ -62,9 +62,9 @@ export default function CustomersPage() {
   }
   function reset() { setSearch(''); setQ(''); setStatus(''); setType(''); setPage(1); }
 
-  const nw = 'whitespace-nowrap';
+  const nw = 'whitespace-nowrap !px-1';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-[175px]', cell: (c) => <span className="flex items-center gap-1.5"><CustomerIcon c={c} /><b className="text-[12.5px] font-bold">{c.name}</b></span> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-[190px]', cell: (c) => <span className="flex items-center gap-1"><CustomerIcon c={c} /><b className="text-[12.5px] font-bold">{c.name}</b></span> },
     { key: 'type', header: 'Loại', sortable: true, className: nw, cell: (c) => <TypeBadge t={c.type} /> },
     { key: 'province', header: 'Khu vực', sortable: true, className: nw, cell: (c) => c.province ?? '—' },
     { key: 'siteCount', header: 'Số công trình', align: 'right', className: nw, cell: (c) => formatNumber(c.siteCount || 0) },

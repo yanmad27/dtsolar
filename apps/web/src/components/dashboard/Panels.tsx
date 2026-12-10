@@ -65,10 +65,10 @@ const when = (iso: string) => {
   return <span className="block leading-snug">{f({ day: '2-digit', month: '2-digit', year: 'numeric' })}<br />{f({ hour: '2-digit', minute: '2-digit' })}</span>;
 };
 const columns: Column<Alert>[] = [
-  { key: 'plantName', header: 'Công trình', className: 'w-[176px] whitespace-nowrap', cell: (a) => <Link href={`/alerts-analysis?alert=${encodeURIComponent(a.id)}`} className="flex items-center gap-2 font-bold text-ink hover:underline"><span className="shrink-0 text-muted" aria-hidden="true"><SolarPanelIcon size={20} /></span>{a.plantName ?? a.plantId}</Link> },
-  { key: 'severity', header: 'Mức độ', className: 'w-[100px]', cell: (a) => <StatusBadge kind="severity" value={a.severity} size="chip" /> },
-  { key: 'description', header: 'Mô tả' },
-  { key: 'occurredAt', header: 'Thời gian', cell: (a) => when(a.occurredAt) },
+  { key: 'plantName', header: 'Công trình', className: 'h-[53px] w-[176px] whitespace-nowrap !py-1.5', cell: (a) => <Link href={`/alerts-analysis?alert=${encodeURIComponent(a.id)}`} className="flex items-center gap-2 font-bold text-ink hover:underline"><span className="shrink-0 text-muted" aria-hidden="true"><SolarPanelIcon size={20} /></span>{a.plantName ?? a.plantId}</Link> },
+  { key: 'severity', header: 'Mức độ', className: 'w-[100px] !py-1.5 !pl-0 !pr-1', cell: (a) => <StatusBadge kind="severity" value={a.severity} size="chip" /> },
+  { key: 'description', header: 'Mô tả', className: 'min-w-[260px] !py-1.5' },
+  { key: 'occurredAt', header: 'Thời gian', className: 'whitespace-nowrap !py-1.5', cell: (a) => when(a.occurredAt) },
 ];
 
 export function RecentAlerts({ data, simulated }: { data: DashboardData; simulated: boolean }) {
