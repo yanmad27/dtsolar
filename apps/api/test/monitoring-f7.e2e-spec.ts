@@ -286,6 +286,17 @@ describe('authored (R2) figures', () => {
   });
 });
 
+describe('event labels use the inverter code, not the vendor serial (#157)', () => {
+  it('a gateway-style serial (no INV-nn suffix) still reads INV-02 in the temperature event', async () => {
+    const dev = (await ds.query('SELECT id, serial FROM devices WHERE site_id = ? AND type = \'inverter\' ORDER BY id LIMIT 2', [E.site]))[1] as { id: string; serial: string }; // E's own rows only
+    await ds.query('UPDATE devices SET serial = ? WHERE id = ?', ['E2E-GW-0002', dev.id]);
+    const all = (await http.get(`/api/v1/sites/${E.site}/events`).query({ page: 1, pageSize: 50 }).set(bearer(E.token)).expect(200)).body as ListResponse<SiteEventDto>;
+    const hot = all.items.filter((e) => e.type === 'temperature_high').map((e) => e.detail);
+    expect(hot.some((d) => d.startsWith('INV-02:'))).toBe(true);
+    expect(hot.some((d) => d.includes('GW-0002'))).toBe(false);
+  });
+});
+
 describe('events paging never drops events', () => {
   it('13 events in one day: pages of 5 -> 5/5/3, total 13, newest first, no truncation', async () => {
     const get = async (page: number) => (await http.get(`/api/v1/sites/${E.site}/events`).query({ page, pageSize: 5 }).set(bearer(E.token)).expect(200)).body as ListResponse<SiteEventDto>;

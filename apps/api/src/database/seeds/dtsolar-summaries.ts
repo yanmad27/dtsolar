@@ -7,6 +7,12 @@ export interface SummaryRow { row: string; screen: 'dashboard' | 'customers' | '
 
 export const SUMMARY_SITE_SLUG = 'long-an-1';
 
+/**
+ * S6-S8 (site capacity 86,24 MWp, today 405,8 MWh, day curve) were design-06 parity values that belong to the whole org, not to Long An 1 (5,2 MWp).
+ * They are retired (#157): monitoring now shows the site's real capacity/energy/curve. The seed step deletes any leftover rows.
+ */
+export const RETIRED_SITE_METRIC_KEYS = ['site.header.capacityKwp', 'kpi.today', 'curve.day'];
+
 export const SUMMARY_ROWS: SummaryRow[] = [
   { row: 'S1', screen: 'dashboard', metricKey: 'production.series', scope: 'org', rangeKey: 'W7', value: {
     days: ['2025-01-14', '2025-01-15', '2025-01-16', '2025-01-17', '2025-01-18', '2025-01-19', '2025-01-20'],
@@ -19,18 +25,12 @@ export const SUMMARY_ROWS: SummaryRow[] = [
     body: 'Sản lượng 7 ngày gần nhất thấp hơn 18,7% so với mức trung bình của 4 tuần trước (61,8 MWh/ngày). Hiệu suất (PR) ở mức 78,4%, thấp hơn ngưỡng thông thường (~86–90%).',
     recommendation: 'Kiểm tra, vệ sinh tấm pin và rà soát inverter (đặc biệt INV-02) trong 1–2 ngày tới.' } },
   { row: 'S5', screen: 'customers', metricKey: 'kpi.active.previous', scope: 'org', rangeKey: 'W7', value: { previous: 107 } },
-  { row: 'S6', screen: 'monitoring', metricKey: 'site.header.capacityKwp', scope: 'site', rangeKey: 'D20', value: { capacityKwp: 86240 } },
-  { row: 'S7', screen: 'monitoring', metricKey: 'kpi.today', scope: 'site', rangeKey: 'D20', value: { powerMwp: 61.2, powerDeltaMwp: 2.8, powerDeltaPct: 4.8, energyMwh: 405.8, energyDeltaPct: 6.2, energyDeltaLabel: 'so với hôm qua' } },
-  { row: 'S8', screen: 'monitoring', metricKey: 'curve.day', scope: 'site', rangeKey: 'D20', value: {
-    unit: 'MWp', hours: ['05:00', '06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'],
-    values: [0.0, 5.8, 17.3, 32.0, 44.0, 51.0, 58.0, 61.2, 57.4, 51.6, 35.6, 20.0, 5.8, 0.4], totalMwh: 405.8, deltaPct: 6.2, compareDate: '2025-01-19',
-    tooltip: { hour: '12:00', powerMwp: 61.2, prPct: 78.4 } } },
   { row: 'S9', screen: 'monitoring', metricKey: 'weather', scope: 'site', rangeKey: 'D20', value: { tempC: 32, condition: 'Ít mây', humidityPct: 62, windMs: 3.2, windDir: 'ĐB', irradianceWm2: 728 } },
   { row: 'S10', screen: 'monitoring', metricKey: 'events.recent', scope: 'site', rangeKey: 'D20', value: [
-    { at: '2025-01-20T05:36:00Z', tone: 'ok', title: 'Hệ thống hoạt động ổn định', text: 'Công suất đạt 61,2 MWp, PR 78,4%.' },
+    { at: '2025-01-20T05:36:00Z', tone: 'ok', title: 'Hệ thống hoạt động ổn định', text: 'Công suất đạt 3,9 MWp, PR 78,4%.' },
     { at: '2025-01-20T03:15:00Z', tone: 'warn', title: 'Nhiệt độ inverter cao', text: 'INV-02: 74 °C (ngưỡng cảnh báo 75 °C). Đang theo dõi.' },
     { at: '2025-01-20T01:57:00Z', tone: 'info', title: 'Kết nối lại thiết bị', text: 'INV-03 đã kết nối trở lại sau 2 phút mất kết nối.' },
-    { at: '2025-01-19T22:32:00Z', tone: 'ok', title: 'Bắt đầu phát điện', text: 'Hệ thống bắt đầu phát điện lúc 05:32, công suất 0,6 MWp.' }] },
+    { at: '2025-01-19T22:32:00Z', tone: 'ok', title: 'Bắt đầu phát điện', text: 'Hệ thống bắt đầu phát điện lúc 05:32, công suất 40 kW.' }] },
 ];
 
 /** Domain samples at 2025-01-20T05:30Z (20/01 12:30 VN) for Long An 1 (spec section 5): serial suffix -> [V, A, °C]; null = keep the simulated value. */

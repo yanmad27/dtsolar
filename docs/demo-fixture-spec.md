@@ -115,7 +115,7 @@ Status recount (158 sites; named = the 11 fixture sites, filler = generated):
 | **Total** | **158** | **130** | **20** | **8** |
 
 7 + 123 = 130, 3 + 17 = 20, 1 + 7 = 8, 130 + 20 + 8 = 158. Percentages (domain counts): 130/158 = 82,28 %, 20/158 = 12,66 %, 8/158 = 5,06 %.
-| 06 header chip "86,24 MWp" for NM ĐMT Long An 1 | 86,24 MWp | contradicts the domain: Long An 1 = 5.200 kWp (below). Served from summary row **S6** | authored · F4c · 06 |
+| 06 header chip "86,24 MWp" for NM ĐMT Long An 1 | 86,24 MWp | contradicts the domain: Long An 1 = 5.200 kWp (below). Retired (#157): the site header shows the domain 5.200 kWp (S6 removed) | authored · F4c · 06 |
 
 ### 3.2 Capacity budget (what makes the customer rows and the 86,24 total exact)
 
@@ -199,14 +199,14 @@ Site `long-an-1`, day `2025-01-20` (range key `2025-01-20..2025-01-20`, exact ma
 | Figure | Value | Tag · owner | Row |
 |---|---|---|---|
 | Date navigator | "Ngày 20/01/2025" | domain (`orgNow`) | – |
-| Header chips | "Long An, Việt Nam" (domain: province + country) · "Inverter: Sungrow" (domain: site vendor, section 3.2) · "Đang kết nối" (domain: site/connector connection status, seeded connected) · "86,24 MWp" (**authored**, only this field, C1) | mixed · F4c | **S6** |
-| Công suất hiện tại | **61,2 MWp**, `▲ +2,8 MWp (+4,8%)` (previous 58,4; 2.8 / 58.4 = 4,79 %) | authored · F4c | **S7** |
-| Sản lượng hôm nay | **405,8 MWh**, `▲ +6,2% so với hôm qua` | authored · F4c | **S7** |
+| Header chips | "Long An, Việt Nam" (domain: province + country) · "Inverter: Sungrow" (domain: site vendor, section 3.2) · "Đang kết nối" (domain: site/connector connection status, seeded connected) · capacity chip = domain site capacity (S6 retired, #157) | mixed · F4c | — |
+| Công suất hiện tại | **61,2 MWp**, `▲ +2,8 MWp (+4,8%)` (previous 58,4; 2.8 / 58.4 = 4,79 %) | design 06 value; now domain data (#157) | **S7** |
+| Sản lượng hôm nay | **405,8 MWh**, `▲ +6,2% so với hôm qua` | design 06 value; now domain data (#157) | **S7** |
 | PR | **78,4 %**, `▲ +1,3 điểm %` | domain · F4c | daily aggregates seeded by F4c for `long-an-1`: PR 78,4 % on 20/01 and 77,1 % on 19/01 (78,4 − 77,1 = 1,3 points); exact, so no summary field |
 | Nhiệt độ inverter | **52,6 °C**, `Ổn định (trung bình)` | domain · F4c | mean of the 7 inverters' temperature at the 20/01/2025 12:30 VN [05:30Z] samples: INV-01…03 = 51,9 / 74,0 / 52,3 (table below) plus INV-04…07 seeded at 47,0 / 48,0 / 47,5 / 47,5, so Σ = 368,2 and 368,2 / 7 = 52,6. The note is the rule "mean below the 75 °C warning threshold → Ổn định (trung bình)" |
-| Chart header | "Đường cong sản lượng trong ngày", "Tổng: 405,8 MWh", `▲ +6,2% so với 19/01` (19/01 total therefore 382,1) | authored · F4c | **S8** |
-| Chart series (MWp, hourly 05:00…18:00) | 0,0 · 5,8 · 17,3 · 32,0 · 44,0 · 51,0 · 58,0 · **61,2 (12:00)** · 57,4 · 51,6 · 35,6 · 20,0 · 5,8 · 0,4 | authored · F4c | **S8** (values other than the 12:00 peak are read from the curve, ±1 MWp, est.) |
-| Chart tooltip at 12:00 | "Công suất: 61,2 MWp", "PR: 78,4 %" | authored · F4c | **S8** |
+| Chart header | "Đường cong sản lượng trong ngày", "Tổng: 405,8 MWh", `▲ +6,2% so với 19/01` (19/01 total therefore 382,1) | design 06 value; now domain data (#157) | **S8** |
+| Chart series (MWp, hourly 05:00…18:00) | 0,0 · 5,8 · 17,3 · 32,0 · 44,0 · 51,0 · 58,0 · **61,2 (12:00)** · 57,4 · 51,6 · 35,6 · 20,0 · 5,8 · 0,4 | design 06 value; now domain data (#157) | **S8** (values other than the 12:00 peak are read from the curve, ±1 MWp, est.) |
+| Chart tooltip at 12:00 | "Công suất: 61,2 MWp", "PR: 78,4 %" | design 06 value; now domain data (#157) | **S8** |
 | Weather "Thời tiết tại công trình" | 32 °C, "Ít mây"; Độ ẩm 62 %; Gió 3,2 m/s (ĐB); Bức xạ 728 W/m² | authored · F4c | **S9** (wind direction has no column today: stored inside the JSON) |
 | "Sự kiện gần đây" (4 events) | below | authored · F4c | **S10** |
 | "Danh sách inverter (3 thiết bị tiêu biểu)" | below | domain · F4c | telemetry samples, no summary row |
@@ -491,13 +491,13 @@ Range keys: **W7** = `2025-01-14..2025-01-20` = `[2025-01-13T17:00:00Z, 2025-01-
 | S3 | dashboard | `kpi.openIncidents.previous` | org | W7 | `{"previous":11}` (current 7 stays domain) | domain previous = 0 (no pre-window alert seeded) vs the drawn -4 / -36,4 % |
 | S4 | dashboard | `ai.suggestion` | org | W7 | `{"siteName":"NM ĐMT Long An 1","headline":"Công trình NM ĐMT Long An 1 đang có dấu hiệu giảm hiệu suất.","body":"Sản lượng 7 ngày gần nhất thấp hơn 18,7% so với mức trung bình của 4 tuần trước (61,8 MWh/ngày). Hiệu suất (PR) ở mức 78,4%, thấp hơn ngưỡng thông thường (~86–90%).","recommendation":"Kiểm tra, vệ sinh tấm pin và rà soát inverter (đặc biệt INV-02) trong 1–2 ngày tới."}` | no dashboard-level analysis model exists; its Long An 1 figures (61,8 MWh/day, 7-day vs 4-week baseline) conflict with the same site's analysis #1 (24 h, 7-day mean) and 06 day total (S7) |
 | S5 | customers | `kpi.active.previous` | org | W7 | `{"previous":107}` (current 113 stays domain) | domain previous = 109 (new rows 1, 2, 3, 5 active) vs the drawn +6; no status-history table |
-| S6 | monitoring | `site.header.capacityKwp` | site `long-an-1` | D20 | `{"capacityKwp":86240}` | domain capacity of Long An 1 is 5.200 kWp (C1) |
-| S7 | monitoring | `kpi.today` | site `long-an-1` | D20 | `{"powerMwp":61.2,"powerDeltaMwp":2.8,"powerDeltaPct":4.8,"energyMwh":405.8,"energyDeltaPct":6.2,"energyDeltaLabel":"so với hôm qua"}` | power and today's energy only: domain site is 5,2 MWp (61,2 MWp impossible) and a day total of 405,8 MWh cannot exist at 12:45. PR, its delta, inverter temperature and its note are **not** authored (section 5) |
-| S8 | monitoring | `curve.day` | site `long-an-1` | D20 | `{"unit":"MWp","hours":["05:00","06:00","07:00","08:00","09:00","10:00","11:00","12:00","13:00","14:00","15:00","16:00","17:00","18:00"],"values":[0.0,5.8,17.3,32.0,44.0,51.0,58.0,61.2,57.4,51.6,35.6,20.0,5.8,0.4],"totalMwh":405.8,"deltaPct":6.2,"compareDate":"2025-01-19","tooltip":{"hour":"12:00","powerMwp":61.2,"prPct":78.4}}` | same as S7, and the curve runs past demo_now |
+| ~~S6~~ | monitoring | `site.header.capacityKwp` | site `long-an-1` | D20 | `{"capacityKwp":86240}` | domain capacity of Long An 1 is 5.200 kWp (C1) · **Retired (#157):** the site shows its own capacity/energy/curve; the org-wide design-06 value is no longer authored onto it. |
+| ~~S7~~ | monitoring | `kpi.today` | site `long-an-1` | D20 | `{"powerMwp":61.2,"powerDeltaMwp":2.8,"powerDeltaPct":4.8,"energyMwh":405.8,"energyDeltaPct":6.2,"energyDeltaLabel":"so với hôm qua"}` | power and today's energy only: domain site is 5,2 MWp (61,2 MWp impossible) and a day total of 405,8 MWh cannot exist at 12:45. PR, its delta, inverter temperature and its note are **not** authored (section 5) · **Retired (#157):** the site shows its own capacity/energy/curve; the org-wide design-06 value is no longer authored onto it. |
+| ~~S8~~ | monitoring | `curve.day` | site `long-an-1` | D20 | `{"unit":"MWp","hours":["05:00","06:00","07:00","08:00","09:00","10:00","11:00","12:00","13:00","14:00","15:00","16:00","17:00","18:00"],"values":[0.0,5.8,17.3,32.0,44.0,51.0,58.0,61.2,57.4,51.6,35.6,20.0,5.8,0.4],"totalMwh":405.8,"deltaPct":6.2,"compareDate":"2025-01-19","tooltip":{"hour":"12:00","powerMwp":61.2,"prPct":78.4}}` | same as S7, and the curve runs past demo_now · **Retired (#157):** the site shows its own capacity/energy/curve; the org-wide design-06 value is no longer authored onto it. |
 | S9 | monitoring | `weather` | site `long-an-1` | D20 | `{"tempC":32,"condition":"Ít mây","humidityPct":62,"windMs":3.2,"windDir":"ĐB","irradianceWm2":728}` | **explicit R2 exception**. Lead decision 2026-12-10: weather is an explicit R2 exception because no weather domain model exists; F7 serves it from this row for demo orgs |
 | S10 | monitoring | `events.recent` | site `long-an-1` | D20 | the 4 events of section 5 as `[{"at":"2025-01-20T05:36:00Z","tone":"ok","title":"Hệ thống hoạt động ổn định","text":"Công suất đạt 61,2 MWp, PR 78,4%."}, {"at":"2025-01-20T03:15:00Z","tone":"warn","title":"Nhiệt độ inverter cao","text":"INV-02: 74 °C (ngưỡng cảnh báo 75 °C). Đang theo dõi."}, {"at":"2025-01-20T01:57:00Z","tone":"info","title":"Kết nối lại thiết bị","text":"INV-03 đã kết nối trở lại sau 2 phút mất kết nối."}, {"at":"2025-01-19T22:32:00Z","tone":"ok","title":"Bắt đầu phát điện","text":"Hệ thống bắt đầu phát điện lúc 05:32, công suất 0,6 MWp."}]` | no event/timeline model is planned; the texts quote 61,2 MWp / PR 78,4 % which conflict with the domain site |
 
-10 rows. Removed from the earlier draft because they are derivable: current open incidents (domain count), current active customers (domain count), site connection status (domain), the three featured inverters (telemetry samples at 20/01/2025 12:30 VN [05:30Z]) and the alert list "Cập nhật" time (F1's `lastDetectionAt`, set by the seed to 2025-01-20T03:30:00Z). Rows S1–S5 are served by F4c (S5 seeded by F4b), S6–S10 by F4c. Anything not listed is computed from domain rows, including every non-matching window.
+7 live rows (S1–S5, S9, S10); S6–S8 are retired (#157), and the seed step deletes their leftovers. Removed from the earlier draft because they are derivable: current open incidents (domain count), current active customers (domain count), site connection status (domain), the three featured inverters (telemetry samples at 20/01/2025 12:30 VN [05:30Z]) and the alert list "Cập nhật" time (F1's `lastDetectionAt`, set by the seed to 2025-01-20T03:30:00Z). Rows S1–S5 are served by F4c (S5 seeded by F4b), S9–S10 by F4c. Anything not listed is computed from domain rows, including every non-matching window.
 
 ## 9. Projects/add defaults: design 01
 
@@ -523,10 +523,10 @@ The form defaults are UI state, not seed data, except the two lookups that must 
 
 | # | Contradiction | Resolution |
 |---|---|---|
-| C1 | 86,24 MWp is the org total (07) and the capacity of Long An 1 (06) | org total = domain Σ of 158 sites (section 3); Long An 1 domain capacity 5.200 kWp, the 06 chip is **S6** |
-| C2 | 405,8 MWh is a 7-day sum (07) and one day's site total (06) | 07 = **S1** (+ domain none); 06 = **S7/S8**, different scopes, different rows |
+| C1 | 86,24 MWp is the org total (07) and the capacity of Long An 1 (06) | org total = domain Σ of 158 sites (section 3); Long An 1 domain capacity 5.200 kWp, the 06 chip is no longer authored (S6 retired, #157) |
+| C2 | 405,8 MWh is a 7-day sum (07) and one day's site total (06) | 07 = **S1** (+ domain none); 06 = domain data since S7/S8 were retired (#157) |
 | C3 | the 20/01 bar (07) and the 06 curve run to 18:00 while demo_now is 12:45 | authored rows; any other range or day computes from telemetry up to demo_now |
-| C4 | the dashboard PR line (≈ 85–90 %, org, 14–20/01) and PR 78,4 % (Long An 1, 06 and its AI text) | not a same-scope conflict: independently authored scoped values (org series **S1** vs site PR **S7/S8**); both literal |
+| C4 | the dashboard PR line (≈ 85–90 %, org, 14–20/01) and PR 78,4 % (Long An 1, 06 and its AI text) | not a same-scope conflict: independently authored scoped values (org series **S1** vs site PR (domain telemetry)); both literal |
 | C5 | donut 8 / 158 = 5,06 % drawn as 5,0 % | labels **S2** |
 | C6 | the 07 AI text (Long An 1: 18,7 % below 61,8 MWh/day) and the org 7-day series | not a same-scope conflict (site text vs org series); the text is copied literally (**S4**); it conflicts only with the same site's 06 day total, which is why it is authored |
 | C7 | customers active +6 while total +5 | **S5** |

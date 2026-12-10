@@ -252,11 +252,11 @@ export class MonitoringService extends TenantCrudService<Site> {
       `SELECT x.t, x.p FROM (SELECT s.\`recorded_at\` AS t, SUM(s.\`power_kw\`) AS p FROM \`telemetry_samples\` s JOIN \`devices\` d ON d.\`id\` = s.\`device_id\` AND d.\`organization_id\` = ? AND d.\`type\` = 'inverter' AND d.\`deleted_at\` IS NULL WHERE s.\`organization_id\` = ? AND s.\`site_id\` = ? AND s.\`recorded_at\` >= ? AND s.\`recorded_at\` < ? GROUP BY s.\`recorded_at\`) x WHERE x.p > 0 ORDER BY x.t LIMIT 1`,
       [c.org, c.org, c.siteId, sqlDateTime(start), sqlDateTime(end)]))[0];
     if (first) out.push({ at: new Date(first.t).toISOString(), type: 'generation_start', severity: 'success', title: 'Bắt đầu phát điện', detail: `Hệ thống bắt đầu phát điện lúc ${localHHmm(new Date(first.t))}, công suất ${round(n(first.p), 1)} kW.` });
-    const hot = await this.q<{ serial: string; t: Date; m: string }>(
-      "SELECT d.`serial`, MIN(CASE WHEN s.`temperature_c` >= ? THEN s.`recorded_at` END) AS t, MAX(s.`temperature_c`) AS m FROM `telemetry_samples` s JOIN `devices` d ON d.`id` = s.`device_id` AND d.`organization_id` = ? AND d.`type` = 'inverter' AND d.`deleted_at` IS NULL WHERE s.`organization_id` = ? AND s.`site_id` = ? AND s.`recorded_at` >= ? AND s.`recorded_at` < ? GROUP BY d.`id`, d.`serial` HAVING t IS NOT NULL",
+    const hot = await this.q<{ id: string; serial: string; t: Date; m: string }>(
+      "SELECT d.`id`, d.`serial`, MIN(CASE WHEN s.`temperature_c` >= ? THEN s.`recorded_at` END) AS t, MAX(s.`temperature_c`) AS m FROM `telemetry_samples` s JOIN `devices` d ON d.`id` = s.`device_id` AND d.`organization_id` = ? AND d.`type` = 'inverter' AND d.`deleted_at` IS NULL WHERE s.`organization_id` = ? AND s.`site_id` = ? AND s.`recorded_at` >= ? AND s.`recorded_at` < ? GROUP BY d.`id`, d.`serial` HAVING t IS NOT NULL",
       [TEMP_HIGH_C, c.org, c.org, c.siteId, sqlDateTime(start), sqlDateTime(end)]);
     for (const h of hot) {
-      const code = /INV-\d+$/i.exec(h.serial)?.[0].toUpperCase() ?? h.serial;
+      const code = inverters.find((i) => i.deviceId === String(h.id))?.code ?? /INV-\d+$/i.exec(h.serial)?.[0].toUpperCase() ?? h.serial; // the inverter's display code, never the vendor serial
       out.push({ at: new Date(h.t).toISOString(), type: 'temperature_high', severity: 'warning', title: 'Nhiệt độ inverter cao', detail: `${code}: ${round(n(h.m), 0)} °C (ngưỡng theo dõi ${TEMP_HIGH_C} °C).` });
     }
     for (const i of inverters) {

@@ -80,20 +80,19 @@ describe('F4c spec figures through the endpoints (DTSOLAR default ranges, admin@
     expect(d.kpis.openIncidents).toBe(7 + nonFixtureOpen);
   });
 
-  it('GET /sites/:id/monitoring/summary: S6-S9 authored, domain PR 78,4 % (+1,3 điểm) and inverter temperature 52,6 °C', async () => {
+  it('GET /sites/:id/monitoring/summary: only weather authored (S9), capacity/power/energy/curve from own site data (#157), domain PR 78,4 % (+1,3 điểm) and inverter temperature 52,6 °C', async () => {
     const s = await get(`/sites/${la1}/monitoring/summary`);
     expect(s).toMatchObject({ date: '2025-01-20', previousDate: '2025-01-19', from: '2025-01-19T17:00:00.000Z', to: '2025-01-20T17:00:00.000Z' });
     expect(s.site).toMatchObject({ name: 'NM ĐMT Long An 1', province: 'Long An', connectorVendor: 'sungrow' });
-    expect(s.capacityKwp).toEqual({ value: 86240, authored: true });
-    expect(s.power).toMatchObject({ value: 61200, previous: 58400, delta: 2800, deltaPct: 4.8, authored: true });
-    expect(s.energy).toMatchObject({ value: 405800, deltaPct: 6.2, deltaLabel: 'so với hôm qua', authored: true });
+    expect(s.capacityKwp).toEqual({ value: 5200, authored: false });
+    expect(s.power.authored).toBe(false);
+    expect(s.energy).toMatchObject({ authored: false, deltaLabel: 'so với hôm qua' });
+    expect(s.energy.value).toBeLessThan(60000); // a 5,2 MWp site, not the org-wide 405,8 MWh
     expect(s.pr).toEqual({ percent: 78.4, previousPercent: 77.1, deltaPoints: 1.3, authored: false });
     expect(s.inverterTemp.meanC).toBe(52.6);
     expect(s.inverterTemp.authored).toBe(false);
-    expect(s.curve).toMatchObject({ authored: true, compareDate: '2025-01-19', totalKwh: 405800, deltaPct: 6.2 });
-    expect(s.curve.points.map((p: any) => p.label)).toEqual(['05:00', '06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00']);
-    expect(s.curve.points.map((p: any) => p.powerKw / 1000)).toEqual([0, 5.8, 17.3, 32, 44, 51, 58, 61.2, 57.4, 51.6, 35.6, 20, 5.8, 0.4]);
-    expect(s.curve.points[7]).toMatchObject({ label: '12:00', powerKw: 61200, prPercent: 78.4 });
+    expect(s.curve.authored).toBe(false);
+    expect(Math.max(...s.curve.points.map((p: any) => p.powerKw))).toBeLessThan(5200);
     expect(s.weather).toMatchObject({ authored: true, condition: 'Ít mây', temperatureC: 32, humidityPercent: 62, windMs: 3.2, windDirection: 'ĐB', irradianceWm2: 728 });
   });
 

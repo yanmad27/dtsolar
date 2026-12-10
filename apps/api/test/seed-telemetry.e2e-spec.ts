@@ -43,9 +43,6 @@ describe('F4c seed: demo_screen_summaries S1-S10', () => {
       ['dashboard', 'kpi.openIncidents.previous', 'org', 'W7'],
       ['dashboard', 'ai.suggestion', 'org', 'W7'],
       ['customers', 'kpi.active.previous', 'org', 'W7'],
-      ['monitoring', 'site.header.capacityKwp', 'LA1', 'D20'],
-      ['monitoring', 'kpi.today', 'LA1', 'D20'],
-      ['monitoring', 'curve.day', 'LA1', 'D20'],
       ['monitoring', 'weather', 'LA1', 'D20'],
       ['monitoring', 'events.recent', 'LA1', 'D20'],
     ]);
@@ -61,12 +58,8 @@ describe('F4c seed: demo_screen_summaries S1-S10', () => {
     expect(await val('dashboard', 'siteStatus.labels')).toEqual({ dang_hoat_dong: '82,3', giam_hieu_suat: '12,7', su_co: '5,0' });
     expect(await val('dashboard', 'kpi.openIncidents.previous')).toEqual({ previous: 11 });
     expect(await val('customers', 'kpi.active.previous')).toEqual({ previous: 107 });
-    expect(await val('monitoring', 'site.header.capacityKwp')).toEqual({ capacityKwp: 86240 });
-    expect(await val('monitoring', 'kpi.today')).toEqual({ powerMwp: 61.2, powerDeltaMwp: 2.8, powerDeltaPct: 4.8, energyMwh: 405.8, energyDeltaPct: 6.2, energyDeltaLabel: 'so với hôm qua' });
+    for (const k of ['site.header.capacityKwp', 'kpi.today', 'curve.day']) expect(await one('SELECT 1 x FROM demo_screen_summaries WHERE organization_id = ? AND screen = ? AND metric_key = ?', ['monitoring', k])).toBeUndefined(); // retired (#157)
     expect(await val('monitoring', 'weather')).toEqual({ tempC: 32, condition: 'Ít mây', humidityPct: 62, windMs: 3.2, windDir: 'ĐB', irradianceWm2: 728 });
-    const curve = await val('monitoring', 'curve.day');
-    expect(curve.values).toEqual([0, 5.8, 17.3, 32, 44, 51, 58, 61.2, 57.4, 51.6, 35.6, 20, 5.8, 0.4]);
-    expect(curve).toMatchObject({ unit: 'MWp', totalMwh: 405.8, deltaPct: 6.2, compareDate: '2025-01-19', tooltip: { hour: '12:00', powerMwp: 61.2, prPct: 78.4 } });
     const ev = await val('monitoring', 'events.recent');
     expect(ev.map((e: { at: string; tone: string }) => [e.at, e.tone])).toEqual([['2025-01-20T05:36:00Z', 'ok'], ['2025-01-20T03:15:00Z', 'warn'], ['2025-01-20T01:57:00Z', 'info'], ['2025-01-19T22:32:00Z', 'ok']]);
     expect(ev[1].text).toBe('INV-02: 74 °C (ngưỡng cảnh báo 75 °C). Đang theo dõi.');
@@ -76,13 +69,27 @@ describe('F4c seed: demo_screen_summaries S1-S10', () => {
     expect(ai.siteName).toBe('NM ĐMT Long An 1');
     expect(ai.headline).toBe('Công trình NM ĐMT Long An 1 đang có dấu hiệu giảm hiệu suất.');
     expect(ai.body).toBe('Sản lượng 7 ngày gần nhất thấp hơn 18,7% so với mức trung bình của 4 tuần trước (61,8 MWh/ngày). Hiệu suất (PR) ở mức 78,4%, thấp hơn ngưỡng thông thường (~86–90%).');
-    expect(curve.hours).toEqual(['05:00', '06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00']);
     expect(ev.map((e: { title: string; text: string }) => [e.title, e.text])).toEqual([
-      ['Hệ thống hoạt động ổn định', 'Công suất đạt 61,2 MWp, PR 78,4%.'],
+      ['Hệ thống hoạt động ổn định', 'Công suất đạt 3,9 MWp, PR 78,4%.'],
       ['Nhiệt độ inverter cao', 'INV-02: 74 °C (ngưỡng cảnh báo 75 °C). Đang theo dõi.'],
       ['Kết nối lại thiết bị', 'INV-03 đã kết nối trở lại sau 2 phút mất kết nối.'],
-      ['Bắt đầu phát điện', 'Hệ thống bắt đầu phát điện lúc 05:32, công suất 0,6 MWp.'],
+      ['Bắt đầu phát điện', 'Hệ thống bắt đầu phát điện lúc 05:32, công suất 40 kW.'],
     ]);
+  });
+});
+
+describe('retired summary cleanup (#157)', () => {
+  it('a Long An 1 row of another range survives a reseed; only its own inserted row is removed', async () => {
+    const ins = (r: string) => ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'monitoring', 'kpi.today', ?, ?, CAST('{}' AS JSON))", [org, la1, r]);
+    await ins('D21');
+    await ins('D20'); // a leftover retired row: the seed owns this exact key
+    try {
+      await runSeed(ds);
+      expect(await one("SELECT 1 x FROM demo_screen_summaries WHERE organization_id = ? AND scope_key = ? AND metric_key = 'kpi.today' AND range_key = 'D21'", [la1])).toBeDefined();
+      expect(await one("SELECT 1 x FROM demo_screen_summaries WHERE organization_id = ? AND scope_key = ? AND metric_key = 'kpi.today' AND range_key = 'D20'", [la1])).toBeUndefined();
+    } finally {
+      await ds.query("DELETE FROM demo_screen_summaries WHERE organization_id = ? AND scope_key = ? AND metric_key = 'kpi.today' AND range_key = 'D21'", [org, la1]);
+    }
   });
 });
 
