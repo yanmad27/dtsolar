@@ -34,3 +34,9 @@ test-3 | npm test | exit=0 | 128s
 compose-up-4 | docker compose -p helio-e2efinal up -d --wait | exit=0 | 10s
 db-migrate-4 | npm run db:migrate | exit=0 | 4s
 db-seed-4 | npm run db:seed | exit=0 | 3s
+# Round-2 re-capture of dtsolar-step-5 at f642447 (fresh DB, same compose project, torn down afterwards with `docker compose -p helio-e2efinal down -v`):
+compose-up-5 | docker compose -p helio-e2efinal up -d --wait | exit=0 | 10s
+db-migrate-5 | npm run db:migrate | exit=0 | 4s
+db-seed-5 | npm run db:seed | exit=0 | 3s
+s5 | node s5.mjs (scripts/e2e/s5.mjs, viewport 1440x1500) | exit=0 | n/a
+lint-final | npm run lint (after removing unused variables in scripts/e2e) | exit=0 | n/a
