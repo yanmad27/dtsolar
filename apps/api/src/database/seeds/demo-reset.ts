@@ -19,8 +19,11 @@ export interface DemoResetOptions {
   /** false = SEED_DEMO=false: a NEW reset is refused (the demo would stay empty). Consumed/unset tokens are unaffected. */
   seedDemo?: boolean;
   log?: (line: string) => void;
-  /** Test seams. `beforeCommit` runs inside the delete transaction; `removeFile` replaces the unlink of one validated file. */
+  /** Test seams. `afterPreflight`/`beforeCommit` run inside the delete transaction (after the FK preflight / after the deletes); `removeFile` replaces the unlink of one validated file. */
+  afterPreflight?: (m: EntityManager) => Promise<void>;
   beforeCommit?: (m: EntityManager) => Promise<void>;
+  /** Seconds to wait for the process-wide named lock (default 600). */
+  lockTimeoutSeconds?: number;
   removeFile?: (absPath: string) => Promise<void>;
 }
 export type DemoResetResult =
@@ -30,8 +33,8 @@ export type DemoResetResult =
 
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 
-interface Fk { name: string; child: string; parent: string; cols: { child: string; parent: string }[] }
-interface Plan { order: string[]; fks: Fk[]; selfRef: Map<string, string[]> }
+interface Fk { name: string; child: string; parent: string; rule: string; cols: { child: string; parent: string }[] }
+interface Plan { order: string[]; fks: Fk[]; selfRef: Map<string, string[]>; lockParents: string[] }
 
 /**
  * Every base table with an `organization_id` column except `organizations` itself, read from the live schema (not a hand list), so a table
@@ -47,16 +50,20 @@ async function planDelete(ds: DataSource): Promise<Plan> {
   )) as { t: string }[]).map((r) => r.t);
   const set = new Set(tables);
   const kcu = (await ds.query(
-    'SELECT CONSTRAINT_NAME AS name, TABLE_NAME AS child, COLUMN_NAME AS childCol, REFERENCED_TABLE_NAME AS parent, REFERENCED_COLUMN_NAME AS parentCol FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION',
-  )) as { name: string; child: string; childCol: string; parent: string; parentCol: string }[];
+    'SELECT k.CONSTRAINT_NAME AS name, k.TABLE_NAME AS child, k.COLUMN_NAME AS childCol, k.REFERENCED_TABLE_NAME AS parent, k.REFERENCED_COLUMN_NAME AS parentCol, r.DELETE_RULE AS delRule FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION',
+  )) as { name: string; child: string; childCol: string; parent: string; parentCol: string; delRule: string }[];
   const byName = new Map<string, Fk>();
   for (const r of kcu) {
     const k = `${r.child}.${r.name}`;
-    const fk = byName.get(k) ?? { name: r.name, child: r.child, parent: r.parent, cols: [] };
+    const fk = byName.get(k) ?? { name: r.name, child: r.child, parent: r.parent, rule: r.delRule, cols: [] };
     fk.cols.push({ child: r.childCol, parent: r.parentCol });
     byName.set(k, fk);
   }
-  const fks = [...byName.values()].filter((f) => set.has(f.child) && set.has(f.parent));
+  const all = [...byName.values()];
+  // A child table WITHOUT organization_id that cascades/nulls on a tenant parent could lose or alter rows we cannot scope: refuse before anything runs.
+  const unscoped = all.find((f) => set.has(f.parent) && !set.has(f.child) && (f.rule === 'CASCADE' || f.rule === 'SET NULL'));
+  if (unscoped) throw new DemoResetError(`Refusing demo reset: table \`${unscoped.child}\` (FK ${unscoped.name}, ON DELETE ${unscoped.rule}) references tenant table \`${unscoped.parent}\` but has no organization_id, so its rows cannot be scoped to demo orgs.`);
+  const fks = all.filter((f) => set.has(f.child) && set.has(f.parent));
   const blockers = new Map(tables.map((t) => [t, new Set<string>()]));
   const selfRef = new Map<string, string[]>();
   for (const f of fks) {
@@ -70,7 +77,7 @@ async function planDelete(ds: DataSource): Promise<Plan> {
     if (!ready.length) throw new DemoResetError(`Foreign-key cycle among tenant tables: ${[...left].join(', ')}`);
     for (const t of ready) { order.push(t); left.delete(t); }
   }
-  return { order, fks, selfRef };
+  return { order, fks, selfRef, lockParents: [...new Set(fks.filter((f) => f.child !== f.parent).map((f) => f.parent))] };
 }
 
 /**
@@ -131,6 +138,24 @@ export async function runDemoReset(ds: DataSource, opts: DemoResetOptions): Prom
     log('DEMO_RESET_TOKEN not set, demo reset skipped');
     return { status: 'skipped-unset' };
   }
+  // One reset at a time per database: a dedicated connection holds a MySQL named lock around the WHOLE run (ledger check -> delete -> finish),
+  // so a concurrent run with the same token can only start after the first one is `done` and then skips.
+  const lockConn = ds.createQueryRunner();
+  await lockConn.connect();
+  try {
+    const [got] = (await lockConn.query('SELECT GET_LOCK(?, ?) AS ok', ['helio_demo_reset', opts.lockTimeoutSeconds ?? 600])) as { ok: string | number | null }[];
+    if (Number(got.ok) !== 1) throw new DemoResetError('Could not acquire the demo reset lock (another reset is still running); redeploy later.');
+    try {
+      return await runLocked(ds, opts, token, log);
+    } finally {
+      await lockConn.query('SELECT RELEASE_LOCK(?)', ['helio_demo_reset']).catch(() => undefined);
+    }
+  } finally {
+    await lockConn.release();
+  }
+}
+
+async function runLocked(ds: DataSource, opts: DemoResetOptions, token: string, log: (l: string) => void): Promise<DemoResetResult> {
   const tokenHash = hashToken(token);
   const [prev] = (await ds.query('SELECT status, orgs, file_manifest AS manifest, consumed_at AS consumedAt FROM `demo_resets` WHERE token_hash = ?', [tokenHash])) as
     { status: string; orgs: string; manifest: string | string[] | null; consumedAt: Date }[];
@@ -160,7 +185,11 @@ export async function runDemoReset(ds: DataSource, opts: DemoResetOptions): Prom
     orgCodes = orgs.map((o) => o.code);
     const ids = orgs.map((o) => o.id);
     const marks = ids.map(() => '?').join(',');
+    // Lock the demo-owned rows of every parent table that has an incoming tenant FK BEFORE the preflight: a concurrent child insert then waits on
+    // the FK shared lock until we commit, by when the parent is gone and the insert fails instead of cascading.
+    for (const t of plan.lockParents) await m.query(`SELECT 1 FROM ${esc(t)} WHERE organization_id IN (${marks}) FOR UPDATE`, ids);
     await preflightCrossTenantFks(m, plan.fks, ids);
+    await opts.afterPreflight?.(m);
     manifest = ((await m.query(`SELECT relative_path AS p FROM \`files\` WHERE organization_id IN (${marks})`, ids)) as { p: string }[]).map((r) => r.p);
     try {
       await m.query('INSERT INTO `demo_resets` (token_hash, orgs, status, file_manifest) VALUES (?, ?, ?, ?)', [tokenHash, orgCodes.join(','), 'committed', JSON.stringify(manifest)]);
@@ -171,7 +200,7 @@ export async function runDemoReset(ds: DataSource, opts: DemoResetOptions): Prom
     for (const t of plan.order) {
       const selfCols = plan.selfRef.get(t);
       if (selfCols) { // self-referencing FK: null the links first (fails safe via rollback when a column is NOT NULL)
-        for (const c of new Set(selfCols)) await m.query(`UPDATE ${esc(t)} SET ${esc(c)} = NULL WHERE organization_id IN (${marks})`, ids);
+        for (const c of new Set(selfCols.filter((x) => x !== 'organization_id'))) await m.query(`UPDATE ${esc(t)} SET ${esc(c)} = NULL WHERE organization_id IN (${marks})`, ids);
       }
       const r = (await m.query(`DELETE FROM ${esc(t)} WHERE organization_id IN (${marks})`, ids)) as { affectedRows: number };
       rows += r.affectedRows;
@@ -179,7 +208,7 @@ export async function runDemoReset(ds: DataSource, opts: DemoResetOptions): Prom
     await opts.beforeCommit?.(m);
     return 'ok' as const;
   });
-  if (outcome === 'raced') return runDemoReset(ds, opts);
+  if (outcome === 'raced') return runLocked(ds, opts, token, log); // re-read the ledger (we hold the named lock)
   return finish(ds, opts, tokenHash, orgCodes, manifest, rows, 'reset', log);
 }
 

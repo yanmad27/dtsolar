@@ -238,6 +238,62 @@ describe('demo reset (#191)', () => {
     await expect(run(tok('sd2'), { seedDemo: false })).rejects.toThrow(/SEED_DEMO=false/);
   }, 120000);
 
+  it('(P2) two concurrent runs with the same new token: exactly one deletes, both end without error, status done', async () => {
+    const org = await demoOrg();
+    await q("INSERT INTO customers (organization_id, code, name) VALUES (?, 'CONC1', 'before')", [org]);
+    const t = tok('conc');
+    let deletes = 0;
+    const hook = async () => { deletes++; };
+    const [a, b] = await Promise.all([run(t, { beforeCommit: hook }), run(t, { beforeCommit: hook })]);
+    expect(deletes).toBe(1);
+    expect([a.status, b.status].sort()).toEqual(['reset', 'skipped-consumed']);
+    expect((await q('SELECT status FROM demo_resets WHERE token_hash = ?', [hashToken(t)]))[0].status).toBe('done');
+    expect((await q("SELECT id FROM customers WHERE code = 'CONC1'")).length).toBe(0);
+  }, 120000);
+
+  it('(P2) fails with a clear error when the named lock cannot be acquired in time', async () => {
+    const holder = ds.createQueryRunner();
+    await holder.connect();
+    try {
+      await holder.query("SELECT GET_LOCK('helio_demo_reset', 5)");
+      await expect(run(tok('lockto'), { lockTimeoutSeconds: 1 })).rejects.toThrow(/Could not acquire the demo reset lock/);
+    } finally {
+      await holder.query("SELECT RELEASE_LOCK('helio_demo_reset')");
+      await holder.release();
+    }
+  }, 60000);
+
+  it('(P2) a non-demo child inserted against a demo parent during the reset blocks, then fails on the FK; nothing non-demo is lost', async () => {
+    const org = await demoOrg();
+    const fam = (await ds.query('INSERT INTO refresh_token_families (organization_id, user_id) VALUES (?, 1)', [org])) as { insertId: number };
+    const before = await snapshot(tenant);
+    const hash = `${stamp}x`.padEnd(64, 'e');
+    let late: Promise<'inserted' | 'fk-error'> | undefined;
+    let pendingAfterWait = false;
+    const r = await run(tok('fkrace'), {
+      afterPreflight: async () => {
+        late = ds.query('INSERT INTO refresh_tokens (organization_id, user_id, family_id, token_hash, expires_at) VALUES (?, 1, ?, ?, NOW())', [tenant.orgId, fam.insertId, hash]).then(() => 'inserted' as const, () => 'fk-error' as const);
+        pendingAfterWait = (await Promise.race([late, new Promise((res) => setTimeout(() => res('pending'), 1500))])) === 'pending';
+      },
+    });
+    expect(r.status).toBe('reset');
+    expect(pendingAfterWait).toBe(true); // it was blocked behind the parent lock
+    expect(await late).toBe('fk-error'); // and failed once the parent was gone, instead of being cascade-deleted
+    expect((await q('SELECT id FROM refresh_tokens WHERE token_hash = ?', [hash])).length).toBe(0);
+    expect(await snapshot(tenant)).toBe(before);
+  }, 120000);
+
+  it('(P3) refuses, consuming nothing, when an org-less table cascades from a tenant table', async () => {
+    await ds.query('CREATE TABLE `tmp_r191_child` (`id` bigint UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `customer_id` bigint UNSIGNED NOT NULL, CONSTRAINT `fk_tmp_r191` FOREIGN KEY (`customer_id`) REFERENCES `customers`(`id`) ON DELETE CASCADE) ENGINE=InnoDB');
+    const t = tok('orgless');
+    try {
+      await expect(run(t)).rejects.toThrow(/tmp_r191_child.*no organization_id/);
+      expect((await q('SELECT id FROM demo_resets WHERE token_hash = ?', [hashToken(t)])).length).toBe(0);
+    } finally {
+      await ds.query('DROP TABLE `tmp_r191_child`');
+    }
+  });
+
   it('(e) refuses, with a non-zero exit from the CLI, when no is_demo=1 org exists', async () => {
     const o = buildDataSourceOptions() as { host: string; port: number };
     const name = `helio_r191_nodemo_${process.pid}`;
