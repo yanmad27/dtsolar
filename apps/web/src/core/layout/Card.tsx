@@ -24,13 +24,15 @@ export interface CardProps {
   className?: string;
   /** Thin divider under the header row (design 01/06 cards). */
   headerDivider?: boolean;
+  /** Shorter header row (smaller gap under the title/divider and tighter divider padding). */
+  compactHeader?: boolean;
 }
 
-export function Card({ title, icon, badge, actions, tone = 'default', children, className, headerDivider }: CardProps) {
+export function Card({ title, icon, badge, actions, tone = 'default', children, className, headerDivider, compactHeader }: CardProps) {
   return (
     <section className={cn('rounded-[14px] border p-5 shadow-card', toneBox[tone], className)}>
       {(title || actions) && (
-        <div className={cn('flex items-center justify-between gap-2', headerDivider ? '-mx-5 mb-4 border-b border-line px-5 pb-3' : 'mb-3')}>
+        <div className={cn('flex items-center justify-between gap-2', headerDivider ? (compactHeader ? '-mx-5 mb-3 border-b border-line px-5 pb-2' : '-mx-5 mb-4 border-b border-line px-5 pb-3') : (compactHeader ? 'mb-2' : 'mb-3'))}>
           {title && (
             <h2 className="flex items-center gap-2 text-[length:var(--text-card-title)] font-bold">
               {icon && <span className={toneIcon[tone]} aria-hidden="true">{icon}</span>}

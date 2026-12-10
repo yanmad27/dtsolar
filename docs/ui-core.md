@@ -225,3 +225,11 @@ Measured on docs/design 07/01/02/04/06 at native 1448 px (05 is a different scal
 | Pagination | active = solid `--color-pager` #0a8723 (design #0d8c26, darkened for ≥4.5:1 with white), 30px buttons, numbers borderless, prev/next bordered; a disabled prev/next is no longer faded (the design keeps it dark) | `DataTable` |
 | Select | plain `Select` and the page-size select are now `appearance-none` with a custom chevron (the design has no native arrows) | `Select`, `DataTable` |
 Unmeasured/approximate: sidebar photo (a local SVG replaces the CC0 photo; it is an illustration, not a pixel match). Card title icon size (~24px) is page-level (`icon` prop) and unchanged.
+
+## Opt-in props added in #161 (defaults render unchanged)
+- Charts (all): `ariaLabel` (accessible name when `title=""`; figure + text-alternative caption use it), `tooltipFormatter(value, name) => string` (XY charts; the tooltip row reads exactly that text, e.g. `Công suất: 61,2 MWp`; screen 06 adopts it separately), `lineWidth` (default 2).
+- `ComboChart`: `barGradient`, `barLabelSize` (12), `barLabelWeight` (600), `markerRadius` (4).
+- `DonutChart`: `ringRadii=[innerPct, outerPct]` (overrides `ring`), `segmentLabelSize` (11), `legendNameSize`, `legendNameWeight`, `legendValueSize` (right legend).
+- `Textarea`: `leadingIcon` (top-left), `counterInField` (with `limit`: `68 / 500` bottom-right inside the field).
+- `DatePicker`: `trailingIcon` (right; with `triggerInField` the transparent calendar button stays clickable above it).
+- `Card`: `compactHeader` (tighter header gap/divider padding).

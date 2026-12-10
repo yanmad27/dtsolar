@@ -47,6 +47,8 @@ export interface DatePickerProps extends Omit<InputHTMLAttributes<HTMLInputEleme
   hint?: string;
   /** Icon inside the field, left. */
   leadingIcon?: ReactNode;
+  /** Icon inside the field, right (decorative; with `triggerInField` the transparent calendar button stays clickable on top). */
+  trailingIcon?: ReactNode;
   /** Calendar button inside the field (right) instead of a separate button beside it. */
   triggerInField?: boolean;
 }
@@ -55,7 +57,7 @@ export interface DatePickerProps extends Omit<InputHTMLAttributes<HTMLInputEleme
  * Text input masked as dd/MM/yyyy regardless of browser locale; value in/out is ISO.
  * A button opens the native picker as a helper. Invalid text shows a Vietnamese error and emits ''.
  */
-export function DatePicker({ id, label, value, onChange, error, hint, required, className, disabled, readOnly, leadingIcon, triggerInField, ...rest }: DatePickerProps) {
+export function DatePicker({ id, label, value, onChange, error, hint, required, className, disabled, readOnly, leadingIcon, trailingIcon, triggerInField, ...rest }: DatePickerProps) {
   const [draft, setDraft] = useState(formatDateVi(value));
   const [localError, setLocalError] = useState<string | undefined>();
   const lastEmitted = useRef(value);
@@ -77,8 +79,9 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
   const shownError = error ?? localError;
   return (
     <Field id={id} label={label} required={required} error={shownError} hint={hint ?? 'dd/MM/yyyy'}>
-      <div className={cn('flex gap-2', (leadingIcon || triggerInField) ? 'relative block' : undefined)}>
+      <div className={cn('flex gap-2', (leadingIcon || trailingIcon || triggerInField) ? 'relative block' : undefined)}>
         {leadingIcon && <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted [&>svg]:size-4" aria-hidden="true">{leadingIcon}</span>}
+        {trailingIcon && <span className={cn('pointer-events-none absolute inset-y-0 flex items-center text-muted [&>svg]:size-4', 'right-3')} aria-hidden="true">{trailingIcon}</span>}
         <input
           ref={textRef}
           id={id}
@@ -93,7 +96,7 @@ export function DatePicker({ id, label, value, onChange, error, hint, required, 
           required={required}
           aria-invalid={shownError ? true : undefined}
           aria-describedby={`${id}-msg`}
-          className={cn(controlBase, 'h-10', leadingIcon ? 'pl-9' : undefined, triggerInField && 'pr-10', className)}
+          className={cn(controlBase, 'h-10', leadingIcon ? 'pl-9' : undefined, triggerInField && 'pr-10', !!trailingIcon && !triggerInField && 'pr-9', className)}
           onChange={(e) => {
             const text = maskDateVi(e.target.value);
             setDraft(text);

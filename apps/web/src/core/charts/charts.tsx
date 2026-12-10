@@ -63,34 +63,42 @@ export interface XYChartProps {
   shortDate?: boolean;
   simulated?: boolean;
   height?: number;
+  /** Accessible name when `title` is empty/hidden (default: `title`). */
+  ariaLabel?: string;
+  /** Tooltip row text, e.g. `(v, name) => `${name}: ${v}``; replaces the default `name : value` row. */
+  tooltipFormatter?: (value: unknown, name: string) => string;
+  /** Line weight in px (default 2). */
+  lineWidth?: number;
 }
 
-export function LineChart({ data, xKey, series, xType = 'category', shortDate, title, unit, simulated, height }: XYChartProps) {
+const tipFormatter = (f: ((value: unknown, name: string) => string) | undefined) => f ? (v: unknown, name: unknown) => [f(v, String(name ?? '')), ''] as [string, string] : (v: unknown) => chartFormat.value(v);
+
+export function LineChart({ data, xKey, series, xType = 'category', shortDate, title, unit, simulated, height, ariaLabel, tooltipFormatter, lineWidth = 2 }: XYChartProps) {
   return (
-    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title} table={xyTable(data, xKey, xType, series.map((x) => ({ ...x, unit })))}>
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={ariaLabel ?? title} table={xyTable(data, xKey, xType, series.map((x) => ({ ...x, unit })))}>
       <ResponsiveContainer width="100%" height="100%">
         <RLineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid stroke={colors.line} strokeDasharray="3 3" />
           <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType, shortDate)} tick={{ fontSize: 12, fill: colors.muted }} />
           <YAxis tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
-          <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={(v) => chartFormat.value(v)} />
+          <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={tipFormatter(tooltipFormatter)} />
           {series.length > 1 && <Legend wrapperStyle={{ fontSize: 14 }} />}
-          {series.map((s, i) => <Line key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={seriesColor(s, i)} strokeWidth={2} dot={false} isAnimationActive={false} />)}
+          {series.map((s, i) => <Line key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={seriesColor(s, i)} strokeWidth={lineWidth} dot={false} isAnimationActive={false} />)}
         </RLineChart>
       </ResponsiveContainer>
     </Frame>
   );
 }
 
-export function BarChart({ data, xKey, series, xType = 'category', shortDate, title, unit, simulated, height }: XYChartProps) {
+export function BarChart({ data, xKey, series, xType = 'category', shortDate, title, unit, simulated, height, ariaLabel, tooltipFormatter }: XYChartProps) {
   return (
-    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title} table={xyTable(data, xKey, xType, series.map((x) => ({ ...x, unit })))}>
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={ariaLabel ?? title} table={xyTable(data, xKey, xType, series.map((x) => ({ ...x, unit })))}>
       <ResponsiveContainer width="100%" height="100%">
         <RBarChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid stroke={colors.line} strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType, shortDate)} tick={{ fontSize: 12, fill: colors.muted }} />
           <YAxis tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
-          <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={(v) => chartFormat.value(v)} />
+          <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={tipFormatter(tooltipFormatter)} />
           {series.length > 1 && <Legend wrapperStyle={{ fontSize: 14 }} />}
           {series.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.label} fill={seriesColor(s, i)} radius={[3, 3, 0, 0]} isAnimationActive={false} />)}
         </RBarChart>
@@ -136,10 +144,20 @@ export interface DonutChartProps {
   ring?: 'default' | 'wide';
   /** Authored percentages shown as given (segment labels, legend, text alternative) instead of computed shares. */
   percents?: number[];
+  /** Accessible name when `title` is empty/hidden (default: `title`). */
+  ariaLabel?: string;
+  /** Ring radii in % of the chart radius, overrides `ring` (e.g. `[45, 98]`). */
+  ringRadii?: [number, number];
+  /** In-segment label font size in px (default 11). */
+  segmentLabelSize?: number;
+  /** Right legend: name font size px / weight, value font size px (defaults: text-sm, 600). */
+  legendNameSize?: number;
+  legendNameWeight?: number;
+  legendValueSize?: number;
 }
 
 const RAD = Math.PI / 180;
-export function DonutChart({ data, title, unit, simulated, height, center, segmentLabels, legend = 'bottom', ring = 'default', percents }: DonutChartProps) {
+export function DonutChart({ data, title, unit, simulated, height, center, segmentLabels, legend = 'bottom', ring = 'default', percents, ariaLabel, ringRadii, segmentLabelSize = 11, legendNameSize, legendNameWeight, legendValueSize }: DonutChartProps) {
   const total = data.reduce((n, d) => n + d.value, 0);
   const values = data.map((d) => d.value);
   const fill = (d: DonutDatum, i: number) => d.color ?? palette[i % palette.length];
@@ -147,7 +165,7 @@ export function DonutChart({ data, title, unit, simulated, height, center, segme
     if (total > 0 && p.value / total < 0.04) return <g />;
     const r = p.innerRadius + (p.outerRadius - p.innerRadius) / 2;
     return (
-      <text x={p.cx + r * Math.cos(-p.midAngle * RAD)} y={p.cy + r * Math.sin(-p.midAngle * RAD)} fill="#fff" fontSize={11} fontWeight={600} textAnchor="middle" dominantBaseline="central">
+      <text x={p.cx + r * Math.cos(-p.midAngle * RAD)} y={p.cy + r * Math.sin(-p.midAngle * RAD)} fill="#fff" fontSize={segmentLabelSize} fontWeight={600} textAnchor="middle" dominantBaseline="central">
         {donutPercent(values, p.index, percents)}
       </text>
     );
@@ -155,7 +173,7 @@ export function DonutChart({ data, title, unit, simulated, height, center, segme
   const ringEl = (
     <ResponsiveContainer width="100%" height="100%">
       <PieChart>
-        <Pie data={data} dataKey="value" nameKey="name" innerRadius={ring === 'wide' ? '52%' : '55%'} outerRadius={ring === 'wide' ? '98%' : '80%'} paddingAngle={ring === 'wide' ? 0 : 2} isAnimationActive={false} label={segmentLabels ? renderLabel : undefined} labelLine={false}>
+        <Pie data={data} dataKey="value" nameKey="name" innerRadius={ringRadii ? `${ringRadii[0]}%` : ring === 'wide' ? '52%' : '55%'} outerRadius={ringRadii ? `${ringRadii[1]}%` : ring === 'wide' ? '98%' : '80%'} paddingAngle={ring === 'wide' ? 0 : 2} isAnimationActive={false} label={segmentLabels ? renderLabel : undefined} labelLine={false}>
           {data.map((d, i) => <Cell key={d.name} fill={fill(d, i)} />)}
         </Pie>
         <Tooltip formatter={(v) => chartFormat.value(v)} />
@@ -164,7 +182,7 @@ export function DonutChart({ data, title, unit, simulated, height, center, segme
     </ResponsiveContainer>
   );
   return (
-    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title}
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={ariaLabel ?? title}
       table={{ head: ['', unit ? `Giá trị (${unit})` : 'Giá trị', 'Tỷ lệ'], rows: data.map((d, i) => [d.name, formatNumber(d.value, 0), donutPercent(values, i, percents)]) }}>
       <div className="flex h-full items-center gap-4">
         <div className="relative h-full min-w-0 flex-1">
@@ -181,7 +199,7 @@ export function DonutChart({ data, title, unit, simulated, height, center, segme
             {data.map((d, i) => (
               <li key={d.name} className="flex items-start gap-2" aria-label={`${d.name}: ${donutLegendText(values, i, percents)}`}>
                 <span aria-hidden className="mt-1 inline-block size-3 shrink-0 rounded-sm" style={{ background: fill(d, i) }} />
-                <span><span className="block font-semibold text-ink">{d.name}</span><span className="text-ink">{donutLegendText(values, i, percents)}</span></span>
+                <span><span className={legendNameWeight ? 'block text-ink' : 'block font-semibold text-ink'} style={{ fontSize: legendNameSize, fontWeight: legendNameWeight }}>{d.name}</span><span className="text-ink" style={{ fontSize: legendValueSize }}>{donutLegendText(values, i, percents)}</span></span>
               </li>
             ))}
           </ul>
@@ -213,6 +231,13 @@ export interface ComboChartProps extends Omit<XYChartProps, 'series' | 'unit'> {
   lineMarkers?: boolean;
   /** Content right-aligned in the header row (e.g. a total). */
   header?: ReactNode;
+  /** Vertical green gradient on the bars instead of the flat 45 % fill. */
+  barGradient?: boolean;
+  /** Bar value label font size px (default 12) and weight (default 600). */
+  barLabelSize?: number;
+  barLabelWeight?: number;
+  /** Dot radius for `lineMarkers` (default 4). */
+  markerRadius?: number;
 }
 
 /** Bar value label, `52,1`. */
@@ -228,12 +253,13 @@ export function comboTooltipFormatter(bars: Series[], lines: Series[], barUnit?:
   };
 }
 
-export function ComboChart({ data, xKey, bars, lines, xType = 'category', shortDate, title, barUnit, lineUnit, barAxisTitle, lineAxisTitle, barDomain, lineDomain, barTickCount, lineTickCount, barLabels, lineMarkers, header, simulated, height }: ComboChartProps) {
+export function ComboChart({ data, xKey, bars, lines, xType = 'category', shortDate, title, barUnit, lineUnit, barAxisTitle, lineAxisTitle, barDomain, lineDomain, barTickCount, lineTickCount, barLabels, lineMarkers, header, simulated, height, ariaLabel, tooltipFormatter, lineWidth = 2, barGradient, barLabelSize = 12, barLabelWeight = 600, markerRadius = 4 }: ComboChartProps) {
+  const gid = `bar-${useId().replace(/:/g, '')}`;
   const lt = barAxisTitle ?? barUnit;
   const rt = lineAxisTitle ?? lineUnit;
   const unit = barAxisTitle || lineAxisTitle ? undefined : [barUnit, lineUnit].filter(Boolean).join(' / ') || undefined;
   return (
-    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title} header={header}
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={ariaLabel ?? title} header={header}
       table={xyTable(data, xKey, xType, [...bars.map((x) => ({ ...x, unit: barUnit })), ...lines.map((x) => ({ ...x, unit: lineUnit }))])}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
@@ -241,10 +267,11 @@ export function ComboChart({ data, xKey, bars, lines, xType = 'category', shortD
           <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType, shortDate)} tick={{ fontSize: 12, fill: colors.muted }} />
           <YAxis yAxisId="left" domain={barDomain} tickCount={barTickCount} label={lt ? { value: lt, angle: -90, position: 'insideLeft', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56} />
           <YAxis yAxisId="right" orientation="right" domain={lineDomain} tickCount={lineTickCount} label={rt ? { value: rt, angle: 90, position: 'insideRight', fontSize: 12, fill: colors.muted } : undefined} tickFormatter={(v) => `${chartFormat.value(v, 1)}${lineUnit === '%' ? '%' : ''}`} tick={{ fontSize: 12, fill: colors.muted }} width={48} />
-          <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={comboTooltipFormatter(bars, lines, barUnit, lineUnit)} />
+          <Tooltip labelFormatter={(v) => chartFormat.x(v, xType)} formatter={tooltipFormatter ? tipFormatter(tooltipFormatter) : comboTooltipFormatter(bars, lines, barUnit, lineUnit)} />
+          {barGradient && <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={colors.brand} stopOpacity={0.55} /><stop offset="100%" stopColor={colors.brand} stopOpacity={0.3} /></linearGradient></defs>}
           <Legend wrapperStyle={{ fontSize: 14 }} />
-          {bars.map((s) => <Bar key={s.key} yAxisId="left" dataKey={s.key} name={s.label} fill={s.color ?? colors.brand} fillOpacity={0.45} radius={[3, 3, 0, 0]} isAnimationActive={false}>{barLabels && <LabelList dataKey={s.key} position="top" formatter={comboBarLabel} fontSize={12} fontWeight={600} fill={colors.ink} />}</Bar>)}
-          {lines.map((s, i) => <Line key={s.key} yAxisId="right" type="monotone" dataKey={s.key} name={s.label} stroke={s.color ?? (lineMarkers ? colors.brand : seriesColor(s, i + 1))} strokeWidth={2} dot={lineMarkers ? { r: 4, fill: '#fff', stroke: s.color ?? colors.brand, strokeWidth: 2 } : false} isAnimationActive={false} />)}
+          {bars.map((s) => <Bar key={s.key} yAxisId="left" dataKey={s.key} name={s.label} fill={barGradient ? `url(#${gid})` : (s.color ?? colors.brand)} fillOpacity={barGradient ? 1 : 0.45} radius={[3, 3, 0, 0]} isAnimationActive={false}>{barLabels && <LabelList dataKey={s.key} position="top" formatter={comboBarLabel} fontSize={barLabelSize} fontWeight={barLabelWeight} fill={colors.ink} />}</Bar>)}
+          {lines.map((s, i) => <Line key={s.key} yAxisId="right" type="monotone" dataKey={s.key} name={s.label} stroke={s.color ?? (lineMarkers ? colors.brand : seriesColor(s, i + 1))} strokeWidth={lineWidth} dot={lineMarkers ? { r: markerRadius, fill: '#fff', stroke: s.color ?? colors.brand, strokeWidth: 2 } : false} isAnimationActive={false} />)}
         </ComposedChart>
       </ResponsiveContainer>
     </Frame>
@@ -321,7 +348,7 @@ export function areaTooltipItems(row: Record<string, string | number | null>, se
 
 interface AreaTipProps { active?: boolean; payload?: Array<{ payload: Record<string, string | number | null> }>; label?: unknown; coordinate?: { x?: number; y?: number }; viewBox?: { x?: number; y?: number; width?: number; height?: number } }
 /** Smooth green area + line with hover tooltip (site monitoring). */
-export function AreaChart({ data, xKey, series, secondary, xType = 'category', shortDate, title, unit, yAxisTitle, markers, tooltipExtra, valueUnit, legend, yTickStep, tooltipAbove, yMax, tooltipRich, tooltipPlacement, yAxisTitleSize, simulated, height }: AreaChartProps) {
+export function AreaChart({ data, xKey, series, secondary, xType = 'category', shortDate, title, unit, yAxisTitle, markers, tooltipExtra, valueUnit, legend, yTickStep, tooltipAbove, yMax, tooltipRich, tooltipPlacement, yAxisTitleSize, simulated, height, ariaLabel, tooltipFormatter }: AreaChartProps) {
   const maxV = Math.max(0, ...data.flatMap((d) => [series.key, ...(secondary ? [secondary.key] : [])].map((k) => Number(d[k]) || 0)));
   const stepOk = yTickStep !== undefined && Number.isFinite(yTickStep) && yTickStep > 0;
   const yMaxOk = yMax !== undefined && Number.isFinite(yMax) && yMax > 0;
@@ -353,12 +380,13 @@ export function AreaChart({ data, xKey, series, secondary, xType = 'category', s
               <span data-testid="area-tooltip-dot" aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: t.color }} />
               <span>{t.label}</span><b className="ml-auto pl-3 font-semibold text-ink">{t.value}</b>
             </div>))
+          : tooltipFormatter ? [series, ...(secondary ? [secondary] : [])].map((x) => <div key={x.key}>{tooltipFormatter(payload[0].payload[x.key], x.label)}</div>)
           : areaTooltipRows(payload[0].payload, series, valueUnit, tooltipExtra, secondary).map((t) => <div key={t}>{t}</div>)}
       </div>
     );
   };
   return (
-    <Frame title={title} unit={unit} simulated={simulated} height={height} label={title}
+    <Frame title={title} unit={unit} simulated={simulated} height={height} label={ariaLabel ?? title}
       table={xyTable(data, xKey, xType, [{ ...series, unit: valueUnit }, ...(secondary ? [{ ...secondary, unit: valueUnit }] : []), ...(tooltipExtra ?? []).map((e) => ({ key: e.key, label: e.label, unit: e.unit }))])}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
