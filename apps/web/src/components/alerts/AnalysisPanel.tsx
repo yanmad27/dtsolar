@@ -49,7 +49,7 @@ export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
         <ol className="divide-y divide-[#dfeee3]">
           {a.recommendations.map((r) => (
             <li key={r.step} className="flex items-start gap-2 py-1 first:pt-0 last:pb-0">
-              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">{r.step}</span>
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[13px] font-bold text-white">{r.step}</span>
               <Text className="text-[14px] leading-[1.35]">{r.text}</Text>
             </li>
           ))}
@@ -92,8 +92,8 @@ export interface AnalysisPanelProps {
 }
 export function AnalysisPanel({ alert, notices, body, actions, headerMenu, simulatedBadge }: AnalysisPanelProps) {
   return (
-    <section aria-label="Phân tích sự cố" className="space-y-2 rounded-card border border-line bg-surface p-3 shadow-card">
-      <div className="flex items-center justify-between">
+    <section aria-label="Phân tích sự cố" className="space-y-3 rounded-card border border-line bg-surface p-3 shadow-card">
+      <div className="-mx-3 flex items-center justify-between border-b border-line px-3 pb-3 pt-1">
         <h2 className="flex items-center gap-3 text-2xl !font-bold text-ink"><Sparkles size={30} className="text-brand-600" aria-hidden="true" />Phân tích sự cố</h2>
         <div className="flex items-center gap-2">
           {simulatedBadge && <Badge tone="warning">mô phỏng</Badge>}

@@ -14,7 +14,7 @@ const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ?
 
 function Section({ title, icon, children }: { title?: string; icon?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="my-1 rounded-card border border-line bg-[#f7f9fb] px-2.5 py-1.5">
+    <section className="my-1 rounded-card border border-line bg-white px-2.5 py-1.5">
       {title && <h3 className="mb-1.5 flex items-center gap-1.5 text-[15px] font-bold text-ink">{icon}{title}</h3>}
       {children}
     </section>
@@ -95,7 +95,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
           <Menu label="Cập nhật trạng thái" items={menu} className="w-full"
             trigger={(p) => (
               <button type="button" {...p} disabled={change.isPending} className="flex h-12 w-full items-center justify-center gap-2 rounded-md bg-brand-600 px-4 text-[15px] font-bold text-white hover:bg-brand-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-1">
-                <RefreshCw className="h-4 w-4" aria-hidden="true" /><span className="flex-1 text-center">Cập nhật trạng thái</span><ChevronDown className="h-4 w-4" aria-hidden="true" />
+                <RefreshCw className="h-4 w-4" aria-hidden="true" /><span className="flex-1 text-center">Cập nhật trạng thái</span><span className="h-6 w-px bg-white/50" aria-hidden="true" /><ChevronDown className="h-4 w-4" aria-hidden="true" />
               </button>
             )} />
         ) : <p className="w-full text-center text-xs text-muted">{t.status === 'hoan_thanh' ? 'Phiếu đã hoàn thành, không thể đổi trạng thái' : 'Bạn không có quyền đổi trạng thái phiếu này'}</p>}>
