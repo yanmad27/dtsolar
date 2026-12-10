@@ -28,6 +28,7 @@ export function stepperSteps(t: Pick<TicketDetailDto, 'status' | 'events'>): Ste
 export const allowedTransitions = (status: TicketStatus): readonly TicketStatus[] => TICKET_TRANSITIONS[status];
 
 export const ASSIGNEE_REQUIRED = 'Cần phân công kỹ thuật viên trước khi bắt đầu xử lý';
+export const TICKET_LOCKED_REASON = 'Phiếu đã hoàn thành nên bị khóa: không thể sửa checklist hoặc ghi chú';
 export const NOTE_REQUIRED = 'Vui lòng nhập lý do khách hàng chưa xác nhận';
 
 export type TransitionGuard = { kind: 'assignee'; message: string } | { kind: 'note'; message: string } | null;

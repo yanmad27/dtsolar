@@ -8,7 +8,7 @@ import { canWorkOnTicket } from '@/components/maintenance/ticketPermissions';
 import { cardDate } from '@/components/maintenance/ticketLogic';
 import { useChangeTicketStatus, useTicket, useUpdateTicket } from '@/lib/api/hooks';
 import { HttpError } from '@/lib/api/client';
-import { allowedTransitions, stepperSteps, transitionGuard, transitionLabel, contactLine, NOTE_REQUIRED, type TransitionGuard } from './ticketDrawerLogic';
+import { allowedTransitions, stepperSteps, transitionGuard, transitionLabel, contactLine, NOTE_REQUIRED, TICKET_LOCKED_REASON, type TransitionGuard } from './ticketDrawerLogic';
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
@@ -83,7 +83,9 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
     run(to);
   };
 
+  const locked = t.status === 'hoan_thanh';
   const mayWork = canWorkOnTicket(user, t);
+  const mayEdit = mayWork && !locked;
   const next = mayWork ? allowedTransitions(t.status) : [];
   const menu = next.map((to) => ({ key: to, label: transitionLabel(to), onSelect: () => request(to) }));
   const customer = t.customer;
@@ -101,6 +103,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
         ) : <p className="w-full text-center text-xs text-muted">{t.status === 'hoan_thanh' ? 'Phiếu đã hoàn thành, không thể đổi trạng thái' : 'Bạn không có quyền đổi trạng thái phiếu này'}</p>}>
         <div className="space-y-0.5 [&_li]:gap-1">
           <Stepper steps={stepperSteps(t)} density="compact" className="pb-1" />
+          {locked && <p role="note" className="flex items-start gap-1.5 rounded-md bg-slate-100 px-2.5 py-2 text-xs text-muted"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{TICKET_LOCKED_REASON}</p>}
           {error && <p role="alert" className="flex items-start gap-1.5 rounded-md bg-red-50 px-2.5 py-2 text-xs text-sev-high"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{error}</p>}
           <Section title="Thông tin chung">
             <dl>
@@ -119,10 +122,10 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
             </dl>
           </Section>
           <Section>
-            <div className="[&_li]:py-0 [&_label]:text-xs [&_ul]:space-y-0.5"><Checklist title="Checklist công việc" items={items} onChange={toggle} strikeDone={false} muteDone={false} boxSize={18} titleStyle="strong" readOnly={!mayWork || items.length === 0 || update.isPending} /></div>
+            <div className="[&_li]:py-0 [&_label]:text-xs [&_ul]:space-y-0.5"><Checklist title="Checklist công việc" items={items} onChange={toggle} strikeDone={false} muteDone={false} boxSize={18} titleStyle="strong" readOnly={!mayEdit || items.length === 0 || update.isPending} /></div>
           </Section>
           <Section title="Ghi chú" icon={<SquarePen className="h-4 w-4 text-brand-600" aria-hidden="true" />}>
-            <div className="[&_label[for=ticket-notes]]:sr-only"><Textarea id="ticket-notes" label="Ghi chú" className="text-[11px]! leading-[18px] py-1" rows={2} limit={TICKET_NOTES_MAX} readOnly={!mayWork} value={noteValue} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} /></div>
+            <div className="[&_label[for=ticket-notes]]:sr-only"><Textarea id="ticket-notes" label="Ghi chú" className="text-[11px]! leading-[18px] py-1" rows={2} limit={TICKET_NOTES_MAX} readOnly={!mayEdit} value={noteValue} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} /></div>
           </Section>
           <AttachmentList entityType="ticket" entityId={t.id} upload={{ module: 'tickets' }} />
         </div>

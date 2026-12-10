@@ -11,7 +11,7 @@ vi.mock('./client', async () => {
   return { api: (...a: unknown[]) => api(...a), HttpError };
 });
 const { HttpError } = await import('./client');
-const { EMPTY_WINDOW_MS, POLL_MS, monitoringPoll, useSiteMonitoring } = await import('./hooks');
+const { EMPTY_WINDOW_MS, POLL_MS, monitoringPoll, useSiteMonitoring, useMarkAlertSeen } = await import('./hooks');
 
 afterEach(() => { cleanup(); api.mockReset(); });
 const dto = (o: Partial<SiteMonitoringDto>) => ({ generating: false, hasData: true, inverters: [{}], ...o }) as SiteMonitoringDto;
@@ -102,5 +102,18 @@ describe('useAllSites', () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error?.message).toBe('boom');
     expect(result.current.data).toBeUndefined();
+  });
+});
+
+describe('useMarkAlertSeen (#194 bell badge)', () => {
+  it('records per-user seen state and refreshes the bell feed', async () => {
+    api.mockResolvedValue({});
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const spy = vi.spyOn(qc, 'invalidateQueries');
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useMarkAlertSeen(), { wrapper });
+    result.current.mutate({ id: '7', seen: true });
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['notifications'] }));
+    expect(api.mock.calls.map((c) => [c[0], (c[1] as { method?: string } | undefined)?.method])).toEqual([['/alerts/7', 'PATCH'], ['/alerts/7/seen', 'POST']]);
   });
 });
