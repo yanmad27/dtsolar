@@ -17,7 +17,7 @@ export function KpiDelta({ abs, percent, unit, label, invert }: { abs: number; p
   const digits = unit ? 2 : 0;
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs min-[1360px]:flex-nowrap min-[1360px]:whitespace-nowrap">
-      <span className={cn('inline-flex items-center gap-1 font-medium min-[1360px]:whitespace-nowrap', dir === 0 ? 'text-muted' : good ? 'text-brand-700' : 'text-sev-high')} data-delta={dir > 0 ? 'up' : dir < 0 ? 'down' : 'flat'}>
+      <span className={cn('inline-flex items-center gap-1 whitespace-nowrap font-medium', dir === 0 ? 'text-muted' : good ? 'text-brand-700' : 'text-sev-high')} data-delta={dir > 0 ? 'up' : dir < 0 ? 'down' : 'flat'}>
         {dir !== 0 && <span aria-hidden="true" className="text-[11px] leading-none">{dir > 0 ? '▲' : '▼'}</span>}
         {formatSigned(abs, digits)}{unit ? ` ${unit}` : ''}{percent !== undefined ? ` (${formatSigned(percent, 1)}%)` : ''}
       </span>

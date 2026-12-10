@@ -26,8 +26,7 @@ const columns: Column<AlertDto>[] = [
     key: 'type', header: 'Loại cảnh báo', className: 'w-[164px] pl-[18px] pr-0 text-[13px]',
     cell: (a) => {
       const full = formatAlertTypeWithDetail(a.type, a.detail);
-      const k = full.indexOf(' (');
-      return k < 0 ? <span title={full} className="block truncate">{full}</span> : <span title={full} className="block leading-[1.21] tracking-[-0.015em]"><span className="block truncate">{full.slice(0, k)}</span><span className="block truncate">{full.slice(k + 1)}</span></span>;
+      return <span title={full} className="block leading-[1.21] tracking-[-0.015em]">{full}</span>;
     },
   },
   { key: 'severity', header: 'Mức độ', className: 'w-[112px] pl-[31px] pr-0', cell: (a) => <span className="-ml-[25px] inline-block"><StatusBadge kind="severity" value={a.severity} size="chip" /></span> },
