@@ -55,7 +55,7 @@ Status: spec for #73 (F4a). Implemented by **F4b** (#74 customers, sites, device
 | Khách hàng doanh nghiệp | **98**, `▲ +4 (+4,3%)` | 98 `doanh_nghiep` (28 `ho_san_xuat`); 4 of the 5 new are DN (rows 1, 2, 4, 5); previous 94; 4 / 94 = 4,26 % | domain · F4b · 04 |
 | Đang hoạt động | **113**, `▲ +6 (+5,6%)` | current 113 `active` / 13 `inactive` is domain. The previous value is not: the 5 new rows are 4 active + 1 `inactive`, so the domain gives previous 109 and +4, while the card draws +6 (previous 107). No status-history table exists to model 2 reactivations, so the same-scope conflict stays and **only `previous` = 107 is authored** (row **S5**; 113 − 107 = 6, 6 / 107 = 5,61 %) | current domain, previous authored · F4b/F4c · 04 |
 | Footer | "Hiển thị 1–10 trong 126 khách hàng", "10 / trang", pages « 1 2 3 4 5 … 13 » | 126 / 10 → 13 pages | domain · F4b · 04 |
-| Filters | "Tìm theo tên khách hàng...", "Trạng thái: Tất cả", "Loại khách hàng: Tất cả" | UI copy | out of seed scope |
+| Filters | "Tìm kiếm theo tên khách hàng…", "Trạng thái: Tất cả", "Loại khách hàng: Tất cả" | UI copy | out of seed scope |
 
 Composition of the 126 (so the counts above hold):
 

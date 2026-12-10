@@ -17,7 +17,7 @@ export function KpiTile({ label, kpi, icon, tone, period }: { period?: boolean; 
     <>
       {kpi ? formatNumber(kpi.current) : '—'}
       {d && (
-        <span className="mt-1 flex items-center gap-1.5 whitespace-nowrap text-[13.5px] font-normal leading-4">
+        <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0 whitespace-normal min-[1420px]:flex-nowrap min-[1420px]:whitespace-nowrap text-[13.5px] font-normal leading-4">
           <span className={cn('font-medium', color)} data-delta={d.dir}>
             {d.dir === 'up' && <span aria-hidden="true" className="text-[11px]">▲ </span>}{d.dir === 'down' && <span aria-hidden="true" className="text-[11px]">▼ </span>}{d.text}
           </span>

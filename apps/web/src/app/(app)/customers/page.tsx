@@ -67,7 +67,7 @@ export default function CustomersPage() {
     { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'h-[46px] min-w-[190px]', cell: (c) => <span className="flex items-center gap-1"><CustomerIcon c={c} solid className="h-[18px] w-[18px] shrink-0 text-brand-600" /><b className="text-[13px] font-bold">{c.name}</b></span> },
     { key: 'type', header: 'Loại', sortable: true, className: nw, cell: (c) => <TypeBadge t={c.type} /> },
     { key: 'province', header: 'Khu vực', sortable: true, className: nw, cell: (c) => c.province ?? '—' },
-    { key: 'siteCount', header: 'Số công trình', align: 'center', className: nw, cell: (c) => formatNumber(c.siteCount || 0) },
+    { key: 'siteCount', header: 'Số công trình', align: 'right', className: nw, cell: (c) => <span className="block pr-11">{formatNumber(c.siteCount || 0)}</span> },
     { key: 'capacity', header: 'Công suất', sortable: true, align: 'right', className: nw, cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
     { key: 'status', header: 'Trạng thái', className: nw, cell: (c) => <StatusChip s={c.status} /> },
   ];
