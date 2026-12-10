@@ -93,7 +93,7 @@ export default function CustomersPage() {
         </FilterBar>
       </div>
       {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} /> : (
-      <div className="!mt-[30px] grid grid-cols-[minmax(0,1fr)_310px] items-stretch gap-2">
+      <div className="!mt-[30px] -mr-2.5 grid grid-cols-[minmax(0,1fr)_326px] items-stretch gap-3">
         <DataTable
           caption="Khách hàng"
           columns={columns}

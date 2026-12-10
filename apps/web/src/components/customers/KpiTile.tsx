@@ -1,11 +1,33 @@
 import type { ReactNode } from 'react';
 import type { CustomerKpi } from '@dt/shared';
-import { StatCard, type StatTone, formatNumber } from '@/core';
+import { StatCard, cn, formatNumber, formatSigned, type StatTone } from '@/core';
 
-/** Design-04 KPI tile on the core StatCard (60px solid icon tile, 32px value, "+5 (+4,1%) so với 7 ngày trước"). */
+/** Direction comes from the ABSOLUTE change (a rounded 0,0% with +1 is still "up"); an absolute zero renders "0". */
+export function kpiDeltaView(kpi: Pick<CustomerKpi, 'delta' | 'deltaPct'>): { dir: 'up' | 'down' | 'flat'; text: string } {
+  const sign = Math.sign(kpi.delta);
+  const pct = kpi.deltaPct != null ? ` (${formatSigned(kpi.deltaPct, 1)}%)` : '';
+  return { dir: sign > 0 ? 'up' : sign < 0 ? 'down' : 'flat', text: `${formatSigned(kpi.delta)}${pct}` };
+}
+
+/** Design-04 KPI tile on the core StatCard (60px solid icon tile, 32px value). The delta line is feature-local so its meaning is unchanged. */
 export function KpiTile({ label, kpi, icon, tone, period }: { period?: boolean; label: string; kpi?: CustomerKpi; icon: ReactNode; tone: StatTone }) {
+  const d = kpi ? kpiDeltaView(kpi) : null;
+  const color = d?.dir === 'down' ? 'text-sev-high' : d?.dir === 'up' ? 'text-brand-700' : 'text-muted';
+  const value = (
+    <>
+      {kpi ? formatNumber(kpi.current) : '—'}
+      {d && (
+        <span className="mt-1 flex items-center gap-1.5 whitespace-nowrap text-[13.5px] font-normal leading-normal">
+          <span className={cn('font-medium', color)} data-delta={d.dir}>
+            {d.dir === 'up' && <span aria-hidden="true" className="text-[11px]">▲ </span>}{d.dir === 'down' && <span aria-hidden="true" className="text-[11px]">▼ </span>}{d.text}
+          </span>
+          {period && <span className="text-muted">so với 7 ngày trước</span>}
+        </span>
+      )}
+    </>
+  );
   return (
-    <StatCard label={label} value={kpi ? formatNumber(kpi.current) : '—'} tone={tone} icon={icon} tileSize={60} valueSize={32} solidIcon deltaGlyphSize={11}
-      className={`${tone === 'blue' ? '[&>span]:!bg-[#e3effc]' : '[&>span]:!bg-[#e7fae5]'} !gap-5 !px-5 !pb-[17.5px] !pt-[11.5px] [&_p:first-of-type]:text-[16.6px] [&_p:first-of-type]:text-ink [&>div>div:last-child]:text-[13.5px]`} deltaAbs={kpi?.delta} delta={kpi?.deltaPct ?? undefined} deltaLabel={period ? 'so với 7 ngày trước' : undefined} />
+    <StatCard label={label} value={value} tone={tone} icon={icon} tileSize={60} valueSize={32} solidIcon
+      className={`${tone === 'blue' ? '[&>span]:!bg-[#e3effc]' : '[&>span]:!bg-[#e7fae5]'} !gap-5 !px-5 !pb-[17.5px] !pt-[11.5px] [&_p:first-of-type]:text-[16.6px] [&_p:first-of-type]:text-ink`} />
   );
 }
