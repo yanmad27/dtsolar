@@ -340,24 +340,28 @@ describe('F4d seed: reseed repairs fixture-owned state only', () => {
   it('a reseed undoes marking alert #1 seen but keeps its developer v2; an unkeyed detector-style alert (simulated, detector title) after demo_now survives', async () => {
     const la1 = (await allAlerts()).find((a) => a.fixtureKey === 'alert-la1-output-drop') as { id: string };
     // (the API refuses a re-run on a fixture alert with 409 once the sim revision differs; an old DB can still hold a v2 from the rule-based analyzer)
-    await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) SELECT organization_id, alert_id, (SELECT MAX(version) + 1 FROM alert_analyses WHERE alert_id = ?), 'undetermined', 'v2 stub', 0.5, evidence, 'v2', recommendations, `window`, coverage, 'rules-v1', 'x-176-own', 1 FROM alert_analyses WHERE alert_id = ? AND version = 1", [la1.id, la1.id]);
-    for (let i = 0; i < 25; i++) await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) SELECT organization_id, alert_id, (SELECT MAX(version) + 1 FROM alert_analyses WHERE alert_id = ?), 'undetermined', 'dev', 0.5, evidence, 'dev', recommendations, `window`, coverage, 'rules-v1', ?, 1 FROM alert_analyses WHERE alert_id = ? AND version = 1", [la1.id, `x-176-own-${i}`, la1.id]); // > one page (20) of developer versions: v1 must not depend on page 1
-    const [{ vOwn }] = await ds.query("SELECT version vOwn FROM alert_analyses WHERE alert_id = ? AND input_hash LIKE 'x-176-own%'", [la1.id]);
-    await http.post(`/api/v1/alerts/${la1.id}/seen`).set(bearer(admin)).expect(200);
-    const unseenNow = async (extra: number) => expect((await get('/notifications')).unseenCount).toBe(extra + (await nonFixtureUnseen('admin@dtsolar.vn'))); // fixtures + measured non-fixture part
-    await unseenNow(2);
-    const [{ site_id }] = await ds.query('SELECT site_id FROM alerts WHERE id = ?', [la1.id]);
-    const day = new Date(Date.now() - (4000 + Math.floor(Math.random() * 3000)) * 86_400_000).toISOString().slice(0, 10);
-    const live = (await ds.query("INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, sim_revision, simulated) VALUES (?, ?, NULL, 'output_drop', 'cao', 'mo', 'Sản lượng giảm bất thường', 'live', ?, NOW(), NOW(), NOW(), 20, 1, 1, 'kWh', 15, 1, 1, 7, 0, 1)", [org, site_id, day])) as { insertId: number };
+    const mine: string[] = []; // ids of the developer analyses THIS run inserted: the only rows asserted on and deleted (an older run's leftovers are never touched)
+    const tag = `x-176-${process.pid}-${Date.now()}`;
+    const dev = async (i: number) => { const r = (await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) SELECT organization_id, alert_id, (SELECT MAX(version) + 1 FROM alert_analyses WHERE alert_id = ?), 'undetermined', 'dev', 0.5, evidence, 'dev', recommendations, `window`, coverage, 'rules-v1', ?, 1 FROM alert_analyses WHERE alert_id = ? AND version = 1", [la1.id, `${tag}-${i}`, la1.id])) as { insertId: number }; mine.push(String(r.insertId)); return String(r.insertId); };
+    let live: { insertId: number } | undefined;
     try {
+      for (let i = 0; i < 25; i++) await dev(i); // > one page (20) of developer versions: v1 must not depend on page 1
+      const vOwn = Number((await rows('SELECT version FROM alert_analyses WHERE organization_id = ? AND id = ?', [mine[mine.length - 1]]))[0].version);
+      await http.post(`/api/v1/alerts/${la1.id}/seen`).set(bearer(admin)).expect(200);
+      const unseenNow = async (extra: number) => expect((await get('/notifications')).unseenCount).toBe(extra + (await nonFixtureUnseen('admin@dtsolar.vn'))); // fixtures + measured non-fixture part
+      await unseenNow(2);
+      const [{ site_id }] = await ds.query('SELECT site_id FROM alerts WHERE id = ?', [la1.id]);
+      const day = new Date(Date.now() - (4000 + Math.floor(Math.random() * 3000)) * 86_400_000).toISOString().slice(0, 10);
+      live = (await ds.query("INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, sim_revision, simulated) VALUES (?, ?, NULL, 'output_drop', 'cao', 'mo', 'Sản lượng giảm bất thường', 'live', ?, NOW(), NOW(), NOW(), 20, 1, 1, 'kWh', 15, 1, 1, 7, 0, 1)", [org, site_id, day])) as { insertId: number };
       await runSeed(ds);
+      expect(Number((await rows(`SELECT COUNT(*) n FROM alert_analyses WHERE organization_id = ? AND alert_id = ? AND id IN (${mine.map(() => '?').join(',')})`, [la1.id, ...mine]))[0].n)).toBe(25);
       expect((await get(`/alerts/${la1.id}/analyses?pageSize=100`)).items.map((x: { version: number }) => x.version)).toContain(vOwn); // #176: the seed owns v1 only, the developer version survives
       expect(await v1Of(la1.id)).toMatchObject({ causeCode: 'soiling', confidence: 0.86, analyzerVersion: 'fixture-v1' });
       await unseenNow(3); // 3 fixtures unseen again after the reseed; the live alert is open and unseen, so the measured non-fixture part (+1) counts it
       expect(Number((await rows('SELECT COUNT(*) n FROM alerts WHERE organization_id = ? AND id = ? AND deleted_at IS NULL', [live.insertId]))[0].n)).toBe(1);
     } finally {
-      await ds.query('DELETE FROM alerts WHERE organization_id = ? AND id = ?', [org, live.insertId]); // only the row this test inserted
-      await ds.query("DELETE FROM alert_analyses WHERE organization_id = ? AND alert_id = ? AND input_hash LIKE 'x-176-own%'", [org, la1.id]); // only the row this test inserted
+      if (live) await ds.query('DELETE FROM alerts WHERE organization_id = ? AND id = ?', [org, live.insertId]); // only the row this test inserted
+      if (mine.length) await ds.query('DELETE FROM alert_analyses WHERE organization_id = ? AND alert_id = ? AND id IN (?)', [org, la1.id, mine]); // only the ids this run inserted
     }
   });
 
