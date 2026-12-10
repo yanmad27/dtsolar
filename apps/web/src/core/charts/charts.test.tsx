@@ -5,11 +5,12 @@ import { afterEach, vi } from 'vitest';
 vi.mock('recharts', async (orig) => {
   const mod = await orig<typeof import('recharts')>();
   const { cloneElement } = await import('react');
-  return { ...mod, ResponsiveContainer: ({ children }: { children: React.ReactElement }) => cloneElement(children, { width: 700, height: 280 } as object) };
+  return { ...mod, ResponsiveContainer: ({ children }: { children: React.ReactElement }) => { (globalThis as { __rcChild?: unknown }).__rcChild = children; return cloneElement(children, { width: 700, height: 280 } as object); } };
 });
 afterEach(cleanup);
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
+import { YAxis } from 'recharts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AreaChart, type AreaChartProps, ComboChart, DonutChart, areaTooltipRows, areaTooltipItems, tooltipRightPosition, comboBarLabel, donutLegendText, donutPercent } from '@/core';
 
@@ -246,10 +247,16 @@ describe('exact-match opt-in props (#171)', () => {
     expect((getByTestId('donut-center').firstChild as HTMLElement).style.color).toBe('rgb(0, 0, 0)');
     expect(container.querySelector('.recharts-pie-sector path')?.getAttribute('stroke')).toBe('none');
   });
-  it('tickSize alone keeps the default Y interval; yTickInterval is explicit', () => {
-    const mk = (extra: object) => render(<ComboChart data={data} xKey="d" xType="date" title="" ariaLabel="c" bars={[{ key: 'e', label: 'E' }]} lines={[{ key: 'p', label: 'P' }]} tickSize={14} {...extra} />).container.querySelectorAll('.recharts-yAxis').length;
-    expect(mk({})).toBe(2);
-    expect(mk({ yTickInterval: 0 })).toBe(2);
+  it('tickSize alone keeps the default Y interval; yTickInterval is forwarded to both Y axes', () => {
+    const ivs = (extra: object) => {
+      render(<ComboChart data={data} xKey="d" xType="date" title="" ariaLabel="c" bars={[{ key: 'e', label: 'E' }]} lines={[{ key: 'p', label: 'P' }]} tickSize={14} {...extra} />);
+      const chart = (globalThis as unknown as { __rcChild: React.ReactElement<{ children: unknown }> }).__rcChild;
+      const kids = (Array.isArray(chart.props.children) ? chart.props.children : [chart.props.children]) as Array<{ type?: unknown; props?: { interval?: unknown } } | false>;
+      return kids.filter((k) => k && k.type === YAxis).map((k) => (k as { props: { interval?: unknown } }).props.interval);
+    };
+    expect(ivs({})).toEqual([undefined, undefined]);
+    expect(ivs({ yTickInterval: 0 })).toEqual([0, 0]);
+    expect(ivs({ yTickInterval: 2 })).toEqual([2, 2]);
   });
   it('AreaChart honours axisTitleSize, yAxisTitleSize wins', () => {
     const t = (p: object) => render(<AreaChart title="" ariaLabel="a" data={data} xKey="d" xType="date" series={{ key: 'e', label: 'E' }} yAxisTitle="Y" {...p} />).container.querySelector('.recharts-yAxis .recharts-label')?.getAttribute('font-size');
