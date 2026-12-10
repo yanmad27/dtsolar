@@ -4,11 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 let perms: string[] = [];
 vi.mock('@/lib/api/auth', () => ({ useAuth: () => ({ user: { permissions: perms } }) }));
-const useSites = vi.fn((f: { q?: string }) => ({ data: { total: 150, items: f.q ? [{ id: '1', name: 'NM ĐMT Long An 1' }] : [{ id: '9', name: 'A site' }] } }));
+const allSites = Array.from({ length: 158 }, (_, i) => ({ id: String(158 - i), name: i === 157 ? 'NM ĐMT Long An 1' : `Site ${158 - i}` }));
 vi.mock('@/lib/api/hooks', () => ({
-  useSites: (f: { q?: string }) => useSites(f),
-  useSimulateTelemetry: () => ({ mutate: vi.fn(), isPending: false }),
+  useAllSites: () => ({ data: allSites }),
+  useSimulateTelemetry: (id: string) => ({ mutate: () => simulated.push(id), isPending: false }),
 }));
+const simulated: string[] = [];
 vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), useToast: () => ({ toast: vi.fn() }) }));
 
 afterEach(cleanup);
@@ -26,13 +27,21 @@ describe('settings demo tools', () => {
     expect(screen.getByText('Công cụ demo')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Tạo lại kịch bản sụt giảm/ })).toBeTruthy();
   });
-  it('searches all sites by name through the API (not just the first page)', async () => {
+  it('lists all 158 sites, including demo site id 1, and re-arms the chosen one', async () => {
     perms = ['monitoring:simulate'];
     const { default: Page } = await import('./page');
     render(<Page />);
-    expect(screen.queryByRole('option', { name: 'NM ĐMT Long An 1' })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Tìm công trình'), { target: { value: 'Long An' } });
-    await waitFor(() => expect(screen.getByRole('option', { name: 'NM ĐMT Long An 1' })).toBeTruthy());
-    expect(useSites).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'Long An' }));
+    expect(screen.getAllByRole('option')).toHaveLength(158);
+    fireEvent.change(screen.getByLabelText('Công trình'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: /Tạo lại kịch bản sụt giảm/ }));
+    expect(simulated.at(-1)).toBe('1');
+  });
+  it('narrows the list by name', async () => {
+    perms = ['monitoring:simulate'];
+    const { default: Page } = await import('./page');
+    render(<Page />);
+    fireEvent.change(screen.getByLabelText('Tìm công trình'), { target: { value: 'long an' } });
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    expect(screen.getByRole('option', { name: 'NM ĐMT Long An 1' })).toBeTruthy();
   });
 });

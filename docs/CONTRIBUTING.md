@@ -19,6 +19,10 @@ Do not set `NODE_ENV` for `npm run build` (Next.js breaks on non-standard values
 - **CODEOWNERS**: core paths request the owner's review (blocking it needs branch protection, a repo setting).
 - **Core lacks something?** Do not edit core from a feature PR. Open a separate issue labelled `core` first, land it, then build the feature on top.
 
+## Custom ports
+
+`npm run dev` starts api (`PORT`, default 3001), worker and web (`WEB_PORT`, default 3000). Override per run, e.g. `PORT=4901 WEB_PORT=4902 API_ORIGIN=http://localhost:4901 CORS_ORIGIN=http://localhost:4902 npm run dev`. `WEB_PORT` is read from the shell environment (not `.env`); `npm run start -w @dt/web` honours it too.
+
 ## Shared Redis, several worktrees
 
 Each worktree uses its own `DB_NAME`; BullMQ keys and the realtime channel are namespaced by `QUEUE_PREFIX` (default `helio-<DB_NAME>`), so workers never pick up another worktree's jobs. Jest sets a unique prefix per test file and removes only its own keys.

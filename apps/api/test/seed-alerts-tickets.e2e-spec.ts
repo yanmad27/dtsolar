@@ -18,6 +18,29 @@ let admin: string;
 const DEMO_NOW = new Date('2025-01-20T05:45:00.000Z');
 const W7 = 'from=2025-01-14&to=2025-01-21';
 const rows = async (sql: string, p: unknown[] = []) => (await ds.query(sql, [org, ...p])) as Record<string, string>[];
+/**
+ * These specs assert the seed's absolute fixture state (60/94 tickets, sequence 78, no row after demo_now). A DB that already
+ * served the demo or a journey (re-arm, an analysis or ticket made through the API) holds rows written after demo_now, which are
+ * not fixtures. Remove exactly those (anything stamped after demo_now, plus live alerts without a fixture_key) so the specs see
+ * the fixture state; nothing the seed owns is touched and no assertion changes.
+ */
+async function dropLiveRows() {
+  const after = (cols: string) => `GREATEST(${cols}) > ?`;
+  const live = await ds.query(`SELECT id FROM tickets WHERE organization_id = ? AND (${after('created_at, updated_at, COALESCE(completed_at, 0)')} OR alert_id IN (SELECT id FROM alerts WHERE organization_id = ? AND fixture_key IS NULL))`, [org, DEMO_NOW, org]) as { id: string }[];
+  const ids = live.map((r) => r.id);
+  if (ids.length) {
+    const marks = ids.map(() => '?').join(',');
+    await ds.query(`DELETE FROM ticket_events WHERE organization_id = ? AND ticket_id IN (${marks})`, [org, ...ids]);
+    await ds.query(`DELETE FROM files WHERE organization_id = ? AND entity_type = 'ticket' AND entity_id IN (${marks})`, [org, ...ids]);
+    await ds.query(`DELETE FROM tickets WHERE organization_id = ? AND id IN (${marks})`, [org, ...ids]);
+  }
+  await ds.query(`DELETE FROM ticket_events WHERE organization_id = ? AND ${after('created_at, updated_at')}`, [org, DEMO_NOW]);
+  await ds.query(`DELETE FROM alert_analyses WHERE organization_id = ? AND (${after('created_at, updated_at')} OR alert_id IN (SELECT id FROM alerts WHERE organization_id = ? AND fixture_key IS NULL))`, [org, DEMO_NOW, org]);
+  await ds.query(`DELETE FROM alert_seen_states WHERE organization_id = ? AND (${after('seen_at, created_at')} OR alert_id IN (SELECT id FROM alerts WHERE organization_id = ? AND fixture_key IS NULL))`, [org, DEMO_NOW, org]);
+  await ds.query('DELETE FROM alerts WHERE organization_id = ? AND fixture_key IS NULL', [org]);
+  // Sequences fall back to the highest code still present per day (the fixtures).
+  await ds.query(`UPDATE ticket_sequences s SET s.last_value = COALESCE((SELECT MAX(CAST(SUBSTRING(t.code, 11) AS UNSIGNED)) FROM tickets t WHERE t.organization_id = s.organization_id AND SUBSTRING(t.code, 4, 6) = s.day), 0) WHERE s.organization_id = ?`, [org]);
+}
 const get = async (url: string, token = admin) => (await http.get(`/api/v1${url}`).set(bearer(token)).expect(200)).body;
 
 /** Row checksums of everything F4d owns (updated_at included, so any touched row changes it) + the other org's rows. */
@@ -53,6 +76,7 @@ beforeAll(async () => {
   await runSeed(ds);
   http = request(app.getHttpServer());
   org = (await ds.query("SELECT id FROM organizations WHERE code = 'DTSOLAR'"))[0].id;
+  await dropLiveRows();
   admin = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
 });
 afterAll(async () => { await app.close(); });

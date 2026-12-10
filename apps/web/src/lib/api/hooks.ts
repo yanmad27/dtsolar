@@ -91,6 +91,21 @@ export const useSites = (f: SiteFilters) =>
     },
   });
 
+/** Every site (all pages, name+id only) for pickers that must reach each site, not just the first page. */
+export const useAllSites = () =>
+  useQuery({
+    queryKey: ['sites', 'all'],
+    queryFn: async () => {
+      const pageSize = 100;
+      const items: SiteListResponse['items'] = [];
+      for (let page = 1; ; page++) {
+        const r = await api<SiteListResponse>(`/sites?page=${page}&pageSize=${pageSize}`);
+        items.push(...r.items);
+        if (r.items.length < pageSize || items.length >= r.total) return items;
+      }
+    },
+  });
+
 export const useConnectors = () => useQuery({ queryKey: ['connectors'], staleTime: 5 * 60_000, queryFn: () => api<ConnectorInfo[]>('/connectors') });
 export const useTestConnector = () =>
   useMutation({ mutationFn: (v: { vendor: ConnectorVendor; config: Record<string, string | number | boolean> }) => api<ConnectorTestResult>('/connectors/test', json('POST', v)) });
