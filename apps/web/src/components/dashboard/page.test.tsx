@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { DashboardData } from '@dt/shared';
 
 const h = vi.hoisted(() => ({ orgNow: vi.fn(), dashboard: vi.fn(), detectMutate: vi.fn(), analysis: vi.fn(() => ({ isPending: false, mutate: vi.fn() })) }));
-vi.mock('@/lib/api/hooks', () => ({ useOrgNow: h.orgNow, useDashboard: h.dashboard, useAnalysis: h.analysis, useDetectSite: () => ({ isPending: false, isError: false, mutate: h.detectMutate }), useIsDemoOrg: () => true }));
+vi.mock('@/lib/api/hooks', () => ({ useOrgNow: h.orgNow, useDashboard: h.dashboard, useRunAlertAnalysis: h.analysis, useAlertAnalyses: () => ({ data: undefined, isLoading: false }), useDetectSite: () => ({ isPending: false, isError: false, mutate: h.detectMutate }), useIsDemoOrg: () => true }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 
 import DashboardPage from '@/app/(app)/dashboard/page';
@@ -83,5 +83,43 @@ describe('AiSuggestion 409 recovery', () => {
     render(<AiSuggestion data={withAi} analysis={analysis} />);
     expect(screen.getByRole('alert').textContent).toContain('Không chạy được phân tích');
     expect(screen.queryByRole('button', { name: 'Chạy phát hiện lại' })).toBeNull();
+  });
+});
+
+describe('AiSuggestion existing analysis', () => {
+  const withAi = { ...base, aiSuggestion: { alertId: '1', siteId: '1', headline: 'h', detail: 'd', recommendation: 'r' } } as unknown as DashboardData;
+  const existing = { cause: 'Bụi bẩn trên tấm pin', confidencePct: 86, recommendedActions: ['Vệ sinh tấm pin'] } as never;
+  it('shows the latest analysis without posting; only the explicit re-run posts', () => {
+    const mutate = vi.fn();
+    render(<AiSuggestion data={withAi} analysis={{ isPending: false, isError: false, mutate, data: undefined } as never} existing={existing} />);
+    expect(screen.getByText(/Bụi bẩn trên tấm pin \(86%\)/)).toBeTruthy();
+    expect(mutate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Phân tích nguyên nhân' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Phân tích lại' }));
+    expect(mutate).toHaveBeenCalledWith('1');
+  });
+  it('offers the first analysis when none exists', () => {
+    const mutate = vi.fn();
+    render(<AiSuggestion data={withAi} analysis={{ isPending: false, isError: false, mutate, data: undefined } as never} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Phân tích nguyên nhân' }));
+    expect(mutate).toHaveBeenCalledWith('1');
+  });
+  it('ignores a mutation result for another alert', () => {
+    const other = { alertId: '9', cause: 'Alert khác', confidencePct: 50, recommendedActions: [] };
+    render(<AiSuggestion data={withAi} analysis={{ isPending: false, isError: false, mutate: vi.fn(), data: other } as never} existing={existing} />);
+    expect(screen.queryByText(/Alert khác/)).toBeNull();
+    expect(screen.getByText(/Bụi bẩn trên tấm pin \(86%\)/)).toBeTruthy();
+  });
+  it('keeps the existing analysis visible when a re-run fails', () => {
+    const analysis = { isPending: false, isError: true, error: new HttpError(500, 'x'), mutate: vi.fn(), data: undefined } as never;
+    render(<AiSuggestion data={withAi} analysis={analysis} existing={existing} />);
+    expect(screen.getByRole('alert').textContent).toContain('Không chạy được phân tích');
+    expect(screen.getByText(/Bụi bẩn trên tấm pin \(86%\)/)).toBeTruthy();
+  });
+  it('dashboard page wires the invalidating run hook', () => {
+    h.orgNow.mockReturnValue({ now: new Date('2025-01-20T05:45:00Z'), ready: true, error: false, refetch: vi.fn() });
+    h.dashboard.mockReturnValue({ data: withAi, isLoading: false, isPlaceholderData: false, error: null, refetch: vi.fn() });
+    render(<DashboardPage />);
+    expect(h.analysis).toHaveBeenCalled();
   });
 });
