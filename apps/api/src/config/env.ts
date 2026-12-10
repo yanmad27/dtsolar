@@ -37,6 +37,8 @@ export interface AppEnv {
   trustProxy: boolean | number | string;
   corsOrigin: string[];
   cookieSecure: boolean;
+  /** mysql2 caching_sha2 key retrieval over plain TCP; opt-in in production for a private container network. */
+  dbAllowPublicKeyRetrieval: boolean;
   /** Absolute root for uploaded files; must be outside the source tree. */
   storageRoot: string;
   purgeRetentionDays: number;
@@ -132,6 +134,7 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     alertDropThresholdPercent: boundedInt(e, 'ALERT_DROP_THRESHOLD_PERCENT', DEFAULT_DROP_THRESHOLD_PERCENT, 5, 90),
     logFormat: parseLogFormat(e.LOG_FORMAT, nodeEnv),
     logLevel: parseLogLevel(e.LOG_LEVEL),
+    dbAllowPublicKeyRetrieval: (e.DB_ALLOW_PUBLIC_KEY_RETRIEVAL ?? 'false').trim() === 'true',
     cookieSecure: (e.COOKIE_SECURE ?? String(nodeEnv === 'production')) === 'true',
   };
 }

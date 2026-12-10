@@ -5,7 +5,7 @@ import { loadEnv, readEnv } from '../config/env';
 import { SnakeNamingStrategy } from './naming';
 
 export function buildDataSourceOptions(): DataSourceOptions {
-  const { db, nodeEnv } = readEnv();
+  const { db, nodeEnv, dbAllowPublicKeyRetrieval } = readEnv();
   return {
     type: 'mysql',
     host: db.host, port: db.port, username: db.user, password: db.password, database: db.name,
@@ -14,7 +14,8 @@ export function buildDataSourceOptions(): DataSourceOptions {
     migrations: [join(__dirname, 'migrations', '*.{ts,js}')],
     namingStrategy: new SnakeNamingStrategy(),
     // mysql:8 caching_sha2 over plain TCP (local docker); use TLS in production.
-    extra: nodeEnv === 'production' ? {} : { allowPublicKeyRetrieval: true },
+    // DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true opts in for a private container network (docker-compose.dokploy.yml).
+    extra: nodeEnv !== 'production' || dbAllowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {},
     synchronize: false,
   };
 }
