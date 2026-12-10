@@ -1,5 +1,5 @@
 import type { SeedStep } from '../seed-step';
-import { SUMMARY_ROWS, SUMMARY_SITE_SLUG } from '../dtsolar-summaries';
+import { RETIRED_SITE_METRIC_KEYS, SUMMARY_ROWS, SUMMARY_SITE_SLUG } from '../dtsolar-summaries';
 
 /**
  * The 10 authored summary rows S1-S10 (spec section 8), upserted on the unique key (organization_id, screen, metric_key, scope_key, range_key).
@@ -11,6 +11,7 @@ const step: SeedStep = {
     const [org] = (await ds.query('SELECT demo_now FROM `organizations` WHERE `id` = ?', [organizationId])) as { demo_now: Date | null }[];
     if (!org?.demo_now) return;
     const [site] = (await ds.query('SELECT id FROM `sites` WHERE `organization_id` = ? AND `slug` = ? AND `deleted_at` IS NULL', [organizationId, SUMMARY_SITE_SLUG])) as { id: string }[];
+    if (site) await ds.query('DELETE FROM `demo_screen_summaries` WHERE `organization_id` = ? AND `screen` = \'monitoring\' AND `scope_key` = ? AND `metric_key` IN (?)', [organizationId, String(site.id), RETIRED_SITE_METRIC_KEYS]);
     for (const r of SUMMARY_ROWS) {
       if (r.scope === 'site' && !site) continue;
       await ds.query(

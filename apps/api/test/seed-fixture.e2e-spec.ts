@@ -89,7 +89,7 @@ describe('F4b seed: DTSOLAR customers and sites', () => {
   it('has the named records', async () => {
     const la1 = await one("SELECT s.name, s.capacity_kwp, s.connector_vendor, s.connection_status, s.status, c.name cust FROM sites s JOIN customers c ON c.id = s.customer_id WHERE s.organization_id = ? AND s.slug = 'long-an-1'");
     expect(la1).toMatchObject({ name: 'NM ĐMT Long An 1', connector_vendor: 'sungrow', connection_status: 'da_ket_noi', cust: 'Công ty CP DT Solar Long An' });
-    expect(Number(la1.capacity_kwp)).toBe(5200); // the 86,24 MWp header chip is the authored summary S6, not the domain capacity
+    expect(Number(la1.capacity_kwp)).toBe(5200); // the site's own capacity; the org-wide 86,24 MWp is no longer authored onto it (#157)
     expect((await one("SELECT name FROM sites WHERE organization_id = ? AND slug = 'long-an-2'")).name).toBe('NM ĐMT Long An 3');
     expect(await one("SELECT 1 x FROM sites WHERE organization_id = ? AND name = 'NM ĐMT Long An 2'")).toBeUndefined(); // projects/add default creates it
     expect(await one("SELECT name FROM sites WHERE organization_id = ? AND name = 'Trạm mái Cần Thơ'")).toBeDefined();

@@ -11,10 +11,13 @@ const sim = (on: boolean) => (on ? <Badge tone="warning">mô phỏng</Badge> : u
 /** "Tổng sản lượng: 405,8 MWh" with the ▲/▼ percent against the previous window. */
 export function ProductionCard({ data, simulated, label }: { data: DashboardData; simulated: boolean; label: string }) {
   const rows = data.production;
+  // The current day is still in progress: its PR (energy so far / irradiation so far) is unrepresentative (dips at sunrise) and reads like an incident,
+  // so the PR line stops at the last complete day. Authored (demo) series are design values and stay as they are (#158).
+  const chartRows: { date: string; energyMwh: number; prPercent: number | null }[] = rows.map((r) => (r.date === data.today && !data.authored?.production ? { ...r, prPercent: null } : r));
   const noData = data.telemetry ? !data.telemetry.hasData : rows.length === 0;
   const delta = data.totalEnergyDeltaPct ?? null;
   const maxE = Math.max(0, ...rows.map((r) => r.energyMwh));
-  const minPr = Math.min(100, ...rows.map((r) => r.prPercent));
+  const minPr = Math.min(100, ...rows.flatMap((r) => (r.date === data.today && !data.authored?.production ? [] : [r.prPercent])));
   const header = (
     <div className="text-right text-sm">
       <p>Tổng sản lượng: <b>{formatNumber(data.totalEnergyMwh, 1)} MWh</b></p>
@@ -28,7 +31,7 @@ export function ProductionCard({ data, simulated, label }: { data: DashboardData
   return (
     <Card icon={<BarChart3 size={22} />} title={`Sản lượng điện ${rows.length || 7} ngày`} badge={sim(simulated)} actions={noData || rows.length === 0 ? undefined : header}>
       {noData || rows.length === 0 ? <EmptyState title="Chưa có dữ liệu sản lượng." description="Dữ liệu sẽ xuất hiện khi công trình có thiết bị và dữ liệu vận hành." /> : (
-        <ComboChart data={rows} xKey="date" xType="date" shortDate title="" ariaLabel={`Sản lượng điện ${rows.length || 7} ngày`} barGradient barGradientColors={BAR_GRADIENT} barLabelColor="#000" barCategoryGap="19%" barLabelSize={14} barLabelWeight={700} {...DESIGN_AXES} lineWidth={2.5} markerRadius={4.5} height={235}
+        <ComboChart data={chartRows} xKey="date" xType="date" shortDate title="" ariaLabel={`Sản lượng điện ${rows.length || 7} ngày`} barGradient barGradientColors={BAR_GRADIENT} barLabelColor="#000" barCategoryGap="19%" barLabelSize={14} barLabelWeight={700} {...DESIGN_AXES} lineWidth={2.5} markerRadius={4.5} height={235}
           barUnit="MWh" lineUnit="%" barAxisTitle="Sản lượng (MWh)" lineAxisTitle="Hiệu suất (PR)" barLabels lineMarkers
           barDomain={[0, Math.max(70, Math.ceil(maxE / 10) * 10)]} lineDomain={[Math.min(70, Math.floor(minPr / 5) * 5), 100]} lineTickCount={7} barTickCount={8} yTickInterval={0}
           bars={[{ key: 'energyMwh', label: 'Sản lượng (MWh)' }]} lines={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} />

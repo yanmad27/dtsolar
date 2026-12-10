@@ -166,7 +166,7 @@ export function buildSites(customers: CustomerFx[]): SiteFx[] {
     const status: SiteStatus = j % 21 === 10 ? 'su_co' : j % 8 === 3 && j !== 115 ? 'giam_hieu_suat' : 'dang_hoat_dong';
     const [lat, lng] = CENTROID[cust.province] ?? CENTROID['Long An'];
     const createdAt = WINDOW_SITES[slug] ?? new Date(Date.UTC(2024, 4, 1, 2, 0) + 38 * HOUR * seq++);
-    out.push(mk({ slug, name: `${f.customerCode === 'KH-0016' ? 'NM ĐMT Việt Phát' : `Công trình ${cust.name}`} ${f.n}`, customerCode: f.customerCode, capacityKwp: f.kwp,
+    out.push(mk({ slug, name: f.customerCode === 'KH-0016' ? `NM ĐMT Việt Phát ${f.n}` : `${cust.name} - CT${f.n}`, customerCode: f.customerCode, capacityKwp: f.kwp,
       status, vendor: VENDORS[j % 4], province: cust.province, lat: Math.round((lat + ((j * 37) % 100) / 1000) * 1e7) / 1e7, lng: Math.round((lng + ((j * 53) % 100) / 1000) * 1e7) / 1e7,
       stage: 'van_hanh', station: `ST-${String(j + 1).padStart(4, '0')}`, systemType: j % 3 ? 'ap_mai' : 'mat_dat', named: false, devices: [], createdAt }));
   });

@@ -171,8 +171,8 @@ describe('F4d seed: authored alerts, analyses and bell', () => {
     const a1 = await v1Of(la1.id);
     expect(a1).toMatchObject({
       version: 1, causeCode: 'soiling', confidence: 0.86, confidencePct: 86, analyzerVersion: 'fixture-v1',
-      cause: 'Hiệu suất một nhóm chuỗi (string) giảm do bụi bẩn bám trên bề mặt tấm pin.',
-      evidenceSummary: expect.stringContaining('nhóm chuỗi S3–S4 (khu vực phía Tây) có hiệu suất thấp hơn ~20–24%'),
+      cause: 'Hiệu suất nhóm tấm pin nối với INV-02 giảm do bụi bẩn bám trên bề mặt tấm pin.',
+      evidenceSummary: expect.stringContaining('INV-02 có sản lượng thấp hơn ~22%'),
       explanation: expect.stringContaining('Sản lượng toàn công trình giảm 18,7%'),
       window: { date: '2025-01-20', start: '2025-01-19T02:24:00.000Z', end: '2025-01-20T02:24:00.000Z' },
     });

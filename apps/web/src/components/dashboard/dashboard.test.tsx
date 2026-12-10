@@ -34,6 +34,13 @@ describe('dashboard', () => {
     expect(h).toContain('405,8 MWh');
     expect(h).toMatch(/text-sev-high[^>]*data-delta="down"/);
   });
+  it('the PR line stops at the last complete day: the partial current day is not plotted unless the series is authored (#158)', () => {
+    const two = { ...data, production: [{ date: '2025-01-19', energyMwh: 60.1, prPercent: 85.4 }, { date: '2025-01-20', energyMwh: 3.2, prPercent: 70.1 }] } as DashboardData;
+    const live = renderToStaticMarkup(<ProductionCard data={two} simulated={false} label="x" />);
+    expect(live).toContain('85,4');
+    expect(live).not.toContain('70,1');
+    expect(renderToStaticMarkup(<ProductionCard data={{ ...two, authored: { production: true } } as DashboardData} simulated={false} label="x" />)).toContain('70,1');
+  });
   it('donut centre and legend count + %', () => {
     const h = renderToStaticMarkup(<StatusCard data={{ ...data, authored: { plantStatusLabels: true } } as DashboardData} simulated={false} />);
     expect(h).toContain('158');
