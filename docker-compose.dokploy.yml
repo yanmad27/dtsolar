@@ -1,6 +1,6 @@
 # Production stack for Dokploy (Compose app). Secrets/hostnames come from the Dokploy env, never from this file.
 # Routing: ONE Dokploy domain -> web:3000. web proxies /api and /socket.io (incl. websocket upgrade) to api:3001 via next.config.mjs rewrites. See docs/deploy.md.
-# One-shot `migrate` runs migrations + the idempotent demo seed on every deploy (SEED_DEMO=false skips the seed); api and worker wait for it.
+# One-shot `migrate` runs migrations, the opt-in one-shot demo reset (DEMO_RESET_TOKEN), then the idempotent demo seed on every deploy (SEED_DEMO=false skips the seed); api and worker wait for it.
 x-api-env: &api-env
   NODE_ENV: production
   DB_HOST: mysql
@@ -62,10 +62,13 @@ services:
       - -c
       - |
         node ../../node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run || exit 1
+        # One-shot demo reset (#191): no-op unless DEMO_RESET_TOKEN is a value not consumed before; a failure fails migrate, so api/worker never start on half-reset data.
+        node dist/database/seeds/demo-reset.js || exit 1
         if [ "$$SEED_DEMO" = "false" ]; then echo "SEED_DEMO=false, seed skipped"; else node dist/database/seeds/seed.js; fi
     environment:
       <<: *api-env
       SEED_DEMO: ${SEED_DEMO:-true}
+      DEMO_RESET_TOKEN: ${DEMO_RESET_TOKEN:-}
     # The attachment seed writes file bytes under STORAGE_ROOT, so migrate must share the api's storage volume.
     volumes:
       - storage_data:/data/storage

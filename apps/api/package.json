@@ -15,6 +15,7 @@
     "migration:run": "npm run typeorm -- migration:run",
     "migration:revert": "npm run typeorm -- migration:revert",
     "seed": "npm run build && node dist/database/seeds/seed.js",
+    "demo:reset": "npm run build && node dist/database/seeds/demo-reset.js",
     "test": "jest --runInBand"
   },
   "dependencies": {
