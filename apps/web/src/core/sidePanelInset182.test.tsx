@@ -28,10 +28,27 @@ describe('SidePanel dividerInset (#182)', () => {
     for (const r of rules) {
       expect(r.className).toMatch(/\bh-px\b/);
       expect(r.className).toMatch(/\bbg-line\/60\b/);
-      expect(r.style.marginLeft).toBe('16px');
-      expect(r.style.marginRight).toBe('16px');
+      expect(r.style.marginLeft).toBe('min(16px, 50%)');
+      expect(r.style.marginRight).toBe('min(16px, 50%)');
     }
     expect(rules[0].previousElementSibling!.tagName).toBe('HEADER');
     expect(rules[1].nextElementSibling!.tagName).toBe('FOOTER');
+  });
+});
+
+describe('SidePanel dividerInset robustness (#182)', () => {
+  it.each([NaN, Infinity, -Infinity, -4])('non-finite/negative %s gives the default', (v) => {
+    const { container } = render(<SidePanel title="T" dividerInset={v} footer={<b>f</b>}><p>x</p></SidePanel>);
+    expect(screen.queryByTestId('sidepanel-divider')).toBeNull();
+    expect(container.querySelector('header')!.className).toMatch(/border-b/);
+    expect(container.querySelector('footer')!.className).toMatch(/border-t/);
+  });
+
+  it('oversized inset is capped per side at 50% so the rule cannot overflow', () => {
+    render(<SidePanel title="T" dividerInset={1000}><p>x</p></SidePanel>);
+    const r = screen.getByTestId('sidepanel-divider');
+    const attr = r.getAttribute('style') ?? '';
+    expect(attr).toContain('min(1000px, 50%)');
+    expect(attr).not.toMatch(/margin-(left|right):\s*1000px/);
   });
 });

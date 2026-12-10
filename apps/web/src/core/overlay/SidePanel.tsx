@@ -4,8 +4,9 @@ import { cn } from '../cn';
 
 /** Non-modal detail panel docked beside a list (e.g. selected row). Render conditionally; `onClose` shows a close button. */
 export function SidePanel({ title, subtitle, chips, actions, footer, onClose, children, className, dividerInset }: { title: ReactNode; subtitle?: ReactNode; /** Badges/chips shown under the title. */ chips?: ReactNode; actions?: ReactNode; /** Sticky footer, outside the scroll body. */ footer?: ReactNode; onClose?: () => void; children: ReactNode; className?: string; /** Opt-in: draw the header/footer section dividers inset by this many px from both panel edges (design 04 detail panel uses 16). Omitted = full-width borders (default). */ dividerInset?: number }) {
-  const inset = dividerInset !== undefined && dividerInset > 0;
-  const rule = (): ReactNode => <div role="presentation" data-testid="sidepanel-divider" className="h-px shrink-0 bg-line/60" style={{ marginLeft: dividerInset, marginRight: dividerInset }} />;
+  const inset = typeof dividerInset === 'number' && Number.isFinite(dividerInset) && dividerInset > 0;
+  const margin = inset ? `min(${dividerInset}px, 50%)` : undefined; // capped at half the panel per side so the rule never overflows
+  const rule = (): ReactNode => <div role="presentation" data-testid="sidepanel-divider" className="h-px shrink-0 bg-line/60" style={{ marginLeft: margin, marginRight: margin }} />;
   return (
     <aside aria-label="Chi tiết" className={cn('flex flex-col rounded-card border border-line bg-surface shadow-card', className)}>
       <header className={cn('flex items-start justify-between gap-2 p-4', !inset && 'border-b border-line')}>
