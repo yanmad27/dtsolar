@@ -35,9 +35,9 @@ function useBoardListHeight(ref: React.RefObject<HTMLDivElement | null>) {
     };
     fit();
     window.addEventListener('resize', fit);
-    const ro = new ResizeObserver(fit);
-    ro.observe(document.body);
-    return () => { window.removeEventListener('resize', fit); ro.disconnect(); };
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    ro?.observe(document.body);
+    return () => { window.removeEventListener('resize', fit); ro?.disconnect(); };
   }, [ref]);
   return h;
 }
