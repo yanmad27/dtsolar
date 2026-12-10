@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
+import { NOTIFICATIONS_LIMIT } from '@dt/shared';
 import { buildTickets } from '../src/database/seeds/dtsolar-tickets';
 import { runSeed } from '../src/database/seeds/seed';
 import { bearer, loginToken } from './helpers';
@@ -71,6 +72,16 @@ async function allAlerts() {
     if (r.items.length < 100) return out;
   }
 }
+/** The bell the service must return, derived from the DB alone: open alerts of active sites, newest first (detected_at, id), capped at NOTIFICATIONS_LIMIT, with the user's seen flag. */
+async function expectedBell(email: string) {
+  const list = (await ds.query(
+    `SELECT a.id, (x.id IS NOT NULL) AS seen FROM alerts a JOIN sites s ON s.id = a.site_id AND s.organization_id = a.organization_id AND s.deleted_at IS NULL
+       LEFT JOIN alert_seen_states x ON x.organization_id = a.organization_id AND x.alert_id = a.id AND x.user_id = (SELECT id FROM users WHERE organization_id = a.organization_id AND email = ?)
+      WHERE a.organization_id = ? AND a.status = 'mo' AND a.deleted_at IS NULL ORDER BY a.detected_at DESC, a.id DESC LIMIT ?`,
+    [email, org, NOTIFICATIONS_LIMIT],
+  )) as { id: string; seen: string }[];
+  return list.map((r) => ({ id: String(r.id), seen: Number(r.seen) === 1 }));
+}
 /** Open alerts the user has not seen that the seed does NOT own (zero on a fresh seed): they add to the bell by design. */
 async function nonFixtureUnseen(email: string) {
   const [{ n }] = await rows("SELECT COUNT(*) n FROM alerts a JOIN sites s ON s.id = a.site_id AND s.organization_id = a.organization_id AND s.deleted_at IS NULL WHERE a.organization_id = ? AND a.status = 'mo' AND a.deleted_at IS NULL AND a.fixture_key IS NULL AND NOT EXISTS (SELECT 1 FROM alert_seen_states x WHERE x.alert_id = a.id AND x.user_id = (SELECT id FROM users WHERE organization_id = a.organization_id AND email = ?))", [email]);
@@ -122,6 +133,9 @@ describe('F4d seed: authored alerts, analyses and bell', () => {
     const others = everything.filter((a) => !a.fixtureKey);
     const r = { items, summary: (await get('/alerts?pageSize=1')).summary, lastDetectionAt: (await get('/alerts?pageSize=1')).lastDetectionAt };
     expect(items).toHaveLength(12);
+    const head = await get('/alerts?pageSize=1');
+    expect(head.total).toBe(12 + others.length); // fixtures + whatever else the list shows
+    expect(head.summary.total).toBe(12 + others.length);
     expect(items.map((a) => a.detectedAt)).toEqual([...items.map((a) => a.detectedAt)].sort().reverse());
     const row = (a: Record<string, unknown>) => [a.siteName, a.deviceCode, a.type, a.severity, a.status, a.detectedAt, a.detail, a.seenAt];
     expect(r.items.slice(0, 4).map(row)).toEqual([
@@ -171,9 +185,12 @@ describe('F4d seed: authored alerts, analyses and bell', () => {
     // The bell list is capped and newest first, so non-fixture alerts can fill it: read the fixture unseen set from the DB instead.
     const unseenFx = await rows("SELECT a.detected_at d FROM alerts a WHERE a.organization_id = ? AND a.fixture_key IS NOT NULL AND a.status = 'mo' AND a.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM alert_seen_states x WHERE x.alert_id = a.id AND x.user_id = (SELECT id FROM users WHERE organization_id = a.organization_id AND email = 'admin@dtsolar.vn')) ORDER BY a.detected_at DESC");
     expect(unseenFx.map((x) => new Date(x.d).toISOString())).toEqual(['2025-01-20T02:24:00.000Z', '2025-01-20T01:57:00.000Z', '2025-01-19T09:12:00.000Z']);
+    expect(r.items.map((i: { id: string; seen: boolean }) => ({ id: i.id, seen: i.seen }))).toEqual(await expectedBell('admin@dtsolar.vn')); // ids, order and seen flags
     expect(r.unseenCount).toBe(3 + (await nonFixtureUnseen('admin@dtsolar.vn'))); // non-fixture open alerts legitimately add to the bell
     const mgr = await loginToken(app, 'DTSOLAR', 'manager@dtsolar.vn');
-    expect((await get('/notifications', mgr)).unseenCount).toBe(3 + (await nonFixtureUnseen('manager@dtsolar.vn')));
+    const m = await get('/notifications', mgr);
+    expect(m.items.map((i: { id: string; seen: boolean }) => ({ id: i.id, seen: i.seen }))).toEqual(await expectedBell('manager@dtsolar.vn'));
+    expect(m.unseenCount).toBe(3 + (await nonFixtureUnseen('manager@dtsolar.vn')));
   });
 });
 
