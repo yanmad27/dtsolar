@@ -93,8 +93,8 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
     >
       {rows.length === 0 ? <EmptyState title="Chưa có dữ liệu" description="Ngày này chưa có dữ liệu vận hành." /> : (
         <div role="group" aria-label="Đường cong công suất trong ngày" className={`${DESIGN_CHART} -mt-2`}>
-          <AreaChart title="" data={rows} xKey="label" series={{ key: 'power', label: 'Công suất' }} yAxisTitle={`Công suất (${unit})`} valueUnit={unit} markers height={221} yTickStep={axis.yTickStep} yMax={axis.yMax} yAxisTitleSize={13} tooltipRich tooltipPlacement="right" tooltipFormatter={dayTipFormat(unit)}
-            tooltipExtra={[{ key: 'pr', label: 'PR', unit: '%' }]} />
+          <AreaChart title="" data={rows} xKey="label" series={{ key: 'power', label: 'Công suất', color: '#0db80d' }} yAxisTitle={`Công suất (${unit})`} valueUnit={unit} markers height={221} yTickStep={axis.yTickStep} yMax={axis.yMax} yAxisTitleSize={13} tooltipRich tooltipBold tooltipPlacement="right" lineWidth={2.5} areaFill={['#a2e99a', '#e4f9e0']} crosshair="dashed" gridVertical gridStyle="solid" gridColor="#eef1f4" tickSize={14} tickColor="#1f2430" tickLines={false} axisColor="#dce0e3" axisTitleColor="#1f2430" axisTitleSize={13} tooltipFormatter={dayTipFormat(unit)}
+            tooltipExtra={[{ key: 'pr', label: 'PR', unit: '%', color: '#d0d3dc' }]} markerRadius={3.5} />
           <p className="mt-1 flex items-center justify-center gap-2 text-sm text-brand-700"><span aria-hidden className="inline-flex items-center"><span className="h-0.5 w-4 bg-brand-600" /><span className="-mx-1 size-2.5 rounded-full border-2 border-brand-600 bg-white" /><span className="h-0.5 w-4 bg-brand-600" /></span>Công suất ({unit})</p>
         </div>
       )}

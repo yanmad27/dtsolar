@@ -247,3 +247,11 @@ Measured against the six designs (tolerance ±1px geometry, CIEDE2000 ΔE ≤ 3)
 - **Input `type="number"`:** shows the ⌃⌄ stepper glyph (buttons "Tăng"/"Giảm" drive native `stepUp/stepDown`; native spinners hidden).
 - **Card:** `headerDivider` (already present) covers K1; it is opt-in.
 - Feature pages that still hard-code their own `<h1>` (customers, projects/add, maintenance) do not get the new title until they use `PageHeader`.
+
+## Exact-match pass: charts, Kanban, Checklist (#171, all opt-in, defaults unchanged)
+- `AxisLook` (ComboChart, AreaChart): `tickSize`, `tickColor`, `tickLines`, `tickMargin`, `axisColor`, `gridStyle: 'dashed'|'solid'`, `gridColor`, `axisTitleSize`, `axisTitleColor`. On AreaChart `yAxisTitleSize` wins over `axisTitleSize`.
+- `ComboChart`: `barGradientColors` (even, opaque stops, with `barGradient`), `barLabelColor`, `barCategoryGap`, `legendColor`, `legendSize`, `yAxisWidth`, `yAxisWidthRight`, `yTickInterval` (explicit; `0` shows every tick; `tickSize` never changes the interval).
+- `AreaChart`: `areaFill: [top, base]` (opaque), `crosshair: 'dashed'`, `gridVertical`, `markerRadius`, `tooltipBold`, `tooltipExtra[].color`.
+- `DonutChart`: `fromTop` (clockwise from 12 o'clock), `segmentStroke`, `legendSwatchSize`, `legendLayout {gap, itemGap, offsetY}`, `textColor`, `DonutDatum.legendColor`.
+- `Kanban`: `headerVariant: 'prominent'` (bold title, 20px tone-coloured icon, tinted band), `headerSize` (px, default 16), per-column `titleSize`; `selectedStyle: 'thin'` (1px #42c14b, no focus-within ring; `:focus-visible` ring kept).
+- `Checklist`: `boxSize` (px), `muteDone` (default `true`), `titleStyle: 'strong'`.

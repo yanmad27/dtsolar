@@ -137,4 +137,23 @@ describe('Kanban', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
     expect(onLoadMore).toHaveBeenCalledTimes(2);
   });
+
+  it('prominent headers and thin selected card are opt-in', () => {
+    const a = render(<Kanban columns={cols()} {...base} selectedId="3" />);
+    expect(a.container.querySelector('h3')?.className).toContain('text-sm');
+    expect(a.container.querySelector('[data-current]')?.className).toContain('border-brand-600');
+    a.unmount();
+    const b = render(<Kanban columns={cols()} {...base} selectedId="3" headerVariant="prominent" selectedStyle="thin" />);
+    expect((b.container.querySelector('h3') as HTMLElement).style.fontSize).toBe('16px');
+    const card = b.container.querySelector('[data-current]')!;
+    expect(card.className).toContain('border-[#42c14b]');
+    expect(card.className).not.toContain('focus-within:ring-2');
+    expect(card.querySelector('button')?.getAttribute('aria-current')).toBe('true');
+  });
+  it('prominent title size: headerSize with per-column titleSize override', () => {
+    const c = cols(); c[1] = { ...c[1], titleSize: 11 };
+    const { container } = render(<Kanban columns={c} {...base} headerVariant="prominent" headerSize={17} />);
+    const h = container.querySelectorAll('h3') as NodeListOf<HTMLElement>;
+    expect([h[0].style.fontSize, h[1].style.fontSize]).toEqual(['17px', '11px']);
+  });
 });

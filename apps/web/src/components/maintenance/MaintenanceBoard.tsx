@@ -38,11 +38,11 @@ export function MaintenanceBoard({ filters, summary, today, selectedId, onOpen, 
     const items = q.data?.pages.flatMap((p) => p.items) ?? [];
     // Column totals come from the server: `byStatus` for the range, or the column's own total while a search narrows it.
     const count = searching || !summary ? q.data?.pages[0]?.total ?? 0 : summary.byStatus[status];
-    return { id: status, title: TICKET_STATUS_LABELS[status], icon: ICONS[status], tone, count, items, hasMore: !!q.hasNextPage, loading: q.isPending && !!f, loadingMore: q.isFetchingNextPage };
+    return { id: status, title: TICKET_STATUS_LABELS[status], titleSize: status === 'cho_khach_xac_nhan' ? 11 : undefined, icon: ICONS[status], tone, count, items, hasMore: !!q.hasNextPage, loading: q.isPending && !!f, loadingMore: q.isFetchingNextPage };
   });
   return (
-    <div className="[&_h3]:gap-1.5 [&_h3]:text-[11px] [&_h3>span:last-child]:overflow-visible [&_h3>span:last-child]:whitespace-nowrap">
-    <Kanban density="compact"
+    <div className="[&_h3>span:last-child]:overflow-visible [&_h3>span:last-child]:whitespace-nowrap">
+    <Kanban density="compact" headerVariant="prominent" selectedStyle="thin"
       columns={columns} cardKey={(t) => t.id} selectedId={selectedId} onSelect={(t) => onOpen(t.id)}
       onLoadMore={(id) => queries[id as TicketStatus].fetchNextPage()}
       cardLabel={(t) => `Mở phiếu ${t.code}`} emptyText="Không có phiếu" renderActions={renderActions}

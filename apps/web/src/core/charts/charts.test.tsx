@@ -5,11 +5,12 @@ import { afterEach, vi } from 'vitest';
 vi.mock('recharts', async (orig) => {
   const mod = await orig<typeof import('recharts')>();
   const { cloneElement } = await import('react');
-  return { ...mod, ResponsiveContainer: ({ children }: { children: React.ReactElement }) => cloneElement(children, { width: 700, height: 280 } as object) };
+  return { ...mod, ResponsiveContainer: ({ children }: { children: React.ReactElement }) => { (globalThis as { __rcChild?: unknown }).__rcChild = children; return cloneElement(children, { width: 700, height: 280 } as object); } };
 });
 afterEach(cleanup);
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
+import { YAxis } from 'recharts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AreaChart, type AreaChartProps, ComboChart, DonutChart, areaTooltipRows, areaTooltipItems, tooltipRightPosition, comboBarLabel, donutLegendText, donutPercent } from '@/core';
 
@@ -211,5 +212,55 @@ describe('chart parity (#61)', () => {
     const c = render(<ComboChart title="C" xKey="d" xType="date" data={data} bars={[{ key: 'e', label: 'E' }]} lines={[{ key: 'p', label: 'P' }]} barUnit="MWh" lineUnit="%" />);
     expect(c.container.querySelectorAll('.recharts-bar-rectangle').length).toBe(2);
     expect(c.container.querySelectorAll('.recharts-line-dots circle').length).toBe(0);
+  });
+});
+
+describe('exact-match opt-in props (#171)', () => {
+  const bars = [{ key: 'e', label: 'Sản lượng' }];
+  const lines = [{ key: 'p', label: 'PR' }];
+  it('ComboChart: opaque gradient stops, black labels, solid grid, no tick lines', () => {
+    const { container } = render(<ComboChart data={data} xKey="d" xType="date" title="" ariaLabel="c" bars={bars} lines={lines} barGradient barGradientColors={['#88df7d', '#82e07b', '#a9ee94']} barLabels barLabelColor="#000" tickSize={14} tickLines={false} gridStyle="solid" gridColor="#eef0f3" />);
+    expect([...container.querySelectorAll('linearGradient stop')].map((n) => n.getAttribute('stop-color'))).toEqual(['#88df7d', '#82e07b', '#a9ee94']);
+    expect(container.querySelector('linearGradient stop')?.getAttribute('stop-opacity')).toBeNull();
+    expect(container.querySelector('.recharts-cartesian-grid line')?.getAttribute('stroke-dasharray')).toBeNull();
+    expect(container.querySelector('.recharts-yAxis .recharts-cartesian-axis-tick-line')).toBeNull();
+    expect(container.querySelector('.recharts-yAxis text')?.getAttribute('font-size')).toBe('14');
+  });
+  it('ComboChart defaults are unchanged (dashed grid, 12px ticks, tick lines)', () => {
+    const { container } = render(<ComboChart data={data} xKey="d" xType="date" title="" ariaLabel="c" bars={bars} lines={lines} barGradient />);
+    expect(container.querySelector('.recharts-cartesian-grid line')?.getAttribute('stroke-dasharray')).toBe('3 3');
+    expect(container.querySelector('.recharts-yAxis .recharts-cartesian-axis-tick-line')).not.toBeNull();
+    expect(container.querySelector('linearGradient stop')?.getAttribute('stop-opacity')).toBe('0.55');
+  });
+  it('AreaChart: areaFill is opaque, vertical grid on request', () => {
+    const { container } = render(<AreaChart title="" ariaLabel="a" data={data} xKey="d" xType="date" series={{ key: 'e', label: 'E' }} areaFill={['#a2e99a', '#e4f9e0']} gridVertical gridStyle="solid" />);
+    expect([...container.querySelectorAll('linearGradient stop')].map((n) => n.getAttribute('stop-color'))).toEqual(['#a2e99a', '#e4f9e0']);
+    expect(container.querySelector('.recharts-cartesian-grid-vertical')).not.toBeNull();
+    const d = render(<AreaChart title="" ariaLabel="a" data={data} xKey="d" xType="date" series={{ key: 'e', label: 'E' }} />);
+    expect(d.container.querySelector('.recharts-cartesian-grid-vertical')).toBeNull();
+  });
+  it('DonutChart: fromTop angles, legend swatch size/colour, text colour', () => {
+    const { getByTestId, container } = render(<DonutChart title="" ariaLabel="d" data={[{ name: 'A', value: 1, color: '#05953c', legendColor: '#329634' }, { name: 'B', value: 1 }]} legend="right" fromTop segmentStroke="none" legendSwatchSize={22} textColor="#000" center={{ value: '2' }} />);
+    const sw = getByTestId('donut-legend').querySelector('li span[aria-hidden]') as HTMLElement;
+    expect(sw.style.width).toBe('22px');
+    expect(sw.style.background).toContain('rgb(50, 150, 52)');
+    expect((getByTestId('donut-center').firstChild as HTMLElement).style.color).toBe('rgb(0, 0, 0)');
+    expect(container.querySelector('.recharts-pie-sector path')?.getAttribute('stroke')).toBe('none');
+  });
+  it('tickSize alone keeps the default Y interval; yTickInterval is forwarded to both Y axes', () => {
+    const ivs = (extra: object) => {
+      render(<ComboChart data={data} xKey="d" xType="date" title="" ariaLabel="c" bars={[{ key: 'e', label: 'E' }]} lines={[{ key: 'p', label: 'P' }]} tickSize={14} {...extra} />);
+      const chart = (globalThis as unknown as { __rcChild: React.ReactElement<{ children: unknown }> }).__rcChild;
+      const kids = (Array.isArray(chart.props.children) ? chart.props.children : [chart.props.children]) as Array<{ type?: unknown; props?: { interval?: unknown } } | false>;
+      return kids.filter((k) => k && k.type === YAxis).map((k) => (k as { props: { interval?: unknown } }).props.interval);
+    };
+    expect(ivs({})).toEqual([undefined, undefined]);
+    expect(ivs({ yTickInterval: 0 })).toEqual([0, 0]);
+    expect(ivs({ yTickInterval: 2 })).toEqual([2, 2]);
+  });
+  it('AreaChart honours axisTitleSize, yAxisTitleSize wins', () => {
+    const t = (p: object) => render(<AreaChart title="" ariaLabel="a" data={data} xKey="d" xType="date" series={{ key: 'e', label: 'E' }} yAxisTitle="Y" {...p} />).container.querySelector('.recharts-yAxis .recharts-label')?.getAttribute('font-size');
+    expect(t({ axisTitleSize: 13 })).toBe('13');
+    expect(t({ axisTitleSize: 13, yAxisTitleSize: 15 })).toBe('15');
   });
 });
