@@ -3,7 +3,7 @@
 Updated: 2026-12-10. Audience: someone new who must run, demo, redeploy and own the product.
 
 ## 1. Delivery summary (2026-12-10)
-The MVP is functional. The full demo flow and every visible control work end to end, locally and on production (section 6). Main SHA: e580c5f at the time of writing (see `git log`; updated at merge). Pixel parity with the designs is not a goal: the remaining pixel differences are accepted and recorded in issue #133.
+The MVP is functional. The full demo flow and every visible control work end to end, locally and on production (section 6). App SHA: 1d97863 (main after PR #199; see `git log`). Pixel parity with the designs is not a goal: the remaining pixel differences are accepted and recorded in issue #133.
 
 Stack and contract: `docs/stack.md`, `docs/api-contract.md`. Per-screen spec: `docs/product-spec.md`. Fixture spec: `docs/demo-fixture-spec.md`. Deploy and demo reset runbook: [`docs/deploy.md`](deploy.md). Backups: `docs/backup.md`.
 
@@ -32,7 +32,7 @@ The credentials are public on purpose, including on production. This is an accep
 2. `/customers` → create a customer.
 3. `/projects/add` → add a site: capacity, inverter brand, serial (under "Tùy chọn nâng cao" → "Thêm inverter"), vendor connector (Huawei, Growatt, Sungrow, ...).
 4. Site monitoring (`/sites/<id>/monitoring`): Ngày / Tháng / Năm radios; mode and date survive reload.
-5. Alert `alert-la1-output-drop` (`/alerts-analysis`, or "Phân tích nguyên nhân" on the dashboard card) → AI analysis with evidence table and "Độ tin cậy". No manual detect needed on a fresh deploy.
+5. Alert `alert-la1-output-drop` (`/alerts-analysis`, or "Phân tích nguyên nhân" on the dashboard card) → AI analysis with evidence table and "Độ tin cậy". The dashboard card ("Phân tích nguyên nhân") shows the latest existing analysis (86% "bụi bẩn" on a fresh seed). No manual detect needed on a fresh deploy.
 6. Create a ticket and assign a technician → Mới tạo → Đang xử lý → Chờ khách xác nhận → Hoàn thành. A completed ticket locks: checklist disabled, notes read-only, edits return 409.
 7. Extras: open `/maintenance` in a second tab/browser; the card moves between kanban columns in ≤3 s without reload. File attachments: the "Tệp đính kèm" section is collapsed by default; expand it to upload and download. A new-company signup (`/signup`) gives an empty, isolated tenant (cross-tenant reads return 404).
 
@@ -46,6 +46,8 @@ The credentials are public on purpose, including on production. This is an accep
 - **Demo reset (#192):** a visitor who completes a ticket linked to a seeded alert closes that alert for good. Restore DTSOLAR and DEMO2 without recreating the stack: take a backup, set `DEMO_RESET_TOKEN` in the Dokploy env to a NEW random value, deploy, check the `migrate` log for `Demo reset done: ...`, then remove the variable. Non-demo tenants are untouched. Full runbook: [`docs/deploy.md`](deploy.md), section "Demo reset".
 
 ## 6. Final #12 result (main e580c5f, 2026-12-10)
+The #12 run was on e580c5f. PR #199 (dashboard card and customer code) landed after it and was verified by its own tests and Playwright on a fresh DB, not by the #12 run.
+
 L = fresh local stack, P = production. Full evidence was kept in the run's working directory (not in the repo). No version or SHA is exposed by the site, so P serving e580c5f was confirmed indirectly (CI green on main, behaviour added by e580c5f works on P).
 
 | Area | Local | Production |
@@ -65,7 +67,7 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 
 ## 7. Known limits
 - `/reports` is a placeholder ("Trang này đang được phát triển.").
-- The dashboard card shows cause, confidence and actions but no evidence rows; the detail page is one click away. Clicking the card appends an analysis version, so the detail page can show the card's latest (e.g. 85% "Inverter quá nhiệt") instead of the authored v1 (86% "bụi bẩn").
+- The dashboard card shows cause, confidence and actions but no evidence rows; the detail page is one click away. The card shows the latest existing analysis and creates one only on first run or an explicit "Phân tích lại" (#199).
 - Opening an alert from the bell marks it seen.
 - Notes of a completed ticket are `readOnly` (checklist `disabled`); the API rejects edits with 409.
 - The AI is a rule-based stub behind `RootCauseAnalyzer`; FusionSolar and other vendors are simulated and data is marked "mô phỏng".
@@ -75,9 +77,9 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 - #196: the card's 409 recovery re-runs the analysis even when detect was skipped or is on cooldown.
 - Very large KPI values can overflow cards (demo data fits).
 - GitHub Actions warns that Node 20 is deprecated for checkout/setup-node.
-- New customers get a code derived from a count; a collision (`KH-0127` on two environments) was seen, uniqueness not verified.
+- Customer codes are max(KH-####)+1 per org with unique-index retry (#199); KH-0127 on two environments was a per-org count, not a duplicate.
 - Older residuals: auth throttle storage is in-memory (#13); two tabs refreshing together log the user out (#14); uploads are buffered in memory with a 50 MB cap, no scan, no delete endpoint (#15, #16); socket.io is single-instance (#17); known follow-ups #18-#22, #156-#158, #169, #170.
-<!-- #197: pending -->
+#197 resolved by #199.
 
 ## 8. Open risks / decisions
 - Public demo login (`demo123`), accepted.
