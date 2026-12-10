@@ -1,6 +1,6 @@
 # Production stack for Dokploy (Compose app). Secrets/hostnames come from the Dokploy env, never from this file.
 # Routing: ONE Dokploy domain -> web:3000. web proxies /api and /socket.io (incl. websocket upgrade) to api:3001 via next.config.mjs rewrites. See docs/deploy.md.
-# One-shot `migrate` runs migrations + the idempotent demo seed on every deploy; api and worker wait for it.
+# One-shot `migrate` runs migrations + the idempotent demo seed on every deploy (SEED_DEMO=false skips the seed); api and worker wait for it.
 x-api-env: &api-env
   NODE_ENV: production
   DB_HOST: mysql
@@ -57,8 +57,18 @@ services:
     build: { context: ., target: api }
     image: helio-hub-api
     restart: "no"
-    command: ["sh", "-c", "node ../../node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run && node dist/database/seeds/seed.js"]
-    environment: *api-env
+    command:
+      - sh
+      - -c
+      - |
+        node ../../node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run || exit 1
+        if [ "$$SEED_DEMO" = "false" ]; then echo "SEED_DEMO=false, seed skipped"; else node dist/database/seeds/seed.js; fi
+    environment:
+      <<: *api-env
+      SEED_DEMO: ${SEED_DEMO:-true}
+    # The attachment seed writes file bytes under STORAGE_ROOT, so migrate must share the api's storage volume.
+    volumes:
+      - storage_data:/data/storage
     depends_on:
       mysql: { condition: service_healthy }
       redis: { condition: service_healthy }

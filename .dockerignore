@@ -5,8 +5,15 @@
 **/*.tsbuildinfo
 .git
 .github
-.env*
-!.env.example
+**/.env*
+!**/.env.example
+**/.env.*.local
+.worktrees
+.claude
+.paseo
+**/test-results
+**/playwright-report
+**/coverage
 storage/
 docs
 *.log
