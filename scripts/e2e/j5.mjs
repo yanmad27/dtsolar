@@ -1,5 +1,5 @@
 import {app,shot,BASE,tok,call} from './lib.mjs';
-const {b,p,logs}=await app(1); const t=await tok(1);
+const {b,p}=await app(1); const t=await tok(1);
 const cnt=async()=>{const r=await call(t,'GET','/alerts?pageSize=100'); return {total:r.body.total,ids:r.body.items.map(a=>a.id+':'+a.deviceCode+':'+a.windowDate+':'+a.severity)};};
 console.log('before',JSON.stringify(await cnt()));
 await p.goto(BASE+'/alerts-analysis'); await p.waitForTimeout(2500);

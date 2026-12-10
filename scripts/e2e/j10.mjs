@@ -4,7 +4,7 @@ await p.goto(BASE+'/maintenance?ticket=95'); await p.waitForTimeout(3000);
 const step=async(label,n,file)=>{ await p.getByRole('button',{name:'Cập nhật trạng thái'}).first().click(); await p.waitForTimeout(400);
  const items=await p.evaluate(()=>[...document.querySelectorAll('[role=menuitem]')].map(a=>a.innerText)); console.log('menu',JSON.stringify(items));
  await p.getByRole('menuitem',{name:label}).click(); await p.waitForTimeout(1500);
- const dlg=await p.evaluate(()=>[...document.querySelectorAll('[role=dialog]')].map(d=>d.innerText.slice(0,150))); 
+ 
  await p.reload(); await p.waitForTimeout(3000); await shot(p,file); const r=await call(t,'GET','/tickets/95'); console.log(label,'->',r.body.status, 'alert status', (await call(t,'GET','/alerts/13')).body.status); };
 await step('Đang xử lý',1,'new-org-22-status-dang-xu-ly');
 await step('Chờ',2,'new-org-23-status-cho-xac-nhan');

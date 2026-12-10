@@ -6,7 +6,7 @@ await p.selectOption('#assign-tech',{label:'Lê Kỹ Thuật'}); await p.getByRo
 await p.reload(); await p.waitForTimeout(3000); await shot(p,'new-org-20-assigned-after-reload');
 const tl=async()=>{const r=await call(t,'GET','/tickets?pageSize=50'); return r.body.items.map(x=>`${x.id}:${x.code}:${x.status}:${x.assignee?.fullName??null}`);};
 const al=async()=>{const r=await call(t,'GET','/alerts?pageSize=100'); return r.body.items.map(x=>x.id);};
-const alertId=(await al())[0]; const siteId='159';
+const alertId=(await al())[0];
 const rows=[]; const snap=async(l)=>rows.push({step:l,alerts:await al(),tickets:await tl()});
 await snap('baseline (assigned ticket)');
 // UI: alerts page create ticket again

@@ -2,7 +2,7 @@ import {call,API,tok} from './lib.mjs';
 import fs from 'fs';
 const code='E2EB'+Date.now().toString(36).toUpperCase().slice(-5);
 const o={code,email:'owner2@e2e.vn',pw:'E2E_PASSWORD_PLACEHOLDER'}; fs.writeFileSync('/tmp/e2ef/org2.json',JSON.stringify(o));
-const s=await fetch(API+'/auth/signup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({organizationName:'Công ty E2E Hai',organizationCode:code,fullName:'Phạm Chủ Hai',email:o.email,password:o.pw})}); const sj=await s.json(); console.log('signup2',s.status);
+const s=await fetch(API+'/auth/signup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({organizationName:'Công ty E2E Hai',organizationCode:code,fullName:'Phạm Chủ Hai',email:o.email,password:o.pw})}); console.log('signup2',s.status);
 const t1=await tok(1), t2=await tok(2);
 const c1=(await call(t1,'GET','/customers')).body.items[0].id; const dev=(await call(t1,'GET','/sites/159')).body; console.log('org1 customer',c1,'site 159 devices',JSON.stringify((dev.devices||[]).map(d=>d.id)));
 const devId=(dev.devices||[])[0]?.id;

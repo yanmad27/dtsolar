@@ -7,7 +7,6 @@ const ALLOW=/^(DT|ENERGY|Huawei|Growatt|Deye|Sungrow|FusionSolar|ShinePhone|iSol
 const out={};
 for(const [label,org,pw,user] of [['dtsolar','DTSOLAR','E2E_PASSWORD_PLACEHOLDER','admin@dtsolar.vn'],['neworg',code,o.pw,o.email]]){
  const {b,p}=await open(); await login(p,org,user,pw);
- const siteId = label==='dtsolar'? '12':null; 
  let routes=['/dashboard','/customers','/projects','/projects/add','/monitoring','/alerts-analysis','/maintenance','/reports','/settings'];
  if(label==='neworg'){ const sid=st.body.id; routes.push('/sites/'+sid+'/monitoring'); } else { const t2=(await (await fetch(API+'/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({organizationCode:'DTSOLAR',email:'admin@dtsolar.vn',password:'E2E_PASSWORD_PLACEHOLDER'})})).json()).accessToken; const al=await call(t2,'GET','/alerts?pageSize=100'); routes.push('/sites/'+al.body.items.find(x=>x.fixtureKey==='alert-la1-output-drop').siteId+'/monitoring'); }
  for(const r of routes){ await p.goto(BASE+r); await p.waitForTimeout(3000); const d=await p.evaluate(()=>({text:document.body.innerText, attrs:[...document.querySelectorAll('[placeholder],[aria-label],[title]')].map(e=>(e.getAttribute('placeholder')||'')+' | '+(e.getAttribute('aria-label')||'')+' | '+(e.getAttribute('title')||'')).join('\n'), lang:document.documentElement.lang, title:document.title}));

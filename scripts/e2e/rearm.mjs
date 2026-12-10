@@ -5,7 +5,7 @@ const snap=async()=>{const a=await call(t,'GET','/alerts?pageSize=100'); return 
 console.log('before',JSON.stringify(await snap()));
 await p.goto(BASE+'/settings'); await p.waitForTimeout(2500);
 console.log(JSON.stringify(await p.evaluate(()=>[...document.querySelectorAll('main select,main button')].map(e=>e.tagName+'|'+e.id+'|'+e.innerText.slice(0,40)))));
-const sel=p.locator('main select').first(); const v=await p.evaluate(()=>{const o=[...document.querySelectorAll('#demo-site option')].filter(x=>/NM ĐMT Long An 1$/.test(x.textContent.trim())); console.log; return o.map(x=>x.value+'|'+x.textContent.trim());}); console.log('opts',v); await sel.selectOption(v[0].split('|')[0]); await p.getByRole('button',{name:/Tạo lại kịch bản/}).click(); await p.waitForTimeout(4000); await shot(p,'rearm-dtsolar-settings');
+const sel=p.locator('main select').first(); const v=await p.evaluate(()=>{const o=[...document.querySelectorAll('#demo-site option')].filter(x=>/NM ĐMT Long An 1$/.test(x.textContent.trim())); return o.map(x=>x.value+'|'+x.textContent.trim());}); console.log('opts',v); await sel.selectOption(v[0].split('|')[0]); await p.getByRole('button',{name:/Tạo lại kịch bản/}).click(); await p.waitForTimeout(4000); await shot(p,'rearm-dtsolar-settings');
 console.log((await p.locator('main').innerText()).slice(0,500));
 console.log('after',JSON.stringify(await snap()));
 await p.goto(BASE+'/sites/1/monitoring'); await p.waitForTimeout(3000);

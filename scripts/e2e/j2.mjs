@@ -1,4 +1,4 @@
-import {resume,dump,shot,BASE} from './lib.mjs';
+import {resume,shot,BASE} from './lib.mjs';
 const {b,ctx,p,logs}=await resume(); await p.goto(BASE+'/customers'); await p.waitForTimeout(1500);
 await p.getByRole('button',{name:'Thêm khách hàng'}).first().click(); await p.waitForTimeout(500);
 await p.fill('#cf-name','Công ty Khách Hàng E2E'); await p.fill('#cf-province','Long An'); await p.fill('#cf-contactName','Trần Liên Hệ'); await p.fill('#cf-phone','0901234567'); await p.fill('#cf-email','lh@khach.vn');
