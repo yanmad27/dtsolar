@@ -78,6 +78,21 @@ describe('F4c seed: demo_screen_summaries S1-S10', () => {
   });
 });
 
+describe('retired summary cleanup (#157)', () => {
+  it('a Long An 1 row of another range survives a reseed; only its own inserted row is removed', async () => {
+    const ins = (r: string) => ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'monitoring', 'kpi.today', ?, ?, CAST('{}' AS JSON))", [org, la1, r]);
+    await ins('D21');
+    await ins('D20'); // a leftover retired row: the seed owns this exact key
+    try {
+      await runSeed(ds);
+      expect(await one("SELECT 1 x FROM demo_screen_summaries WHERE organization_id = ? AND scope_key = ? AND metric_key = 'kpi.today' AND range_key = 'D21'", [la1])).toBeDefined();
+      expect(await one("SELECT 1 x FROM demo_screen_summaries WHERE organization_id = ? AND scope_key = ? AND metric_key = 'kpi.today' AND range_key = 'D20'", [la1])).toBeUndefined();
+    } finally {
+      await ds.query("DELETE FROM demo_screen_summaries WHERE organization_id = ? AND scope_key = ? AND metric_key = 'kpi.today' AND range_key = 'D21'", [org, la1]);
+    }
+  });
+});
+
 describe('F4c seed: telemetry on the demo clock', () => {
   it('long-an-1 PR is 78,4 % on 20/01 and 77,1 % on 19/01 (derived from telemetry_daily)', async () => {
     const pr = async (d: string) => {
