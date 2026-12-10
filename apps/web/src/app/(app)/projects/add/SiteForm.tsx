@@ -162,7 +162,7 @@ export function SiteForm() {
   const cardIcon = (I: typeof FileText) => <I size={22} />;
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-4 [&_label]:font-bold">
+    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-4 [&_label]:font-bold [&_input:not([type=checkbox])]:!h-[38px] [&_.h-\[42px\]]:!h-[38px]">
       <div className="mb-5 flex items-center gap-3">
         <Link href="/projects" aria-label="Quay lại danh sách công trình" className="flex size-9 items-center justify-center rounded-full border border-line bg-surface text-ink hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
           <ArrowLeft size={18} />
@@ -170,8 +170,8 @@ export function SiteForm() {
         <h1 className="text-[28px] font-bold leading-tight text-ink">Thêm công trình</h1>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_484px] items-start gap-grid">
-        <div className="space-y-4">
-          <Card headerDivider compactHeader className="!pt-3.5" title="Thông tin cơ bản" icon={cardIcon(FileText)}>
+        <div className="space-y-3">
+          <Card headerDivider compactHeader className="!py-3.5" title="Thông tin cơ bản" icon={cardIcon(FileText)}>
             <div className="grid grid-cols-2 gap-x-5 gap-y-2">
               <Input id="sf-name" label="Tên công trình" required value={name} onChange={(e) => setName(e.target.value)} error={errors.name ?? serverErrors.name} leadingIcon={<Pencil />} placeholder="VD: NM ĐMT Long An 2" />
               <CustomerCombobox id="sf-customer" label="Khách hàng" required value={customer} error={errors.customerId ?? serverErrors.customerId}
@@ -198,13 +198,13 @@ export function SiteForm() {
             </div>
           </Card>
 
-          <Card headerDivider compactHeader className="!pt-3.5" title="Kết nối dữ liệu" icon={cardIcon(Link2)}>
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-end gap-5">
+          <Card headerDivider compactHeader className="!py-3.5" title="Kết nối dữ liệu" icon={cardIcon(Link2)}>
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-5">
               <Select id="sf-vendor" label="Bộ chuyển đổi (Adapter)" required placeholder="Không kết nối" value={adapter} leadingIcon={<Database />} error={errors.vendor}
                 onChange={(e) => { testGate.invalidate(); setAdapter(e.target.value as ConnectorVendor | ''); setConfig({}); setTestResult(null); setServerErrors((p) => ({ ...p, connector: undefined })); }}
                 options={(connectors.data ?? CONNECTOR_VENDORS.map((v) => ({ vendor: v, optionLabel: CONNECTOR_VENDOR_LABELS[v] }))).map((c) => ({ value: c.vendor, label: c.optionLabel }))} />
               {adapterInfo?.infoText && (
-                <div className="flex items-start gap-3 rounded-control border border-brand-100 bg-brand-50 p-3 text-xs leading-snug text-ink">
+                <div className="flex items-start gap-3 rounded-control border border-brand-100 bg-brand-50 p-2.5 text-xs leading-snug text-ink">
                   <Info size={18} className="mt-0.5 shrink-0 text-brand-600" aria-hidden />
                   <p>{adapterInfo.infoText}</p>
                 </div>
@@ -215,7 +215,7 @@ export function SiteForm() {
         </div>
 
         <div className="space-y-4">
-          <Card headerDivider compactHeader className="[&_.leaflet-tile-pane]:[filter:saturate(.35)_brightness(1.07)_contrast(.88)]" title="Vị trí công trình" icon={cardIcon(MapPin)}>
+          <Card headerDivider compactHeader className="[&_.leaflet-tile-pane]:[filter:saturate(.6)_sepia(.3)_hue-rotate(28deg)_brightness(1.04)_contrast(.95)]" title="Vị trí công trình" icon={cardIcon(MapPin)}>
             <LocationMap
               height={204}
               marker={hasPin ? { lat: latNum, lng: lngNum, label: name.trim() || undefined } : undefined}

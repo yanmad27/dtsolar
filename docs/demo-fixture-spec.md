@@ -266,8 +266,8 @@ Right panel "Phân tích sự cố", chip "AI hỗ trợ". `[authored · F4d · 
 | `cause` ("Nguyên nhân chính") | Hiệu suất một nhóm chuỗi (string) giảm do bụi bẩn bám trên bề mặt tấm pin. |
 | `confidence` | 0.860 → "Độ tin cậy 86%" |
 | `evidence_summary` (narrative, doc-icon paragraph) | AI phân tích dữ liệu sản lượng theo chuỗi, bức xạ và hình ảnh gần nhất, phát hiện nhóm chuỗi S3–S4 (khu vực phía Tây) có hiệu suất thấp hơn ~20–24% so với các chuỗi còn lại trong 24 giờ qua. Không ghi nhận lỗi phần cứng hay cảnh báo inverter. |
-| `explanation` ("Giải thích ngắn gọn") | Sản lượng toàn công trình giảm 18,7% chủ yếu do suy giảm khả năng hấp thụ bức xạ từ bụi bẩn, tập trung tại khu vực chuỗi S3–S4. Dự kiến có thể phục hồi về mức bình thường sau khi vệ sinh tấm pin. |
-| `recommendations` ("Khuyến nghị xử lý") | 1. Kiểm tra hiện trạng thực tế tại khu vực chuỗi S3–S4 (mức độ bám bụi, vật cản). 2. Tổ chức vệ sinh tấm pin (ưu tiên S3–S4) trong 1–2 ngày tới. 3. Theo dõi sản lượng sau vệ sinh trong 24–48 giờ để xác nhận hiệu quả (phục hồi ≥ 90% mức bình thường). |
+| `explanation` ("Giải thích ngắn gọn") | Sản lượng toàn công trình giảm 18,7% chủ yếu do suy giảm hấp thụ bức xạ từ bụi bẩn, tập trung tại khu vực chuỗi S3–S4. Dự kiến có thể phục hồi về mức bình thường sau khi vệ sinh tấm pin. |
+| `recommendations` ("Khuyến nghị xử lý") | 1. Kiểm tra hiện trạng thực tế tại khu vực chuỗi S3–S4 (mức độ bám bụi, vật cản). 2. Tổ chức vệ sinh tấm pin (ưu tiên S3–S4) trong 1–2 ngày tới. 3. Theo dõi sản lượng sau vệ sinh trong 24–48 giờ để xác nhận hiệu quả (phục hồi ≥ 90% mức trung bình). |
 | `evidence` (collapsed "Xem bằng chứng", not in the screenshot, decision 5) | 3 rows authored: strings S3 and S4 output ~20–24 % below the other strings over the last 24 h; irradiance within normal range (no site-wide loss); no inverter fault or alarm in the window |
 | Buttons | "Tạo phiếu bảo trì", "Đánh dấu đã xem" |
 | `window` / `coverage` | window 19/01/2025 09:24 → 20/01/2025 09:24 VN [02:24Z → 02:24Z]; coverage full (authored) |

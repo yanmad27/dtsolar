@@ -63,11 +63,11 @@ const A1: Omit<AnalysisFx, 'alertKey' | 'createdAt' | 'window' | 'coverage'> = {
   cause: 'Hiệu suất một nhóm chuỗi (string) giảm do bụi bẩn bám trên bề mặt tấm pin.',
   confidence: '0.860',
   evidenceSummary: 'AI phân tích dữ liệu sản lượng theo chuỗi, bức xạ và hình ảnh gần nhất, phát hiện nhóm chuỗi S3–S4 (khu vực phía Tây) có hiệu suất thấp hơn ~20–24% so với các chuỗi còn lại trong 24 giờ qua. Không ghi nhận lỗi phần cứng hay cảnh báo inverter.',
-  explanation: 'Sản lượng toàn công trình giảm 18,7% chủ yếu do suy giảm khả năng hấp thụ bức xạ từ bụi bẩn, tập trung tại khu vực chuỗi S3–S4. Dự kiến có thể phục hồi về mức bình thường sau khi vệ sinh tấm pin.',
+  explanation: 'Sản lượng toàn công trình giảm 18,7% chủ yếu do suy giảm hấp thụ bức xạ từ bụi bẩn, tập trung tại khu vực chuỗi S3–S4. Dự kiến có thể phục hồi về mức bình thường sau khi vệ sinh tấm pin.',
   recommendations: [
     { step: 1, text: 'Kiểm tra hiện trạng thực tế tại khu vực chuỗi S3–S4 (mức độ bám bụi, vật cản).' },
     { step: 2, text: 'Tổ chức vệ sinh tấm pin (ưu tiên S3–S4) trong 1–2 ngày tới.' },
-    { step: 3, text: 'Theo dõi sản lượng sau vệ sinh trong 24–48 giờ để xác nhận hiệu quả (phục hồi ≥ 90% mức bình thường).' },
+    { step: 3, text: 'Theo dõi sản lượng sau vệ sinh trong 24–48 giờ để xác nhận hiệu quả (phục hồi ≥ 90% mức trung bình).' },
   ],
   evidence: [
     { key: 'peer_energy', metric: 'Sản lượng chuỗi S3–S4 so với các chuỗi còn lại (24 giờ qua)', baseline: 100, current: 78, unit: '%', changePercent: -22, window: A1_WINDOW, coveragePct: 100, samples: 2 },
