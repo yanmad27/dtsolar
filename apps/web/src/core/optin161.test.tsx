@@ -75,5 +75,11 @@ describe('opt-in core props (#161)', () => {
   it('AreaChart lineWidth sets the stroke', () => {
     const { container } = render(<AreaChart data={[{ d: 'a', e: 1 }, { d: 'b', e: 2 }]} xKey="d" title="t" series={{ key: 'e', label: 'E' }} lineWidth={3.5} />);
     expect(container.querySelector('.recharts-area-curve')?.getAttribute('stroke-width')).toBe('3.5');
+    cleanup();
+    const sec = render(<AreaChart data={[{ d: 'a', e: 1, f: 2 }, { d: 'b', e: 2, f: 3 }]} xKey="d" title="t" series={{ key: 'e', label: 'E' }} secondary={{ key: 'f', label: 'F' }} lineWidth={3.5} />);
+    expect(sec.container.querySelector('.recharts-line-curve')?.getAttribute('stroke-width')).toBe('3.5');
+    cleanup();
+    const def = render(<AreaChart data={[{ d: 'a', e: 1, f: 2 }, { d: 'b', e: 2, f: 3 }]} xKey="d" title="t" series={{ key: 'e', label: 'E' }} secondary={{ key: 'f', label: 'F' }} />);
+    expect(def.container.querySelector('.recharts-line-curve')?.getAttribute('stroke-width')).toBe('2');
   });
 });

@@ -416,7 +416,7 @@ export function AreaChart({ data, xKey, series, secondary, xType = 'category', s
           <Tooltip content={<Tip />} {...(tooltipPlacement === 'right' ? { position: { x: 0, y: 0 }, allowEscapeViewBox: { x: true, y: true } } : {})} />
           {legend && <Legend wrapperStyle={{ fontSize: 14 }} />}
           <Area type="monotone" dataKey={series.key} name={series.label} stroke={color} strokeWidth={lineWidth} fill={`url(#${gid})`} dot={markers ? { r: 3, fill: '#fff', stroke: color, strokeWidth: 1.5 } : false} activeDot={{ r: 5 }} isAnimationActive={false} />
-          {secondary && <Line type="monotone" dataKey={secondary.key} name={secondary.label} stroke={secondary.color ?? colors.severity.low} strokeWidth={2} dot={false} isAnimationActive={false} />}
+          {secondary && <Line type="monotone" dataKey={secondary.key} name={secondary.label} stroke={secondary.color ?? colors.severity.low} strokeWidth={lineWidth} dot={false} isAnimationActive={false} />}
         </ComposedChart>
       </ResponsiveContainer>
     </Frame>
