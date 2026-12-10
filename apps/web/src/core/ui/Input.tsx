@@ -16,12 +16,12 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 
 export function Input({ id, label, error, hint, required, className, leadingIcon, ...rest }: InputProps) {
   const ref = useRef<HTMLInputElement>(null);
-  const isNumber = rest.type === 'number';
+  const isNumber = rest.type === 'number' && rest.step !== 'any'; // step="any" has no step base: stepUp/stepDown would throw, so keep the native control
   // Number fields show the design's ⌃⌄ stepper glyph (design 01 "Số lượng inverter"); it drives the native stepUp/stepDown so min/max/step and onChange behave as before.
   const step = (dir: 'up' | 'down') => {
     const el = ref.current;
     if (!el || el.disabled || el.readOnly) return;
-    if (dir === 'up') el.stepUp(); else el.stepDown();
+    try { if (dir === 'up') el.stepUp(); else el.stepDown(); } catch { return; }
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.focus();
   };

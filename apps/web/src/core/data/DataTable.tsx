@@ -240,7 +240,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
               const tdB = cn('border-t', isSel || prevSel ? 'border-transparent' : 'border-line');
               const sh = (first: boolean, last: boolean): CSSProperties | undefined => {
                 if (!isSel) return undefined;
-                const g = '#5cb96a'; // bright green, 1.5px (design 02/04 selected row)
+                const g = '#16a34a'; // state indicator green kept (decision 5, >=3:1); 1.5px like the design
                 const parts = [!prevSel && `inset 0 1.5px 0 0 ${g}`, !nextSel && `inset 0 -1.5px 0 0 ${g}`, first && `inset 1.5px 0 0 0 ${g}`, last && `inset -1.5px 0 0 0 ${g}`].filter(Boolean);
                 return {
                   boxShadow: parts.join(','),

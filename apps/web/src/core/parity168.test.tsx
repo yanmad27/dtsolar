@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup as html } from 'react-dom/server';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { Users } from 'lucide-react';
 import { Badge, Card, DataTable, FilterBar, Input, StatCard, StatusBadge } from '@/core';
 
@@ -36,6 +37,7 @@ describe('core parity #168', () => {
     expect(screen.getByRole('button', { name: 'Trang 2' }).className).toContain('border-line');
     expect(view.container.querySelector('tbody svg')?.getAttribute('class')).toContain('h-5 w-5');
     expect(screen.getByRole('button', { name: 'Đặt lại bộ lọc' }).className).toContain('text-[#001343]');
+    expect(view.container.innerHTML).not.toContain('5cb96a');
   });
   it('Input type=number: stepper glyph buttons drive stepUp/stepDown and fire onChange', () => {
     const onChange = vi.fn();
@@ -48,6 +50,25 @@ describe('core parity #168', () => {
     cleanup();
     render(<Input id="t" label="Tên" />);
     expect(screen.queryByRole('button', { name: 'Tăng' })).toBeNull();
+  });
+  it('Input stepper: controlled state, min/max bounds, disabled/readOnly/step=any hide it', () => {
+    function Controlled() { const [v, setV] = useState('2'); return <Input id="c" label="C" type="number" min={1} max={3} value={v} onChange={(e) => setV(e.target.value)} />; }
+    render(<Controlled />);
+    const el = screen.getByLabelText('C') as HTMLInputElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Tăng' }));
+    expect(el.value).toBe('3');
+    fireEvent.click(screen.getByRole('button', { name: 'Tăng' }));
+    expect(el.value).toBe('3'); // max
+    fireEvent.click(screen.getByRole('button', { name: 'Giảm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Giảm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Giảm' }));
+    expect(el.value).toBe('1'); // min
+    cleanup();
+    for (const extra of [{ disabled: true }, { readOnly: true }, { step: 'any' }]) {
+      render(<Input id="x" label="X" type="number" {...extra} />);
+      expect(screen.queryByRole('button', { name: 'Tăng' })).toBeNull();
+      cleanup();
+    }
   });
   it('Card headerDivider stays opt-in', () => {
     expect(html(<Card title="T" headerDivider>x</Card>)).toContain('border-b');
