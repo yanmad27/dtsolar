@@ -165,13 +165,13 @@ export class CustomersService extends TenantCrudService<Customer> {
   /** KH-<max numeric suffix + 1>, soft-deleted rows included so a code is never reused; manual or hard-deleted codes cannot make the count drift into a collision. */
   private async nextCode(organizationId: string): Promise<string> {
     const [row] = await this.repo.query(
-      "SELECT MAX(CAST(SUBSTRING(code, 4) AS UNSIGNED)) AS n FROM customers WHERE organization_id = ? AND code REGEXP '^KH-[0-9]+$'", [organizationId]) as { n: string | number | null }[];
+      "SELECT MAX(CAST(SUBSTRING(code, 4) AS UNSIGNED)) AS n FROM customers WHERE organization_id = ? AND code REGEXP '^KH-[0-9]{1,9}$'", [organizationId]) as { n: string | number | null }[];
     return `KH-${String(Number(row?.n ?? 0) + 1).padStart(4, '0')}`;
   }
 
   async create(u: AuthUser, dto: CreateCustomerDto): Promise<CustomerDto> {
     for (let attempt = 0; ; attempt++) {
-      const code = dto.code ?? (await this.nextCode(u.organizationId)) + (attempt ? `-${attempt}` : '');
+      const code = dto.code ?? await this.nextCode(u.organizationId);
       try {
         return toCustomerDto(await this.createOwned(u, { ...dto, code })); // a new customer has no sites yet
       } catch (e) {

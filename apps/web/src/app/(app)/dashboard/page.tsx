@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { DateRangePicker, EmptyState, ErrorState, LoadingSkeleton, PageHeader, presetValue, toApiRange, type DateRangeValue } from '@/core';
 import { AiSuggestion, ProductionCard, RecentAlerts, StatusCard } from '@/components/dashboard/Panels';
 import { KpiRow } from '@/components/dashboard/KpiRow';
-import { useAlertAnalyses, useAnalysis, useDashboard, useDetectSite, useIsDemoOrg, useOrgNow } from '@/lib/api/hooks';
+import { useAlertAnalyses, useDashboard, useDetectSite, useIsDemoOrg, useOrgNow, useRunAlertAnalysis } from '@/lib/api/hooks';
 
 export default function DashboardPage() {
   const { now, ready, error: nowError, refetch: refetchNow } = useOrgNow();
@@ -11,7 +11,7 @@ export default function DashboardPage() {
   const range = picked ?? (now ? presetValue('7d', now) : null);
   const api = range ? toApiRange(range) : undefined;
   const { data, isLoading, isPlaceholderData, error, refetch } = useDashboard(api);
-  const analysis = useAnalysis();
+  const analysis = useRunAlertAnalysis(); // invalidates alerts/alert-analyses/dashboard so /alerts-analysis never shows a stale version
   const detect = useDetectSite();
   const alertId = data?.aiSuggestion?.alertId ?? '';
   const analyses = useAlertAnalyses(alertId);

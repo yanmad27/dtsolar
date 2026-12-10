@@ -4,7 +4,7 @@ import { BarChart3, PieChart, AlertTriangle, Sparkles, TrendingUp, Wrench } from
 import type { AlertAnalysisDto, DashboardData } from '@dt/shared';
 import { Badge, Button, SolarPanelIcon, Card, ComboChart, DataTable, DonutChart, EmptyState, LinkButton, StatusBadge, Text, formatNumber, formatSigned, type Column } from '@/core';
 import { HttpError } from '@/lib/api/client';
-import type { useAnalysis, useDetectSite } from '@/lib/api/hooks';
+import type { useDetectSite, useRunAlertAnalysis } from '@/lib/api/hooks';
 import { cn } from '@/core';
 
 const sim = (on: boolean) => (on ? <Badge tone="warning">mô phỏng</Badge> : undefined);
@@ -96,9 +96,9 @@ export function analysisCardError(e: unknown): { conflict: boolean; message: str
   return { conflict: false, message: e instanceof HttpError && e.status === 403 ? 'Bạn không có quyền phân tích cảnh báo.' : 'Không chạy được phân tích. Vui lòng thử lại.' };
 }
 
-export function AiSuggestion({ data, analysis, detect, existing, existingLoading }: { data: DashboardData; analysis: ReturnType<typeof useAnalysis>; detect?: ReturnType<typeof useDetectSite>; existing?: AlertAnalysisDto; existingLoading?: boolean }) {
+export function AiSuggestion({ data, analysis, detect, existing, existingLoading }: { data: DashboardData; analysis: ReturnType<typeof useRunAlertAnalysis>; detect?: ReturnType<typeof useDetectSite>; existing?: AlertAnalysisDto; existingLoading?: boolean }) {
   const ai = data.aiSuggestion;
-  const shown = analysis.data && !analysis.isError ? analysis.data : existing; // latest analysis; a POST only on first run or explicit re-run
+  const shown = analysis.data && !analysis.isError && analysis.data.alertId === ai?.alertId ? analysis.data : existing; // latest analysis; a POST only on first run or explicit re-run
   const head = { tone: 'highlight' as const, icon: <Sparkles size={27} fill="currentColor" />, title: 'Gợi ý phân tích', badge: <Badge tone="success" size="chip" dark>AI</Badge>, className: '!px-[23px] !pb-[23px] !pt-[10px]' };
   if (!ai) return <Card {...head}><EmptyState title="Chưa có gợi ý" description="AI sẽ phân tích khi công trình có dữ liệu vận hành." /></Card>;
   return (
@@ -125,7 +125,7 @@ export function AiSuggestion({ data, analysis, detect, existing, existingLoading
           </div>
         );
       })()}
-      {shown && !analysis.isError && (
+      {shown && (
         <div className="mt-3">
           <Text lead="Nguyên nhân:">{shown.cause} ({shown.confidencePct}%)</Text>
           {shown.recommendedActions.map((r) => <Text key={r}>• {r}</Text>)}
