@@ -70,7 +70,14 @@ describe('F4c spec figures through the endpoints (DTSOLAR default ranges, admin@
       recommendation: 'Kiểm tra, vệ sinh tấm pin và rà soát inverter (đặc biệt INV-02) trong 1–2 ngày tới.',
     });
     expect(d.previous.kpis.openIncidents).toBe(11);
-    expect(d.kpis.openIncidents).toBe(7); // alerts #1-5, #7, #9 (F4d)
+    // Org-wide count: the 7 open fixture alerts (#1-5, #7, #9, F4d) + the open alerts the seed does not own (none on a fresh seed).
+    let nonFixtureOpen = 0;
+    for (let page = 1; ; page++) {
+      const r = await get(`/alerts?page=${page}&pageSize=100`);
+      nonFixtureOpen += r.items.filter((x: { fixtureKey: string | null; status: string }) => !x.fixtureKey && x.status === 'mo').length;
+      if (r.items.length < 100) break;
+    }
+    expect(d.kpis.openIncidents).toBe(7 + nonFixtureOpen);
   });
 
   it('GET /sites/:id/monitoring/summary: S6-S9 authored, domain PR 78,4 % (+1,3 điểm) and inverter temperature 52,6 °C', async () => {

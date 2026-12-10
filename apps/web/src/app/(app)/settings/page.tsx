@@ -1,23 +1,19 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { MonitoringPermission } from '@dt/shared';
 import { Button, Can, Card, Input, PageHeader, Select, Text, useToast } from '@/core';
-import { useSimulateTelemetry, useSites } from '@/lib/api/hooks';
+import { useAllSites, useSimulateTelemetry } from '@/lib/api/hooks';
 
 /** Demo tool (moved off the site header): re-arms the output-drop scenario on a chosen site. Permission-gated. */
 function DemoTools() {
   const { toast } = useToast();
-  // Searchable by name against the API, so every site is reachable (not only the first page).
+  // All pages are loaded, so every site is selectable; the box narrows the list client-side.
   const [search, setSearch] = useState('');
-  const [q, setQ] = useState('');
-  useEffect(() => {
-    const t = setTimeout(() => setQ(search.trim()), 300);
-    return () => clearTimeout(t);
-  }, [search]);
-  const sites = useSites({ q, page: 1, pageSize: 50 });
+  const all = useAllSites().data ?? [];
+  const term = search.trim().toLowerCase();
+  const found = term ? all.filter((s) => s.name.toLowerCase().includes(term)) : all;
   const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
-  const found = sites.data?.items ?? [];
   const items = picked && !found.some((s) => s.id === picked.id) ? [picked, ...found] : found; // keep the chosen site selectable while searching
   const target = picked?.id ?? found[0]?.id ?? '';
   const simulate = useSimulateTelemetry(target);
@@ -31,8 +27,7 @@ function DemoTools() {
         <Text variant="muted">Tạo lại kịch bản sụt giảm sản lượng (mô phỏng) cho một công trình để chạy lại luồng cảnh báo → phân tích AI.</Text>
         <Input id="demo-site-search" label="Tìm công trình" placeholder="Nhập tên công trình để tìm..." value={search} onChange={(e) => setSearch(e.target.value)} />
         <Select id="demo-site" label="Công trình" placeholder={false} value={target} onChange={(e) => setPicked(items.find((s) => s.id === e.target.value) ?? null)} options={items.map((s) => ({ value: s.id, label: s.name }))} />
-        {sites.data && sites.data.total > found.length && <Text variant="muted">Hiển thị {found.length}/{sites.data.total} công trình — nhập tên để thu hẹp danh sách.</Text>}
-        {sites.data && found.length === 0 && <Text variant="muted">Không có công trình phù hợp.</Text>}
+        {all.length > 0 && found.length === 0 && <Text variant="muted">Không có công trình phù hợp.</Text>}
         <Button variant="secondary" loading={simulate.isPending} disabled={!target} onClick={run}><RefreshCw size={14} /> Tạo lại kịch bản sụt giảm</Button>
       </div>
     </Card>
