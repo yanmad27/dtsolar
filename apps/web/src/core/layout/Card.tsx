@@ -51,8 +51,8 @@ export function Card({ title, icon, badge, actions, tone = 'default', children, 
 export type TextVariant = 'headline' | 'body' | 'label' | 'muted';
 const textClass: Record<TextVariant, string> = {
   headline: 'font-semibold text-ink',
-  body: 'text-sm text-ink',
-  label: 'text-sm text-ink',
+  body: 'text-[length:var(--text-body)] text-ink',
+  label: 'text-[length:var(--text-label)] text-ink',
   muted: 'text-sm text-muted',
 };
 

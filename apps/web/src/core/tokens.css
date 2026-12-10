@@ -23,14 +23,14 @@
   --color-pager: #0a8723;
   --color-th-band: #eef2f3;
   --color-line: #e2e8f0;
-  --color-ink: #1e293b;
+  --color-ink: #000000;
   --color-muted: #64748b;
 
   --font-sans: Inter, system-ui, sans-serif;
   /* type scale */
-  --text-page-title: 2.0625rem;
+  --text-page-title: 1.9375rem;
   --text-card-title: 1.25rem;
-  --text-body: 0.9375rem;
+  --text-body: 0.909375rem;
   --text-label: 0.9375rem;
   --spacing-grid-gap: 0.75rem;
   --text-kpi: 1.75rem;

@@ -30,24 +30,24 @@ export function TopBar({ organizationName, organizationCode, userName, onLogout,
   const count = bell?.count ?? 0;
   const bellLabel = bell?.label ?? 'Thông báo';
   const bellButton = (p: object = {}) => (
-    <button type="button" {...p} aria-label={count > 0 ? `${bellLabel} (${count} chưa đọc)` : bellLabel} className={cn('relative rounded-control p-2 text-ink', focusRing)}>
-      <Bell size={24} strokeWidth={1.75} aria-hidden="true" />
-      {count > 0 && <span data-testid="bell-badge" className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-sev-high px-1 text-xs font-bold leading-none text-white">{count > 9 ? '9+' : count}</span>}
+    <button type="button" {...p} aria-label={count > 0 ? `${bellLabel} (${count} chưa đọc)` : bellLabel} className={cn('relative mr-3 rounded-control p-2 text-ink', focusRing)}>
+      <Bell size={24} strokeWidth={2} aria-hidden="true" />
+      {count > 0 && <span data-testid="bell-badge" className="absolute -right-[5px] -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-sev-high px-1 text-xs font-bold leading-none text-white">{count > 9 ? '9+' : count}</span>}
     </button>
   );
   return (
-    <header className="flex h-[78px] items-center gap-4 bg-surface px-7">
+    <header className="flex h-[78px] items-center gap-4 bg-surface pl-7 pr-4">
       <div className="flex min-w-0 flex-1"><ShellSearchInput icon={<Search size={24} aria-hidden="true" />} /></div>
       {bell?.panel ? (
         <Popover align="end" label={bellLabel} trigger={(p) => bellButton(p)} panelClassName="w-80">{bell.panel}</Popover>
       ) : bellButton()}
-      <span className="h-6 w-px bg-line" aria-hidden="true" />
+      <span className="mr-[9px] h-6 w-px bg-line" aria-hidden="true" />
       <Popover align="end" label="Tài khoản và tổ chức" panelClassName="w-64"
         trigger={(p) => (
-          <button type="button" {...p} className={cn('flex items-center gap-2.5 rounded-control px-2 py-1.5 text-base font-medium text-ink', focusRing)}>
-            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-slate-50"><Building2 size={22} strokeWidth={1.75} aria-hidden="true" /></span>
+          <button type="button" {...p} className={cn('flex items-center gap-3 rounded-control pl-2 pr-2 py-1.5 text-[17.15px] font-semibold text-ink', focusRing)}>
+            <span className="flex h-[38px] w-[38px] items-center justify-center rounded-full border border-line bg-slate-50"><Building2 size={22} strokeWidth={2} aria-hidden="true" /></span>
             <span title={organizationName}>{organizationCode ?? organizationName}</span>
-            <ChevronDown size={18} aria-hidden="true" />
+            <ChevronDown size={20} strokeWidth={2.25} className="ml-2.5" aria-hidden="true" />
           </button>
         )}>
         {(close) => (

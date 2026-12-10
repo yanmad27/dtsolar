@@ -14,7 +14,8 @@ export interface Column<T> {
   /** Comparable value for sorting (defaults to `row[key]`). Setting `sortable` enables the header button. */
   sortValue?: (row: T) => unknown;
   sortable?: boolean;
-  align?: 'left' | 'right';
+  /** `center` = centred numeric/status column (design 04 "Số công trình"); header and cells. Opt-in. */
+  align?: 'left' | 'right' | 'center';
   className?: string;
 }
 
@@ -42,7 +43,7 @@ export interface DataTableProps<T> {
   onPageChange?: (page: number) => void;
   sort?: SortState | null;
   onSortChange?: (s: SortState | null) => void;
-  /** `compact` = design table scale (13px body, 12px header, px-1.5 cells, py-[9px] ≈44.5px rows, tight action gaps; #128). Default `comfortable` (unchanged). */
+  /** `compact` = design table scale (13px body, 14px header on a 46px band, px-1.5 cells, py-[9px] ≈44.5px rows, tight action gaps; #128/#168). Default `comfortable` (unchanged). */
   density?: 'comfortable' | 'compact';
   /** Adds a checkbox column with select-all (selects the rows shown). Opt-in. */
   selectable?: boolean;
@@ -79,7 +80,7 @@ export function FilterField({ label, htmlFor, children }: { label: string; htmlF
 
 /**
  * Filters area: children are the first row (core Inputs/Selects already carry labels above);
- * `rows` adds further rows. `onReset` shows the green "Đặt lại bộ lọc" link-button (`resetLabel` to override).
+ * `rows` adds further rows. `onReset` shows the navy "Đặt lại bộ lọc" link-button (`resetLabel` to override).
  */
 export function FilterBar({ children, rows, onReset, resetLabel = 'Đặt lại bộ lọc' }: { children?: ReactNode; rows?: ReactNode[]; onReset?: () => void; resetLabel?: string }) {
   const rowCls = 'flex flex-wrap items-end gap-3';
@@ -101,14 +102,14 @@ export function FilterBar({ children, rows, onReset, resetLabel = 'Đặt lại 
 
 function ResetLink({ onReset, label }: { onReset: () => void; label: string }) {
   return (
-    <button type="button" onClick={onReset} className="inline-flex items-center gap-1.5 rounded-control px-2 py-2 text-sm font-medium text-brand-600 hover:text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+    <button type="button" onClick={onReset} className="inline-flex items-center gap-1.5 rounded-control px-2 py-2 text-sm font-medium text-[#001343] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
       <RotateCcw className="h-4 w-4" aria-hidden="true" />
       {label}
     </button>
   );
 }
 
-const pageBtn = 'inline-flex h-[30px] min-w-[30px] items-center justify-center rounded-control border px-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:cursor-not-allowed';
+const pageBtn = 'inline-flex h-[30px] min-w-[30px] items-center justify-center rounded-control border px-2 text-[15px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:cursor-not-allowed';
 
 export function DataTable<T>(p: DataTableProps<T>) {
   const { columns, rows, rowKey, caption, error, onRetry, rowActions, onRowClick } = p;
@@ -121,6 +122,8 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const pageSize = (sizeControlled ? p.pageSize : sizeLocal ?? p.pageSize) ?? p.pageSizeOptions?.[0] ?? 10;
   const compact = p.density === 'compact';
   const cellPad = compact ? 'px-1.5 py-[9px]' : 'px-3 py-2';
+  const thPad = compact ? 'px-1.5 py-[13px]' : cellPad; // compact header band ≈ 46px (designs 02/04)
+  const alignCls = (a?: Column<T>['align']) => (a === 'right' ? 'text-right' : a === 'center' ? 'text-center' : undefined);
   const [selLocal, setSelLocal] = useState<string[]>([]);
   const selected = p.selectedKeys ?? selLocal;
   const setSelected = (keys: string[]) => { setSelLocal(keys); p.onSelectionChange?.(keys); };
@@ -198,17 +201,17 @@ export function DataTable<T>(p: DataTableProps<T>) {
       <div className="overflow-x-auto">
         <table className={cn('w-full border-separate border-spacing-0', compact ? 'text-[13px]' : 'text-sm')} aria-busy={loading || undefined}>
           <caption className="sr-only">{caption}</caption>
-          <thead className="bg-th-band text-left text-sm font-bold text-ink">
+          <thead className={'bg-th-band text-left text-sm font-bold text-ink'}>
             <tr>
               {p.selectable && (
-                <th scope="col" className={cn(cellPad, 'w-10')}>
+                <th scope="col" className={cn(thPad, 'w-10')}>
                   <input type="checkbox" aria-label="Chọn tất cả" className={checkCls} checked={allSelected} ref={(el) => { if (el) el.indeterminate = selectedShown.length > 0 && !allSelected; }} onChange={toggleAll} disabled={shownKeys.length === 0} />
                 </th>
               )}
               {columns.map((c) => {
                 const active = sort?.key === c.key;
                 return (
-                  <th key={c.key} scope="col" aria-sort={active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cn(cellPad, 'font-semibold', c.align === 'right' && 'text-right', c.className)}>
+                  <th key={c.key} scope="col" aria-sort={active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cn(thPad, 'font-semibold', alignCls(c.align), c.className)}>
                     {c.sortable ? (
                       <button type="button" onClick={() => setSort(nextSort(sort, c.key))} className="inline-flex items-center gap-1 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
                         {c.header}
@@ -218,7 +221,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
                   </th>
                 );
               })}
-              {rowActions && <th scope="col" className={cn(cellPad, 'text-right font-semibold', p.rowActionsHeader && 'whitespace-nowrap')}>{p.rowActionsHeader ?? 'Thao tác'}</th>}
+              {rowActions && <th scope="col" className={cn(thPad, 'text-right font-semibold', p.rowActionsHeader && 'whitespace-nowrap')}>{p.rowActionsHeader ?? 'Thao tác'}</th>}
               {p.chevron && <th scope="col" className="w-8"><span className="sr-only">Chi tiết</span></th>}
             </tr>
           </thead>
@@ -237,8 +240,8 @@ export function DataTable<T>(p: DataTableProps<T>) {
               const tdB = cn('border-t', isSel || prevSel ? 'border-transparent' : 'border-line');
               const sh = (first: boolean, last: boolean): CSSProperties | undefined => {
                 if (!isSel) return undefined;
-                const g = '#16a34a';
-                const parts = [!prevSel && `inset 0 1px 0 0 ${g}`, !nextSel && `inset 0 -1px 0 0 ${g}`, first && `inset 1px 0 0 0 ${g}`, last && `inset -1px 0 0 0 ${g}`].filter(Boolean);
+                const g = '#16a34a'; // state indicator green kept (decision 5, >=3:1); 1.5px like the design
+                const parts = [!prevSel && `inset 0 1.5px 0 0 ${g}`, !nextSel && `inset 0 -1.5px 0 0 ${g}`, first && `inset 1.5px 0 0 0 ${g}`, last && `inset -1.5px 0 0 0 ${g}`].filter(Boolean);
                 return {
                   boxShadow: parts.join(','),
                   borderTopLeftRadius: first && !prevSel ? 8 : 0, borderBottomLeftRadius: first && !nextSel ? 8 : 0,
@@ -253,12 +256,12 @@ export function DataTable<T>(p: DataTableProps<T>) {
                   </td>
                 )}
                 {columns.map((c, ci) => (
-                  <td key={c.key} style={sh(!p.selectable && ci === 0, !rowActions && !p.chevron && ci === columns.length - 1)} className={cn(cellPad, tdB, c.align === 'right' && 'text-right', c.className)}>
+                  <td key={c.key} style={sh(!p.selectable && ci === 0, !rowActions && !p.chevron && ci === columns.length - 1)} className={cn(cellPad, tdB, alignCls(c.align), c.className)}>
                     {c.cell ? c.cell(row) : String((row as Record<string, unknown>)[c.key] ?? '–')}
                   </td>
                 ))}
                 {rowActions && <td style={sh(false, !p.chevron)} className={cn(cellPad, tdB, 'text-right')} onClick={(e) => e.stopPropagation()}><div className={cn('flex justify-end', compact ? 'gap-0.5' : 'gap-1')}>{rowActions(row)}</div></td>}
-                {p.chevron && <td style={sh(false, true)} className={cn(tdB, 'w-8 pr-2 text-muted')}><ChevronRight className="h-4 w-4" aria-hidden="true" /></td>}
+                {p.chevron && <td style={sh(false, true)} className={cn(tdB, 'w-8 pr-2 text-slate-700')}><ChevronRight className="h-5 w-5" strokeWidth={2.25} aria-hidden="true" /></td>}
               </tr>
               );
             })}
@@ -267,7 +270,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
       </div>
       {body}
       {showFooter && (
-        <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2 text-sm text-muted">
+        <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2 text-[15px] text-ink">
           <span>{p.formatRange ? p.formatRange(range.from, range.to, total) : <>Hiển thị {formatNumber(range.from)} – {formatNumber(range.to)} trên {formatNumber(total)} {p.noun ?? 'dòng'}</>}</span>
           <div className="flex flex-wrap items-center gap-1">
             {p.pageSizeOptions && p.pageSizePosition !== 'after' && (
@@ -276,7 +279,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
             <button type="button" aria-label="Trang trước" className={cn(pageBtn, 'border-line bg-surface shadow-sm')} disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></button>
             {pageWindow(page, pages).map((it, i) => it === 'ellipsis'
               ? <span key={`e${i}`} className="px-1" aria-hidden="true">…</span>
-              : <button key={it} type="button" aria-label={`Trang ${it}`} aria-current={it === page ? 'page' : undefined} onClick={() => setPage(it)} className={cn(pageBtn, it === page ? 'border-pager bg-pager font-bold text-white' : 'border-transparent text-ink hover:bg-slate-50')}>{formatNumber(it)}</button>)}
+              : <button key={it} type="button" aria-label={`Trang ${it}`} aria-current={it === page ? 'page' : undefined} onClick={() => setPage(it)} className={cn(pageBtn, it === page ? 'border-pager bg-pager font-bold text-white' : 'border-line bg-surface text-ink hover:bg-slate-50')}>{formatNumber(it)}</button>)}
             <button type="button" aria-label="Trang sau" className={cn(pageBtn, 'border-line bg-surface shadow-sm')} disabled={page >= pages} onClick={() => setPage(page + 1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
             {p.pageSizeOptions && p.pageSizePosition === 'after' && (
               sizeSelect('ml-2')
