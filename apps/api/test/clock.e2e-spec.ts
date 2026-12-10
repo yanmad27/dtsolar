@@ -74,6 +74,37 @@ describe('Clock (unit)', () => {
   });
 });
 
+describe('Clock.snapshotNow (#183)', () => {
+  it('demo org: the frozen instant, same as now()', async () => {
+    expect((await app.get(Clock).snapshotNow(anchored.org)).toISOString()).toBe(DEMO_NOW);
+  });
+  it('rounds the DB microsecond clock UP to the ms, with second/day rollover (stubbed DB time)', async () => {
+    const at = async (s: string, us: number) => new Clock().snapshotNow(undefined, { query: async () => [{ s, us }] } as never).then((d) => d.toISOString());
+    const sec = '2026-03-04T05:06:07';
+    expect(await at(sec, 0)).toBe('2026-03-04T05:06:07.000Z');
+    expect(await at(sec, 1)).toBe('2026-03-04T05:06:07.001Z'); // 1 us -> next ms, never truncated down
+    expect(await at(sec, 999)).toBe('2026-03-04T05:06:07.001Z');
+    expect(await at(sec, 1000)).toBe('2026-03-04T05:06:07.001Z'); // exact ms stays
+    expect(await at(sec, 1001)).toBe('2026-03-04T05:06:07.002Z');
+    expect(await at(sec, 999999)).toBe('2026-03-04T05:06:08.000Z'); // second rollover
+    expect(await at('2026-12-31T23:59:59', 999999)).toBe('2027-01-01T00:00:00.000Z'); // day + year rollover
+    expect(await at('2026-02-28T23:59:59', 999500)).toBe('2026-03-01T00:00:00.000Z'); // month rollover
+  });
+  it('real-clock org: DB UTC time rounded UP to the ms, so every row the DB already stamped is <= the cutoff', async () => {
+    const clock = app.get(Clock);
+    for (let i = 0; i < 5; i++) {
+      await http.post('/api/v1/customers').set(bearer(plain.token)).send({ name: `KH snap ${i}`, contactName: 'Ba', phone: '0901234567' }).expect(201);
+      const cutoff = await clock.snapshotNow(plain.org);
+      const late = await ds.query('SELECT COUNT(*) n FROM customers WHERE organization_id = ? AND created_at > ?', [plain.org, cutoff]);
+      expect(Number(late[0].n)).toBe(0);
+    }
+    const [db] = await ds.query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6), '%Y-%m-%dT%H:%i:%s.%fZ') AS t");
+    expect(Math.abs((await clock.snapshotNow(plain.org)).getTime() - Date.parse(db.t))).toBeLessThan(5000);
+    const a = await clock.snapshotNow(); // no org: DB time as well
+    expect(Math.abs(a.getTime() - Date.parse(db.t))).toBeLessThan(5000);
+  });
+});
+
 describe('per-org clock through the API', () => {
   it('/auth/me: orgNow = demo_now for the anchored org, real time otherwise', async () => {
     const a = (await http.get('/api/v1/auth/me').set(bearer(anchored.token)).expect(200)).body;

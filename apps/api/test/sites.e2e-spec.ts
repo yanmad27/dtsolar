@@ -522,6 +522,34 @@ describe('parent/child integrity', () => {
   });
 });
 
+describe('real-clock org snapshots (#183)', () => {
+  it('customer summary and dashboard count every customer/site created a moment ago (no demo_now, cutoff is DB time)', async () => {
+    const t = await signup();
+    const cs: string[] = [];
+    for (let i = 0; i < 4; i++) cs.push(await mkCustomer(t));
+    for (const [i, c] of cs.entries()) for (const k of [10.5, 20.25]) { await postSite(t, { customerId: c, name: `RC ${i}-${k}`, capacityKwp: k }).expect(201); }
+    const sum = (await http.get('/api/v1/customers').set(bearer(t)).expect(200)).body.summary;
+    expect(sum).toMatchObject({ total: 4, newLast7Days: { total: 4 } });
+    const d = (await http.get('/api/v1/dashboard').set(bearer(t)).expect(200)).body;
+    expect(d.kpis).toMatchObject({ customers: 4, plants: 8, capacityMwp: 0.12 }); // 4 x (10,5 + 20,25) = 123 kWp
+  });
+});
+
+describe('snapshots when Node time is behind DB time (#183)', () => {
+  it('rows the DB stamped "in the future" of Node still count in the customer summary and dashboard', async () => {
+    const t = await signup();
+    const c = await mkCustomer(t);
+    await postSite(t, { customerId: c, name: 'Behind', capacityKwp: 1000 }).expect(201);
+    // Node's Date only (timers/IO stay real) one hour behind the DB: created_at is now an hour AFTER Node's "now".
+    jest.useFakeTimers({ now: Date.now() - 3_600_000, doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'hrtime'] });
+    try {
+      expect(Date.now()).toBeLessThan((await app.get(DataSource).query('SELECT UNIX_TIMESTAMP(NOW(3)) * 1000 AS n'))[0].n - 3_000_000);
+      expect((await http.get('/api/v1/customers').set(bearer(t)).expect(200)).body.summary).toMatchObject({ total: 1, newLast7Days: { total: 1 } });
+      expect((await http.get('/api/v1/dashboard').set(bearer(t)).expect(200)).body.kpis).toMatchObject({ customers: 1, plants: 1, capacityMwp: 1 });
+    } finally { jest.useRealTimers(); }
+  });
+});
+
 describe('decimal capacity sums', () => {
   it('are aggregated exactly in SQL (these float sums would drift to 14.999999999999998 kWp)', async () => {
     expect(0.69 + 4.02 + 10.29).toBeLessThan(15); // float drift this test guards against: 15 kWp = 0.015 MWp must round to 0.02

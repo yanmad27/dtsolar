@@ -69,7 +69,7 @@ let alertA: AlertDto;
 
 beforeAll(async () => {
   process.env.AUTH_THROTTLE_LIMIT = '1000';
-  const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => NOW, demoNow: async () => null }).compile();
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => NOW, snapshotNow: async () => NOW, demoNow: async () => null }).compile();
   app = mod.createNestApplication();
   setupApp(app);
   await app.init();

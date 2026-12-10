@@ -47,7 +47,7 @@ export class DashboardService {
 
   async get(u: AuthUser, q: { from?: string; to?: string } = {}): Promise<DashboardData> {
     const org = u.organizationId;
-    const now = await this.clock.now(org);
+    const now = await this.clock.snapshotNow(org);
     const { from, to } = this.window(q, now);
     const prevFrom = new Date(from.getTime() - (to.getTime() - from.getTime()));
     // Snapshot cap (as F6): created_at <= now, deletion judged at min(to - 1ms, now); previous at min(from, now + 1ms)

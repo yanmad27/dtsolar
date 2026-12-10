@@ -90,7 +90,7 @@ let techLoginA: string;
 
 beforeAll(async () => {
   process.env.AUTH_THROTTLE_LIMIT = '1000';
-  const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => NOW, demoNow: async () => null }).compile();
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => NOW, snapshotNow: async () => NOW, demoNow: async () => null }).compile();
   app = mod.createNestApplication();
   setupApp(app);
   await app.listen(0, '127.0.0.1');

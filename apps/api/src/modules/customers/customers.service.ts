@@ -100,7 +100,7 @@ export class CustomersService extends TenantCrudService<Customer> {
    * previous "active" approximates with the CURRENT status of those customers (later status changes are not reversed).
    */
   async summary(u: AuthUser, w: { from?: string; to?: string } = {}): Promise<CustomerSummary> {
-    const now = await this.clock.now(u.organizationId);
+    const now = await this.clock.snapshotNow(u.organizationId);
     if (!!w.from !== !!w.to) throw appError('VALIDATION', 'Cần cung cấp cả ngày bắt đầu và ngày kết thúc');
     const today = localDateOf(now);
     let since = localDayStart(addDays(today, -6));
