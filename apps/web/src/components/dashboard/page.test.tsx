@@ -9,7 +9,7 @@ vi.mock('@/lib/api/hooks', () => ({ useOrgNow: h.orgNow, useDashboard: h.dashboa
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 
 import DashboardPage from '@/app/(app)/dashboard/page';
-import { StatusCard } from './Panels';
+import { ProductionCard, StatusCard } from './Panels';
 
 const base = {
   today: '2025-01-20', simulated: false,
@@ -53,5 +53,13 @@ describe('dashboard page', () => {
     expect(pcts).toHaveLength(3);
     
     expect(Math.round(pcts.reduce((a, b) => a + b, 0) * 10) / 10).toBe(100);
+  });
+
+  it('dashboard figures keep their accessible names without a visible caption', () => {
+    const withRows = { ...base, production: [{ date: '2025-01-19', energyMwh: 55, prPercent: 80 }, { date: '2025-01-20', energyMwh: 56, prPercent: 81 }], totalEnergyMwh: 111 } as unknown as DashboardData;
+    render(<><ProductionCard data={withRows} simulated={false} label="so với 7 ngày trước" /><StatusCard data={base} simulated={false} /></>);
+    expect(screen.getByRole('figure', { name: 'Sản lượng điện 2 ngày' })).toBeTruthy();
+    expect(screen.getByRole('figure', { name: 'Trạng thái công trình' })).toBeTruthy();
+    expect(document.querySelector('figcaption')).toBeNull();
   });
 });

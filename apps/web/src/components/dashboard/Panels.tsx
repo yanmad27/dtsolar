@@ -28,12 +28,10 @@ export function ProductionCard({ data, simulated, label }: { data: DashboardData
   return (
     <Card icon={<BarChart3 size={22} />} title={`Sản lượng điện ${rows.length || 7} ngày`} badge={sim(simulated)} actions={noData || rows.length === 0 ? undefined : header}>
       {noData || rows.length === 0 ? <EmptyState title="Chưa có dữ liệu sản lượng." description="Dữ liệu sẽ xuất hiện khi công trình có thiết bị và dữ liệu vận hành." /> : (
-        <div role="group" aria-label={`Sản lượng điện ${rows.length || 7} ngày`}>
-        <ComboChart data={rows} xKey="date" xType="date" shortDate title="" height={250}
+        <ComboChart data={rows} xKey="date" xType="date" shortDate title="" ariaLabel={`Sản lượng điện ${rows.length || 7} ngày`} barGradient barLabelSize={13} barLabelWeight={700} lineWidth={2.5} markerRadius={4.5} height={250}
           barUnit="MWh" lineUnit="%" barAxisTitle="Sản lượng (MWh)" lineAxisTitle="Hiệu suất (PR)" barLabels lineMarkers
           barDomain={[0, Math.max(70, Math.ceil(maxE / 10) * 10)]} lineDomain={[Math.min(70, Math.floor(minPr / 5) * 5), 100]} lineTickCount={7}
           bars={[{ key: 'energyMwh', label: 'Sản lượng (MWh)' }]} lines={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} />
-        </div>
       )}
     </Card>
   );
@@ -53,10 +51,8 @@ export function StatusCard({ data, simulated }: { data: DashboardData; simulated
   return (
     <Card icon={<PieChart size={22} />} title="Trạng thái công trình" badge={sim(simulated)}>
       {total === 0 ? <EmptyState title="Chưa có công trình." /> : (
-        <div role="group" aria-label="Trạng thái công trình">
-        <DonutChart title="" data={pie} height={220} center={{ value: formatNumber(total), caption: 'công trình' }} segmentLabels legend="right" ring="wide"
+        <DonutChart title="" ariaLabel="Trạng thái công trình" ringRadii={[50, 100]} segmentLabelSize={13} legendNameSize={14} legendNameWeight={700} legendValueSize={14} data={pie} height={220} center={{ value: formatNumber(total), caption: 'công trình' }} segmentLabels legend="right" ring="wide"
           percents={L && data.authored?.plantStatusLabels ? [num(L.hoat_dong), num(L.giam_hieu_suat), num(L.su_co)] : undefined} />
-        </div>
       )}
     </Card>
   );
