@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { SiteDaySummaryDto, SiteEventDto } from '@dt/shared';
 import { DayNavigator } from '@/core';
 import { SiteHeaderCard } from './SiteHeaderCard';
-import { DayKpis, DevicesCard, deviceColumnsFor, EventsCard, eventItems, energyDelta, powerDelta, prDelta } from './DayView';
+import { DayKpis, DevicesCard, deviceColumnsFor, EventsCard, eventItems, energyDelta, powerDelta, prDelta, dayTipFormat } from './DayView';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(cleanup);
@@ -18,6 +18,13 @@ const d = {
 } as unknown as SiteDaySummaryDto;
 
 describe('site monitoring day view', () => {
+  it('tooltip formatter: numeric PR reads 78,4 %, a missing PR keeps the dash', () => {
+    const f = dayTipFormat('MWp');
+    expect(f(78.4, 'PR')).toBe('PR: 78,4 %');
+    expect(f(61.2, 'Công suất')).toBe('Công suất: 61,2 MWp');
+    expect(f(null, 'PR')).toBe('PR: – %');
+    expect(f(undefined, 'PR')).toBe('PR: – %');
+  });
   it('renders KPI deltas with their own units and arrows', () => {
     render(<DayKpis d={d} demo />);
     expect(screen.getByText('61,2 MWp')).toBeTruthy();

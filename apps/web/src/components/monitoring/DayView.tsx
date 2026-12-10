@@ -68,6 +68,13 @@ export function DayKpis({ d, demo }: { d: SiteDaySummaryDto; demo: boolean }) {
   );
 }
 
+/** Tooltip row text: "label: value unit"; a missing value keeps the core dash placeholder ("PR: – %"). */
+export const dayTipFormat = (unit: string) => (v: unknown, name: string): string => {
+  const u = name === 'PR' ? '%' : unit;
+  const n = v === null || v === undefined || v === '' ? Number.NaN : Number(v);
+  return `${name}: ${Number.isFinite(n) ? formatNumber(n, n % 1 === 0 ? 0 : 1) : '–'} ${u}`;
+};
+
 export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean }) {
   const unit = powerUnitOf(d.capacityKwp.value);
   const rows = d.curve.points.map((p) => ({ label: p.label, power: toUnit(p.powerKw, unit), pr: p.prPercent }));
@@ -86,7 +93,7 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
     >
       {rows.length === 0 ? <EmptyState title="Chưa có dữ liệu" description="Ngày này chưa có dữ liệu vận hành." /> : (
         <div role="group" aria-label="Đường cong công suất trong ngày" className={`${DESIGN_CHART} -mt-2`}>
-          <AreaChart title="" data={rows} xKey="label" series={{ key: 'power', label: 'Công suất' }} yAxisTitle={`Công suất (${unit})`} valueUnit={unit} markers height={221} yTickStep={axis.yTickStep} yMax={axis.yMax} yAxisTitleSize={13} tooltipRich tooltipPlacement="right" tooltipFormatter={(v, name) => `${name}: ${formatNumber(Number(v), 1)} ${name === 'PR' ? '%' : unit}`}
+          <AreaChart title="" data={rows} xKey="label" series={{ key: 'power', label: 'Công suất' }} yAxisTitle={`Công suất (${unit})`} valueUnit={unit} markers height={221} yTickStep={axis.yTickStep} yMax={axis.yMax} yAxisTitleSize={13} tooltipRich tooltipPlacement="right" tooltipFormatter={dayTipFormat(unit)}
             tooltipExtra={[{ key: 'pr', label: 'PR', unit: '%' }]} />
           <p className="mt-1 flex items-center justify-center gap-2 text-sm text-brand-700"><span aria-hidden className="inline-flex items-center"><span className="h-0.5 w-4 bg-brand-600" /><span className="-mx-1 size-2.5 rounded-full border-2 border-brand-600 bg-white" /><span className="h-0.5 w-4 bg-brand-600" /></span>Công suất ({unit})</p>
         </div>
