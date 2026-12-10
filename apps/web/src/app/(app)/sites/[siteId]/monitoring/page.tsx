@@ -84,7 +84,7 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
       {range === 'day' ? (
         <>
           <DayKpis d={d} demo={demo} />
-          <div className="grid grid-cols-[708fr_422fr] gap-5">
+          <div className="grid grid-cols-[709fr_415fr] gap-[18px]">
             <div className="min-w-0 space-y-5">
               <DayCurveCard d={d} demo={demo} />
               <DevicesCard siteId={siteId} devices={devices.data?.items ?? []} total={devices.data?.total ?? 0} loading={devices.isPending} error={devices.isError} onRetry={() => void devices.refetch()} />
