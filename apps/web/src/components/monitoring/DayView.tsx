@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { AlertTriangle, ArrowRight, BarChart3, CheckCircle2, Clock, CloudSun, Droplets, Info, Layers, Server, Thermometer, Wind, XCircle, Sun, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BarChart3, CheckCircle2, Clock, CloudSun, Droplets, Info, Layers, Keyboard, Thermometer, Wind, XCircle, Sun, Zap } from 'lucide-react';
 import type { SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, MonitoringEventSeverity, DeviceHealth } from '@dt/shared';
 import { AreaChart, Badge, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, Timeline, formatNumber, type Column, type TimelineItem } from '@/core';
 import { KpiCard, type KpiDelta } from './KpiCard';
@@ -101,7 +101,7 @@ export function WeatherCard({ w, demo }: { w: SiteDaySummaryDto['weather']; demo
       {!w ? <EmptyState title="Chưa có dữ liệu thời tiết" /> : (
         <div className="flex items-center gap-4">
           <div className="flex shrink-0 items-center gap-2">
-            <CloudSun size={52} className="text-amber-400" aria-hidden />
+            <CloudSun size={64} strokeWidth={1.5} className="text-amber-400" aria-hidden />
             <div><p className="text-3xl font-bold text-ink">{formatNumber(w.temperatureC, 0)} °C</p><p className="text-muted">{w.condition}</p></div>
           </div>
           <dl className="m-0 min-w-0 flex-1 space-y-2 whitespace-nowrap border-l border-line pl-3 text-sm">
@@ -134,7 +134,7 @@ const HEALTH: Record<DeviceHealth, { label: string; tone: 'success' | 'warning' 
 };
 const num = (v: number | null) => (v === null ? DASH : formatNumber(v, 1));
 const baseColumns: Column<SiteDeviceDto>[] = [
-  { key: 'label', header: 'Thiết bị (String/Inverter)', cell: (i) => { const l = splitLabel(i.label, i.code); return <span className="inline-flex items-center gap-2"><Server size={20} className="text-slate-600" aria-hidden /><span><b>{l.code}</b> {l.rest}</span></span>; } },
+  { key: 'label', header: 'Thiết bị (String/Inverter)', cell: (i) => { const l = splitLabel(i.label, i.code); return <span className="inline-flex items-center gap-2"><Keyboard size={22} className="text-ink" aria-hidden /><span><b>{l.code}</b> {l.rest}</span></span>; } },
   { key: 'health', header: 'Trạng thái', cell: (i) => { const h = HEALTH[i.health]; const Icon = h.icon; return <Badge tone={h.tone} className={STATUS_CHIP}><Icon size={16} aria-hidden /> {h.label}</Badge>; } },
   { key: 'voltageV', header: 'Điện áp (V)', className: NUM_COL, cell: (i) => num(i.voltageV) },
   { key: 'currentA', header: 'Dòng điện (A)', className: NUM_COL, cell: (i) => num(i.currentA) },
