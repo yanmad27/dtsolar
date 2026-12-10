@@ -23,17 +23,25 @@ Compose fixes `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true` (mysql2 needs it for MySQL 8 
 
 The public demo is consumable (for example, completing a ticket linked to a seeded alert resolves that alert for good). The operator can restore the demo orgs (`organizations.is_demo = 1`: DTSOLAR, DEMO2) to their seeded state without recreating the stack. The migrate step runs `migrations → demo reset → seed`.
 
+**Before you reset**: take a backup (see `docs/backup.md`). A reset **logs out demo users** (their sessions are deleted) and **changes demo IDs** (rows are deleted and re-created), so open demo links and tokens stop working.
+
 **Reset**
-1. In the Dokploy env set `DEMO_RESET_TOKEN` to a **new** random value, for example the output of `date +%s`.
+1. In the Dokploy env set `DEMO_RESET_TOKEN` to a **new** random value: `openssl rand -hex 16`.
 2. Deploy.
-3. In the `migrate` log look for `Demo reset done: orgs DTSOLAR, DEMO2 (rows deleted N, files removed M), re-seeded`. A failed reset fails `migrate`, so `api`/`worker` do not start; fix the cause (the log says why) and redeploy.
-4. **Clear `DEMO_RESET_TOKEN`** from the Dokploy env afterwards (next deploy).
+3. Open the `migrate` log and check its exit status. Success logs `Demo reset done: orgs DTSOLAR, DEMO2 (rows deleted N, files removed M), re-seeded`. If `migrate` fails, the **old `api` and `worker` keep running** on the previous release (they are not stopped); read the migrate log for the reason, fix it and redeploy.
+4. **Clear `DEMO_RESET_TOKEN`** from the Dokploy env (applies on the next deploy).
 
-**Why a forgotten value is harmless.** Each consumed token is stored as a sha256 in the `demo_resets` table (with the time and the orgs reset). A deploy whose value is already recorded logs `DEMO_RESET_TOKEN already consumed at <time>, skipped` and changes nothing, so auto-deploy on later pushes to `main` never repeats a reset. The next reset needs a different value. An empty or unset value logs `DEMO_RESET_TOKEN not set, demo reset skipped`.
+**If it stops half-way.** The deletes and the token record commit together (`demo_resets.status = committed`, with the list of files to remove). If the process dies or the re-seed fails afterwards, migrate fails with `reset committed; redeploy to finish (resumes automatically)`. Redeploy with the **same** token: it logs `… but not finished, resuming file cleanup and seed`, finishes the file cleanup and the seed without deleting rows again, and marks the row `done`. Removing a file is best-effort (logged as `could not remove file …` and skipped); it never fails the deploy.
 
-**Verify it is off.** The Dokploy env has no `DEMO_RESET_TOKEN`, or the latest `migrate` log shows `not set` or `skipped` (never `Demo reset done`).
+**Why a forgotten value is harmless.** Each token is stored as a sha256 in `demo_resets`. Once `done`, a deploy with the same value logs `DEMO_RESET_TOKEN already consumed at <time>, skipped` and changes nothing, so auto-deploy on later pushes to `main` never repeats a reset. The next reset needs a different value. An empty or unset value logs `DEMO_RESET_TOKEN not set, demo reset skipped`.
 
-**Scope (what it touches).** Only rows whose `organization_id` belongs to an `is_demo = 1` org, across every table that has an `organization_id` column (discovered from the live schema, so new tables are included), deleted in foreign-key order in one transaction together with the token record; then those orgs' own files under `STORAGE_ROOT` (only paths of their `files` rows), then the normal seed. Non-demo tenants (real company signups), their files, global tables and the `organizations` rows are never touched; nothing is dropped or truncated. It refuses (migrate fails, exit 1) when no `is_demo = 1` org exists or when `SEED_DEMO=false` is set (the demo would stay empty). Local run: `DEMO_RESET_TOKEN=$(date +%s) npm run demo:reset -w @dt/api`.
+**Verify it is off.**
+- The Dokploy env has no `DEMO_RESET_TOKEN`, or the latest `migrate` log shows exactly `DEMO_RESET_TOKEN not set, demo reset skipped` or `DEMO_RESET_TOKEN already consumed at …, skipped` (never `Demo reset done` or `resuming`).
+- `SELECT consumed_at, status, orgs FROM demo_resets ORDER BY id DESC LIMIT 3;` shows only `done` rows.
+
+**Restoring an older DB backup.** A backup taken before a reset does not contain its ledger row, so a `DEMO_RESET_TOKEN` still set in the env would reset again on the next deploy. **Clear `DEMO_RESET_TOKEN` before restoring.**
+
+**Scope (what it touches).** Only rows whose `organization_id` belongs to an `is_demo = 1` org, across every table that has an `organization_id` column (discovered from the live schema, so new tables are included), deleted in foreign-key order in one transaction; then those orgs' own files under `STORAGE_ROOT` (only paths of their `files` rows, never through symlinks or `..`); then the normal seed. It locks only the demo `organizations` rows, so other tenants can keep signing up during a reset. It refuses before deleting anything (migrate fails, token not consumed) when no `is_demo = 1` org exists, when a non-demo row references a demo row through a foreign key, or when `SEED_DEMO=false` is set for a new reset. Non-demo tenants (real company signups), their files, global tables and the `organizations` rows are never touched; nothing is dropped or truncated. Local run: `DEMO_RESET_TOKEN=$(openssl rand -hex 16) npm run demo:reset -w @dt/api`.
 
 ## TRUST_PROXY and Cloudflare
 The real path is Cloudflare → Traefik → web (Next rewrite proxy) → api, i.e. up to 3 trusted hops, so `TRUST_PROXY=3` would give the real client IP **only if Cloudflare is the only way in** (otherwise a client can spoof `X-Forwarded-For`). The value stays env-driven; the compose default `2` is conservative. Phase 2 sets the final value after reading the actual `X-Forwarded-For` chain on the live site and checking whether the origin is reachable bypassing Cloudflare; if not provable it keeps `2` and records that. The effect is only the per-IP auth throttle key.

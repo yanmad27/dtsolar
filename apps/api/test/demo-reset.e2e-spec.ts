@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
@@ -11,9 +11,9 @@ import type { MysqlConnectionOptions } from 'typeorm/driver/mysql/MysqlConnectio
 import { loadEnv, readEnv } from '../src/config/env';
 import { buildDataSourceOptions } from '../src/database/data-source';
 import { FIXTURE_ALERT_KEY } from '../src/database/seeds/dtsolar-alerts';
-import { DemoResetError, hashToken, runDemoReset, tenantTablesInDeleteOrder } from '../src/database/seeds/demo-reset';
+import { DemoResetError, type DemoResetOptions, hashToken, runDemoReset, tenantTablesInDeleteOrder } from '../src/database/seeds/demo-reset';
 import { runSeed } from '../src/database/seeds/seed';
-import { bearer } from './helpers';
+import { bearer, loginToken } from './helpers';
 
 loadEnv();
 const STORAGE = mkdtempSync(join(tmpdir(), 'dt-demo-reset-'));
@@ -26,7 +26,7 @@ const stamp = Date.now().toString(36);
 const TOKENS: string[] = [];
 const tok = (n: string) => { const t = `jest-${stamp}-${n}`; TOKENS.push(hashToken(t)); return t; };
 const lines: string[] = [];
-const run = (token: string | undefined) => runDemoReset(ds, { token, storageRoot: STORAGE, reseed: runSeed, log: (l) => lines.push(l) });
+const run = (token: string | undefined, extra: Partial<DemoResetOptions> = {}) => runDemoReset(ds, { token, storageRoot: STORAGE, reseed: runSeed, log: (l) => lines.push(l), ...extra });
 const q = async (sql: string, p: unknown[] = []) => (await ds.query(sql, p)) as Record<string, string>[];
 const demoOrg = async () => (await q("SELECT id FROM organizations WHERE code = 'DTSOLAR'"))[0].id;
 const fixtureAlert = async () => (await q('SELECT id, status FROM alerts WHERE organization_id = ? AND fixture_key = ?', [await demoOrg(), FIXTURE_ALERT_KEY]))[0];
@@ -141,6 +141,101 @@ describe('demo reset (#191)', () => {
     expect((await q("SELECT id FROM customers WHERE code = 'KEEP1'")).length).toBe(0);
     expect((await fixtureAlert()).status).toBe('mo');
     expect(await snapshot(tenant)).toBe(before);
+  }, 120000);
+
+  it('(1) holds only the demo org rows: another tenant can insert (org, customer) while the reset transaction is open', async () => {
+    let probe = 'not run';
+    const r = await run(tok('lock'), {
+      beforeCommit: async () => {
+        const insert = (async () => {
+          const code = `LK${stamp}`.toUpperCase();
+          const o = (await ds.query('INSERT INTO organizations (code, name, is_demo) VALUES (?, ?, 0)', [code, 'lock probe'])) as { insertId: number };
+          await ds.query("INSERT INTO customers (organization_id, code, name) VALUES (?, 'LK', 'lock probe')", [o.insertId]);
+          await ds.query('DELETE FROM customers WHERE organization_id = ?', [o.insertId]);
+          await ds.query('DELETE FROM organizations WHERE id = ?', [o.insertId]);
+          return 'inserted';
+        })();
+        probe = await Promise.race([insert, new Promise<string>((res) => setTimeout(() => res('BLOCKED'), 5000))]);
+      },
+    });
+    expect(r.status).toBe('reset');
+    expect(probe).toBe('inserted');
+  }, 120000);
+
+  it('(2) refuses, consuming nothing, when a non-demo row references a demo row through a foreign key', async () => {
+    const org = await demoOrg();
+    const fam = (await ds.query('INSERT INTO refresh_token_families (organization_id, user_id) VALUES (?, 1)', [org])) as { insertId: number };
+    const bad = (await ds.query("INSERT INTO refresh_tokens (organization_id, user_id, family_id, token_hash, expires_at) VALUES (?, 1, ?, ?, NOW())", [tenant.orgId, fam.insertId, `${stamp}`.padEnd(64, 'f')])) as { insertId: number };
+    await q("INSERT INTO customers (organization_id, code, name) VALUES (?, 'FKGUARD', 'must survive')", [org]);
+    const t = tok('fk');
+    try {
+      await expect(run(t)).rejects.toThrow(/refresh_tokens.*non-demo/);
+      expect((await q('SELECT id FROM demo_resets WHERE token_hash = ?', [hashToken(t)])).length).toBe(0);
+      expect((await q("SELECT id FROM customers WHERE code = 'FKGUARD'")).length).toBe(1);
+      expect((await q('SELECT id FROM refresh_tokens WHERE id = ?', [bad.insertId])).length).toBe(1);
+    } finally {
+      await ds.query('DELETE FROM refresh_tokens WHERE id = ?', [bad.insertId]);
+      await ds.query('DELETE FROM refresh_token_families WHERE id = ?', [fam.insertId]);
+      await ds.query("DELETE FROM customers WHERE code = 'FKGUARD' AND organization_id = ?", [org]);
+    }
+  });
+
+  it('(3) a failed re-seed leaves the reset committed; the same token resumes without deleting again and ends done', async () => {
+    const org = await demoOrg();
+    const t = tok('resume');
+    await expect(run(t, { reseed: async () => { throw new Error('boom'); } })).rejects.toThrow(/reset committed; redeploy to finish \(resumes automatically\)/);
+    const [row] = await q('SELECT status FROM demo_resets WHERE token_hash = ?', [hashToken(t)]);
+    expect(row.status).toBe('committed');
+    await q("INSERT INTO customers (organization_id, code, name) VALUES (?, 'AFTER1', 'created between runs')", [org]);
+    const r = await run(t);
+    expect(r.status).toBe('resumed');
+    expect((await q("SELECT id FROM customers WHERE code = 'AFTER1'")).length).toBe(1); // no second delete
+    expect((await fixtureAlert()).status).toBe('mo');
+    expect((await q('SELECT status, done_at FROM demo_resets WHERE token_hash = ?', [hashToken(t)]))[0].status).toBe('done');
+    expect((await run(t)).status).toBe('skipped-consumed');
+    await q("DELETE FROM customers WHERE code = 'AFTER1' AND organization_id = ?", [org]);
+  }, 120000);
+
+  it('(3) file removal is best-effort, and a demo file uploaded before the reset is really gone from disk', async () => {
+    const adm = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
+    const cust = (await q('SELECT id FROM customers WHERE organization_id = ? LIMIT 1', [await demoOrg()]))[0].id;
+    const up = await http.post('/api/v1/files').set(bearer(adm)).field('module', 'documents').field('entityType', 'customer').field('entityId', cust)
+      .attach('file', Buffer.from('demo upload'), { filename: 'd.pdf', contentType: 'application/pdf' }).expect(201);
+    const rel = (await q('SELECT relative_path p FROM files WHERE id = ?', [up.body.id]))[0].p;
+    expect(existsSync(join(STORAGE, rel))).toBe(true);
+    const t = tok('files');
+    // one file's removal throws: logged, reset still succeeds
+    const r = await run(t, { removeFile: async (abs) => { if (abs.includes('seed-')) throw new Error('EACCES simulated'); rmSync(abs); } });
+    expect(r.status).toBe('reset');
+    expect(lines.some((l) => l.includes('could not remove file') && l.includes('EACCES simulated'))).toBe(true);
+    expect(existsSync(join(STORAGE, rel))).toBe(false);
+    expect(readFileSync(join(STORAGE, tenant.filePath)).toString()).toBe('non-demo bytes');
+  }, 120000);
+
+  it('(4) never removes through symlinks, `..` or absolute paths', async () => {
+    const org = await demoOrg();
+    const outside = mkdtempSync(join(tmpdir(), 'dt-outside-'));
+    const victim = join(outside, 'victim.txt');
+    writeFileSync(victim, 'keep me');
+    mkdirSync(join(STORAGE, 'evil'), { recursive: true });
+    symlinkSync(victim, join(STORAGE, 'evil', 'link.txt')); // target is a symlink to a file outside
+    symlinkSync(outside, join(STORAGE, 'evil', 'dir')); // parent dir is a symlink to a dir outside
+    const mk = (p: string) => q("INSERT INTO files (organization_id, module, entity_type, original_name, stored_name, mime_type, file_size, relative_path, uploaded_by) VALUES (?, 'documents', 'customer', 'x', 'x', 'text/plain', 1, ?, 1)", [org, p]);
+    for (const p of ['evil/link.txt', 'evil/dir/victim.txt', `../${outside.split('/').pop()}/victim.txt`, victim, '']) await mk(p);
+    const r = await run(tok('sym'));
+    expect(r.status).toBe('reset');
+    expect(existsSync(victim)).toBe(true);
+    expect(lines.filter((l) => l.includes('could not remove file')).length).toBeGreaterThanOrEqual(4);
+    rmSync(outside, { recursive: true, force: true });
+    rmSync(join(STORAGE, 'evil'), { recursive: true, force: true });
+  }, 120000);
+
+  it('(5) SEED_DEMO=false only blocks a NEW reset; a consumed or unset token is still a plain skip', async () => {
+    const t = tok('sd');
+    expect((await run(t)).status).toBe('reset');
+    expect((await run(t, { seedDemo: false })).status).toBe('skipped-consumed');
+    expect((await run('', { seedDemo: false })).status).toBe('skipped-unset');
+    await expect(run(tok('sd2'), { seedDemo: false })).rejects.toThrow(/SEED_DEMO=false/);
   }, 120000);
 
   it('(e) refuses, with a non-zero exit from the CLI, when no is_demo=1 org exists', async () => {
