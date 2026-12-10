@@ -24,13 +24,13 @@ export default function DashboardPage() {
   const label = days > 0 ? `so với ${days} ngày trước` : 'so với kỳ trước';
   const empty = data.kpis.customers === 0 && data.kpis.plants === 0;
   return (
-    <div className="space-y-4" aria-busy={isPlaceholderData}>
+    <div className="-mr-1 space-y-4" aria-busy={isPlaceholderData}>
       {header}
       {isPlaceholderData && <p role="status" className="text-sm text-muted">Đang cập nhật…</p>}
       {empty && <EmptyState title="Chưa có dữ liệu" description="Hãy thêm khách hàng và công trình." />}
       <div className={isPlaceholderData ? 'pointer-events-none space-y-4 opacity-50' : 'space-y-4'}>
       <KpiRow data={data} simulated={simulated} label={label} />
-      <div className="grid grid-cols-[665fr_465fr] gap-4">
+      <div className="grid grid-cols-[665fr_465fr] gap-4 pb-1">
         <ProductionCard data={data} simulated={simulated} label={label} />
         <StatusCard data={data} simulated={simulated} />
       </div>

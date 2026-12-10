@@ -8,7 +8,7 @@ import {
   SITE_NOTES_MAX, SITE_SYSTEM_TYPE_LABELS, SITE_SYSTEM_TYPES, SitePermission,
   type ConnectorConfig, type ConnectorTestResult, type ConnectorVendor, type DeviceInput, type SiteConnectionStatus, type SiteDraftInput, type SiteInput, type SiteLifecycleStage, type SiteSystemType,
 } from '@dt/shared';
-import { Badge, Button, Card, SolarPanelIcon, DatePicker, cn, Input, LocationMap, Select, Text, Textarea, usePermission, useToast, vnDateOf } from '@/core';
+import { Badge, Button, Card, PageHeader, SolarPanelIcon, DatePicker, cn, Input, LocationMap, Select, Text, Textarea, usePermission, useToast, vnDateOf } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { CustomerCombobox, type PickedCustomer } from '@/components/projects/CustomerCombobox';
 import { PrepChecklist } from '@/components/projects/PrepChecklist';
@@ -162,17 +162,17 @@ export function SiteForm() {
   const cardIcon = (I: typeof FileText) => <I size={22} />;
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-4 [&_label]:font-bold [&_input:not([type=checkbox])]:!h-[38px] [&_.h-\[42px\]]:!h-[38px]">
-      <div className="mb-5 flex items-center gap-3">
-        <Link href="/projects" aria-label="Quay lại danh sách công trình" className="flex size-9 items-center justify-center rounded-full border border-line bg-surface text-ink hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
-          <ArrowLeft size={18} />
+    <form onSubmit={(e) => void submit(e)} noValidate className="-mr-2.5 space-y-4 [&_label]:font-bold [&_input:not([type=checkbox])]:!h-10 [&_.h-\[42px\]]:!h-10 [&_.pointer-events-none]:!text-ink [&_.pointer-events-none>svg]:!h-5 [&_.pointer-events-none>svg]:!w-5">
+      <div className="-mt-0.5 mb-1 flex items-start gap-3 [&_h1]:!text-[29px]">
+        <Link href="/projects" aria-label="Quay lại danh sách công trình" className="mt-1 flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-ink hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+          <ArrowLeft size={24} />
         </Link>
-        <h1 className="text-[28px] font-bold leading-tight text-ink">Thêm công trình</h1>
+        <PageHeader title="Thêm công trình" />
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_484px] items-start gap-grid">
-        <div className="space-y-3">
+        <div className="space-y-1.5">
           <Card headerDivider compactHeader className="!py-3.5" title="Thông tin cơ bản" icon={cardIcon(FileText)}>
-            <div className="grid grid-cols-2 gap-x-5 gap-y-2">
+            <div className="-mt-[5px] grid grid-cols-2 gap-x-5 gap-y-[5.7px]">
               <Input id="sf-name" label="Tên công trình" required value={name} onChange={(e) => setName(e.target.value)} error={errors.name ?? serverErrors.name} leadingIcon={<Pencil />} placeholder="VD: NM ĐMT Long An 2" />
               <CustomerCombobox id="sf-customer" label="Khách hàng" required value={customer} error={errors.customerId ?? serverErrors.customerId}
                 onPick={(c) => { setCustomerTouched(true); setCustomer(c); }} />
@@ -198,14 +198,14 @@ export function SiteForm() {
             </div>
           </Card>
 
-          <Card headerDivider compactHeader className="!py-3.5" title="Kết nối dữ liệu" icon={cardIcon(Link2)}>
+          <Card headerDivider compactHeader className="!py-3" title="Kết nối dữ liệu" icon={cardIcon(Link2)}>
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-5">
               <Select id="sf-vendor" label="Bộ chuyển đổi (Adapter)" required placeholder="Không kết nối" value={adapter} leadingIcon={<Database />} error={errors.vendor}
                 onChange={(e) => { testGate.invalidate(); setAdapter(e.target.value as ConnectorVendor | ''); setConfig({}); setTestResult(null); setServerErrors((p) => ({ ...p, connector: undefined })); }}
                 options={(connectors.data ?? CONNECTOR_VENDORS.map((v) => ({ vendor: v, optionLabel: CONNECTOR_VENDOR_LABELS[v] }))).map((c) => ({ value: c.vendor, label: c.optionLabel }))} />
               {adapterInfo?.infoText && (
-                <div className="flex items-start gap-3 rounded-control border border-brand-100 bg-brand-50 p-2.5 text-xs leading-snug text-ink">
-                  <Info size={18} className="mt-0.5 shrink-0 text-brand-600" aria-hidden />
+                <div className="flex items-start gap-3 rounded-control bg-[#e6f6e0] p-2.5 text-xs leading-snug text-ink">
+                  <Info size={22} strokeWidth={2} className="mt-0.5 shrink-0 text-brand-700" aria-hidden />
                   <p>{adapterInfo.infoText}</p>
                 </div>
               )}
@@ -215,7 +215,7 @@ export function SiteForm() {
         </div>
 
         <div className="space-y-4">
-          <Card headerDivider compactHeader className="[&_.leaflet-tile-pane]:[filter:saturate(.6)_sepia(.3)_hue-rotate(28deg)_brightness(1.04)_contrast(.95)]" title="Vị trí công trình" icon={cardIcon(MapPin)}>
+          <Card headerDivider compactHeader className="[&_.leaflet-tile-pane]:[filter:saturate(.9)_sepia(.12)_hue-rotate(30deg)_brightness(.98)]" title="Vị trí công trình" icon={cardIcon(MapPin)}>
             <LocationMap
               height={204}
               marker={hasPin ? { lat: latNum, lng: lngNum, label: name.trim() || undefined } : undefined}
@@ -240,11 +240,11 @@ export function SiteForm() {
         </div>
       </div>
       {serverErrors.form && <p role="alert" className="text-sm text-sev-high">{serverErrors.form}</p>}
-      <div className="flex gap-3">
-        <Button type="submit" loading={create.isPending} disabled={!canWrite || busy} className="h-10 px-5"><Save size={18} /> {create.isPending ? 'Đang lưu...' : 'Lưu công trình'}</Button>
-        <Button type="button" variant="secondary" loading={saveDraft.isPending} disabled={!canWrite || busy} className="h-10 px-5"
+      <div className="flex gap-3 border-t border-line pt-2.5">
+        <Button type="submit" loading={create.isPending} disabled={!canWrite || busy} className="h-10 w-[184px] !text-base !font-bold"><Save size={18} /> {create.isPending ? 'Đang lưu...' : 'Lưu công trình'}</Button>
+        <Button type="button" variant="secondary" loading={saveDraft.isPending} disabled={!canWrite || busy} className="h-10 w-[146px] !text-base !font-bold"
           onClick={(e) => void onDraft(e.currentTarget.form)}><FileText size={18} /> Lưu nháp</Button>
-        <Link href="/projects" className="inline-flex h-10 items-center rounded-control border border-line bg-surface px-6 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">Hủy</Link>
+        <Link href="/projects" className="inline-flex h-10 w-[88px] items-center justify-center rounded-control border border-line bg-surface text-base font-bold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">Hủy</Link>
       </div>
           <button type="button" aria-expanded={advanced} onClick={() => setAdvanced((v) => !v)} className="mt-1 flex w-full items-center justify-between rounded-card border border-line bg-surface px-5 py-3 text-left text-sm font-semibold text-ink shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
             <span>Tùy chọn nâng cao <span className="font-normal text-muted">(mã công trình, giai đoạn vòng đời, tài khoản kết nối, chi tiết inverter)</span></span>

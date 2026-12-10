@@ -1,24 +1,26 @@
-import { Building2, Clock, Factory, Home, Snowflake, Sprout } from 'lucide-react';
+import { Building2, Factory, Home, Snowflake, Sprout } from 'lucide-react';
 import { CUSTOMER_STATUS_LABELS, CUSTOMER_TYPE_LABELS, type CustomerDto, type CustomerStatus, type CustomerType } from '@dt/shared';
-import { Badge } from '@/core';
+import { Badge, cn } from '@/core';
 
-export function StatusChip({ s }: { s: CustomerStatus }) {
+const Dot = ({ hollow }: { hollow?: boolean }) => <span aria-hidden="true" className={cn('inline-block h-2.5 w-2.5 rounded-full', hollow ? 'border-[1.5px] border-sev-medium' : 'bg-brand-600')} />;
+
+export function StatusChip({ s, size = 'sm', className }: { s: CustomerStatus; size?: 'sm' | 'chip'; className?: string }) {
   return (
-    <Badge size="sm" tone={s === 'active' ? 'success' : 'warning'}>
-      {s === 'active' ? '●' : <Clock className="mr-0.5 inline h-3 w-3" aria-hidden="true" />} {CUSTOMER_STATUS_LABELS[s]}
+    <Badge size={size} className={className} dark tone={s === 'active' ? 'success' : 'warning'} icon={s === 'active' ? <Dot /> : <Dot hollow />}>
+      {CUSTOMER_STATUS_LABELS[s]}
     </Badge>
   );
 }
 
 export function TypeBadge({ t }: { t: CustomerType }) {
-  return <Badge size="sm" tone={t === 'doanh_nghiep' ? 'info' : 'success'}>{CUSTOMER_TYPE_LABELS[t]}</Badge>;
+  return <Badge size="sm" dark tone={t === 'doanh_nghiep' ? 'info' : 'success'}>{CUSTOMER_TYPE_LABELS[t]}</Badge>;
 }
 
 /** Row glyph (design 04): derived from the customer's type and name, purely decorative. */
-export function CustomerIcon({ c, className = 'h-4 w-4 shrink-0 text-brand-600' }: { c: Pick<CustomerDto, 'name' | 'type'>; className?: string }) {
+export function CustomerIcon({ c, className = 'h-4 w-4 shrink-0 text-brand-600', solid }: { c: Pick<CustomerDto, 'name' | 'type'>; className?: string; solid?: boolean }) {
   const n = c.name.toLowerCase();
   const Icon = /kho lạnh/.test(n) ? Snowflake : c.type === 'ho_gia_dinh' ? Home : c.type === 'ho_san_xuat' ? Sprout : /nhà máy/.test(n) ? Factory : Building2;
-  return <Icon className={className} aria-hidden="true" />;
+  return <Icon className={cn(className, solid && 'fill-current stroke-white')} aria-hidden="true" />;
 }
 
 /** "Anh Nguyễn Văn Minh": salutation + contact name; null without a contact name. */

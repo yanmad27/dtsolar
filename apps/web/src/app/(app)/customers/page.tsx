@@ -1,20 +1,20 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Building2, Eye, MoreVertical, Pencil, Plus, Search, Users, Zap } from 'lucide-react';
+import { Building2, Eye, MoreHorizontal, Pencil, Plus, Search, Users, Zap } from 'lucide-react';
 import {
   CUSTOMER_STATUS_LABELS, CUSTOMER_STATUSES, CUSTOMER_TYPE_LABELS, CUSTOMER_TYPES, CustomerPermission,
   type CustomerDto, type CustomerStatus, type CustomerType,
 } from '@dt/shared';
 import {
-  Button, DataTable, ErrorState, FilterBar, Input, Menu, Select, formatMWp, formatNumber, resolvePreset, toApiRange, usePermission, useToast,
+  Button, DataTable, PageHeader, ErrorState, FilterBar, Input, Menu, Select, formatMWp, formatNumber, resolvePreset, toApiRange, usePermission, useToast,
   type Column, type SortState,
 } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useCustomers, useDeleteCustomer, useOrgNow } from '@/lib/api/hooks';
 import { CustomerDetailPanel } from '@/components/customers/CustomerDetailPanel';
-import { KpiCard } from '@/components/customers/KpiCard';
 import { CustomerForm } from '@/components/customers/CustomerForm';
+import { KpiTile } from '@/components/customers/KpiTile';
 import { CustomerIcon, StatusChip, TypeBadge, sortParam } from '@/components/customers/customerUi';
 
 const PAGE_SIZES = [10, 20, 50] as const;
@@ -62,28 +62,28 @@ export default function CustomersPage() {
   }
   function reset() { setSearch(''); setQ(''); setStatus(''); setType(''); setPage(1); }
 
-  const nw = 'whitespace-nowrap !px-1';
+  const nw = 'h-[46px] whitespace-nowrap !px-1';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'min-w-[190px]', cell: (c) => <span className="flex items-center gap-1"><CustomerIcon c={c} /><b className="text-[12.5px] font-bold">{c.name}</b></span> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'h-[46px] min-w-[190px]', cell: (c) => <span className="flex items-center gap-1"><CustomerIcon c={c} solid className="h-[18px] w-[18px] shrink-0 text-brand-600" /><b className="text-[13px] font-bold">{c.name}</b></span> },
     { key: 'type', header: 'Loại', sortable: true, className: nw, cell: (c) => <TypeBadge t={c.type} /> },
     { key: 'province', header: 'Khu vực', sortable: true, className: nw, cell: (c) => c.province ?? '—' },
-    { key: 'siteCount', header: 'Số công trình', align: 'right', className: nw, cell: (c) => formatNumber(c.siteCount || 0) },
+    { key: 'siteCount', header: 'Số công trình', align: 'center', className: nw, cell: (c) => formatNumber(c.siteCount || 0) },
     { key: 'capacity', header: 'Công suất', sortable: true, align: 'right', className: nw, cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
     { key: 'status', header: 'Trạng thái', className: nw, cell: (c) => <StatusChip s={c.status} /> },
   ];
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-3xl font-bold text-ink">Khách hàng</h1>
-      <div className="grid grid-cols-3 gap-4">
-        <KpiCard label="Tổng khách hàng" period kpi={kpis?.total} icon={<Users size={30} fill="currentColor" />} tone="bg-brand-100 text-brand-700" />
-        <KpiCard label="Khách hàng doanh nghiệp" kpi={kpis?.enterprise} icon={<Building2 size={30} strokeWidth={2.25} />} tone="bg-sev-low-bg text-sev-low" />
-        <KpiCard label="Đang hoạt động" kpi={kpis?.active} icon={<Zap size={30} fill="currentColor" />} tone="bg-brand-100 text-brand-700" />
+    <div className="-mr-1 space-y-4">
+      <PageHeader title="Khách hàng" />
+      <div className="grid grid-cols-3 gap-5">
+        <KpiTile label="Tổng khách hàng" period kpi={kpis?.total} icon={<Users />} tone="green" />
+        <KpiTile label="Khách hàng doanh nghiệp" kpi={kpis?.enterprise} icon={<Building2 className="stroke-sev-low-bg" />} tone="blue" />
+        <KpiTile label="Đang hoạt động" kpi={kpis?.active} icon={<Zap />} tone="green" />
       </div>
-      <div className="[&>div]:border-0 [&>div]:p-0">
+      <div className="!mt-[22px] [&>div]:border-0 [&>div]:p-0">
         <FilterBar onReset={filtered ? reset : undefined}>
           <div className="min-w-64 flex-1 [&_label]:sr-only">
-            <Input id="cust-search" label="Tìm kiếm" leadingIcon={<Search />} placeholder="Tìm theo tên khách hàng..." value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Input id="cust-search" label="Tìm kiếm" leadingIcon={<Search />} placeholder="Tìm kiếm theo tên khách hàng…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           <Select id="cust-status" label="Trạng thái" inlineLabel placeholder="Tất cả" value={status} onChange={(e) => { setStatus(e.target.value as CustomerStatus | ''); setPage(1); }}
             options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
@@ -93,7 +93,7 @@ export default function CustomersPage() {
         </FilterBar>
       </div>
       {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} /> : (
-      <div className="grid grid-cols-[minmax(0,1fr)_310px] items-stretch gap-2">
+      <div className="!mt-[30px] grid grid-cols-[minmax(0,1fr)_310px] items-stretch gap-2">
         <DataTable
           caption="Khách hàng"
           columns={columns}
@@ -122,7 +122,7 @@ export default function CustomersPage() {
             <>
               <Link href={`/customers/${c.id}`} aria-label={`Xem ${c.name}`} className="inline-flex size-6 items-center justify-center rounded text-muted hover:bg-slate-100"><Eye size={16} /></Link>
               {canWrite && <button type="button" aria-label={`Sửa ${c.name}`} onClick={() => setForm({ customer: c })} className="inline-flex size-6 items-center justify-center rounded text-muted hover:bg-slate-100"><Pencil size={16} /></button>}
-              {canWrite && <Menu label={`Thêm thao tác ${c.name}`} trigger={(p) => <button type="button" {...p} aria-label={`Thêm thao tác ${c.name}`} className="inline-flex size-6 items-center justify-center rounded text-muted hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"><MoreVertical size={16} aria-hidden="true" /></button>} items={[{ label: 'Xóa', danger: true, onSelect: () => void remove(c) }]} />}
+              {canWrite && <Menu label={`Thêm thao tác ${c.name}`} trigger={(p) => <button type="button" {...p} aria-label={`Thêm thao tác ${c.name}`} className="inline-flex size-6 items-center justify-center rounded text-muted hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"><MoreHorizontal size={16} aria-hidden="true" /></button>} items={[{ label: 'Xóa', danger: true, onSelect: () => void remove(c) }]} />}
             </>
           )}
         />
