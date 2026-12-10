@@ -24,32 +24,37 @@ export interface MaintenanceBoardProps {
   renderActions?: (t: TicketDto, columnId: string) => ReactNode;
 }
 
-/** Column list height so the board ends at the viewport bottom (columns scroll internally); never below 360px. */
-function useBoardListHeight(ref: React.RefObject<HTMLDivElement | null>) {
+/** Column list height so the board ends at the viewport bottom (columns scroll internally); never below 360px. `depKey` re-measures when loading/data state changes. */
+function useBoardListHeight(ref: React.RefObject<HTMLDivElement | null>, depKey: string) {
   const [h, setH] = useState<string | undefined>(undefined);
   useLayoutEffect(() => {
+    const el = ref.current;
     const fit = () => {
-      const ul = ref.current?.querySelector('ul');
-      const top = ul ? ul.getBoundingClientRect().top + window.scrollY : (ref.current ? ref.current.getBoundingClientRect().top + window.scrollY + 56 : 0);
+      if (!el) return;
+      // Largest list top: a wrapped column header pushes its list lower than the others.
+      const tops = [...el.querySelectorAll('ul')].map((ul) => ul.getBoundingClientRect().top);
+      const top = (tops.length ? Math.max(...tops) : el.getBoundingClientRect().top + 56) + window.scrollY;
       setH(`${Math.max(window.innerHeight - top - 24, 360)}px`);
     };
     fit();
     window.addEventListener('resize', fit);
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    // Board (skeleton -> lists, header wrapping), its column (KPI tiles above), and the body.
+    if (el) { ro?.observe(el); if (el.parentElement?.parentElement) ro?.observe(el.parentElement.parentElement); }
     ro?.observe(document.body);
     return () => { window.removeEventListener('resize', fit); ro?.disconnect(); };
-  }, [ref]);
+  }, [ref, depKey]);
   return h;
 }
 
 export function MaintenanceBoard({ filters, summary, today, selectedId, onOpen, renderActions }: MaintenanceBoardProps) {
   const boardRef = useRef<HTMLDivElement>(null);
-  const listMaxHeight = useBoardListHeight(boardRef);
-  const f = filters ? { ...filters, pageSize: BOARD_PAGE_SIZE } : null;
+    const f = filters ? { ...filters, pageSize: BOARD_PAGE_SIZE } : null;
   const queries = {
     moi_tao: useTicketColumn('moi_tao', f), dang_xu_ly: useTicketColumn('dang_xu_ly', f),
     cho_khach_xac_nhan: useTicketColumn('cho_khach_xac_nhan', f), hoan_thanh: useTicketColumn('hoan_thanh', f),
   };
+  const listMaxHeight = useBoardListHeight(boardRef, BOARD_COLUMNS.map((c) => `${queries[c.status].isPending}${queries[c.status].data?.pages.length ?? 0}`).join());
   const searching = !!filters?.q?.trim();
   const failed = BOARD_COLUMNS.find((c) => queries[c.status].isError && !queries[c.status].data);
   if (failed) return <ErrorState onRetry={() => void queries[failed.status].refetch()} />;
