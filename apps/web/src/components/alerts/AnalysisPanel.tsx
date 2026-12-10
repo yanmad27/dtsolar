@@ -105,7 +105,7 @@ export function AnalysisPanel({ alert, notices, body, actions, headerMenu, simul
       <Text variant="muted" className="sr-only">{ALERT_STATUS_LABELS[alert.status]}</Text>
       {notices}
       {body}
-      <div className="flex items-center gap-3">{actions}</div>
+      <div data-testid="analysis-actions" className="flex flex-wrap items-center gap-x-3 gap-y-2">{actions}</div>
     </section>
   );
 }

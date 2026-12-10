@@ -116,12 +116,18 @@ describe('small sites and multi-vendor (#151, #153)', () => {
 });
 
 describe('KpiCard value sizing', () => {
-  it('caps the value at 32px, scales with the card width and clips at the card edge', async () => {
+  it('caps the value at 32px, scales with the card, clips only the value and lets the delta wrap', async () => {
     const { KpiCard } = await import('./KpiCard');
-    const { container } = render(<KpiCard label="Sản lượng hôm nay" value="12.345,6 MWh" icon={null} tone="blue" />);
+    const { container } = render(<KpiCard label="Sản lượng hôm nay" value="12.345,6 MWh" icon={null} tone="blue" delta={{ trend: 'up', text: '+1.234,5 MWp (+123,4%)' }} />);
     const value = screen.getByText('12.345,6 MWh');
     expect(value.getAttribute('style')).toContain('min(32px, 13.6cqw)');
+    expect(value.getAttribute('title')).toBe('12.345,6 MWh');
+    expect(value.className).toContain('overflow-hidden');
     expect(value.className).toContain('whitespace-nowrap');
-    expect(container.firstElementChild?.className).toContain('overflow-hidden');
+    expect(container.firstElementChild?.className).toContain('@container');
+    expect(container.firstElementChild?.className).not.toContain('overflow-hidden');
+    const delta = container.querySelector('[data-delta]');
+    expect(delta?.className).toContain('@[235px]:whitespace-nowrap');
+    expect(delta?.className).not.toMatch(/(^|\s)whitespace-nowrap/);
   });
 });
