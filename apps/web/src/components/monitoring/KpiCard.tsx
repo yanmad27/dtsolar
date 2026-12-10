@@ -10,11 +10,11 @@ export interface KpiCardProps { label: string; value: string; icon: ReactNode; t
 /** Design-06 KPI card: icon tile, label, value and one line below (▲/▼ delta with its own unit, or a plain note). Mirrors core StatCard styling. */
 export function KpiCard({ label, value, icon, tone, delta, note, simulated }: KpiCardProps) {
   return (
-    <div className="flex items-start gap-5 rounded-card border border-line bg-surface px-4 py-3.5 shadow-card">
+    <div className="@container flex min-w-0 items-start overflow-hidden gap-5 rounded-card border border-line bg-surface px-4 py-3.5 shadow-card">
       <span className={cn('flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-xl', tile[tone])} aria-hidden="true">{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-bold text-ink">{label}</p>
-        <p className="mt-0.5 whitespace-nowrap text-[32px] font-bold leading-tight tracking-tight text-ink">{value}</p>
+        <p title={value} className="mt-0.5 whitespace-nowrap font-bold leading-tight tracking-tight text-ink" style={{ fontSize: 'min(32px, 13.6cqw)' }}>{value}</p>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[15px]">
           {delta && (
             <span data-delta={delta.trend} className={cn('inline-flex items-center gap-1 whitespace-nowrap font-medium', delta.trend === 'up' ? 'text-brand-700' : delta.trend === 'down' ? 'text-sev-high' : 'text-muted')}>

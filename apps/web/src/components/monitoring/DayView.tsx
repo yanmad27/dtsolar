@@ -59,7 +59,7 @@ export function DayKpis({ d, demo }: { d: SiteDaySummaryDto; demo: boolean }) {
   const sim = !demo;
   const small = powerUnitOf(d.capacityKwp.value) === 'kW';
   return (
-    <div className="grid grid-cols-4 gap-5">
+    <div className="grid grid-cols-2 gap-5 min-[1400px]:grid-cols-4">
       <KpiCard label="Công suất hiện tại" value={fmtPowerU(d.power.value, small)} icon={<Zap size={28} fill="currentColor" />} tone="green" delta={powerDelta(d.power, small)} simulated={sim} />
       <KpiCard label="Sản lượng hôm nay" value={fmtEnergyU(d.energy.value, small)} icon={<BarsGlyph />} tone="blue" delta={energyDelta(d.energy)} simulated={sim} />
       <KpiCard label="PR" value={fmtPct(d.pr.percent)} icon={<Layers size={28} fill="currentColor" fillOpacity={0.3} />} tone="teal" delta={prDelta(d.pr)} simulated={sim} />

@@ -203,10 +203,10 @@ function AlertsAnalysis({ now }: { now: Date }) {
               actions={(
                 <>
                   <Can permission={PermissionCode.TICKETS_WRITE}>
-                    <Button size="md" className="w-[206px] justify-center px-0 py-2.5 !text-[17px] !font-bold" loading={createTicket.isPending} disabled={!shown} onClick={() => doTicket(selected)}><Calendar size={20} aria-hidden="true" className="mr-2" />Tạo phiếu bảo trì</Button>
+                    <Button size="md" className="min-w-[206px] justify-center whitespace-nowrap px-4 py-2.5 !text-[17px] !font-bold" loading={createTicket.isPending} disabled={!shown} onClick={() => doTicket(selected)}><Calendar size={20} aria-hidden="true" className="mr-2" />Tạo phiếu bảo trì</Button>
                   </Can>
                   <Can permission={AlertPermission.WRITE}>
-                    <Button variant="secondary" size="md" className="w-[215px] justify-center !border-brand-700 px-0 py-2.5 !text-[17px] !font-bold" loading={seen.isPending} onClick={() => seen.mutate({ id: selected.id, seen: !selected.seenAt }, { onError: () => toast({ title: 'Không cập nhật được', tone: 'error' }) })}>
+                    <Button variant="secondary" size="md" className="min-w-[215px] justify-center whitespace-nowrap !border-brand-700 px-4 py-2.5 !text-[17px] !font-bold" loading={seen.isPending} onClick={() => seen.mutate({ id: selected.id, seen: !selected.seenAt }, { onError: () => toast({ title: 'Không cập nhật được', tone: 'error' }) })}>
                       <Check size={20} aria-hidden="true" className="mr-2" />{selected.seenAt ? 'Bỏ đánh dấu đã xem' : 'Đánh dấu đã xem'}
                     </Button>
                   </Can>

@@ -114,3 +114,14 @@ describe('small sites and multi-vendor (#151, #153)', () => {
     expect(screen.getByText('Inverter: Huawei, Growatt')).toBeTruthy();
   });
 });
+
+describe('KpiCard value sizing', () => {
+  it('caps the value at 32px, scales with the card width and clips at the card edge', async () => {
+    const { KpiCard } = await import('./KpiCard');
+    const { container } = render(<KpiCard label="Sản lượng hôm nay" value="12.345,6 MWh" icon={null} tone="blue" />);
+    const value = screen.getByText('12.345,6 MWh');
+    expect(value.getAttribute('style')).toContain('min(32px, 13.6cqw)');
+    expect(value.className).toContain('whitespace-nowrap');
+    expect(container.firstElementChild?.className).toContain('overflow-hidden');
+  });
+});
