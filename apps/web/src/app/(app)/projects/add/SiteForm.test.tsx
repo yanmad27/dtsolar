@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const createAsync = vi.fn().mockResolvedValue({});
 const draftAsync = vi.fn().mockResolvedValue({});
@@ -22,7 +22,7 @@ vi.mock('@/lib/api/hooks', () => ({
 vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), usePermission: () => true, useToast: () => ({ toast: vi.fn() }), LocationMap: () => <div /> }));
 import { SiteForm } from './SiteForm';
 
-afterEach(() => { custState = {}; refetch.mockClear(); cleanup(); createAsync.mockClear(); draftAsync.mockClear(); });
+afterEach(() => { vi.useRealTimers(); custState = {}; refetch.mockClear(); cleanup(); createAsync.mockClear(); draftAsync.mockClear(); });
 describe('SiteForm create body', () => {
   it('submits two inverter rows with different vendors', async () => {
     render(<SiteForm />);
@@ -74,17 +74,20 @@ describe('SiteForm create body', () => {
   });
 
   it('Enter does nothing while the debounced query is pending, ArrowDown+Enter picks the 2nd result', async () => {
+    vi.useFakeTimers(); // CustomerCombobox debounces the query by 250ms; drive it deterministically instead of racing real timers
     render(<SiteForm />);
     fireEvent.click(document.getElementById('sf-customer') as HTMLElement);
     const box = screen.getByLabelText('Tìm khách hàng');
     fireEvent.change(box, { target: { value: 'Xa Lắm' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(249); });
     fireEvent.keyDown(box, { key: 'Enter' }); // debounce not elapsed: results are for the old query
     expect(screen.getByRole('button', { name: /Công ty CP Năng Lượng Long An/ })).toBeTruthy();
-    await screen.findByRole('option', { name: 'Công ty Xa Lắm 151' }, { timeout: 2000 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByRole('option', { name: 'Công ty Xa Lắm 151' })).toBeTruthy();
     expect(box.getAttribute('aria-activedescendant')).toBeTruthy();
     fireEvent.keyDown(box, { key: 'ArrowDown' });
     fireEvent.keyDown(box, { key: 'Enter' });
-    expect((await screen.findByRole('button', { name: /Xa Lắm 151/ })).textContent).toContain('151');
+    expect(screen.getByRole('button', { name: /Xa Lắm 151/ }).textContent).toContain('151');
   });
 
   it('shows a load error with retry instead of "not found"', () => {
