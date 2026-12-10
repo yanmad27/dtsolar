@@ -1,0 +1,398 @@
+{
+ "dtsolar/dashboard": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "doanh",
+   "gian",
+   "Long",
+   "trung",
+   "Trung",
+   "Trang",
+   "sinh",
+   "trong"
+  ]
+ },
+ "dtsolar/customers": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "doanh",
+   "Doanh",
+   "Minh",
+   "Trang",
+   "Long",
+   "trong",
+   "trang",
+   "minh",
+   "nguyen",
+   "abcsolar",
+   "theo",
+   "thao",
+   "Thao"
+  ]
+ },
+ "dtsolar/projects": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [
+   "Huawei",
+   "Growatt",
+   "Deye",
+   "Sungrow"
+  ],
+  "ascii": [
+   "quan",
+   "Giai",
+   "theo",
+   "trang",
+   "Trang"
+  ]
+ },
+ "dtsolar/projects/add": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [
+   "Huawei",
+   "Growatt",
+   "Deye",
+   "Sungrow"
+  ],
+  "ascii": [
+   "quan",
+   "Long",
+   "hybrid",
+   "model",
+   "file",
+   "upload",
+   "giai",
+   "Quay",
+   "danh"
+  ]
+ },
+ "dtsolar/monitoring": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [
+   "Huawei",
+   "Growatt",
+   "Deye",
+   "Sungrow"
+  ],
+  "ascii": [
+   "quan",
+   "Minh",
+   "theo",
+   "trang",
+   "Trang"
+  ]
+ },
+ "dtsolar/alerts-analysis": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "Khang",
+   "Long",
+   "Minh",
+   "Quang",
+   "kinh",
+   "doanh",
+   "Trung",
+   "gian",
+   "Danh",
+   "Trang",
+   "trang",
+   "trung",
+   "theo",
+   "trong",
+   "sinh",
+   "Theo",
+   "Thao"
+  ]
+ },
+ "dtsolar/maintenance": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "Danh",
+   "Long",
+   "Trung",
+   "Minh",
+   "sinh",
+   "firmware",
+   "Trang",
+   "Thay",
+   "thay",
+   "theo",
+   "gian",
+   "Thao"
+  ]
+ },
+ "dtsolar/reports": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "Trang"
+  ]
+ },
+ "dtsolar/settings": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 1,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "demo",
+   "Khang",
+   "Long",
+   "Minh",
+   "Quang",
+   "danh"
+  ]
+ },
+ "dtsolar/sites/1/monitoring": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [
+   "Sungrow"
+  ],
+  "ascii": [
+   "quan",
+   "Long",
+   "trung",
+   "cong",
+   "trong",
+   "Danh",
+   "theo",
+   "gian",
+   "danh",
+   "Thao"
+  ]
+ },
+ "dtsolar#tenantMenu": {
+  "text": "Nguyễn Minh Quân\n\nCông ty DTSOLAR\n\nDữ liệu mô phỏng\n\nĐăng xuất"
+ },
+ "neworg/dashboard": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "ECULATC",
+   "doanh",
+   "gian"
+  ]
+ },
+ "neworg/customers": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "ECULATC",
+   "doanh",
+   "Doanh",
+   "trong",
+   "trang",
+   "theo",
+   "thao",
+   "Trang",
+   "Thao"
+  ]
+ },
+ "neworg/projects": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [
+   "Huawei",
+   "Growatt",
+   "Deye",
+   "Sungrow"
+  ],
+  "ascii": [
+   "quan",
+   "ECULATC",
+   "Giai",
+   "theo"
+  ]
+ },
+ "neworg/projects/add": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [
+   "Huawei",
+   "Growatt",
+   "Deye",
+   "Sungrow"
+  ],
+  "ascii": [
+   "quan",
+   "ECULATC",
+   "hybrid",
+   "Long",
+   "model",
+   "file",
+   "upload",
+   "giai",
+   "Quay",
+   "danh"
+  ]
+ },
+ "neworg/monitoring": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [
+   "Huawei",
+   "Growatt",
+   "Deye",
+   "Sungrow"
+  ],
+  "ascii": [
+   "quan",
+   "ECULATC",
+   "theo"
+  ]
+ },
+ "neworg/alerts-analysis": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "ECULATC",
+   "Trung",
+   "gian",
+   "Danh",
+   "trong"
+  ]
+ },
+ "neworg/maintenance": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "ECULATC",
+   "Danh",
+   "gian"
+  ]
+ },
+ "neworg/reports": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 0,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "ECULATC",
+   "Trang"
+  ]
+ },
+ "neworg/settings": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 1,
+  "duLieuMoPhong": false,
+  "vendors": [],
+  "ascii": [
+   "quan",
+   "ECULATC",
+   "demo"
+  ]
+ },
+ "neworg/sites/159/monitoring": {
+  "lang": "vi",
+  "title": "DT ENERGY AI",
+  "moPhong": 6,
+  "duLieuMoPhong": false,
+  "vendors": [
+   "Huawei"
+  ],
+  "ascii": [
+   "quan",
+   "ECULATC",
+   "cong",
+   "trong",
+   "Danh",
+   "gian",
+   "danh",
+   "Thao",
+   "theo"
+  ]
+ },
+ "neworg#tenantMenu": {
+  "text": "Võ Chủ Ba\n\nCông ty E2E Ba\n\nĐăng xuất"
+ },
+ "public/": {
+  "moPhong": 1,
+  "marker": false,
+  "ascii": [
+   "trong",
+   "xanh",
+   "cung",
+   "sang"
+  ],
+  "lang": "vi"
+ },
+ "public/login": {
+  "moPhong": 1,
+  "marker": false,
+  "ascii": [
+   "doanh",
+   "trong"
+  ],
+  "lang": "vi"
+ },
+ "public/signup": {
+  "moPhong": 0,
+  "marker": false,
+  "ascii": [
+   "doanh"
+  ],
+  "lang": "vi"
+ }
+}

@@ -1,0 +1,36 @@
+# Command provenance — final #12 run (2026-12-10)
+# Format: label | command | exit | duration. Source: /tmp/e2ef/run.sh wrapper (scripts/e2e/run.sh).
+# Environment: macOS 26.6 arm64, Node v26.10.0, npm 11.19.1, Docker compose project `helio-e2efinal`
+#   (MySQL 8 127.0.0.1:3326 DB helio_e2efinal, Redis 7 127.0.0.1:6396), API :4601, worker, web (next dev) :4602.
+#   .env (gitignored): PORT=4601, DB_PORT=3326, REDIS_PORT=6396, CORS_ORIGIN=http://localhost:4602, AUTH_THROTTLE_LIMIT=1000
+#   (raised from 10 for the scripted logins), STORAGE_ROOT=/tmp/e2ef/storage. All other values = .env.example.
+# Pass 1 (labels without suffix, -2) at app SHA bcf93a134bb09abf8adbe2ba8f6d1e972a3c071c (new-org journey, isolation, duplicates).
+# Pass 2 (after the marker line) at app SHA f642447b835c9e1a8ac6a1da3ab1c53cb9e19869 (PR #167): typecheck/lint/build/test, DTSOLAR rehearsal, copy audit.
+# Not run as commands: servers (`npm run start:dev -w @dt/api`, `npm run dev:worker -w @dt/api`, `next dev -p 4602` with API_ORIGIN=http://localhost:4601),
+#   because `npm run dev` hard-codes web port 3000 (#156). Playwright scripts: scripts/e2e/ (exit 0 unless noted below).
+# Notes: test | npm test (bcf93a1) ran on the freshly seeded DB. test-2 (f642447) exit=1: 6 API seed-invariant tests failed because the DB still held
+#   my new-org and DTSOLAR run data; test-3 re-ran on a freshly seeded DB: exit=0, 503/503 API, 467/467 web. The DB was dropped (`down -v` of my project) before every pass.
+compose-up | env DB_PORT=3326 REDIS_PORT=6396 DB_NAME=helio_e2efinal docker compose -p helio-e2efinal up -d --wait | exit=0 | 6s
+npm-ci | npm ci | exit=0 | 7s
+db-migrate | npm run db:migrate | exit=0 | 4s
+db-seed | npm run db:seed | exit=0 | 4s
+typecheck | npm run typecheck | exit=0 | 5s
+lint | npm run lint | exit=0 | 3s
+build | npm run build | exit=0 | 16s
+test | npm test | exit=0 | 133s
+compose-up-2 | docker compose -p helio-e2efinal up -d --wait | exit=0 | 11s
+db-migrate-2 | npm run db:migrate | exit=0 | 3s
+db-seed-2 | npm run db:seed | exit=0 | 4s
+--- pinned SHA now f642447 ---
+npm-ci-2 | npm ci | exit=0 | 9s
+typecheck-2 | npm run typecheck | exit=0 | 5s
+lint-2 | npm run lint | exit=0 | 3s
+build-2 | npm run build | exit=0 | 12s
+test-2 | npm test | exit=1 | 131s
+compose-up-3 | docker compose -p helio-e2efinal up -d --wait | exit=0 | 10s
+db-migrate-3 | npm run db:migrate | exit=0 | 4s
+db-seed-3 | npm run db:seed | exit=0 | 3s
+test-3 | npm test | exit=0 | 128s
+compose-up-4 | docker compose -p helio-e2efinal up -d --wait | exit=0 | 10s
+db-migrate-4 | npm run db:migrate | exit=0 | 4s
+db-seed-4 | npm run db:seed | exit=0 | 3s

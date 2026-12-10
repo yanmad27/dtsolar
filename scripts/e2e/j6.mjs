@@ -1,0 +1,13 @@
+import {app,shot,BASE,tok,call} from './lib.mjs';
+const {b,p,logs}=await app(1); const t=await tok(1);
+const cnt=async()=>{const r=await call(t,'GET','/alerts?pageSize=100'); return r.body.items.map(a=>a.id+':'+a.deviceCode+':'+a.severity+':seen='+!!a.seenAt);};
+await p.goto(BASE+'/alerts-analysis'); await p.waitForTimeout(3000);
+const menu=async(n)=>{ await p.getByRole('button',{name:'Thao tác phân tích'}).click(); await p.waitForTimeout(300); await p.getByRole('menuitem',{name:n}).click(); await p.waitForTimeout(3500); };
+await menu('Phân tích'); await shot(p,'new-org-13-analysis'); console.log((await p.locator('main').innerText()).split('Phân tích sự cố')[1]?.slice(0,2500));
+await p.reload(); await p.waitForTimeout(3500); await shot(p,'new-org-14-analysis-after-reload');
+const a=await call(t,'GET','/alerts?pageSize=100'); const id=a.body.items[0].id; const an=await call(t,'GET',`/alerts/${id}/analyses`); console.log('analyses',JSON.stringify(an.body).slice(0,200), 'versions', an.body.items?.length ?? an.body.length);
+console.log('before repeat det',JSON.stringify(await cnt()));
+await menu('Chạy phát hiện'); await shot(p,'new-org-15-detection-repeat'); console.log('after repeat det 1',JSON.stringify(await cnt()));
+await menu('Chạy phát hiện'); console.log('after repeat det 2',JSON.stringify(await cnt()));
+await menu('Phân tích'); const an2=await call(t,'GET',`/alerts/${id}/analyses`); console.log('versions after re-analysis', an2.body.items?.length ?? an2.body.length);
+console.log(JSON.stringify(logs)); await b.close();

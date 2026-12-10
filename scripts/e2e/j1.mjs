@@ -1,0 +1,12 @@
+import {open,dump,shot,BASE} from './lib.mjs';
+import fs from 'fs';
+const {b,ctx,p,logs}=await open();
+await p.goto(BASE+'/signup'); const i=p.locator('input');
+const code='E2EA'+Date.now().toString(36).toUpperCase().slice(-5);
+fs.writeFileSync('/tmp/e2ef/org1.json',JSON.stringify({code,email:'owner1@e2e.vn',pw:'E2E_PASSWORD_PLACEHOLDER'}));
+await i.nth(0).fill('Công ty E2E Một'); await i.nth(1).fill(code); await i.nth(2).fill('Nguyễn Chủ Một'); await i.nth(3).fill('owner1@e2e.vn'); await i.nth(4).fill('E2E_PASSWORD_PLACEHOLDER');
+await shot(p,'new-org-01-signup');
+await p.getByRole('button',{name:'Đăng ký'}).click(); await p.waitForURL(/dashboard/,{timeout:20000}); await p.waitForTimeout(2000);
+console.log(p.url(), code); await shot(p,'new-org-02-dashboard-empty');
+await p.goto(BASE+'/customers'); await p.waitForTimeout(1500); console.log(JSON.stringify(await dump(p)));
+await ctx.storageState({path:'/tmp/e2ef/org1.state.json'}); console.log(JSON.stringify(logs)); await b.close();
