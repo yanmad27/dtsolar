@@ -8,7 +8,8 @@ vi.mock('recharts', async (orig) => {
   return { ...mod, ResponsiveContainer: ({ children }: { children: React.ReactElement }) => cloneElement(children, { width: 700, height: 280 } as object) };
 });
 afterEach(cleanup);
-import { Card, ComboChart, DatePicker, DonutChart, LineChart, Textarea } from '@/core';
+import { fireEvent } from '@testing-library/react';
+import { AreaChart, Card, ComboChart, DatePicker, DonutChart, LineChart, Textarea } from '@/core';
 
 const data = [{ d: '2026-01-14', e: 52.1, p: 80 }, { d: '2026-01-15', e: 55.3, p: 82 }];
 
@@ -51,5 +52,28 @@ describe('opt-in core props (#161)', () => {
   it('Card compactHeader shortens the header gap', () => {
     const { container } = render(<Card title="x" headerDivider compactHeader>c</Card>);
     expect(container.querySelector('h2')?.parentElement?.className).toContain('pb-2');
+  });
+  it('Textarea default DOM has no wrapper and no display:block', () => {
+    const { container } = render(<Textarea id="t" label="L" limit={10} defaultValue="abc" />);
+    const ta = container.querySelector('textarea')!;
+    expect(ta.className).not.toContain('block');
+    expect(ta.parentElement?.className ?? '').not.toContain('relative');
+    expect(ta.nextElementSibling?.id).toBe('t-count');
+  });
+  it('AreaChart tooltipFormatter reads "label: value" in plain and rich mode and keeps extra rows', () => {
+    const rows = [{ d: '2026-01-14', e: 61.2, pr: 78.4 }, { d: '2026-01-15', e: 62, pr: 79 }];
+    const fmt = (v: unknown, name: string) => `${name}: ${v}`;
+    for (const rich of [false, true]) {
+      const { container, unmount } = render(<AreaChart data={rows} xKey="d" xType="date" title="t" series={{ key: 'e', label: 'Công suất' }} tooltipExtra={[{ key: 'pr', label: 'PR', unit: '%' }]} tooltipRich={rich} tooltipFormatter={fmt} />);
+      fireEvent.mouseMove(container.querySelector('.recharts-wrapper')!, { clientX: 350, clientY: 120 });
+      const tip = container.querySelector('[data-testid="area-tooltip"]')!;
+      expect(tip.textContent).toMatch(/Công suất: 6[12](\.2)?PR: 7[89](\.4)?$/);
+      if (rich) expect(tip.querySelectorAll('[data-testid="area-tooltip-row"]').length).toBe(2);
+      unmount();
+    }
+  });
+  it('AreaChart lineWidth sets the stroke', () => {
+    const { container } = render(<AreaChart data={[{ d: 'a', e: 1 }, { d: 'b', e: 2 }]} xKey="d" title="t" series={{ key: 'e', label: 'E' }} lineWidth={3.5} />);
+    expect(container.querySelector('.recharts-area-curve')?.getAttribute('stroke-width')).toBe('3.5');
   });
 });

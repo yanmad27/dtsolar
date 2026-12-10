@@ -22,16 +22,22 @@ export function Textarea({ id, label, error, hint, required, className, rows = 3
   const over = limit !== undefined && count > limit;
   const invalid = !!error || over;
   const described = [error || hint ? `${id}-msg` : '', limit !== undefined ? `${id}-count` : ''].filter(Boolean).join(' ') || undefined;
+  const wrap = !!leadingIcon || (!!counterInField && limit !== undefined);
+  const field = (
+    <textarea id={id} rows={rows} required={required} aria-invalid={invalid ? true : undefined} aria-describedby={described} className={cn(controlBase, wrap && 'block', !!leadingIcon && 'pl-9', wrap && limit !== undefined && counterInField && 'pb-6', className)}
+      onChange={(e) => { setLen(e.target.value.length); onChange?.(e); }} {...rest} />
+  );
   return (
     <Field id={id} label={label} required={required} error={error} hint={hint}>
-      <div className={leadingIcon || (counterInField && limit !== undefined) ? 'relative' : undefined}>
-        {leadingIcon && <span className="pointer-events-none absolute left-3 top-3 text-muted [&>svg]:size-4" aria-hidden="true">{leadingIcon}</span>}
-        <textarea id={id} rows={rows} required={required} aria-invalid={invalid ? true : undefined} aria-describedby={described} className={cn(controlBase, 'block', !!leadingIcon && 'pl-9', counterInField && limit !== undefined && 'pb-6', className)}
-          onChange={(e) => { setLen(e.target.value.length); onChange?.(e); }} {...rest} />
-        {limit !== undefined && counterInField && (
-          <p id={`${id}-count`} aria-live="polite" className={cn('pointer-events-none absolute bottom-2 right-3 text-xs', over ? 'text-sev-high' : 'text-muted')}>{count} / {limit}</p>
-        )}
-      </div>
+      {wrap ? (
+        <div className="relative">
+          {leadingIcon && <span className="pointer-events-none absolute left-3 top-3 text-muted [&>svg]:size-4" aria-hidden="true">{leadingIcon}</span>}
+          {field}
+          {limit !== undefined && counterInField && (
+            <p id={`${id}-count`} aria-live="polite" className={cn('pointer-events-none absolute bottom-2 right-3 text-xs', over ? 'text-sev-high' : 'text-muted')}>{count} / {limit}</p>
+          )}
+        </div>
+      ) : field}
       {limit !== undefined && !counterInField && (
         <p id={`${id}-count`} aria-live="polite" className={cn('text-right text-xs', over ? 'text-sev-high' : 'text-muted')}>{count}/{limit}</p>
       )}

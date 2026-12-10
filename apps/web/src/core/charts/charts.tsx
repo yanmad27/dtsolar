@@ -67,13 +67,11 @@ export interface XYChartProps {
   ariaLabel?: string;
   /** Tooltip row text, e.g. `(v, name) => `${name}: ${v}``; replaces the default `name : value` row. */
   tooltipFormatter?: (value: unknown, name: string) => string;
-  /** Line weight in px (default 2). */
-  lineWidth?: number;
 }
 
 const tipFormatter = (f: ((value: unknown, name: string) => string) | undefined) => f ? (v: unknown, name: unknown) => [f(v, String(name ?? '')), ''] as [string, string] : (v: unknown) => chartFormat.value(v);
 
-export function LineChart({ data, xKey, series, xType = 'category', shortDate, title, unit, simulated, height, ariaLabel, tooltipFormatter, lineWidth = 2 }: XYChartProps) {
+export function LineChart({ data, xKey, series, xType = 'category', shortDate, title, unit, simulated, height, ariaLabel, tooltipFormatter, lineWidth = 2 }: XYChartProps & { /** Line weight in px (default 2). */ lineWidth?: number }) {
   return (
     <Frame title={title} unit={unit} simulated={simulated} height={height} label={ariaLabel ?? title} table={xyTable(data, xKey, xType, series.map((x) => ({ ...x, unit })))}>
       <ResponsiveContainer width="100%" height="100%">
@@ -210,6 +208,8 @@ export function DonutChart({ data, title, unit, simulated, height, center, segme
 }
 
 export interface ComboChartProps extends Omit<XYChartProps, 'series' | 'unit'> {
+  /** Line weight in px (default 2). */
+  lineWidth?: number;
   /** Columns on the left Y axis. */
   bars: Series[];
   /** Lines on the right Y axis. */
@@ -279,6 +279,8 @@ export function ComboChart({ data, xKey, bars, lines, xType = 'category', shortD
 }
 
 export interface AreaChartProps extends Omit<XYChartProps, 'series'> {
+  /** Line weight in px (default 2). */
+  lineWidth?: number;
   /** Primary series drawn as a smooth area + line. */
   series: Series;
   /** Optional secondary line series on the same axis. */
@@ -346,9 +348,17 @@ export function areaTooltipItems(row: Record<string, string | number | null>, se
   ];
 }
 
+/** Tooltip rows through a caller formatter: series, secondary and every `tooltipExtra` row, `{label, text, color}`. Exported for tests. */
+export function areaTooltipFormatted(row: Record<string, string | number | null>, series: Series, extra: AreaChartProps['tooltipExtra'] = [], secondary: Series | undefined, format: (value: unknown, name: string) => string) {
+  return areaTooltipItems(row, series, undefined, extra, secondary).map((t, i) => {
+    const src = i === 0 ? series : secondary && i === 1 ? secondary : extra[i - (secondary ? 2 : 1)];
+    return { label: t.label, color: t.color, text: format(row[src.key], t.label) };
+  });
+}
+
 interface AreaTipProps { active?: boolean; payload?: Array<{ payload: Record<string, string | number | null> }>; label?: unknown; coordinate?: { x?: number; y?: number }; viewBox?: { x?: number; y?: number; width?: number; height?: number } }
 /** Smooth green area + line with hover tooltip (site monitoring). */
-export function AreaChart({ data, xKey, series, secondary, xType = 'category', shortDate, title, unit, yAxisTitle, markers, tooltipExtra, valueUnit, legend, yTickStep, tooltipAbove, yMax, tooltipRich, tooltipPlacement, yAxisTitleSize, simulated, height, ariaLabel, tooltipFormatter }: AreaChartProps) {
+export function AreaChart({ data, xKey, series, secondary, xType = 'category', shortDate, title, unit, yAxisTitle, markers, tooltipExtra, valueUnit, legend, yTickStep, tooltipAbove, yMax, tooltipRich, tooltipPlacement, yAxisTitleSize, simulated, height, ariaLabel, tooltipFormatter, lineWidth = 2 }: AreaChartProps) {
   const maxV = Math.max(0, ...data.flatMap((d) => [series.key, ...(secondary ? [secondary.key] : [])].map((k) => Number(d[k]) || 0)));
   const stepOk = yTickStep !== undefined && Number.isFinite(yTickStep) && yTickStep > 0;
   const yMaxOk = yMax !== undefined && Number.isFinite(yMax) && yMax > 0;
@@ -374,14 +384,21 @@ export function AreaChart({ data, xKey, series, secondary, xType = 'category', s
         style={right ? { position: 'absolute', left: 0, top: 0, whiteSpace: 'nowrap' } : undefined}
         className={`rounded-md border border-line bg-white px-3 py-2 text-sm shadow-md${above ? ' -translate-y-full -mt-3' : ''}`}>
         <div className="mb-1 font-semibold text-ink">{chartFormat.x(label, xType)}</div>
-        {tooltipRich
-          ? areaTooltipItems(payload[0].payload, series, valueUnit, tooltipExtra, secondary).map((t) => (
-            <div key={t.label} data-testid="area-tooltip-row" className="flex items-center gap-2">
-              <span data-testid="area-tooltip-dot" aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: t.color }} />
-              <span>{t.label}</span><b className="ml-auto pl-3 font-semibold text-ink">{t.value}</b>
-            </div>))
-          : tooltipFormatter ? [series, ...(secondary ? [secondary] : [])].map((x) => <div key={x.key}>{tooltipFormatter(payload[0].payload[x.key], x.label)}</div>)
-          : areaTooltipRows(payload[0].payload, series, valueUnit, tooltipExtra, secondary).map((t) => <div key={t}>{t}</div>)}
+        {tooltipFormatter
+          ? areaTooltipFormatted(payload[0].payload, series, tooltipExtra, secondary, tooltipFormatter).map((t) => (tooltipRich
+            ? (
+              <div key={t.label} data-testid="area-tooltip-row" className="flex items-center gap-2">
+                <span data-testid="area-tooltip-dot" aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: t.color }} />
+                <span>{t.text}</span>
+              </div>)
+            : <div key={t.label}>{t.text}</div>))
+          : tooltipRich
+            ? areaTooltipItems(payload[0].payload, series, valueUnit, tooltipExtra, secondary).map((t) => (
+              <div key={t.label} data-testid="area-tooltip-row" className="flex items-center gap-2">
+                <span data-testid="area-tooltip-dot" aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: t.color }} />
+                <span>{t.label}</span><b className="ml-auto pl-3 font-semibold text-ink">{t.value}</b>
+              </div>))
+            : areaTooltipRows(payload[0].payload, series, valueUnit, tooltipExtra, secondary).map((t) => <div key={t}>{t}</div>)}
       </div>
     );
   };
@@ -398,7 +415,7 @@ export function AreaChart({ data, xKey, series, secondary, xType = 'category', s
           <YAxis ticks={ticks} interval={yMaxOk && ticks ? 0 : undefined} domain={domainMax !== undefined ? [0, domainMax] : undefined} label={yAxisTitle ? { value: yAxisTitle, angle: -90, position: 'insideLeft', fontSize: titleSize, fill: colors.muted, ...(yAxisTitleSize ? { style: { textAnchor: 'middle' } } : {}) } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} tick={{ fontSize: 12, fill: colors.muted }} width={56 + Math.max(0, titleSize - 12) * 2} />
           <Tooltip content={<Tip />} {...(tooltipPlacement === 'right' ? { position: { x: 0, y: 0 }, allowEscapeViewBox: { x: true, y: true } } : {})} />
           {legend && <Legend wrapperStyle={{ fontSize: 14 }} />}
-          <Area type="monotone" dataKey={series.key} name={series.label} stroke={color} strokeWidth={2} fill={`url(#${gid})`} dot={markers ? { r: 3, fill: '#fff', stroke: color, strokeWidth: 1.5 } : false} activeDot={{ r: 5 }} isAnimationActive={false} />
+          <Area type="monotone" dataKey={series.key} name={series.label} stroke={color} strokeWidth={lineWidth} fill={`url(#${gid})`} dot={markers ? { r: 3, fill: '#fff', stroke: color, strokeWidth: 1.5 } : false} activeDot={{ r: 5 }} isAnimationActive={false} />
           {secondary && <Line type="monotone" dataKey={secondary.key} name={secondary.label} stroke={secondary.color ?? colors.severity.low} strokeWidth={2} dot={false} isAnimationActive={false} />}
         </ComposedChart>
       </ResponsiveContainer>

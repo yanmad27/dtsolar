@@ -227,7 +227,8 @@ Measured on docs/design 07/01/02/04/06 at native 1448 px (05 is a different scal
 Unmeasured/approximate: sidebar photo (a local SVG replaces the CC0 photo; it is an illustration, not a pixel match). Card title icon size (~24px) is page-level (`icon` prop) and unchanged.
 
 ## Opt-in props added in #161 (defaults render unchanged)
-- Charts (all): `ariaLabel` (accessible name when `title=""`; figure + text-alternative caption use it), `tooltipFormatter(value, name) => string` (XY charts; the tooltip row reads exactly that text, e.g. `Công suất: 61,2 MWp`; screen 06 adopts it separately), `lineWidth` (default 2).
+- Charts (all): `ariaLabel` (accessible name when `title=""`; figure + text-alternative caption use it), `tooltipFormatter(value, name) => string` (XY charts; the tooltip row reads exactly that text, e.g. `Công suất: 61,2 MWp`; applied to rich and plain `AreaChart` rows alike, `tooltipExtra` rows kept; screen 06 adopts it separately).
+- `LineChart`, `ComboChart`, `AreaChart`: `lineWidth` (default 2). `BarChart` has none.
 - `ComboChart`: `barGradient`, `barLabelSize` (12), `barLabelWeight` (600), `markerRadius` (4).
 - `DonutChart`: `ringRadii=[innerPct, outerPct]` (overrides `ring`), `segmentLabelSize` (11), `legendNameSize`, `legendNameWeight`, `legendValueSize` (right legend).
 - `Textarea`: `leadingIcon` (top-left), `counterInField` (with `limit`: `68 / 500` bottom-right inside the field).
