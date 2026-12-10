@@ -1,0 +1,36 @@
+{
+ "before": {
+  "status": 200,
+  "versions": [
+   1
+  ]
+ },
+ "after UI re-analysis #1": {
+  "status": 200,
+  "versions": [
+   2,
+   1
+  ]
+ },
+ "after UI re-analysis #2": {
+  "status": 200,
+  "versions": [
+   2,
+   1
+  ]
+ },
+ "3 concurrent POST /alerts/13/analysis": {
+  "statuses": [
+   200,
+   200,
+   200
+  ]
+ },
+ "afterConcurrent": {
+  "status": 200,
+  "versions": [
+   2,
+   1
+  ]
+ }
+}

@@ -1,0 +1,185 @@
+{
+ "rows": [
+  {
+   "ent": "customer",
+   "kind": "read",
+   "req": "GET /customers/127",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy khách hàng"
+  },
+  {
+   "ent": "customer",
+   "kind": "read",
+   "req": "PATCH /customers/127 {\"name\":\"x\"}",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy khách hàng"
+  },
+  {
+   "ent": "customer",
+   "kind": "reference",
+   "req": "POST /sites {\"customerId\":\"127\",\"name\":\"Cross\",\"capacityKwp\":50,\"connectorVendor\":\"huawei_fusionsolar\"}",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy khách hàng"
+  },
+  {
+   "ent": "site",
+   "kind": "read",
+   "req": "GET /sites/159",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy công trình"
+  },
+  {
+   "ent": "site",
+   "kind": "read",
+   "req": "GET /sites/159/monitoring?range=day",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy công trình"
+  },
+  {
+   "ent": "site",
+   "kind": "reference",
+   "req": "POST /sites/159/detect",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy công trình"
+  },
+  {
+   "ent": "site",
+   "kind": "reference",
+   "req": "POST /sites/159/telemetry/simulate",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy công trình"
+  },
+  {
+   "ent": "site",
+   "kind": "reference",
+   "req": "POST /tickets {\"siteId\":\"159\",\"title\":\"cross site\"}",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy công trình"
+  },
+  {
+   "ent": "site",
+   "kind": "read",
+   "req": "GET /sites/159/monitoring/summary",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy công trình"
+  },
+  {
+   "ent": "alert",
+   "kind": "read",
+   "req": "GET /alerts/13",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy cảnh báo"
+  },
+  {
+   "ent": "alert",
+   "kind": "read",
+   "req": "GET /alerts/13/analyses",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy cảnh báo"
+  },
+  {
+   "ent": "alert",
+   "kind": "reference",
+   "req": "POST /alerts/13/analysis",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy cảnh báo"
+  },
+  {
+   "ent": "alert",
+   "kind": "reference",
+   "req": "POST /tickets {\"alertId\":\"13\"}",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy cảnh báo"
+  },
+  {
+   "ent": "ticket",
+   "kind": "read",
+   "req": "GET /tickets/95",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy phiếu bảo trì"
+  },
+  {
+   "ent": "ticket",
+   "kind": "reference",
+   "req": "POST /tickets/95/status {\"status\":\"dang_xu_ly\"}",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy phiếu bảo trì"
+  },
+  {
+   "ent": "ticket",
+   "kind": "reference",
+   "req": "PATCH /tickets/95 {\"notes\":\"x\"}",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy phiếu bảo trì"
+  },
+  {
+   "ent": "ticket",
+   "kind": "read",
+   "req": "GET /files?entityType=ticket&entityId=95",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy đối tượng để đính kèm"
+  },
+  {
+   "ent": "technician",
+   "kind": "read",
+   "req": "GET /technicians/13",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Cannot GET /api/v1/technicians/13"
+  },
+  {
+   "ent": "technician",
+   "kind": "read",
+   "req": "GET /users/13",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy người dùng"
+  },
+  {
+   "ent": "technician",
+   "kind": "reference",
+   "req": "POST /tickets {\"siteId\":\"160\",\"title\":\"cross assignee\",\"assigneeId\":\"13\"}",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy kỹ thuật viên"
+  },
+  {
+   "ent": "device",
+   "kind": "read",
+   "req": "GET /devices/42",
+   "expected": 404,
+   "actual": 404,
+   "msg": "Không tìm thấy thiết bị"
+  }
+ ],
+ "lists": {
+  "/customers": [
+   "128:KH Org2"
+  ],
+  "/sites": [
+   "160:Site Org2"
+  ],
+  "/alerts": [],
+  "/tickets": [],
+  "/technicians": []
+ },
+ "c1": "127",
+ "devId": "42"
+}

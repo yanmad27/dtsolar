@@ -1,0 +1,11 @@
+import {app,shot,BASE,tok,call} from './lib.mjs';
+const {b,p}=await app(1); const t=await tok(1);
+const cnt=async()=>{const r=await call(t,'GET','/alerts?pageSize=100'); return {total:r.body.total,ids:r.body.items.map(a=>a.id+':'+a.deviceCode+':'+a.windowDate+':'+a.severity)};};
+console.log('before',JSON.stringify(await cnt()));
+await p.goto(BASE+'/alerts-analysis'); await p.waitForTimeout(2500);
+await p.getByRole('button',{name:'Chạy phát hiện'}).first().click(); await p.waitForTimeout(3500);
+await shot(p,'new-org-11-detection-run');
+console.log('after1',JSON.stringify(await cnt()));
+console.log((await p.locator('main').innerText()).slice(0,1800));
+await p.reload(); await p.waitForTimeout(3500); await shot(p,'new-org-12-alerts-after-reload');
+await b.close();

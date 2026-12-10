@@ -1,0 +1,17 @@
+import {app,shot,BASE} from './lib.mjs';
+const {b,ctx,p,logs}=await app(1); await p.goto(BASE+'/projects/add'); await p.waitForTimeout(2000);
+await p.fill('#sf-name','NM ĐMT E2E Một'); await p.click('#sf-customer'); await p.waitForTimeout(400);
+await p.getByText('Công ty Khách Hàng E2E').last().click();
+await p.fill('#sf-address','Xã Tân Lập, Huyện Thủ Thừa, Tỉnh Long An'); await p.selectOption('#sf-systype',{index:1}); await p.fill('#sf-capacity','200');
+await p.selectOption('#sf-brand',{label:'Huawei'}); await p.fill('#sf-count','2'); await p.selectOption('#sf-vendor',{index:1});
+await p.getByText('Tùy chọn nâng cao').click(); await p.waitForTimeout(300);
+await p.getByRole('button',{name:'Thêm inverter'}).click(); await p.getByRole('button',{name:'Thêm inverter'}).click(); await p.waitForTimeout(300);
+const sel=await p.evaluate(()=>[...document.querySelectorAll('select[id^=sf-dv-]')].map(s=>s.id)); console.log(sel);
+await p.selectOption('#'+sel[0],{label:'Huawei FusionSolar'}); await p.selectOption('#'+sel[1],{label:'Growatt'});
+const ser=await p.evaluate(()=>[...document.querySelectorAll('input[id^=sf-ds-]')].map(s=>s.id)); await p.fill('#'+ser[0],'E2E-HW-0001'); await p.fill('#'+ser[1],'E2E-GW-0002');
+const mod=await p.evaluate(()=>[...document.querySelectorAll('input[id^=sf-dm-]')].map(s=>s.id)); await p.fill('#'+mod[0],'SUN2000-100KTL'); await p.fill('#'+mod[1],'MAX 100KTL3');
+await shot(p,'new-org-05-site-form',true);
+await p.getByRole('button',{name:'Lưu công trình'}).click(); await p.waitForTimeout(3000);
+console.log(p.url()); console.log((await p.locator('main').innerText()).slice(0,500));
+await shot(p,'new-org-06-site-saved');
+await ctx.storageState({path:'/tmp/e2ef/org1.state.json'}); console.log(JSON.stringify(logs)); await b.close();

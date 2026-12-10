@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-09
+Updated: 2026-12-10 (final E2E run at f642447, see below)
 
 ## Done
 - Stack migrated to the official stack (`docs/stack.md`); contract in `docs/api-contract.md`.
@@ -59,3 +59,12 @@ Steps `50-alerts` (12 AUTHORED alerts, keyed by `fixture_key`, the detector is n
 
 ## Readiness roadmap
 UI prototype with simulated data → complete business workflows + inverter data integration → pilot at DTSOLAR measuring KPIs → trial customers + paid validation.
+
+## Final end-to-end run (#12, app SHA f642447, 2026-12-10)
+Full report: `docs/design/proof/e2e/REPORT.md` (screenshots, `commands.txt`, matrix, duplicate and isolation tables, defects). Evidence-only PR #150 (Refs #12). Scripts: `scripts/e2e/`.
+- **Result:** matrix PASS 6 · PARTIAL 2 · FAIL 0 (was PASS 2 · PARTIAL 5 · FAIL 1 at 2e76391). Pins: bcf93a1 (bootstrap, new-org journey, duplicates, isolation) and f642447 (bootstrap again, DTSOLAR rehearsal, copy audit). The new-org journey is valid for bcf93a1 only (the UI changed by f642447) and must be re-run at the final SHA after the parity work.
+- **Usable now:** the new-org journey (signup → customer → Huawei + Growatt site → day/month/year, mode and date kept on reload → detection → analysis → ticket → technician → Hoàn thành, reload at each stage) and the DTSOLAR 7-step script (alert `alert-la1-output-drop`, 86 % confidence, 3-step plan, ticket BT-250120-0079, completion) both complete in a real browser; scripted DTSOLAR run 39.6 s (limit 10 min) with zero console errors. Repeat detection and repeat tickets make no duplicates (409 after completion). 21/21 cross-tenant probes answer 404.
+- **Bootstrap:** typecheck, lint, build and `npm test` (API 503, web 467) pass on a freshly seeded DB. `npm test` is NOT self-contained: seed-invariant API tests fail on a DB that already holds demo data (N2 in the report).
+- **Open defects:** #156 (`npm run dev` pins web to :3000), #157 (seed oddities: doubled site-name prefix, Long An 1 org-wide figures, serials in events), #158 (dashboard PR dip on the partial day). Found in this run: #169 (Settings re-arm select lists 50 of 158 sites and omits the demo site; #152 incomplete), #170 (seed-invariant API tests fail on a DB that already holds demo data).
+- **Unmet / limits:** criterion 7 (`npm run dev` as one command not exercised) and 8 (core-path audit of feature PRs not done) are PARTIAL (criterion 1 passes at bcf93a1 only). Not tested: human-paced timing, technician login, two-tab realtime, mobile, the new-org journey at f642447.
+- **Design parity (#133):** the independent review at f642447 (latest #133 comment) rates all six screens "matches except minor", no major differences. It is NOT a 100 % match: about 50 minor size, weight and colour differences stay open in #133 (UNMET until closed). **Product decisions 1–5 are open (UNMET)**, tracked on #133; they are recommendations, not authorised defaults.

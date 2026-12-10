@@ -1,0 +1,154 @@
+# Final end-to-end acceptance run — issue #12
+
+Refs #12. Evidence-only run: no application code, core, migration or seed was changed (this PR adds only `docs/design/proof/e2e/**`, `scripts/e2e/**` and `docs/STATUS.md`).
+
+## Verdict
+New-org journey and the DTSOLAR 7-step script both complete in a browser; repeat detection and repeat ticket creation make no duplicates; 21/21 isolation probes answer 404. Matrix: **PASS 6 · PARTIAL 2 · FAIL 0** (8 criteria). The PARTIALs: (7) `npm run dev` as one command not exercised (#156 open), (8) core-path audit not done by this run. Criterion 1's journey evidence is valid for `bcf93a1` only and does not verify the final UI (see Pinned SHAs). This is not a claim of a 100 % design match (§9). Product decisions 1–5 are open and unmet.
+
+## Pinned SHAs
+| SHA | What ran on it |
+|---|---|
+| `bcf93a134bb09abf8adbe2ba8f6d1e972a3c071c` (origin/main when the run started) | install, migrate, seed, typecheck, lint, build, `npm test` (exit 0: API 503, web 466); new-org journey (`new-org-*`), duplicates, isolation |
+| `f642447b835c9e1a8ac6a1da3ab1c53cb9e19869` (**final pin**: main after PR #167, which changed the analysis wording, the 06 tooltip and 01/04/07 spacing) | typecheck, lint, build, `npm test` (exit 0 on a fresh DB: API 503, web 467); DTSOLAR rehearsal (`dtsolar-*`), copy audit (`copy-*`), re-arm and `/monitoring` search probes |
+
+Duplicate and isolation probes were not repeated at f642447: they are API-level and no backend behaviour they exercise changed between the pins. The new-org journey was NOT repeated: `bcf93a1..f642447` changed the customer table, site form, dashboard and day-chart tooltip, all of which the journey uses, so that evidence is valid for `bcf93a1` only and does not verify the final UI. The journey must be re-run at the final SHA after the parity work. PR #150 head: see the PR (docs/scripts-only commits on top of f642447).
+
+## Environment
+| Item | Value |
+|---|---|
+| OS / tools | macOS 26.6 (Darwin 25.6.0, arm64), Node v26.10.0, npm 11.19.1, Docker compose |
+| Browser | Playwright 1.65.2 Chromium, headless, viewport 1440×900, locale vi-VN |
+| Stack | own compose project `helio-e2efinal`, fresh volume each pass: MySQL 8 `127.0.0.1:3326` DB `helio_e2efinal`, Redis 7 `:6396`; API `:4601`, worker, web `next dev -p 4602` |
+| Config | `.env` (gitignored) from `.env.example` with the ports above, `CORS_ORIGIN=http://localhost:4602`, `STORAGE_ROOT=/tmp/e2ef/storage`, **`AUTH_THROTTLE_LIMIT=1000`** (the default 10 per window blocked my scripted logins with 429; a config value, not a code change) |
+| Isolation | DB `helio`, other compose projects and containers untouched; the DB was recreated (`down -v` of MY project only) before each pass |
+
+## 1. Bootstrap commands (full list with SHA/env header: `commands.txt`)
+| Command | Exit | Duration | SHA |
+|---|---|---|---|
+| `docker compose -p helio-e2efinal up -d --wait` (DB_PORT=3326 REDIS_PORT=6396) | 0 | 6 s | bcf93a1 |
+| `npm ci` | 0 | 7 s | bcf93a1 |
+| `npm run db:migrate` / `db:seed` | 0 / 0 | 4 / 4 s | bcf93a1 |
+| `npm run typecheck` / `lint` / `build` | 0 / 0 / 0 | 5 / 3 / 16 s | bcf93a1 |
+| `npm test` | 0 | 133 s (API 503/503, web 466/466) | bcf93a1 |
+| `npm ci`; `typecheck`; `lint`; `build` | 0; 0; 0; 0 | 9; 5; 3; 12 s | f642447 |
+| `npm test` on a DB that still held my earlier journey data | **1** | 131 s: web 467/467, API 497/503 (6 seed-invariant tests failed) | f642447 |
+| fresh DB (`down -v`, up 10 s, migrate 4 s, seed 3 s), then `npm test` | 0 | 128 s (API 503/503, web 467/467) | f642447 |
+
+The one red run is explained: those tests assert the pristine seed (next ticket BT-250120-0079, nothing dated after `demo_now`) and my earlier journey had already written data to that DB. On a fresh DB they pass (N2 = #170 below).
+`npm run dev` was NOT run as one command (web port hard-coded to 3000, #156 open): the three parts were started separately (`npm run start:dev -w @dt/api`, `npm run dev:worker -w @dt/api`, `next dev -p 4602` with `API_ORIGIN`); `/api/v1/health` returned ok for db, redis and realtime.
+
+## 2. Criterion → evidence matrix (issue #12)
+| # | Criterion | Result | Evidence / notes |
+|---|---|---|---|
+| 1 | New-org journey; reload persists at each stage | **PASS at bcf93a1 only** (not re-run on the final UI at f642447) | Browser, no API shortcuts for journey steps. `new-org-01` signup → `-02` empty dashboard → `-03/-04` customer (+reload) → `-05/-06` site with Huawei + Growatt inverters (E2E-HW-0001, E2E-GW-0002) → `-07` day after reload, `-08` previous day (the curve now draws on a 200 kW scale), `-09` month after reload, `-10` year after reload (mode and date now survive a reload via the URL, `?date=…&range=month`) → `-11/-12` detection (+reload) → `-13/-14` analysis (+reload) → `-16/-17` ticket (+reload) → `-18` technician created (password redacted) → `-19/-20` assignment (+reload) → `-22/-23/-24` status moves, one reload each → `-25` dashboard. Telemetry is generated by the app (`telemetry.generate-site` job on site creation; a new site is armed for detection on its creation day). Minor: no separate screenshot of the site list after a reload (persistence is shown by the monitoring reload `-07`). Cosmetic #158 is visible in `-25` (PR line falls on the partial current day). |
+| 2 | Repeat detection: no duplicate alert; repeat ticket: no duplicate | **PASS** (bcf93a1) | §3; `duplicates.json`, `reanalysis.json` |
+| 3 | Tenant isolation (customers, sites, alerts, tickets, technicians), 404 | **PASS** (bcf93a1) | §4: 21/21 probes answer 404, `isolation.json` |
+| 4 | DTSOLAR 7-step rehearsal, timed, no console errors | **PASS** (f642447) | §5: all 7 steps in the browser, scripted run **39.6 s** (limit 10 min), **zero console errors or warnings** in all 7 steps (the old 401 on /login is gone, #155). A human-paced run is untested. |
+| 5 | Vietnamese copy, "mô phỏng" marker, vendors visible | **PASS** (f642447 DTSOLAR + public pages; bcf93a1 new-org) | §6 |
+| 6 | Proof screenshots per step; defects filed as issues | **PASS** | Screenshots are committed in this directory. All defects are filed: D1–D9 (#151–#158, #112) and the two found in this run, N1 = #169 and N2 = #170 (§8). |
+| 7 | Fresh-clone bootstrap; typecheck/lint/test/build green | **PARTIAL** | Green at f642447 on a fresh DB (§1). `npm run dev` as one command not exercised: #156 is open. |
+| 8 | Built on core, no core-path change | **PARTIAL** | This PR touches no core path. Whether the feature PRs touched core was not audited by this run (CI `core-guard` enforces it). |
+
+Count: PASS 6 · PARTIAL 2 · FAIL 0 (previous run at 2e76391: PASS 2 · PARTIAL 5 · FAIL 1).
+
+## 3. Duplicates (new org: alert 13 on INV-02, ticket 95)
+Raw: `duplicates.json` (alert and ticket lists after each step), `reanalysis.json`.
+
+| Step (via) | Alerts after | Tickets after |
+|---|---|---|
+| Before detection | 0 | 0 |
+| First "Chạy phát hiện" (UI) | 1 (id 13, trung_binh −18,0 %) | 0 |
+| "Phân tích" (UI) | 1 | 0 — analysis v1 |
+| Repeat detection ×2 (UI kebab menu), then re-analysis | 1 (id 13) | 0 — analysis versions still `[1]` |
+| "Tạo phiếu bảo trì" from the alert (UI) | 1 | 1 (id 95, BT-261210-0001) |
+| Repeat "Tạo phiếu bảo trì" click (UI) | 1 | 1 (opens ticket 95) |
+| `POST /tickets {alertId:13}` ×2 (API) | 1 | 1 — both HTTP 200, id 95 |
+| 5 concurrent `POST /tickets {alertId:13}` | 1 | 1 — all 200, id 95 |
+| `POST /sites/159/detect` ×3, then 3 concurrent | 1 | 1 — nothing created |
+| **Re-analysis count** (alert 13): UI "Phân tích" ×2 and 3 concurrent `POST /alerts/13/analysis` | 1 | 1 — versions `[1]` → `[2,1]` after the first re-analysis (the evidence had changed after the ticket/detect activity); the second UI run and the 3 concurrent POSTs (all 200) left `[2,1]`: no version spam, no extra alert |
+| **After Hoàn thành**: `POST /tickets {alertId:13}` | 1 (`da_xu_ly`) | 1 — **HTTP 409** "Cảnh báo này đã được xử lý" |
+
+Ticket 95 events: created, assigned, moi_tao→dang_xu_ly, dang_xu_ly→cho_khach_xac_nhan, cho_khach_xac_nhan→hoan_thanh; the alert became `da_xu_ly`.
+
+## 4. Tenant isolation (org 2 token against org 1 data)
+Org 1: customer 127, site 159, alert 13, ticket 95, technician (user) 13. Org 2 control: own customer 128 and site 160 created with 201. Org 2 list endpoints (`/customers /sites /alerts /tickets /technicians`) contained only org 2's own rows; org 1's ticket was still `hoan_thanh` afterwards. Raw: `isolation.json`.
+
+| # | Entity | Kind | Request (org 2 token) | Expected | Actual | Result | Message |
+|---|---|---|---|---|---|---|---|
+| 1 | customer | read | `GET /customers/127` | 404 | 404 | PASS | Không tìm thấy khách hàng |
+| 2 | customer | read | `PATCH /customers/127 {"name":"x"}` | 404 | 404 | PASS | Không tìm thấy khách hàng |
+| 3 | customer | reference | `POST /sites {"customerId":"127","name":"Cross","capacityKwp":50,"connectorVendor":"huawei_fusionsolar"}` | 404 | 404 | PASS | Không tìm thấy khách hàng |
+| 4 | site | read | `GET /sites/159` | 404 | 404 | PASS | Không tìm thấy công trình |
+| 5 | site | read | `GET /sites/159/monitoring?range=day` | 404 | 404 | PASS | Không tìm thấy công trình |
+| 6 | site | reference | `POST /sites/159/detect` | 404 | 404 | PASS | Không tìm thấy công trình |
+| 7 | site | reference | `POST /sites/159/telemetry/simulate` | 404 | 404 | PASS | Không tìm thấy công trình |
+| 8 | site | reference | `POST /tickets {"siteId":"159","title":"cross site"}` | 404 | 404 | PASS | Không tìm thấy công trình |
+| 9 | site | read | `GET /sites/159/monitoring/summary` | 404 | 404 | PASS | Không tìm thấy công trình |
+| 10 | alert | read | `GET /alerts/13` | 404 | 404 | PASS | Không tìm thấy cảnh báo |
+| 11 | alert | read | `GET /alerts/13/analyses` | 404 | 404 | PASS | Không tìm thấy cảnh báo |
+| 12 | alert | reference | `POST /alerts/13/analysis` | 404 | 404 | PASS | Không tìm thấy cảnh báo |
+| 13 | alert | reference | `POST /tickets {"alertId":"13"}` | 404 | 404 | PASS | Không tìm thấy cảnh báo |
+| 14 | ticket | read | `GET /tickets/95` | 404 | 404 | PASS | Không tìm thấy phiếu bảo trì |
+| 15 | ticket | reference | `POST /tickets/95/status {"status":"dang_xu_ly"}` | 404 | 404 | PASS | Không tìm thấy phiếu bảo trì |
+| 16 | ticket | reference | `PATCH /tickets/95 {"notes":"x"}` | 404 | 404 | PASS | Không tìm thấy phiếu bảo trì |
+| 17 | ticket | read | `GET /files?entityType=ticket&entityId=95` | 404 | 404 | PASS | Không tìm thấy đối tượng để đính kèm |
+| 18 | technician | read | `GET /technicians/13` | 404 | 404 | PASS | Cannot GET /api/v1/technicians/13 |
+| 19 | technician | read | `GET /users/13` | 404 | 404 | PASS | Không tìm thấy người dùng |
+| 20 | technician | reference | `POST /tickets {"siteId":"160","title":"cross assignee","assigneeId":"13"}` | 404 | 404 | PASS | Không tìm thấy kỹ thuật viên |
+| 21 | device | read | `GET /devices/42` | 404 | 404 | PASS | Không tìm thấy thiết bị |
+
+Technician has no `GET /technicians/:id` route (404 "Cannot GET"), so "read" is covered by that, by `GET /users/13` and by the list exclusion; the reference probe is the ticket with the other org's `assigneeId`.
+
+## 5. DTSOLAR rehearsal (docs/design/03-demo-script.jpg), at f642447
+Fresh seeded DB; DTSOLAR / admin@dtsolar.vn. Scripted run, waits included; raw `dtsolar-run.json` (per-step seconds and console arrays). Screenshots `dtsolar-step-N-*.png`.
+
+| Step | Script text | Screenshot | Time | Console |
+|---|---|---|---|---|
+| 1 | Đăng nhập tài khoản doanh nghiệp DTSOLAR | `dtsolar-step-1-login`, `-1a-login-form` | 5.1 s | none |
+| 2 | Hiển thị tổng quan toàn bộ công trình | `dtsolar-step-2-dashboard` | 2 s | none |
+| 3 | Truy cập một công trình và xem dữ liệu vận hành | `-3-long-an-1-operating-data` (top-bar search "Long An 1" → /sites/1/monitoring) | 7.1 s | none |
+| 4 | Phát hiện sản lượng giảm bất thường | `-4-alert-la1-output-drop` (NM ĐMT Long An 1, Cao, −18,7 %) | 6.1 s | none |
+| 5 | Hệ thống phân tích và đề xuất phương án kiểm tra | `-5-analysis-evidence-confidence-plan`: cause (bụi bẩn), confidence 86 %, evidence table, explanation, 3-step "Khuyến nghị xử lý" (wording after #167); captured at 1440×1500 on a fresh stack so the full 3-step plan and both action buttons are in frame | 1.3 s | none |
+| 6 | Tạo phiếu bảo trì và phân công kỹ thuật viên | `-6-ticket-and-technician`: BT-250120-0079 from the alert, technician assigned | 11.1 s | none |
+| 7 | Theo dõi quá trình xử lý và hoàn thành công việc | `-7-track-to-completion`: Hoàn thành | 6.9 s | none |
+| Total | | | **39.6 s** (limit ≤ 10 min) | 0 errors |
+
+Re-arm (not needed to run the script: the seed leaves `alert-la1-output-drop` open): the Settings "Tạo lại kịch bản sụt giảm" select lists **50 of 158 sites and the demo site (id 1, NM ĐMT Long An 1) is not among them**, although #152 is closed (N1, #169).
+
+## 6. Copy, markers, vendors (DTSOLAR and public pages at f642447; new-org pages from the same audit)
+Raw `copy-audit.json`; screenshots `copy-dtsolar-*`, `copy-neworg-*`, `copy-public-*`.
+- Copy: `<html lang="vi">` on every audited route; non-Vietnamese tokens are only loanwords (hybrid, model, file, upload, firmware, demo) and vendor/product names. The audit's other ASCII tokens are diacritic-split fragments of Vietnamese words.
+- "mô phỏng": landing and login carry "Dữ liệu trong bản dùng thử là dữ liệu mô phỏng"; the DTSOLAR tenant dropdown shows "Dữ liệu mô phỏng" (DTSOLAR pages carry no per-widget badge, the R5 decision in STATUS); non-demo orgs show per-widget "mô phỏng" badges (6 on a new site's monitoring page, `new-org-08`, `-25`).
+- Vendors: Huawei / Growatt / Deye / Sungrow filters and chips on /projects, /monitoring and the add form; a Huawei + Growatt site now shows "Inverter: Growatt, Huawei" in its header (`new-org-08`) and "Growatt Huawei" in its /projects row (#153 fixed). `/monitoring` has a search box and filters (#152 fixed for the list).
+
+## 7. Console and server logs
+Browser: every scripted run that prints its logs (j1–j6, k1, k2, j9, j10 and all 7 DTSOLAR steps) captured `[]`: no console errors, warnings or page errors (j7/j8 do not print them). API, worker and web dev logs contain no error lines apart from one `429 Too Many Requests` on `POST /auth/login` from the default `AUTH_THROTTLE_LIMIT=10` (raised for the run, see Environment).
+
+## 8. Defects
+Earlier defects, state checked on 2026-12-10 with `gh issue view`:
+
+| ID | Issue | State | Re-check at the pinned SHA |
+|---|---|---|---|
+| D1 | #151 day chart flat for a small site | closed | fixed: `new-org-08` draws a 200 kW curve |
+| D2 | #152 /monitoring search + re-arm list | closed | list search fixed; **re-arm select still capped and the demo site is missing → N1** |
+| D3 | #154 mode/date lost on reload | closed | fixed (`?date=…&range=…`) |
+| D4 | #112 flaky e2e | closed | not seen: `npm test` green |
+| D5 | #153 multi-vendor visibility | closed | fixed |
+| D6 | #155 console 401 on /login | closed | fixed: no console errors |
+| D7 | #156 `npm run dev` web port hard-coded | **OPEN** | still `next dev -p 3000` in `apps/web/package.json` |
+| D8 | #157 seed fixture oddities | **OPEN** | still present: site names "Công trình Công ty CP ABC Solar 1" (doubled prefix) in the re-arm select and /monitoring |
+| D9 | #158 dashboard PR dip on the partial day | **OPEN** | still present in `new-org-25-dashboard-final.png` |
+
+NEW defects found in this run (filed by the Lead):
+- **N1 = #169 (p2): Settings re-arm cannot select the demo site (incomplete fix of #152).** Repro: log in as DTSOLAR → `/settings` → "Tạo lại kịch bản sụt giảm" select (`#demo-site`) has 50 options; `NM ĐMT Long An 1` (site id 1, the site of demo step 3) is absent, the last option is `47|… Minh Long 1`. Expected: all 158 sites or a searchable select, so the demo can be re-armed from the UI after a run. Evidence: `scripts/e2e/rearm2.mjs` (50 options, none with value 1).
+- **N2 = #170 (p3): API e2e seed-invariant tests fail on a DB that already holds demo or app data.** Repro: seed; run the DTSOLAR demo or the journey (creates BT-250120-0079 and 2026-dated rows); `npm test` → 6 failures in `test/seed-alerts-tickets.e2e-spec.ts` (next ticket BT-250120-0079, "nothing is dated after demo_now", KPI cards, converge) and the DTSOLAR fixture scenario test. On a fresh DB: 503/503. So `npm test` is only green right after `db:seed`. Suggest tests that reset or create their own DB.
+
+## 9. Design parity (#133), context only
+The independent visual review at f642447 is on #133 (latest comment). All six screens are "matches except minor", with no major differences. It is NOT a 100 % match: about 50 minor size, weight and colour differences remain open in #133 (list not copied here). Product decisions 1–5 are open (unmet).
+
+## 10. Untested / limits
+Human-paced rehearsal timing; `npm run dev` as one command; technician login with the temporary password; realtime across two tabs; mobile viewport; the new-org journey was not re-run at f642447, so the final UI is not verified by it (see Pinned SHAs); core-path audit of the feature PRs.
+
+## 11. Redactions and reproducibility
+- `new-org-18-technician-created.png`: the one-time temporary password is black-boxed. Org codes and e-mails are throw-away test values. A scan of the committed JSON/txt/md for `password`, `accessToken`, `Bearer`, `eyJ`, `demo123` found no credential values (only the words in prose); test passwords in `scripts/e2e/*` are replaced by `E2E_PASSWORD_PLACEHOLDER`.
+- Scripts: `scripts/e2e/` (README with run order). Commands, exit codes and durations: `commands.txt`.
