@@ -24,6 +24,25 @@ export class Clock {
     const rows = await runner.query("SELECT DATE_FORMAT(`demo_now`, '%Y-%m-%dT%H:%i:%s.000Z') AS d FROM `organizations` WHERE `id` = ? LIMIT 1", [organizationId]);
     return rows[0]?.d ? new Date(rows[0].d) : null;
   }
+
+  /**
+   * The cutoff for "rows that exist now" snapshots (KPI counts, summaries that compare `created_at <= cutoff`).
+   * Demo org: the frozen `demo_now`, exactly as `now()`. Real-clock org: the DATABASE's UTC time, not Node's, because `created_at`
+   * is stamped by the DB (`DEFAULT CURRENT_TIMESTAMP(6)`): a row the DB already stamped can then never sit after the cutoff, whatever the
+   * offset between the two machines' clocks. Rounded UP to the next millisecond: a JS `Date` holds milliseconds while the DB stores
+   * microseconds, so truncating could put a row stamped inside the same millisecond after the cutoff.
+   * (#183: seen as KPI counts omitting just-created rows; a DB-ahead-of-Node offset is the suspected, unconfirmed cause.)
+   * `m`: pass the caller's transaction manager inside a transaction, as for `demoNow`.
+   */
+  async snapshotNow(organizationId?: string, m?: EntityManager): Promise<Date> {
+    const frozen = await this.demoNow(organizationId, m);
+    if (frozen) return frozen;
+    const runner = m ?? this.ds;
+    if (!runner) return new Date();
+    const rows = await runner.query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6), '%Y-%m-%dT%H:%i:%s') AS s, MICROSECOND(UTC_TIMESTAMP(6)) AS us");
+    const ms = Date.parse(`${rows[0].s}.000Z`) + Math.ceil(Number(rows[0].us) / 1000);
+    return new Date(ms);
+  }
 }
 
 /**

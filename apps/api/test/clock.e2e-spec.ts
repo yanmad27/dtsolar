@@ -74,6 +74,25 @@ describe('Clock (unit)', () => {
   });
 });
 
+describe('Clock.snapshotNow (#183)', () => {
+  it('demo org: the frozen instant, same as now()', async () => {
+    expect((await app.get(Clock).snapshotNow(anchored.org)).toISOString()).toBe(DEMO_NOW);
+  });
+  it('real-clock org: DB UTC time rounded UP to the ms, so every row the DB already stamped is <= the cutoff', async () => {
+    const clock = app.get(Clock);
+    for (let i = 0; i < 5; i++) {
+      await http.post('/api/v1/customers').set(bearer(plain.token)).send({ name: `KH snap ${i}`, contactName: 'Ba', phone: '0901234567' }).expect(201);
+      const cutoff = await clock.snapshotNow(plain.org);
+      const late = await ds.query('SELECT COUNT(*) n FROM customers WHERE organization_id = ? AND created_at > ?', [plain.org, cutoff]);
+      expect(Number(late[0].n)).toBe(0);
+    }
+    const [db] = await ds.query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6), '%Y-%m-%dT%H:%i:%s.%fZ') AS t");
+    expect(Math.abs((await clock.snapshotNow(plain.org)).getTime() - Date.parse(db.t))).toBeLessThan(5000);
+    const a = await clock.snapshotNow(); // no org: DB time as well
+    expect(Math.abs(a.getTime() - Date.parse(db.t))).toBeLessThan(5000);
+  });
+});
+
 describe('per-org clock through the API', () => {
   it('/auth/me: orgNow = demo_now for the anchored org, real time otherwise', async () => {
     const a = (await http.get('/api/v1/auth/me').set(bearer(anchored.token)).expect(200)).body;
