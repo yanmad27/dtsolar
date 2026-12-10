@@ -49,7 +49,7 @@ export function prDelta(pr: SiteDaySummaryDto['pr']): KpiDelta | null {
 /** Solid three-bar glyph of the design-06 "Sản lượng hôm nay" tile. */
 function BarsGlyph() {
   return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <rect x="3" y="12" width="5" height="9" rx="1.2" /><rect x="9.5" y="3" width="5" height="18" rx="1.2" /><rect x="16" y="8" width="5" height="13" rx="1.2" />
     </svg>
   );
@@ -60,10 +60,10 @@ export function DayKpis({ d, demo }: { d: SiteDaySummaryDto; demo: boolean }) {
   const small = powerUnitOf(d.capacityKwp.value) === 'kW';
   return (
     <div className="grid grid-cols-4 gap-5">
-      <KpiCard label="Công suất hiện tại" value={fmtPowerU(d.power.value, small)} icon={<Zap size={24} fill="currentColor" />} tone="green" delta={powerDelta(d.power, small)} simulated={sim} />
+      <KpiCard label="Công suất hiện tại" value={fmtPowerU(d.power.value, small)} icon={<Zap size={28} fill="currentColor" />} tone="green" delta={powerDelta(d.power, small)} simulated={sim} />
       <KpiCard label="Sản lượng hôm nay" value={fmtEnergyU(d.energy.value, small)} icon={<BarsGlyph />} tone="blue" delta={energyDelta(d.energy)} simulated={sim} />
-      <KpiCard label="PR" value={fmtPct(d.pr.percent)} icon={<Layers size={24} fill="currentColor" fillOpacity={0.3} />} tone="teal" delta={prDelta(d.pr)} simulated={sim} />
-      <KpiCard label="Nhiệt độ inverter" value={d.inverterTemp.meanC === null ? DASH : `${formatNumber(d.inverterTemp.meanC, 1)} °C`} icon={<Thermometer size={24} fill="currentColor" fillOpacity={0.35} />} tone="red" note={tempNote(d.inverterTemp.meanC)} simulated={sim} />
+      <KpiCard label="PR" value={fmtPct(d.pr.percent)} icon={<Layers size={28} fill="currentColor" fillOpacity={0.3} />} tone="teal" delta={prDelta(d.pr)} simulated={sim} />
+      <KpiCard label="Nhiệt độ inverter" value={d.inverterTemp.meanC === null ? DASH : `${formatNumber(d.inverterTemp.meanC, 1)} °C`} icon={<Thermometer size={28} fill="currentColor" fillOpacity={0.35} />} tone="red" note={tempNote(d.inverterTemp.meanC)} simulated={sim} />
     </div>
   );
 }
@@ -93,7 +93,7 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
     >
       {rows.length === 0 ? <EmptyState title="Chưa có dữ liệu" description="Ngày này chưa có dữ liệu vận hành." /> : (
         <div role="group" aria-label="Đường cong công suất trong ngày" className={`${DESIGN_CHART} -mt-2`}>
-          <AreaChart title="" data={rows} xKey="label" series={{ key: 'power', label: 'Công suất', color: '#0db80d' }} yAxisTitle={`Công suất (${unit})`} valueUnit={unit} markers height={221} yTickStep={axis.yTickStep} yMax={axis.yMax} yAxisTitleSize={13} tooltipRich tooltipBold tooltipPlacement="right" lineWidth={2.5} areaFill={['#a2e99a', '#e4f9e0']} crosshair="dashed" gridVertical gridStyle="solid" gridColor="#eef1f4" tickSize={14} tickColor="#1f2430" tickLines={false} axisColor="#dce0e3" axisTitleColor="#1f2430" axisTitleSize={13} tooltipFormatter={dayTipFormat(unit)}
+          <AreaChart title="" data={rows} xKey="label" series={{ key: 'power', label: 'Công suất', color: '#0db80d' }} yAxisTitle={`Công suất (${unit})`} valueUnit={unit} markers height={217} yTickStep={axis.yTickStep} yMax={axis.yMax} yAxisTitleSize={13} tooltipRich tooltipBold tooltipPlacement="right" lineWidth={2.5} areaFill={['#a2e99a', '#e4f9e0']} crosshair="dashed" gridVertical gridStyle="solid" gridColor="#eef1f4" tickSize={14} tickColor="#1f2430" tickLines={false} axisColor="#dce0e3" axisTitleColor="#1f2430" axisTitleSize={13} tooltipFormatter={dayTipFormat(unit)}
             tooltipExtra={[{ key: 'pr', label: 'PR', unit: '%', color: '#d0d3dc' }]} markerRadius={3.5} />
           <p className="mt-1 flex items-center justify-center gap-2 text-sm text-brand-700"><span aria-hidden className="inline-flex items-center"><span className="h-0.5 w-4 bg-brand-600" /><span className="-mx-1 size-2.5 rounded-full border-2 border-brand-600 bg-white" /><span className="h-0.5 w-4 bg-brand-600" /></span>Công suất ({unit})</p>
         </div>

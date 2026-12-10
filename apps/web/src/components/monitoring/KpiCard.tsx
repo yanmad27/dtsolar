@@ -10,7 +10,7 @@ export interface KpiCardProps { label: string; value: string; icon: ReactNode; t
 /** Design-06 KPI card: icon tile, label, value and one line below (▲/▼ delta with its own unit, or a plain note). Mirrors core StatCard styling. */
 export function KpiCard({ label, value, icon, tone, delta, note, simulated }: KpiCardProps) {
   return (
-    <div className="flex items-start gap-3 rounded-card border border-line bg-surface px-4 py-3.5 shadow-card">
+    <div className="flex items-start gap-5 rounded-card border border-line bg-surface px-4 py-3.5 shadow-card">
       <span className={cn('flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-xl', tile[tone])} aria-hidden="true">{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-bold text-ink">{label}</p>
