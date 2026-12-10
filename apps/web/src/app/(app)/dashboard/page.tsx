@@ -14,7 +14,7 @@ export default function DashboardPage() {
   const analysis = useAnalysis();
   const demoOrg = useIsDemoOrg();
   const picker = <DateRangePicker value={range ?? { preset: '7d', from: '', to: '' }} now={now} onChange={(v) => setPicked(v)} />;
-  const header = <PageHeader title="Tổng quan doanh nghiệp" actions={picker} />;
+  const header = <div className="pl-px pt-px"><PageHeader title="Tổng quan doanh nghiệp" actions={picker} /></div>;
   if (!ready && nowError) return <div className="space-y-4">{header}<ErrorState message="Không tải được thời gian của tổ chức." onRetry={refetchNow} /></div>;
   if (isLoading || !range) return <div className="space-y-4">{header}<LoadingSkeleton lines={6} /></div>;
   if (error || !data) return <div className="space-y-4">{header}<ErrorState message="Không tải được dữ liệu." onRetry={() => void refetch()} /></div>;
@@ -24,17 +24,17 @@ export default function DashboardPage() {
   const label = days > 0 ? `so với ${days} ngày trước` : 'so với kỳ trước';
   const empty = data.kpis.customers === 0 && data.kpis.plants === 0;
   return (
-    <div className="space-y-4" aria-busy={isPlaceholderData}>
+    <div className="-mr-1 space-y-4" aria-busy={isPlaceholderData}>
       {header}
       {isPlaceholderData && <p role="status" className="text-sm text-muted">Đang cập nhật…</p>}
       {empty && <EmptyState title="Chưa có dữ liệu" description="Hãy thêm khách hàng và công trình." />}
       <div className={isPlaceholderData ? 'pointer-events-none space-y-4 opacity-50' : 'space-y-4'}>
       <KpiRow data={data} simulated={simulated} label={label} />
-      <div className="grid grid-cols-[665fr_465fr] gap-4">
+      <div className="grid grid-cols-[665fr_465fr] gap-4 pb-1">
         <ProductionCard data={data} simulated={simulated} label={label} />
         <StatusCard data={data} simulated={simulated} />
       </div>
-      <div className="grid grid-cols-[681fr_446fr] gap-4">
+      <div className="grid grid-cols-[679fr_448fr] gap-4">
         <RecentAlerts data={data} simulated={simulated} />
         <AiSuggestion data={data} analysis={analysis} />
       </div>
