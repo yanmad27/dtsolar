@@ -255,3 +255,19 @@ Measured against the six designs (tolerance ±1px geometry, CIEDE2000 ΔE ≤ 3)
 - `DonutChart`: `fromTop` (clockwise from 12 o'clock), `segmentStroke`, `legendSwatchSize`, `legendLayout {gap, itemGap, offsetY}`, `textColor`, `DonutDatum.legendColor`.
 - `Kanban`: `headerVariant: 'prominent'` (bold title, 20px tone-coloured icon, tinted band), `headerSize` (px, default 16), per-column `titleSize`; `selectedStyle: 'thin'` (1px #42c14b, no focus-within ring; `:focus-visible` ring kept).
 - `Checklist`: `boxSize` (px), `muteDone` (default `true`), `titleStyle: 'strong'`.
+
+## PageHeader vertical metrics (#177)
+`PageHeader` spacing changed from `mt-1.5 / mb-[18px]` to `mt-1 / mb-5`: the title moves up 2px and the content below stays where it was (-2 + 2). Measured app minus design at 1448×1000 (+86px chrome), first glyph of the title (cap top / baseline) and first card border; "before" is the previous values.
+
+| Screen | Title top before → after | Title baseline before → after | First content top before → after |
+|---|---|---|---|
+| 07 dashboard (PageHeader) | +1 → -1 | +1 → -1 | -1 → -1 |
+| 02 alerts (PageHeader) | +3 → +1 | +2 → 0 | 0 → 0 |
+| 06 site monitoring (PageHeader) | +4 → +2 | +2 → 0 | +5 → +5 |
+| 01 projects/add (own h1) | -3 | -4 | -6 |
+| 04 customers (own h1) | -3 | -5 | -11 |
+| 05 maintenance (own h1, design at another scale) | +15 | +20 | +44 (not fitted) |
+
+One core value cannot do better: the design font's cap height varies by screen (21-23px; Inter 21px), so title top and baseline cannot both match within ±1px; the baseline is matched on 02/06 and top is within ±2px (06 is +2 because the design's "G" overshoots).
+
+Per-page offsets for the feature lanes: 06 content top +5 (page gap under the header is 5px too large, e.g. `space-y-5` → 15px for the first block); 01 own h1 title 3-4px too high and content 6px too high (use `PageHeader` to inherit the fit, then re-measure); 04 own h1 3-5px too high and content 11px too high (same); 05 not fitted (design scale, decision 4 open). The 06 date control top moves with the header: +4 → +2.
