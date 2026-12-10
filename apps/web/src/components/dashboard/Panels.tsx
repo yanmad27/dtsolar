@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { BarChart3, PieChart, AlertTriangle, Sparkles, TrendingUp, Wrench } from 'lucide-react';
 import type { DashboardData } from '@dt/shared';
 import { Badge, Button, SolarPanelIcon, Card, ComboChart, DataTable, DonutChart, EmptyState, LinkButton, StatusBadge, Text, formatNumber, formatSigned, type Column } from '@/core';
-import type { useAnalysis } from '@/lib/api/hooks';
+import { HttpError } from '@/lib/api/client';
+import type { useAnalysis, useDetectSite } from '@/lib/api/hooks';
 import { cn } from '@/core';
 
 const sim = (on: boolean) => (on ? <Badge tone="warning">mô phỏng</Badge> : undefined);
@@ -89,7 +90,13 @@ export function RecentAlerts({ data, simulated }: { data: DashboardData; simulat
   );
 }
 
-export function AiSuggestion({ data, analysis }: { data: DashboardData; analysis: ReturnType<typeof useAnalysis> }) {
+/** Vietnamese failure text for the card; 409 (simulated data regenerated / regenerating) is recoverable by re-running detection. */
+export function analysisCardError(e: unknown): { conflict: boolean; message: string } {
+  if (e instanceof HttpError && e.status === 409) return { conflict: true, message: e.message };
+  return { conflict: false, message: e instanceof HttpError && e.status === 403 ? 'Bạn không có quyền phân tích cảnh báo.' : 'Không chạy được phân tích. Vui lòng thử lại.' };
+}
+
+export function AiSuggestion({ data, analysis, detect }: { data: DashboardData; analysis: ReturnType<typeof useAnalysis>; detect?: ReturnType<typeof useDetectSite> }) {
   const ai = data.aiSuggestion;
   const head = { tone: 'highlight' as const, icon: <Sparkles size={27} fill="currentColor" />, title: 'Gợi ý phân tích', badge: <Badge tone="success" size="chip" dark>AI</Badge>, className: '!px-[23px] !pb-[23px] !pt-[10px]' };
   if (!ai) return <Card {...head}><EmptyState title="Chưa có gợi ý" description="AI sẽ phân tích khi công trình có dữ liệu vận hành." /></Card>;
@@ -103,7 +110,21 @@ export function AiSuggestion({ data, analysis }: { data: DashboardData; analysis
         <LinkButton size="sm" variant="ghost" href={`/alerts-analysis?alert=${encodeURIComponent(ai.alertId)}`}>Xem phân tích chi tiết →</LinkButton>
         {ai.siteId && <LinkButton size="sm" variant="ghost" href={`/sites/${ai.siteId}/monitoring`}>Xem công trình →</LinkButton>}
       </div>
-      {analysis.data && (
+      {analysis.isError && (() => {
+        const f = analysisCardError(analysis.error);
+        const siteId = ai.siteId;
+        return (
+          <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-[15px] text-red-800">
+            <p>{f.message}</p>
+            {f.conflict && siteId && detect && (
+              <Button size="sm" className="mt-2" loading={detect.isPending}
+                onClick={() => detect.mutate(siteId, { onSuccess: () => analysis.mutate(ai.alertId) })}>Chạy phát hiện lại</Button>
+            )}
+            {detect?.isError && <p className="mt-2">Không chạy được phát hiện. Vui lòng thử lại.</p>}
+          </div>
+        );
+      })()}
+      {analysis.data && !analysis.isError && (
         <div className="mt-3">
           <Text lead="Nguyên nhân:">{analysis.data.cause} ({analysis.data.confidencePct}%)</Text>
           {analysis.data.recommendedActions.map((r) => <Text key={r}>• {r}</Text>)}

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { DateRangePicker, EmptyState, ErrorState, LoadingSkeleton, PageHeader, presetValue, toApiRange, type DateRangeValue } from '@/core';
 import { AiSuggestion, ProductionCard, RecentAlerts, StatusCard } from '@/components/dashboard/Panels';
 import { KpiRow } from '@/components/dashboard/KpiRow';
-import { useAnalysis, useDashboard, useIsDemoOrg, useOrgNow } from '@/lib/api/hooks';
+import { useAnalysis, useDashboard, useDetectSite, useIsDemoOrg, useOrgNow } from '@/lib/api/hooks';
 
 export default function DashboardPage() {
   const { now, ready, error: nowError, refetch: refetchNow } = useOrgNow();
@@ -12,6 +12,7 @@ export default function DashboardPage() {
   const api = range ? toApiRange(range) : undefined;
   const { data, isLoading, isPlaceholderData, error, refetch } = useDashboard(api);
   const analysis = useAnalysis();
+  const detect = useDetectSite();
   const demoOrg = useIsDemoOrg();
   const picker = <DateRangePicker value={range ?? { preset: '7d', from: '', to: '' }} now={now} onChange={(v) => setPicked(v)} />;
   const header = <div className="pl-px pt-px"><PageHeader title="Tổng quan doanh nghiệp" actions={picker} /></div>;
@@ -36,7 +37,7 @@ export default function DashboardPage() {
       </div>
       <div className="grid grid-cols-[679fr_448fr] gap-4">
         <RecentAlerts data={data} simulated={simulated} />
-        <AiSuggestion data={data} analysis={analysis} />
+        <AiSuggestion data={data} analysis={analysis} detect={detect} />
       </div>
       </div>
     </div>
