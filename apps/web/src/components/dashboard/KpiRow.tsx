@@ -29,7 +29,7 @@ export function KpiDelta({ abs, percent, unit, label, invert }: { abs: number; p
 function Kpi({ tone, icon, label, value, danger, simulated, children }: { tone: Tone; icon: ReactNode; label: string; value: string; danger?: boolean; simulated?: boolean; children?: ReactNode }) {
   return (
     <div className="flex items-center gap-[17px] rounded-card border border-line-card bg-surface pl-[18px] pr-3 py-[17px] shadow-card">
-      <span className={cn('hidden h-[60px] w-[60px] shrink-0 items-center min-[1160px]:flex justify-center rounded-[18px] [&>svg]:h-8 [&>svg]:w-8', tile[tone])} aria-hidden="true">{icon}</span>
+      <span className={cn('hidden h-[60px] w-[60px] shrink-0 items-center min-[1280px]:flex justify-center rounded-[18px] [&>svg]:h-8 [&>svg]:w-8', tile[tone])} aria-hidden="true">{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="text-base text-ink">{label}</p>
         <p className={cn('mt-0.5 text-[32px] font-bold leading-tight', danger ? 'text-sev-high' : 'text-ink')}>{value}</p>
