@@ -62,6 +62,20 @@ async function expectKpis(qs: string, fx: { open: number; inProgress: number; ov
   if (prev) expect(r.summary.previous).toMatchObject(add(prev, await nonFixtureKpi(previousFrom, from)));
   return r;
 }
+/** Every alert of the org across pages; fixture ones carry a fixtureKey. */
+async function allAlerts() {
+  const out: Record<string, unknown>[] = [];
+  for (let page = 1; ; page++) {
+    const r = await get(`/alerts?page=${page}&pageSize=100`);
+    out.push(...r.items);
+    if (r.items.length < 100) return out;
+  }
+}
+/** Open alerts the user has not seen that the seed does NOT own (zero on a fresh seed): they add to the bell by design. */
+async function nonFixtureUnseen(email: string) {
+  const [{ n }] = await rows("SELECT COUNT(*) n FROM alerts a JOIN sites s ON s.id = a.site_id AND s.organization_id = a.organization_id AND s.deleted_at IS NULL WHERE a.organization_id = ? AND a.status = 'mo' AND a.deleted_at IS NULL AND a.fixture_key IS NULL AND NOT EXISTS (SELECT 1 FROM alert_seen_states x WHERE x.alert_id = a.id AND x.user_id = (SELECT id FROM users WHERE organization_id = a.organization_id AND email = ?))", [email]);
+  return Number(n);
+}
 const get = async (url: string, token = admin) => (await http.get(`/api/v1${url}`).set(bearer(token)).expect(200)).body;
 
 /** Row checksums of everything F4d owns (updated_at included, so any touched row changes it) + the other org's rows. */
@@ -103,9 +117,12 @@ afterAll(async () => { await app.close(); });
 
 describe('F4d seed: authored alerts, analyses and bell', () => {
   it('GET /alerts lists the 12 authored rows newest first, with the 02 "type (detail)" cells', async () => {
-    const r = await get('/alerts?pageSize=20');
-    expect(r.total).toBe(12);
-    expect(r.items.map((a: { detectedAt: string }) => a.detectedAt)).toEqual([...r.items.map((a: { detectedAt: string }) => a.detectedAt)].sort().reverse());
+    const everything = await allAlerts();
+    const items = everything.filter((a) => a.fixtureKey) as Record<string, any>[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const others = everything.filter((a) => !a.fixtureKey);
+    const r = { items, summary: (await get('/alerts?pageSize=1')).summary, lastDetectionAt: (await get('/alerts?pageSize=1')).lastDetectionAt };
+    expect(items).toHaveLength(12);
+    expect(items.map((a) => a.detectedAt)).toEqual([...items.map((a) => a.detectedAt)].sort().reverse());
     const row = (a: Record<string, unknown>) => [a.siteName, a.deviceCode, a.type, a.severity, a.status, a.detectedAt, a.detail, a.seenAt];
     expect(r.items.slice(0, 4).map(row)).toEqual([
       ['NM ĐMT Long An 1', 'INV-02', 'output_drop', 'cao', 'mo', '2025-01-20T02:24:00.000Z', { type: 'output_drop', dropPercent: 18.7, baselineDays: 7 }, null],
@@ -113,18 +130,21 @@ describe('F4d seed: authored alerts, analyses and bell', () => {
       ['Nhà máy Cần Thơ', 'INV-01', 'high_temperature', 'trung_binh', 'mo', '2025-01-19T09:12:00.000Z', { type: 'high_temperature', deviceCode: 'INV-01', temperatureC: 78, thresholdC: 75 }, null],
       ['Trang trại Tây Ninh', null, 'scheduled_maintenance', 'thap', 'mo', '2025-01-19T03:05:00.000Z', { type: 'scheduled_maintenance', dueInDays: 3 }, '2025-01-20T01:00:00.000Z'],
     ]);
-    const key = (n: number) => r.items.find((a: { fixtureKey: string }) => a.fixtureKey === (n === 1 ? 'alert-la1-output-drop' : `alert-fx-${String(n).padStart(2, '0')}`));
+    const key = (n: number) => r.items.find((a) => a.fixtureKey === (n === 1 ? 'alert-la1-output-drop' : `alert-fx-${String(n).padStart(2, '0')}`))!;
     expect([5, 6, 7, 8, 9, 10, 11, 12].map((n) => [key(n).severity, key(n).status, key(n).deviceCode, key(n).detectedAt])).toEqual([
       ['trung_binh', 'mo', 'INV-02', '2025-01-18T07:26:00.000Z'], ['thap', 'da_xu_ly', 'INV-01', '2025-01-18T02:18:00.000Z'], ['thap', 'mo', 'INV-07', '2025-01-17T08:40:00.000Z'],
       ['thap', 'da_xu_ly', 'INV-02', '2025-01-16T04:07:00.000Z'], ['cao', 'mo', 'INV-02', '2025-01-16T02:10:00.000Z'], ['trung_binh', 'da_xu_ly', 'INV-02', '2025-01-15T06:20:00.000Z'],
       ['thap', 'da_xu_ly', 'INV-01', '2025-01-15T00:55:00.000Z'], ['thap', 'da_xu_ly', 'INV-01', '2025-01-14T09:30:00.000Z'],
     ]);
-    expect(r.summary).toMatchObject({ open: 7, bySeverity: { cao: 2, trung_binh: 3, thap: 2 } });
+    // Summary is org-wide: fixture figures + the open non-fixture alerts listed alongside (none on a fresh seed).
+    const extra = { cao: 0, trung_binh: 0, thap: 0 } as Record<string, number>;
+    for (const a of others) if (a.status === 'mo') extra[a.severity as string]++;
+    expect(r.summary).toMatchObject({ open: 7 + extra.cao + extra.trung_binh + extra.thap, bySeverity: { cao: 2 + extra.cao, trung_binh: 3 + extra.trung_binh, thap: 2 + extra.thap } });
     expect(r.lastDetectionAt).toBe('2025-01-20T03:30:00.000Z');
   });
 
   it('every alert opens with a non-empty fixture-v1 analysis; alert-la1-output-drop matches spec 6.1', async () => {
-    const list = (await get('/alerts?pageSize=20')).items as { id: string; fixtureKey: string; latestAnalysisId: string | null }[];
+    const list = (await allAlerts()).filter((x) => x.fixtureKey) as { id: string; fixtureKey: string; latestAnalysisId: string | null }[]; // the seed's twelve
     expect(list.every((a) => a.latestAnalysisId)).toBe(true);
     for (const a of list) {
       const an = (await get(`/alerts/${a.id}/analyses`)) as { items?: Record<string, unknown>[] } | Record<string, unknown>[];
@@ -146,12 +166,14 @@ describe('F4d seed: authored alerts, analyses and bell', () => {
     expect(a1.evidence.map((e: { key: string }) => e.key)).toEqual(['peer_energy', 'irradiation', 'inverter_temperature']);
   });
 
-  it('the bell shows exactly 3 unseen open alerts (#1-#3) to every DTSOLAR user', async () => {
+  it('the bell shows exactly 3 unseen open fixture alerts (#1-#3) to every DTSOLAR user', async () => {
     const r = await get('/notifications');
-    expect(r.unseenCount).toBe(3);
-    expect(r.items.filter((i: { seen: boolean }) => !i.seen).map((i: { detectedAt: string }) => i.detectedAt)).toEqual(['2025-01-20T02:24:00.000Z', '2025-01-20T01:57:00.000Z', '2025-01-19T09:12:00.000Z']);
+    // The bell list is capped and newest first, so non-fixture alerts can fill it: read the fixture unseen set from the DB instead.
+    const unseenFx = await rows("SELECT a.detected_at d FROM alerts a WHERE a.organization_id = ? AND a.fixture_key IS NOT NULL AND a.status = 'mo' AND a.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM alert_seen_states x WHERE x.alert_id = a.id AND x.user_id = (SELECT id FROM users WHERE organization_id = a.organization_id AND email = 'admin@dtsolar.vn')) ORDER BY a.detected_at DESC");
+    expect(unseenFx.map((x) => new Date(x.d).toISOString())).toEqual(['2025-01-20T02:24:00.000Z', '2025-01-20T01:57:00.000Z', '2025-01-19T09:12:00.000Z']);
+    expect(r.unseenCount).toBe(3 + (await nonFixtureUnseen('admin@dtsolar.vn'))); // non-fixture open alerts legitimately add to the bell
     const mgr = await loginToken(app, 'DTSOLAR', 'manager@dtsolar.vn');
-    expect((await get('/notifications', mgr)).unseenCount).toBe(3);
+    expect((await get('/notifications', mgr)).unseenCount).toBe(3 + (await nonFixtureUnseen('manager@dtsolar.vn')));
   });
 });
 
@@ -173,6 +195,13 @@ describe('F4d seed: technicians and tickets', () => {
     const byStatus: Record<string, number> = { moi_tao: 0, dang_xu_ly: 0, cho_khach_xac_nhan: 0, hoan_thanh: 0 };
     for (const t of board) byStatus[t.status]++;
     expect(byStatus).toEqual({ moi_tao: 6, dang_xu_ly: 12, cho_khach_xac_nhan: 4, hoan_thanh: 38 });
+    // The API summary / total are org-wide for the window: fixture counts + the non-fixture tickets of the same board.
+    const whole = await allTickets(W7);
+    const extraBy: Record<string, number> = { moi_tao: 0, dang_xu_ly: 0, cho_khach_xac_nhan: 0, hoan_thanh: 0 };
+    for (const t of whole.filter((t) => !isFx(t))) extraBy[t.status]++;
+    const head = await get(`/tickets?${W7}&pageSize=1`);
+    expect(head.total).toBe(60 + whole.length - board.length);
+    expect(head.summary.byStatus).toEqual({ moi_tao: 6 + extraBy.moi_tao, dang_xu_ly: 12 + extraBy.dang_xu_ly, cho_khach_xac_nhan: 4 + extraBy.cho_khach_xac_nhan, hoan_thanh: 38 + extraBy.hoan_thanh });
     // The cards are organization-wide: fixture figures + the (measured) non-fixture contribution.
     await expectKpis(W7, { open: 24, inProgress: 12, overdue: 4, completed: 38 }, { open: 21, inProgress: 11, overdue: 6, completed: 32 });
     expect(await rows(`SELECT COUNT(*) n FROM tickets WHERE organization_id = ? AND code IN (${FX_IN})`, FX_CODES)).toEqual([{ n: '94' }]);
@@ -292,21 +321,25 @@ describe('F4d seed: invariants', () => {
 
 describe('F4d seed: reseed repairs fixture-owned state only', () => {
   it('re-analysing alert #1 (v2) and marking it seen are undone by a reseed; an unkeyed detector-style alert (simulated, detector title) after demo_now survives', async () => {
-    const la1 = (await get('/alerts?pageSize=20')).items.find((a: { fixtureKey: string }) => a.fixtureKey === 'alert-la1-output-drop');
+    const la1 = (await allAlerts()).find((a) => a.fixtureKey === 'alert-la1-output-drop') as { id: string };
     // (the API refuses a re-run on a fixture alert with 409 once the sim revision differs; an old DB can still hold a v2 from the rule-based analyzer)
     await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) SELECT organization_id, alert_id, 2, 'undetermined', 'v2 stub', 0.5, evidence, 'v2', recommendations, `window`, coverage, 'rules-v1', 'x', 1 FROM alert_analyses WHERE alert_id = ? AND version = 1", [la1.id]);
     await http.post(`/api/v1/alerts/${la1.id}/seen`).set(bearer(admin)).expect(200);
-    expect((await get('/notifications')).unseenCount).toBe(2);
+    const unseenNow = async (extra: number) => expect((await get('/notifications')).unseenCount).toBe(extra + (await nonFixtureUnseen('admin@dtsolar.vn'))); // fixtures + measured non-fixture part
+    await unseenNow(2);
     const [{ site_id }] = await ds.query('SELECT site_id FROM alerts WHERE id = ?', [la1.id]);
     const day = new Date(Date.now() - (4000 + Math.floor(Math.random() * 3000)) * 86_400_000).toISOString().slice(0, 10);
-    await ds.query("INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, sim_revision, simulated) VALUES (?, ?, NULL, 'output_drop', 'cao', 'mo', 'Sản lượng giảm bất thường', 'live', ?, NOW(), NOW(), NOW(), 20, 1, 1, 'kWh', 15, 1, 1, 7, 0, 1)", [org, site_id, day]);
-    await runSeed(ds);
-    const an = (await get(`/alerts/${la1.id}/analyses`)).items;
-    expect(an.map((x: { version: number }) => x.version)).toEqual([1]);
-    expect(an[0]).toMatchObject({ causeCode: 'soiling', confidence: 0.86, analyzerVersion: 'fixture-v1' });
-    expect((await get('/notifications')).unseenCount).toBe(4); // the live alert is open and unseen: it counts
-    expect(Number((await rows("SELECT COUNT(*) n FROM alerts WHERE organization_id = ? AND description = 'live' AND deleted_at IS NULL"))[0].n)).toBe(1);
-    await ds.query("DELETE FROM alerts WHERE organization_id = ? AND description = 'live'", [org]);
+    const live = (await ds.query("INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, sim_revision, simulated) VALUES (?, ?, NULL, 'output_drop', 'cao', 'mo', 'Sản lượng giảm bất thường', 'live', ?, NOW(), NOW(), NOW(), 20, 1, 1, 'kWh', 15, 1, 1, 7, 0, 1)", [org, site_id, day])) as { insertId: number };
+    try {
+      await runSeed(ds);
+      const an = (await get(`/alerts/${la1.id}/analyses`)).items;
+      expect(an.map((x: { version: number }) => x.version)).toEqual([1]);
+      expect(an[0]).toMatchObject({ causeCode: 'soiling', confidence: 0.86, analyzerVersion: 'fixture-v1' });
+      await unseenNow(3); // 3 fixtures unseen again after the reseed; the live alert is open and unseen, so the measured non-fixture part (+1) counts it
+      expect(Number((await rows('SELECT COUNT(*) n FROM alerts WHERE organization_id = ? AND id = ? AND deleted_at IS NULL', [live.insertId]))[0].n)).toBe(1);
+    } finally {
+      await ds.query('DELETE FROM alerts WHERE organization_id = ? AND id = ?', [org, live.insertId]); // only the row this test inserted
+    }
   });
 
   it('a keyed alert outside the twelve keeps its later analysis versions', async () => {

@@ -81,6 +81,13 @@ describe('useAllSites', () => {
     await waitFor(() => expect(result.current.data).toHaveLength(100));
     expect(api).toHaveBeenCalledTimes(2);
   });
+  it('ends on items.length >= total alone for an exact multiple (200 sites = 2 full pages)', async () => {
+    api.mockResolvedValueOnce(page(1, 100, 200)).mockResolvedValueOnce(page(101, 100, 200));
+    const { useAllSites } = await import('./hooks');
+    const { result } = renderHook(() => useAllSites(), { wrapper });
+    await waitFor(() => expect(result.current.data).toHaveLength(200));
+    expect(api).toHaveBeenCalledTimes(2);
+  });
   it('makes a single request when everything fits one page', async () => {
     api.mockResolvedValueOnce(page(1, 3, 3));
     const { useAllSites } = await import('./hooks');
