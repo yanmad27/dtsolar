@@ -108,7 +108,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
               <Row icon={<CircleAlert />} label="Vấn đề">{t.issue ?? t.title}</Row>
               <Row icon={<User />} label="Người phụ trách">{t.assignee?.fullName ?? 'Chưa phân công'}</Row>
               <Row icon={<Calendar />} label="Hạn xử lý"><span className={due.tone === 'overdue' || due.tone === 'today' ? 'text-sev-high' : undefined}>{t.dueDate ? due.text : '—'}</span></Row>
-              <Row icon={<FileText />} label="Trạng thái"><StatusBadge kind="ticket" value={t.status} icon={false} className={t.status === 'dang_xu_ly' ? 'bg-blue-100 text-blue-700' : undefined} /></Row>
+              <Row icon={<FileText />} label="Trạng thái"><StatusBadge kind="ticket" value={t.status} icon={false} className={t.status === 'dang_xu_ly' ? '!bg-blue-100 !text-blue-700' : undefined} /></Row>
             </dl>
           </Section>
           <Section title="Thông tin khách hàng">
