@@ -57,8 +57,17 @@ const screens = {
       const row = pg.locator('tbody tr').first();
       must(/bg-brand-50/.test((await row.getAttribute('class')) ?? ''), 'first alert row selected');
       must((await row.innerText()).includes('NM ĐMT Long An 1') && (await row.innerText()).includes('20/01/2025'), 'first row is NM ĐMT Long An 1 20/01/2025');
-      const t = await bodyText(pg);
-      must(t.includes('Phân tích nguyên nhân gốc (AI)') && t.includes('86%') && /Giảm 18,7%/.test(t), 'analysis panel for NM ĐMT Long An 1');
+      const rt = await row.innerText();
+      must(/\b09:24\b/.test(rt), 'selected row time 09:24 (got ' + JSON.stringify(rt) + ')');
+      must(/(^|\s)Cao(\s|$)/.test(rt), 'selected row severity Cao');
+      const sel = await pg.evaluate(() => Object.fromEntries(['f-site', 'f-type', 'f-sev'].map((id) => [id, document.getElementById(id)?.selectedOptions?.[0]?.text])));
+      must(sel['f-site'] === 'Tất cả công trình' && sel['f-type'] === 'Tất cả loại' && sel['f-sev'] === 'Tất cả', 'default filters (got ' + JSON.stringify(sel) + ')');
+      must((await bodyText(pg)).includes('7 ngày qua'), 'default range 7 ngày qua');
+      // scope strictly to the analysis section (never climbs to body)
+      const sec = pg.locator('section[aria-label="Phân tích sự cố"]');
+      must((await sec.count()) === 1, 'exactly one section[aria-label="Phân tích sự cố"]');
+      const an = await sec.innerText();
+      must(an.includes('Phân tích nguyên nhân gốc (AI)') && an.includes('NM ĐMT Long An 1') && an.includes('86%') && /Giảm 18,7%/.test(an), 'analysis section shows NM ĐMT Long An 1 with 86% and Giảm 18,7% (got ' + JSON.stringify(an.slice(0, 200)) + ')');
     },
   },
   customers: {
@@ -106,7 +115,15 @@ const screens = {
       await pg.waitForTimeout(500);
     },
     async check(pg) {
-      const tip = await pg.evaluate(() => document.querySelector('.recharts-tooltip-wrapper')?.innerText ?? '');
+      // the recharts wrapper itself is a 0x0 absolutely positioned box: check its computed style and that its content has a real on-screen box
+      const wrap = pg.locator('.recharts-tooltip-wrapper', { hasText: '12:00' }).first();
+      must((await wrap.count()) > 0, 'tooltip wrapper with 12:00 exists');
+      const vis = await wrap.evaluate((e) => {
+        const c = getComputedStyle(e); const k = e.firstElementChild; const r = (k ?? e).getBoundingClientRect();
+        return { ok: c.visibility === 'visible' && c.display !== 'none' && +c.opacity > 0 && !!k && getComputedStyle(k).visibility === 'visible' && r.width > 20 && r.height > 20 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, box: JSON.stringify(r) };
+      });
+      must(vis.ok, 'tooltip wrapper visible with on-screen content box ' + vis.box);
+      const tip = await wrap.evaluate((e) => e.innerText);
       must(tip.includes('12:00') && tip.includes('61,2') && tip.includes('78,4'), 'tooltip at 12:00 with 61,2 MWp / PR 78,4 % (got ' + JSON.stringify(tip) + ')');
       const t = await bodyText(pg);
       must(t.includes('Ngày 20/01/2025') && t.includes('NM ĐMT Long An 1'), 'day 20/01/2025 on NM ĐMT Long An 1');

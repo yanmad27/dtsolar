@@ -2,13 +2,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, CalendarDays, ClipboardCheck, Database, FileText, Info, Layers, Link2, MapPin, Monitor, Pencil, Plus, Save, Trash2, Wifi, Zap, LayoutGrid, ChevronDown } from 'lucide-react';
+import { ArrowLeft, ClipboardCheck, Database, FileText, Info, Layers, Link2, MapPin, Monitor, Store, Pencil, Plus, Save, Trash2, Wifi, Zap, ChevronDown } from 'lucide-react';
 import {
   CONNECTOR_VENDOR_LABELS, CONNECTOR_VENDORS, SITE_CONNECTION_STATUS_LABELS, SITE_CONNECTION_STATUSES, SITE_LIFECYCLE_LABELS, SITE_LIFECYCLE_STAGES,
   SITE_NOTES_MAX, SITE_SYSTEM_TYPE_LABELS, SITE_SYSTEM_TYPES, SitePermission,
   type ConnectorConfig, type ConnectorTestResult, type ConnectorVendor, type DeviceInput, type SiteConnectionStatus, type SiteDraftInput, type SiteInput, type SiteLifecycleStage, type SiteSystemType,
 } from '@dt/shared';
-import { Badge, Button, Card, DatePicker, cn, Input, LocationMap, Select, Text, Textarea, usePermission, useToast, vnDateOf } from '@/core';
+import { Badge, Button, Card, SolarPanelIcon, DatePicker, cn, Input, LocationMap, Select, Text, Textarea, usePermission, useToast, vnDateOf } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { CustomerCombobox, type PickedCustomer } from '@/components/projects/CustomerCombobox';
 import { PrepChecklist } from '@/components/projects/PrepChecklist';
@@ -162,8 +162,8 @@ export function SiteForm() {
   const cardIcon = (I: typeof FileText) => <I size={22} />;
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-4">
-      <div className="mb-2 flex items-center gap-3">
+    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-4 [&_label]:font-bold">
+      <div className="mb-5 flex items-center gap-3">
         <Link href="/projects" aria-label="Quay lại danh sách công trình" className="flex size-9 items-center justify-center rounded-full border border-line bg-surface text-ink hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
           <ArrowLeft size={18} />
         </Link>
@@ -171,7 +171,7 @@ export function SiteForm() {
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_484px] items-start gap-grid">
         <div className="space-y-4">
-          <Card headerDivider title="Thông tin cơ bản" icon={cardIcon(FileText)}>
+          <Card headerDivider className="!pt-3.5" title="Thông tin cơ bản" icon={cardIcon(FileText)}>
             <div className="grid grid-cols-2 gap-x-5 gap-y-2">
               <Input id="sf-name" label="Tên công trình" required value={name} onChange={(e) => setName(e.target.value)} error={errors.name ?? serverErrors.name} leadingIcon={<Pencil />} placeholder="VD: NM ĐMT Long An 2" />
               <CustomerCombobox id="sf-customer" label="Khách hàng" required value={customer} error={errors.customerId ?? serverErrors.customerId}
@@ -179,26 +179,26 @@ export function SiteForm() {
               <div className="col-span-2">
                 <Input id="sf-address" label="Địa chỉ" required value={address} onChange={(e) => setAddress(e.target.value)} error={errors.address} leadingIcon={<MapPin />} placeholder="Xã, huyện, tỉnh" />
               </div>
-              <Select id="sf-systype" label="Loại hệ thống" required placeholder="Chọn loại hệ thống" value={systemType} leadingIcon={<LayoutGrid />} error={errors.systemType}
+              <Select id="sf-systype" label="Loại hệ thống" required placeholder="Chọn loại hệ thống" value={systemType} leadingIcon={<SolarPanelIcon />} error={errors.systemType}
                 onChange={(e) => setSystemType(e.target.value as SiteSystemType)} options={SITE_SYSTEM_TYPES.map((s) => ({ value: s, label: SITE_SYSTEM_TYPE_LABELS[s] }))} />
               <Input id="sf-capacity" label="Công suất (kWp)" required inputMode="decimal" value={capacity} onChange={(e) => setCapacity(e.target.value)} error={errors.capacity} leadingIcon={<Zap />} placeholder="1.000,00" />
-              <DatePicker id="sf-date" label="Ngày vận hành" required hint="" leadingIcon={<CalendarDays />} triggerInField value={date} onChange={(v) => { setDateTouched(true); setDate(v); }} error={serverErrors.commissioningDate ?? errors.date} />
+              <DatePicker id="sf-date" label="Ngày vận hành" required hint="" leadingIcon={<Store />} triggerInField value={date} onChange={(v) => { setDateTouched(true); setDate(v); }} error={serverErrors.commissioningDate ?? errors.date} />
               <div />
               <Select id="sf-brand" label="Hãng inverter" required placeholder={false} value={brand} leadingIcon={<Monitor />}
                 onChange={(e) => { const v = e.target.value as ConnectorVendor; setBrand(v); testGate.invalidate(); setAdapter(v); setConfig({}); setTestResult(null); }}
                 options={CONNECTOR_VENDORS.map((v) => ({ value: v, label: shortVendor(v) }))} />
               <Input id="sf-count" label="Số lượng inverter" required type="number" min={1} step={1} inputMode="numeric" value={inverterCount} onChange={(e) => setInverterCount(e.target.value)} error={errors.inverterCount} leadingIcon={<Layers />} />
               <Select id="sf-conn" label="Trạng thái kết nối" required placeholder={false} value={connectionStatus} leadingIcon={<Wifi className="!text-brand-600" />}
-                renderValue={(o) => o && <span className={cn('inline-flex items-center gap-1.5 font-medium', o.value === 'da_ket_noi' ? 'text-brand-700' : 'text-muted')}><span aria-hidden className={cn('size-2 rounded-full', o.value === 'da_ket_noi' ? 'bg-brand-600' : 'bg-slate-400')} />{o.label}</span>}
+                renderValue={(o) => o && <Badge size="chip" tone={o.value === 'da_ket_noi' ? 'success' : 'neutral'} icon={<span aria-hidden className={cn('size-2 rounded-full', o.value === 'da_ket_noi' ? 'bg-brand-600' : 'bg-slate-400')} />}>{o.label}</Badge>}
                 onChange={(e) => setConnectionStatus(e.target.value as SiteConnectionStatus)} options={SITE_CONNECTION_STATUSES.map((s) => ({ value: s, label: SITE_CONNECTION_STATUS_LABELS[s] }))} />
               <div />
               <div className="col-span-2">
-                <Textarea id="sf-notes" label="Ghi chú" rows={3} limit={SITE_NOTES_MAX} value={notes} onChange={(e) => setNotes(e.target.value)} error={errors.notes} placeholder="Ghi chú thêm về công trình" />
+                <Textarea id="sf-notes" label="Ghi chú" rows={2} limit={SITE_NOTES_MAX} value={notes} onChange={(e) => setNotes(e.target.value)} error={errors.notes} placeholder="Ghi chú thêm về công trình" />
               </div>
             </div>
           </Card>
 
-          <Card headerDivider title="Kết nối dữ liệu" icon={cardIcon(Link2)}>
+          <Card headerDivider className="!pt-3.5" title="Kết nối dữ liệu" icon={cardIcon(Link2)}>
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-end gap-5">
               <Select id="sf-vendor" label="Bộ chuyển đổi (Adapter)" required placeholder="Không kết nối" value={adapter} leadingIcon={<Database />} error={errors.vendor}
                 onChange={(e) => { testGate.invalidate(); setAdapter(e.target.value as ConnectorVendor | ''); setConfig({}); setTestResult(null); setServerErrors((p) => ({ ...p, connector: undefined })); }}
@@ -215,7 +215,7 @@ export function SiteForm() {
         </div>
 
         <div className="space-y-4">
-          <Card headerDivider title="Vị trí công trình" icon={cardIcon(MapPin)}>
+          <Card headerDivider className="[&_.leaflet-tile-pane]:[filter:saturate(.35)_brightness(1.07)_contrast(.88)]" title="Vị trí công trình" icon={cardIcon(MapPin)}>
             <LocationMap
               height={204}
               marker={hasPin ? { lat: latNum, lng: lngNum, label: name.trim() || undefined } : undefined}

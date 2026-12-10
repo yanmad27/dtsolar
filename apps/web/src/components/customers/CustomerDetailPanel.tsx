@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
-import { ArrowRight, Mail, MapPin, Phone, SquarePen, Sun, User, Zap } from 'lucide-react';
+import { ArrowRight, Mail, MapPin, Phone, SquarePen, User, Zap } from 'lucide-react';
 import type { CustomerDto } from '@dt/shared';
-import { Menu, SidePanel, formatMWp, formatNumber } from '@/core';
+import { Menu, SidePanel, SolarPanelIcon, formatMWp, formatNumber } from '@/core';
 import { CustomerIcon, StatusChip, contactDisplay } from './customerUi';
 
 function Row({ icon, label, big, children }: { icon: React.ReactNode; label: string; big?: boolean; children: React.ReactNode }) {
@@ -25,7 +25,7 @@ export function CustomerDetailPanel({ customer: c, canWrite, onEdit, onDelete }:
         { label: 'Sửa', icon: <SquarePen className="h-4 w-4" />, onSelect: onEdit },
         { label: 'Xóa', danger: true, onSelect: onDelete },
       ]} /> : undefined}
-      footer={<Link href={`/customers/${c.id}`} className="flex w-full items-center justify-center gap-2 rounded-control border border-brand-600 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">Xem chi tiết khách hàng <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>}
+      footer={<Link href={`/customers/${c.id}`} className="flex w-full items-center justify-center gap-2 rounded-control border border-brand-600 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"><SquarePen className="h-[18px] w-[18px]" aria-hidden="true" />Xem chi tiết khách hàng <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>}
     >
       <dl>
         <Row icon={<User />} label="Người liên hệ">
@@ -34,7 +34,7 @@ export function CustomerDetailPanel({ customer: c, canWrite, onEdit, onDelete }:
         <Row icon={<Phone />} label="Điện thoại">{c.phone ?? '—'}</Row>
         <Row icon={<Mail />} label="Email">{c.email ?? '—'}</Row>
         <Row icon={<MapPin />} label="Khu vực">{c.province ?? '—'}</Row>
-        <Row icon={<Sun />} label="Tổng số công trình" big>{formatNumber(c.siteCount)}</Row>
+        <Row icon={<SolarPanelIcon size={20} />} label="Tổng số công trình" big>{formatNumber(c.siteCount)}</Row>
         <Row icon={<Zap />} label="Tổng công suất" big>{c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)}</Row>
       </dl>
     </SidePanel>
