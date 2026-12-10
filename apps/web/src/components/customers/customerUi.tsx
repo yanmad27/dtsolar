@@ -20,7 +20,9 @@ export function TypeBadge({ t }: { t: CustomerType }) {
 export function CustomerIcon({ c, className = 'h-4 w-4 shrink-0 text-brand-600', solid }: { c: Pick<CustomerDto, 'name' | 'type'>; className?: string; solid?: boolean }) {
   const n = c.name.toLowerCase();
   const Icon = /kho lạnh/.test(n) ? Snowflake : c.type === 'ho_gia_dinh' ? Home : c.type === 'ho_san_xuat' ? Sprout : /nhà máy/.test(n) ? Factory : Building2;
-  return <Icon className={cn(className, solid && 'fill-current stroke-white')} aria-hidden="true" />;
+  // Snowflake/Sprout are open stroke paths: filling them and stroking white leaves dashed fragments, so they get a bold stroke instead.
+  const open = Icon === Snowflake || Icon === Sprout;
+  return <Icon className={cn(className, solid && (open ? '!stroke-current' : 'fill-current stroke-white'))} strokeWidth={solid && open ? 2.75 : undefined} aria-hidden="true" />;
 }
 
 /** "Anh Nguyễn Văn Minh": salutation + contact name; null without a contact name. */

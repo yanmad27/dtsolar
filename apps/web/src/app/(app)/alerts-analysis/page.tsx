@@ -3,7 +3,7 @@ import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { BarChart3, Check, Calendar, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import {
-  ALERT_SEVERITIES, ALERT_SEVERITY_LABELS, PermissionCode, ALERT_TYPE_LABELS, ALERT_TYPES, AlertPermission, TABLE_PAGE_SIZES, formatAlertTypeWithDetail,
+  ALERT_SEVERITIES, ALERT_SEVERITY_LABELS, PermissionCode, ALERT_TYPE_LABELS, ALERT_TYPES, AlertPermission, TABLE_PAGE_SIZES,
   type AlertDto, type AlertType, type Severity,
 } from '@dt/shared';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/core';
 import { AnalysisBody, AnalysisPanel } from '@/components/alerts/AnalysisPanel';
 import { useAlert, useAlertAnalyses, useAlerts, useCreateTicketFromAlert, useDetectSite, useIsDemoOrg, useMarkAlertSeen, useOrgNow, useRunAlertAnalysis, useSites } from '@/lib/api/hooks';
+import { AlertTypeCell } from './AlertTypeCell';
 import {
   analysisFailure, detectNotice, formatDateTime, initialFilters, isUnchangedRun, maintenanceHref, pickSelected, rangeParams, type AnalysisFailure,
 } from './alertsLogic';
@@ -24,11 +25,7 @@ const columns: Column<AlertDto>[] = [
   { key: 'siteName', header: 'Công trình', className: 'w-[132px] min-w-[117px] pr-0', cell: (a) => <span title={a.siteName ?? undefined} className="-ml-2.5 block truncate text-[13.4px] font-medium text-black">{a.siteName ?? "–"}</span> },
   {
     key: 'type', header: 'Loại cảnh báo', className: 'w-[164px] pl-[18px] pr-0 text-[13px]',
-    cell: (a) => {
-      const full = formatAlertTypeWithDetail(a.type, a.detail);
-      const k = full.indexOf(' (');
-      return k < 0 ? <span title={full} className="block truncate">{full}</span> : <span title={full} className="block leading-[1.21] tracking-[-0.015em]"><span className="block truncate">{full.slice(0, k)}</span><span className="block truncate">{full.slice(k + 1)}</span></span>;
-    },
+    cell: (a) => <AlertTypeCell a={a} />,
   },
   { key: 'severity', header: 'Mức độ', className: 'w-[112px] pl-[31px] pr-0', cell: (a) => <span className="-ml-[25px] inline-block"><StatusBadge kind="severity" value={a.severity} size="chip" /></span> },
 ];
