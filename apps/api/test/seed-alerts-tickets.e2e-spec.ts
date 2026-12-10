@@ -162,13 +162,13 @@ describe('F4d seed: authored alerts, analyses and bell', () => {
     expect(list.every((a) => a.latestAnalysisId)).toBe(true);
     for (const a of list) {
       const an = (await get(`/alerts/${a.id}/analyses`)) as { items?: Record<string, unknown>[] } | Record<string, unknown>[];
-      const first = (Array.isArray(an) ? an : an.items!)[0] as { analyzerVersion: string; cause: string; explanation: string; evidenceSummary: string; recommendations: unknown[] };
+      const first = (Array.isArray(an) ? an : an.items!).find((x) => x.version === 1) as { analyzerVersion: string; cause: string; explanation: string; evidenceSummary: string; recommendations: unknown[] };
       expect(first.analyzerVersion).toBe('fixture-v1');
       expect([first.cause, first.explanation, first.evidenceSummary].every((x) => x.length > 0) && first.recommendations.length >= 2).toBe(true);
     }
     const la1 = list.find((a) => a.fixtureKey === 'alert-la1-output-drop')!;
     const raw = await get(`/alerts/${la1.id}/analyses`);
-    const a1 = (Array.isArray(raw) ? raw : raw.items)[0];
+    const a1 = (Array.isArray(raw) ? raw : raw.items).find((x: { version: number }) => x.version === 1);
     expect(a1).toMatchObject({
       version: 1, causeCode: 'soiling', confidence: 0.86, confidencePct: 86, analyzerVersion: 'fixture-v1',
       cause: 'Hiệu suất một nhóm chuỗi (string) giảm do bụi bẩn bám trên bề mặt tấm pin.',
@@ -337,10 +337,11 @@ describe('F4d seed: invariants', () => {
 });
 
 describe('F4d seed: reseed repairs fixture-owned state only', () => {
-  it('re-analysing alert #1 (v2) and marking it seen are undone by a reseed; an unkeyed detector-style alert (simulated, detector title) after demo_now survives', async () => {
+  it('a reseed undoes marking alert #1 seen but keeps its developer v2; an unkeyed detector-style alert (simulated, detector title) after demo_now survives', async () => {
     const la1 = (await allAlerts()).find((a) => a.fixtureKey === 'alert-la1-output-drop') as { id: string };
     // (the API refuses a re-run on a fixture alert with 409 once the sim revision differs; an old DB can still hold a v2 from the rule-based analyzer)
-    await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) SELECT organization_id, alert_id, 2, 'undetermined', 'v2 stub', 0.5, evidence, 'v2', recommendations, `window`, coverage, 'rules-v1', 'x', 1 FROM alert_analyses WHERE alert_id = ? AND version = 1", [la1.id]);
+    await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) SELECT organization_id, alert_id, (SELECT MAX(version) + 1 FROM alert_analyses WHERE alert_id = ?), 'undetermined', 'v2 stub', 0.5, evidence, 'v2', recommendations, `window`, coverage, 'rules-v1', 'x-176-own', 1 FROM alert_analyses WHERE alert_id = ? AND version = 1", [la1.id, la1.id]);
+    const [{ vOwn }] = await ds.query("SELECT version vOwn FROM alert_analyses WHERE alert_id = ? AND input_hash = 'x-176-own'", [la1.id]);
     await http.post(`/api/v1/alerts/${la1.id}/seen`).set(bearer(admin)).expect(200);
     const unseenNow = async (extra: number) => expect((await get('/notifications')).unseenCount).toBe(extra + (await nonFixtureUnseen('admin@dtsolar.vn'))); // fixtures + measured non-fixture part
     await unseenNow(2);
@@ -350,12 +351,45 @@ describe('F4d seed: reseed repairs fixture-owned state only', () => {
     try {
       await runSeed(ds);
       const an = (await get(`/alerts/${la1.id}/analyses`)).items;
-      expect(an.map((x: { version: number }) => x.version)).toEqual([1]);
-      expect(an[0]).toMatchObject({ causeCode: 'soiling', confidence: 0.86, analyzerVersion: 'fixture-v1' });
+      expect(an.map((x: { version: number }) => x.version)).toContain(vOwn); // #176: the seed owns v1 only, the developer version survives
+      expect(an.find((x: { version: number }) => x.version === 1)).toMatchObject({ causeCode: 'soiling', confidence: 0.86, analyzerVersion: 'fixture-v1' });
       await unseenNow(3); // 3 fixtures unseen again after the reseed; the live alert is open and unseen, so the measured non-fixture part (+1) counts it
       expect(Number((await rows('SELECT COUNT(*) n FROM alerts WHERE organization_id = ? AND id = ? AND deleted_at IS NULL', [live.insertId]))[0].n)).toBe(1);
     } finally {
       await ds.query('DELETE FROM alerts WHERE organization_id = ? AND id = ?', [org, live.insertId]); // only the row this test inserted
+      await ds.query("DELETE FROM alert_analyses WHERE organization_id = ? AND alert_id = ? AND input_hash = 'x-176-own'", [org, la1.id]); // only the row this test inserted
+    }
+  });
+
+  it('#176: a developer analysis on a fixture alert and a non-fixture ticket referencing it survive a reseed while the fixture v1 is repaired', async () => {
+    const fx = (await allAlerts()).find((a) => a.fixtureKey === 'alert-fx-05') as { id: string; siteId: string };
+    const [v1] = await rows('SELECT id FROM alert_analyses WHERE organization_id = ? AND alert_id = ? AND version = 1', [fx.id]);
+    const before = (await rows('SELECT COALESCE(MAX(version), 0) m FROM alert_analyses WHERE organization_id = ? AND alert_id = ?', [fx.id]))[0].m;
+    let analysisId: string;
+    const made = await http.post(`/api/v1/alerts/${fx.id}/analysis`).set(bearer(admin));
+    if (made.status === 200) analysisId = made.body.id; // the API path
+    else { // the API refuses a re-run on a fixture alert once the sim revision differs (409): insert what an older analyzer would have left
+      expect(made.status).toBe(409);
+      analysisId = String((await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) SELECT organization_id, alert_id, ?, 'undetermined', 'dev', 0.5, evidence, 'dev', recommendations, `window`, coverage, 'rules-v1', ?, 1 FROM alert_analyses WHERE id = ?", [Number(before) + 1, `dev-176-${Date.now()}`, v1.id])).insertId);
+    }
+    const ticket = (await http.post('/api/v1/tickets').set(bearer(admin)).send({ siteId: fx.siteId, alertId: fx.id, analysisId, title: 'Developer ticket #176' }).expect(201)).body;
+    try {
+      expect(ticket.analysisId).toBe(analysisId);
+      const snap = async () => ({
+        an: (await rows('SELECT * FROM alert_analyses WHERE organization_id = ? AND id = ?', [analysisId]))[0],
+        tk: (await rows('SELECT id, analysis_id, alert_id, updated_at FROM tickets WHERE organization_id = ? AND id = ?', [ticket.id]))[0],
+      });
+      const b = await snap();
+      expect(Number(b.an.version)).toBeGreaterThan(1);
+      await ds.query("UPDATE alert_analyses SET cause_code = 'undetermined', cause = 'stale', analyzer_version = 'rule-based-v1' WHERE id = ?", [v1.id]);
+      await runSeed(ds);
+      expect(await snap()).toEqual(b);
+      expect((await ds.query('SELECT cause_code, analyzer_version FROM alert_analyses WHERE id = ?', [v1.id]))[0]).toMatchObject({ analyzer_version: 'fixture-v1' });
+      expect((await ds.query('SELECT cause_code FROM alert_analyses WHERE id = ?', [v1.id]))[0].cause_code).not.toBe('undetermined');
+    } finally {
+      await ds.query('DELETE FROM ticket_events WHERE ticket_id = ?', [ticket.id]);
+      await ds.query('DELETE FROM tickets WHERE id = ?', [ticket.id]);
+      await ds.query('DELETE FROM alert_analyses WHERE id = ?', [analysisId]); // only rows this test created
     }
   });
 
