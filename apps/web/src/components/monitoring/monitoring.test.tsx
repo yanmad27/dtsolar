@@ -127,7 +127,8 @@ describe('KpiCard value sizing', () => {
     expect(container.firstElementChild?.className).toContain('@container');
     expect(container.firstElementChild?.className).not.toContain('overflow-hidden');
     const delta = container.querySelector('[data-delta]');
-    expect(delta?.className).toContain('@[235px]:whitespace-nowrap');
-    expect(delta?.className).not.toMatch(/(^|\s)whitespace-nowrap/);
+    // The delta wraps at every width (no nowrap at any container threshold); its row borrows the card's right padding so real 1448 deltas stay on one line.
+    expect(delta?.className).not.toMatch(/whitespace-nowrap/);
+    expect(delta?.parentElement?.className).toContain('-mr-[15px]');
   });
 });

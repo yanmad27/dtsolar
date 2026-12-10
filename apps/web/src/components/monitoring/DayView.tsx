@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, BarChart3, CheckCircle2, Clock, CloudSun, Dr
 import type { SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, MonitoringEventSeverity, DeviceHealth } from '@dt/shared';
 import { AreaChart, Badge, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, Timeline, formatNumber, type Column, type TimelineItem } from '@/core';
 import { KpiCard, type KpiDelta } from './KpiCard';
-import { CARD_TIGHT, DESIGN_CHART, DESIGN_TIMELINE, DESIGN_TABLE, NUM_COL, STATUS_CHIP } from './designTable';
+import { CARD_TIGHT, DESIGN_CHART, DESIGN_TIMELINE, DESIGN_TABLE, NUM_COL, STATUS_CHIP, STATUS_CHIP_TONE } from './designTable';
 import { dayAxis, powerUnitOf, toUnit } from './axis';
 import { DASH, eventDate, eventTime, fmtEnergyU, fmtPct, fmtPowerU, shortDay, signed, splitLabel, tempNote, trendOf, vendorShort, vendorsOf } from './format';
 
@@ -106,9 +106,9 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
 function WeatherArt() {
   return (
     <svg width="72" height="64" viewBox="0 0 72 64" aria-hidden="true">
-      <g stroke="#f5b324" strokeWidth="3.5" strokeLinecap="round"><path d="M44 4v6M62 12l-4 4M69 30h-6M26 12l4 4M62 48l-4-4" /></g>
-      <circle cx="46" cy="28" r="14" fill="#fbbf24" />
-      <path d="M16 56a11 11 0 0 1-1-22 14 14 0 0 1 26 3 9 9 0 0 1 2 19z" fill="#bfd9f2" /><path d="M16 56a11 11 0 0 1-1-22 14 14 0 0 1 12-3c-8 3-10 14-5 25z" fill="#dcebfa" />
+      <g stroke="#fbd03f" strokeWidth="3.5" strokeLinecap="round"><path d="M44 4v6M62 12l-4 4M69 30h-6M26 12l4 4M62 48l-4-4" /></g>
+      <circle cx="46" cy="28" r="14" fill="#fcd83b" />
+      <path d="M16 56a11 11 0 0 1-1-22 14 14 0 0 1 26 3 9 9 0 0 1 2 19z" fill="#add5f3" /><path d="M16 56a11 11 0 0 1-1-22 14 14 0 0 1 12-3c-8 3-10 14-5 25z" fill="#d0e6fa" />
     </svg>
   );
 }
@@ -139,7 +139,7 @@ const Row = ({ icon, label, value }: { icon: React.ReactNode; label: string; val
 export function EventsCard({ siteId, events, date, loading, error, onRetry }: { siteId: string; events: SiteEventDto[]; date: string; loading?: boolean; error?: boolean; onRetry?: () => void }) {
   return (
     <Card className={CARD_TIGHT} headerDivider title="Sự kiện gần đây" icon={<Clock size={22} />}
-      actions={<Link href={`/sites/${siteId}/monitoring/events${date ? `?date=${date}` : ''}`} className="inline-flex items-center gap-1 text-sm font-medium text-teal-800 hover:underline">Xem tất cả <ArrowRight size={14} aria-hidden /></Link>}>
+      actions={<Link href={`/sites/${siteId}/monitoring/events${date ? `?date=${date}` : ''}`} className="inline-flex items-center gap-1 text-sm font-medium text-[#0c4050] hover:underline">Xem tất cả <ArrowRight size={14} aria-hidden /></Link>}>
       {loading ? <LoadingSkeleton lines={4} /> : error ? <ErrorState message="Không tải được sự kiện." onRetry={onRetry} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <div className={DESIGN_TIMELINE}><Timeline ringDots items={eventItems(events)} /></div>}
     </Card>
   );
@@ -153,7 +153,7 @@ const HEALTH: Record<DeviceHealth, { label: string; tone: 'success' | 'warning' 
 const num = (v: number | null) => (v === null ? DASH : formatNumber(v, 1));
 const baseColumns: Column<SiteDeviceDto>[] = [
   { key: 'label', header: 'Thiết bị (String/Inverter)', cell: (i) => { const l = splitLabel(i.label, i.code); return <span className="inline-flex items-center gap-2"><Keyboard size={22} className="text-ink" aria-hidden /><span><b>{l.code}</b> {l.rest}</span></span>; } },
-  { key: 'health', header: 'Trạng thái', cell: (i) => { const h = HEALTH[i.health]; const Icon = h.icon; return <Badge tone={h.tone} className={STATUS_CHIP}><Icon size={16} strokeWidth={3} aria-hidden /> {h.label}</Badge>; } },
+  { key: 'health', header: 'Trạng thái', cell: (i) => { const h = HEALTH[i.health]; const Icon = h.icon; return <Badge tone={h.tone} className={`${STATUS_CHIP} ${STATUS_CHIP_TONE[h.tone] ?? ''}`}><Icon size={16} strokeWidth={3} aria-hidden /> {h.label}</Badge>; } },
   { key: 'voltageV', header: 'Điện áp (V)', className: NUM_COL, cell: (i) => num(i.voltageV) },
   { key: 'currentA', header: 'Dòng điện (A)', className: NUM_COL, cell: (i) => num(i.currentA) },
   { key: 'temperatureC', header: 'Nhiệt độ (°C)', className: NUM_COL, cell: (i) => num(i.temperatureC) },
@@ -167,7 +167,7 @@ export const deviceColumns = baseColumns;
 export function DevicesCard({ siteId, devices, total, loading, error, onRetry }: { siteId: string; devices: SiteDeviceDto[]; total: number; loading: boolean; error?: boolean; onRetry?: () => void }) {
   return (
     <Card className="!py-4" title={<>Danh sách inverter <span className="font-normal">({formatNumber(devices.length)} thiết bị tiêu biểu)</span></>} icon={<Layers size={22} />}
-      actions={<Link href={`/sites/${siteId}/monitoring/devices`} aria-label={`Xem chi tiết ${total} thiết bị`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Xem chi tiết <ArrowRight size={14} aria-hidden /></Link>}>
+      actions={<Link href={`/sites/${siteId}/monitoring/devices`} aria-label={`Xem chi tiết ${total} thiết bị`} className="inline-flex items-center gap-1 text-sm font-medium text-[#0c4050] hover:underline">Xem chi tiết <ArrowRight size={14} aria-hidden /></Link>}>
       <div className={DESIGN_TABLE}>
         <DataTable caption="Danh sách inverter" density="compact" columns={deviceColumnsFor(devices)} rows={devices} rowKey={(i) => i.id} loading={loading} error={error ? 'Không tải được danh sách inverter.' : undefined} onRetry={onRetry} emptyTitle="Chưa có inverter." />
       </div>

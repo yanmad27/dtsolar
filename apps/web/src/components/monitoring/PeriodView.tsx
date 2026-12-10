@@ -2,7 +2,7 @@
 import { Droplets, Gauge, Sun, Thermometer, Wind, Zap, BarChart3 } from 'lucide-react';
 import type { MonitoringInverter, MonitoringRange } from '@dt/shared';
 import { vendorShort, vendorsOf } from './format';
-import { DESIGN_TABLE, NUM_COL, STATUS_CHIP } from './designTable';
+import { DESIGN_TABLE, NUM_COL, STATUS_CHIP, STATUS_CHIP_TONE } from './designTable';
 import { Badge, BarChart, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, StatCard, Text, formatDate, formatNumber, type Column } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useSiteMonitoring } from '@/lib/api/hooks';
@@ -12,7 +12,7 @@ const formatTime = (iso: string) => new Date(iso).toLocaleString('vi-VN', { time
 
 const inverterColumns: Column<MonitoringInverter>[] = [
   { key: 'code', header: 'Thiết bị', cell: (i) => <><b>{i.code}</b>{i.model ? <small> ({i.model})</small> : null}</> },
-  { key: 'status', header: 'Trạng thái', cell: (i) => <Badge tone={INVERTER_STATUS[i.status].tone} className={STATUS_CHIP}>{INVERTER_STATUS[i.status].label}</Badge> },
+  { key: 'status', header: 'Trạng thái', cell: (i) => <Badge tone={INVERTER_STATUS[i.status].tone} className={`${STATUS_CHIP} ${STATUS_CHIP_TONE[INVERTER_STATUS[i.status].tone] ?? ''}`}>{INVERTER_STATUS[i.status].label}</Badge> },
   { key: 'voltageV', header: 'Điện áp (V)', className: NUM_COL, cell: (i) => (i.voltageV === null ? EMPTY : formatNumber(i.voltageV, 1)) },
   { key: 'currentA', header: 'Dòng điện (A)', className: NUM_COL, cell: (i) => (i.currentA === null ? EMPTY : formatNumber(i.currentA, 1)) },
   { key: 'temperatureC', header: 'Nhiệt độ (°C)', className: NUM_COL, cell: (i) => (i.temperatureC === null ? EMPTY : formatNumber(i.temperatureC, 1)) },
