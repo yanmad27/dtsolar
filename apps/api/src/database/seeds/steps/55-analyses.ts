@@ -7,7 +7,7 @@ const COLS = ['alert_id', 'version', 'cause_code', 'cause', 'confidence', 'evide
  * Version 1 (`fixture-v1`) of every authored alert, upserted on `(organization_id, alert_id, version)`: an old dev DB's rule-based v1
  * of the fixture alert is rewritten in place (tickets keep referencing the same analysis id). The seed owns ONLY the `(alert, version 1)` slot of the twelve authored
  * alerts and never deletes or renumbers anything: later versions (live re-runs, developer work) and the tickets pointing at them are left untouched. The API numbers a new
- * version `MAX(version) + 1`, so a developer version can never collide with the fixture's v1; on a fresh DB v1 is the only (hence latest) version.
+ * version `MAX(version) + 1`, so a developer version lands above v1 whenever v1 exists. (An API analysis on an alert that had none would itself be v1, which is why the seed runs first and claims that slot.) On a fresh DB v1 is the only (hence latest) version.
  */
 const step: SeedStep = {
   name: 'analyses',

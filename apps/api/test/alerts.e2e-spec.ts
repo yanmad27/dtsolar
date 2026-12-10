@@ -322,8 +322,8 @@ describe('fixture alert-la1-output-drop (DTSOLAR seed, read-only)', () => {
     expect(fx.dropPercent).toBeCloseTo(18.7, 1);
     expect(fx.changePercent).toBeCloseTo(-18.7, 1);
     expect(fx.latestAnalysisVersion).toBeGreaterThanOrEqual(1);
-    const analyses = (await http.get(`/api/v1/alerts/${fx.id}/analyses`).set(bearer(dtAdmin)).expect(200)).body.items;
-    const v1 = analyses.find((a: { version: number }) => a.version === 1);
+    const v1Id = (await ds.query('SELECT id FROM alert_analyses WHERE alert_id = ? AND version = 1', [fx.id]))[0].id; // by id: the paged history may bury v1 under developer versions
+    const v1 = (await http.get(`/api/v1/alerts/${fx.id}/analyses/${v1Id}`).set(bearer(dtAdmin)).expect(200)).body;
     // DTSOLAR's alert is AUTHORED (F4d): its pinned analysis is fixture text; detector-produced evidence is asserted on the org-A alert in 'analysis' below.
     expect(v1).toMatchObject({ analyzerVersion: 'fixture-v1', causeCode: 'soiling' });
     expect(v1.explanation).toContain(formatVi(18.7, 1));

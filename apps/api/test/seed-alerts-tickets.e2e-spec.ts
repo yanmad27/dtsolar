@@ -87,6 +87,8 @@ async function nonFixtureUnseen(email: string) {
   const [{ n }] = await rows("SELECT COUNT(*) n FROM alerts a JOIN sites s ON s.id = a.site_id AND s.organization_id = a.organization_id AND s.deleted_at IS NULL WHERE a.organization_id = ? AND a.status = 'mo' AND a.deleted_at IS NULL AND a.fixture_key IS NULL AND NOT EXISTS (SELECT 1 FROM alert_seen_states x WHERE x.alert_id = a.id AND x.user_id = (SELECT id FROM users WHERE organization_id = a.organization_id AND email = ?))", [email]);
   return Number(n);
 }
+/** The fixture analysis (version 1) fetched by id: the history list is paged newest first, so v1 may be beyond page 1 once developer versions pile up. */
+const v1Of = async (alertId: string) => get(`/alerts/${alertId}/analyses/${(await rows('SELECT id FROM alert_analyses WHERE organization_id = ? AND alert_id = ? AND version = 1', [alertId]))[0].id}`);
 const get = async (url: string, token = admin) => (await http.get(`/api/v1${url}`).set(bearer(token)).expect(200)).body;
 
 /** Row checksums of everything F4d owns (updated_at included, so any touched row changes it) + the other org's rows. */
@@ -161,14 +163,12 @@ describe('F4d seed: authored alerts, analyses and bell', () => {
     const list = (await allAlerts()).filter((x) => x.fixtureKey) as { id: string; fixtureKey: string; latestAnalysisId: string | null }[]; // the seed's twelve
     expect(list.every((a) => a.latestAnalysisId)).toBe(true);
     for (const a of list) {
-      const an = (await get(`/alerts/${a.id}/analyses`)) as { items?: Record<string, unknown>[] } | Record<string, unknown>[];
-      const first = (Array.isArray(an) ? an : an.items!).find((x) => x.version === 1) as { analyzerVersion: string; cause: string; explanation: string; evidenceSummary: string; recommendations: unknown[] };
+      const first = (await v1Of(a.id)) as { analyzerVersion: string; cause: string; explanation: string; evidenceSummary: string; recommendations: unknown[] };
       expect(first.analyzerVersion).toBe('fixture-v1');
       expect([first.cause, first.explanation, first.evidenceSummary].every((x) => x.length > 0) && first.recommendations.length >= 2).toBe(true);
     }
     const la1 = list.find((a) => a.fixtureKey === 'alert-la1-output-drop')!;
-    const raw = await get(`/alerts/${la1.id}/analyses`);
-    const a1 = (Array.isArray(raw) ? raw : raw.items).find((x: { version: number }) => x.version === 1);
+    const a1 = await v1Of(la1.id);
     expect(a1).toMatchObject({
       version: 1, causeCode: 'soiling', confidence: 0.86, confidencePct: 86, analyzerVersion: 'fixture-v1',
       cause: 'Hiệu suất một nhóm chuỗi (string) giảm do bụi bẩn bám trên bề mặt tấm pin.',
@@ -341,7 +341,8 @@ describe('F4d seed: reseed repairs fixture-owned state only', () => {
     const la1 = (await allAlerts()).find((a) => a.fixtureKey === 'alert-la1-output-drop') as { id: string };
     // (the API refuses a re-run on a fixture alert with 409 once the sim revision differs; an old DB can still hold a v2 from the rule-based analyzer)
     await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) SELECT organization_id, alert_id, (SELECT MAX(version) + 1 FROM alert_analyses WHERE alert_id = ?), 'undetermined', 'v2 stub', 0.5, evidence, 'v2', recommendations, `window`, coverage, 'rules-v1', 'x-176-own', 1 FROM alert_analyses WHERE alert_id = ? AND version = 1", [la1.id, la1.id]);
-    const [{ vOwn }] = await ds.query("SELECT version vOwn FROM alert_analyses WHERE alert_id = ? AND input_hash = 'x-176-own'", [la1.id]);
+    for (let i = 0; i < 25; i++) await ds.query("INSERT INTO alert_analyses (organization_id, alert_id, version, cause_code, cause, confidence, evidence, explanation, recommendations, `window`, coverage, analyzer_version, input_hash, simulated) SELECT organization_id, alert_id, (SELECT MAX(version) + 1 FROM alert_analyses WHERE alert_id = ?), 'undetermined', 'dev', 0.5, evidence, 'dev', recommendations, `window`, coverage, 'rules-v1', ?, 1 FROM alert_analyses WHERE alert_id = ? AND version = 1", [la1.id, `x-176-own-${i}`, la1.id]); // > one page (20) of developer versions: v1 must not depend on page 1
+    const [{ vOwn }] = await ds.query("SELECT version vOwn FROM alert_analyses WHERE alert_id = ? AND input_hash LIKE 'x-176-own%'", [la1.id]);
     await http.post(`/api/v1/alerts/${la1.id}/seen`).set(bearer(admin)).expect(200);
     const unseenNow = async (extra: number) => expect((await get('/notifications')).unseenCount).toBe(extra + (await nonFixtureUnseen('admin@dtsolar.vn'))); // fixtures + measured non-fixture part
     await unseenNow(2);
@@ -350,14 +351,13 @@ describe('F4d seed: reseed repairs fixture-owned state only', () => {
     const live = (await ds.query("INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, sim_revision, simulated) VALUES (?, ?, NULL, 'output_drop', 'cao', 'mo', 'Sản lượng giảm bất thường', 'live', ?, NOW(), NOW(), NOW(), 20, 1, 1, 'kWh', 15, 1, 1, 7, 0, 1)", [org, site_id, day])) as { insertId: number };
     try {
       await runSeed(ds);
-      const an = (await get(`/alerts/${la1.id}/analyses`)).items;
-      expect(an.map((x: { version: number }) => x.version)).toContain(vOwn); // #176: the seed owns v1 only, the developer version survives
-      expect(an.find((x: { version: number }) => x.version === 1)).toMatchObject({ causeCode: 'soiling', confidence: 0.86, analyzerVersion: 'fixture-v1' });
+      expect((await get(`/alerts/${la1.id}/analyses?pageSize=100`)).items.map((x: { version: number }) => x.version)).toContain(vOwn); // #176: the seed owns v1 only, the developer version survives
+      expect(await v1Of(la1.id)).toMatchObject({ causeCode: 'soiling', confidence: 0.86, analyzerVersion: 'fixture-v1' });
       await unseenNow(3); // 3 fixtures unseen again after the reseed; the live alert is open and unseen, so the measured non-fixture part (+1) counts it
       expect(Number((await rows('SELECT COUNT(*) n FROM alerts WHERE organization_id = ? AND id = ? AND deleted_at IS NULL', [live.insertId]))[0].n)).toBe(1);
     } finally {
       await ds.query('DELETE FROM alerts WHERE organization_id = ? AND id = ?', [org, live.insertId]); // only the row this test inserted
-      await ds.query("DELETE FROM alert_analyses WHERE organization_id = ? AND alert_id = ? AND input_hash = 'x-176-own'", [org, la1.id]); // only the row this test inserted
+      await ds.query("DELETE FROM alert_analyses WHERE organization_id = ? AND alert_id = ? AND input_hash LIKE 'x-176-own%'", [org, la1.id]); // only the row this test inserted
     }
   });
 
