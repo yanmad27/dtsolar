@@ -10,9 +10,9 @@ export function TicketCard({ ticket: t, today, dense }: { ticket: TicketDto; tod
   const d = cardDate(t, today, { todaySuffix: false });
   return (
     <div className={cn("space-y-2 text-sm", dense ? "p-2" : "p-3")}>
-      <div className={cn("flex items-center justify-between gap-x-1 gap-y-1", dense ? "flex-nowrap" : "flex-wrap")}>
-        <span className={cn("whitespace-nowrap font-bold text-ink", dense && "text-[10px] tracking-tighter")}>{t.code}</span>
-        <StatusBadge kind="severity" value={t.priority} icon size="sm" className={cn("shrink-0", dense && "!gap-0.5 !px-1 !text-[9.5px] whitespace-nowrap [&>span>svg]:!h-3 [&>span>svg]:!w-3")} />
+      <div className={cn("flex flex-wrap items-center justify-between gap-x-1 gap-y-1", dense && "-mr-[7px]")}>
+        <span className={cn("whitespace-nowrap font-bold text-ink", dense && "text-[10.5px] tracking-tighter")}>{t.code}</span>
+        <StatusBadge kind="severity" value={t.priority} icon size="sm" className={cn("shrink-0", dense && "!gap-0.5 !px-1 !text-[9px] whitespace-nowrap [&>span>svg]:!h-3 [&>span>svg]:!w-3")} />
       </div>
       <p className="flex items-start gap-2 font-semibold text-ink"><span className="mt-0.5 shrink-0"><SolarPanelIcon size={16} /></span><span className="min-w-0 break-words">{t.siteName ?? '–'}</span></p>
       <p className="min-h-[2.5rem] text-ink" title={t.issue ?? t.title}>{t.issue || t.title}</p>

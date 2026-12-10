@@ -10,7 +10,7 @@ export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="space-y-2">
-      <Card title="Phân tích nguyên nhân gốc (AI)" icon={<Network size={20} aria-hidden="true" />} tone="green" className="!p-3 [&>div:first-child]:!mb-1 [&>div:first-child]:!pb-0">
+      <Card title="Phân tích nguyên nhân gốc (AI)" icon={<Network size={20} aria-hidden="true" />} tone="green" className="!p-3 !pb-[13px] [&>div:first-child]:!mb-1 [&>div:first-child]:!pb-0">
         <div className="flex items-start justify-between gap-3">
           <div className="rounded-control border border-[#d3e7d5] bg-[#ecfaec] px-3 py-2"><Text className="text-[14px] leading-[1.35]"><b>Nguyên nhân chính:</b> {a.cause}</Text></div>
           <div className="shrink-0 text-center"><Text variant="muted" className="font-bold !text-brand-700">Độ tin cậy</Text><div className="text-[28px] font-bold leading-tight text-brand-700">{formatConfidence(a.confidence)}</div></div>
@@ -44,8 +44,8 @@ export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
           </div>
         )}
       </Card>
-      <Card title="Giải thích ngắn gọn" icon={<Info size={20} aria-hidden="true" />} tone="blue" className="!p-3 [&>div:first-child]:!mb-1 [&>div:first-child]:!pb-0"><Text className="text-[14px] leading-[1.35]">{a.explanation}</Text></Card>
-      <Card title="Khuyến nghị xử lý" icon={<Wrench size={20} aria-hidden="true" />} tone="green" className="!p-3 [&>div:first-child]:!mb-1 [&>div:first-child]:!pb-0">
+      <Card title="Giải thích ngắn gọn" icon={<Info size={20} aria-hidden="true" />} tone="blue" className="!p-3 !pb-[7px] [&>div:first-child]:!mb-1 [&>div:first-child]:!pb-0"><Text className="text-[14px] leading-[1.35]">{a.explanation}</Text></Card>
+      <Card title="Khuyến nghị xử lý" icon={<Wrench size={20} aria-hidden="true" />} tone="green" className="!p-3 !pt-2 [&>div:first-child]:!mb-1 [&>div:first-child]:!pb-0">
         <ol className="divide-y divide-[#dfeee3] pl-3">
           {a.recommendations.map((r) => (
             <li key={r.step} className="flex items-center gap-3 py-1 first:pt-0 last:pb-0">
@@ -62,7 +62,7 @@ export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
 /** Panel header: icon tile, site, title, severity chip, detection time and change vs the 7-day mean. */
 export function AlertSummary({ alert }: { alert: AlertDto }) {
   return (
-    <div className="flex items-start gap-3 pb-2">
+    <div className="flex items-start gap-3 pb-[9px] pt-[3px]">
       <div className="flex h-[56px] w-[56px] shrink-0 items-center justify-center rounded-card bg-blue-50 text-blue-700"><SolarPanelIcon size={36} /></div>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
@@ -92,7 +92,7 @@ export interface AnalysisPanelProps {
 }
 export function AnalysisPanel({ alert, notices, body, actions, headerMenu, simulatedBadge }: AnalysisPanelProps) {
   return (
-    <section aria-label="Phân tích sự cố" className="space-y-2.5 rounded-card border border-line bg-surface p-3 shadow-card">
+    <section aria-label="Phân tích sự cố" className="space-y-2.5 rounded-card border border-line bg-surface px-3 pb-4 pt-3 shadow-card">
       <div className="-mx-3 flex items-center justify-between border-b border-line px-3 pb-[13px] pt-0">
         <h2 className="flex items-center gap-3 text-2xl !font-bold text-ink"><Sparkles size={30} className="text-brand-600" aria-hidden="true" />Phân tích sự cố</h2>
         <div className="flex items-center gap-2">
@@ -105,7 +105,7 @@ export function AnalysisPanel({ alert, notices, body, actions, headerMenu, simul
       <Text variant="muted" className="sr-only">{ALERT_STATUS_LABELS[alert.status]}</Text>
       {notices}
       {body}
-      <div data-testid="analysis-actions" className="flex flex-wrap items-center gap-x-3 gap-y-2">{actions}</div>
+      <div data-testid="analysis-actions" className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-4">{actions}</div>
     </section>
   );
 }

@@ -18,19 +18,19 @@ import {
 
 const opts = <T extends string>(ids: readonly T[], labels: Record<string, string>) => ids.map((v) => ({ value: v, label: labels[v] ?? v }));
 
-const twoLine = (a: AlertDto) => { const [d, t] = formatDateTime(a.detectedAt).split(' '); return <span className="block leading-tight">{d}<br />{t}</span>; };
+const twoLine = (a: AlertDto) => { const [d, t] = formatDateTime(a.detectedAt).split(' '); return <span className="block leading-[1.22]">{d}<br />{t}</span>; };
 const columns: Column<AlertDto>[] = [
-  { key: 'detectedAt', header: 'Thời gian', sortable: true, className: 'min-w-[88px] whitespace-nowrap pl-5 pr-[27px] text-[13.4px]', cell: twoLine },
-  { key: 'siteName', header: 'Công trình', className: 'min-w-[117px] pr-0', cell: (a) => <span className="-ml-2.5 whitespace-nowrap text-[13.4px] font-medium text-black">{a.siteName ?? "–"}</span> },
+  { key: 'detectedAt', header: 'Thời gian', sortable: true, className: 'w-[122px] min-w-[88px] whitespace-nowrap pl-[23px] pr-[24px] text-[13.4px]', cell: twoLine },
+  { key: 'siteName', header: 'Công trình', className: 'w-[132px] min-w-[117px] pr-0', cell: (a) => <span className="-ml-2.5 whitespace-nowrap text-[13.4px] font-medium text-black">{a.siteName ?? "–"}</span> },
   {
-    key: 'type', header: 'Loại cảnh báo', className: 'pl-4 pr-0 text-[13px]',
+    key: 'type', header: 'Loại cảnh báo', className: 'w-[164px] pl-[18px] pr-0 text-[13px]',
     cell: (a) => {
       const full = formatAlertTypeWithDetail(a.type, a.detail);
       const k = full.indexOf(' (');
-      return k < 0 ? <span>{full}</span> : <span className="block whitespace-nowrap leading-tight tracking-[-0.015em]">{full.slice(0, k)}<br />{full.slice(k + 1)}</span>;
+      return k < 0 ? <span>{full}</span> : <span className="block whitespace-nowrap leading-[1.22] tracking-[-0.015em]">{full.slice(0, k)}<br />{full.slice(k + 1)}</span>;
     },
   },
-  { key: 'severity', header: 'Mức độ', cell: (a) => <StatusBadge kind="severity" value={a.severity} size="chip" /> },
+  { key: 'severity', header: 'Mức độ', className: 'w-[112px] pl-[31px] pr-0', cell: (a) => <span className="-ml-[25px] inline-block"><StatusBadge kind="severity" value={a.severity} size="chip" /></span> },
 ];
 
 function AlertsAnalysis({ now }: { now: Date }) {
@@ -108,7 +108,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
           </div>,
         ]}
       />
-      <div className="flex items-center justify-between px-3 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-3">
         <h2 className="flex items-center gap-2 whitespace-nowrap text-lg font-bold text-ink"><BarChart3 size={20} className="text-brand-600" aria-hidden="true" />Danh sách cảnh báo ({formatNumber(total)})</h2>
         <div className="flex items-center gap-2">
           <Text variant="muted" className="whitespace-nowrap">Cập nhật: {formatDateTime(updated)}</Text>
@@ -126,7 +126,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
     <div className="-ml-2 -mr-4 space-y-4">
       <PageHeader title="Cảnh báo & phân tích" />
       <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-[563fr_589fr]">
-        <div className="flex flex-col [&>div]:flex [&>div]:flex-1 [&>div]:flex-col [&>div>.overflow-x-auto]:flex-1">
+        <div className="flex flex-col [&_table]:table-fixed [&_nav]:justify-start [&_nav]:gap-x-[30px] [&_nav_button]:!px-0 [&_nav]:border-t-0 [&_nav]:pt-[39px] [&_nav]:pl-[25px] [&_nav]:pr-1 [&_nav]:text-[13.4px] [&_nav>div>span:last-child]:ml-6 [&>div]:flex [&>div]:flex-1 [&>div]:flex-col">
         <DataTable
           caption="Danh sách cảnh báo" columns={columns} rows={items} rowKey={(a) => a.id} density="compact" chevron sort={{ key: 'detectedAt', dir: order }} onSortChange={(s) => { setOrder(s?.dir === 'asc' ? 'asc' : s ? 'desc' : 'asc'); setF((c) => ({ ...c, page: 1 })); }} noun="cảnh báo"
           loading={list.isPending} error={list.isError ? 'Không tải được danh sách cảnh báo.' : undefined} onRetry={() => void list.refetch()}

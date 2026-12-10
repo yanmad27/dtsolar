@@ -78,7 +78,9 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
           </>
         )}
       />
-      <SiteHeaderCard site={d.site} capacityKwp={d.capacityKwp.value} vendors={detail.data?.vendors} connection={detail.data?.connectionStatus} />
+      <div className="-mt-[5px]">
+        <SiteHeaderCard site={d.site} capacityKwp={d.capacityKwp.value} vendors={detail.data?.vendors} connection={detail.data?.connectionStatus} />
+      </div>
       {range === 'day' ? (
         <>
           <DayKpis d={d} demo={demo} />

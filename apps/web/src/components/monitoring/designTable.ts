@@ -5,7 +5,7 @@
  */
 export const DESIGN_TABLE = [
   '[&>div]:!border-0 [&>div]:!shadow-none [&>div]:!rounded-none',
-  '[&_thead]:bg-slate-100 [&_th]:text-[13px] [&_th]:font-bold [&_th]:text-ink [&_th]:py-2',
+  '[&_thead]:bg-[#eff0f1] [&_th]:text-[13px] [&_th]:font-bold [&_th]:text-ink [&_th]:py-2',
   '[&_th:first-child]:rounded-l-lg [&_th:last-child]:rounded-r-lg',
   '[&_td]:text-[14px] [&_td.num]:text-[15px]',
 ].join(' ');
@@ -13,6 +13,8 @@ export const DESIGN_TABLE = [
 export const NUM_COL = 'num !text-center';
 /** Status chip override: design chips are 13.5 px / 26 px tall (core `md` is 12 px / 20 px). */
 export const STATUS_CHIP = '!text-[#0b5a27] px-3 py-1 text-[13.5px] [&>span>svg]:!h-4 [&>span>svg]:!w-4';
+/** Per-tone chip colours measured from design 06 (CIEDE2000 ≤ 3 vs the 1x raster; core Badge tones are ΔE 3–5 off). */
+export const STATUS_CHIP_TONE: Record<string, string> = { success: '!bg-[#e9fae9] !text-[#095a0d]', warning: '!bg-[#fef3e0] !text-[#e86003]' };
 /** Recharts axis text of design 06: ink colour, 13 px ticks (core hard-codes 12 px muted); axis title stays 12 px, larger clips in core label placement. */
 export const DESIGN_CHART = '[&_.recharts-cartesian-axis-tick_text]:!fill-ink [&_.recharts-cartesian-axis-tick_text]:!text-[13px] [&_.recharts-label]:!fill-ink [&_[data-testid=area-tooltip]]:!text-[12.5px] [&_[data-testid=area-tooltip]]:!px-2.5 [&_[data-testid=area-tooltip]]:!py-1.5';
 
