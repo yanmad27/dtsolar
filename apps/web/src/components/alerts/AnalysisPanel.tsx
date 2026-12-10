@@ -67,7 +67,7 @@ export function AlertSummary({ alert }: { alert: AlertDto }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
           <div><div className="text-[24px] font-bold leading-tight text-ink">{alert.siteName ?? '–'}</div><div className="mt-1 text-[16px] text-ink">{alert.title}</div></div>
-          <StatusBadge kind="severity" value={alert.severity} size="lg" className="px-[18px] py-2 text-[17px] font-bold" />
+          <StatusBadge kind="severity" value={alert.severity} size="lg" className="px-[18px] py-2 !text-[17px] !font-bold" />
         </div>
         <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-ink">
           <span className="inline-flex items-center gap-1.5"><CalendarDays size={16} aria-hidden="true" />{formatDateTime(alert.detectedAt)}</span>
@@ -94,10 +94,10 @@ export function AnalysisPanel({ alert, notices, body, actions, headerMenu, simul
   return (
     <section aria-label="Phân tích sự cố" className="space-y-3 rounded-card border border-line bg-surface p-4 shadow-card">
       <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-3 text-2xl font-bold text-ink"><Sparkles size={30} className="text-brand-600" aria-hidden="true" />Phân tích sự cố</h2>
+        <h2 className="flex items-center gap-3 text-2xl !font-bold text-ink"><Sparkles size={30} className="text-brand-600" aria-hidden="true" />Phân tích sự cố</h2>
         <div className="flex items-center gap-2">
           {simulatedBadge && <Badge tone="warning">mô phỏng</Badge>}
-          <Badge size="lg" className="px-[21px] py-2 text-[15px] font-bold" tone="success" icon={<Bot size={14} aria-hidden="true" />}>AI hỗ trợ</Badge>
+          <Badge size="lg" className="px-[21px] py-2 !text-[15px] !font-bold" tone="success" icon={<Bot size={14} aria-hidden="true" />}>AI hỗ trợ</Badge>
           {headerMenu}
         </div>
       </div>

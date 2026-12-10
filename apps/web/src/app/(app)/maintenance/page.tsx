@@ -32,7 +32,7 @@ function DrawerColumn({ children }: { children: React.ReactNode }) {
     window.addEventListener('resize', fit);
     return () => { window.removeEventListener('scroll', fit); window.removeEventListener('resize', fit); };
   }, []);
-  return <div ref={ref} className="sticky top-4 w-[23rem] shrink-0 [&>aside]:rounded-r-none [&>aside]:border-r-0" style={h ? { height: h } : undefined}>{children}</div>;
+  return <div ref={ref} className="sticky top-4 w-[25rem] shrink-0 [&>aside]:rounded-r-none [&>aside]:border-r-0" style={h ? { height: h } : undefined}>{children}</div>;
 }
 
 function Maintenance() {

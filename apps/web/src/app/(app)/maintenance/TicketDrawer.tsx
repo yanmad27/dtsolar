@@ -14,7 +14,7 @@ const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ?
 
 function Section({ title, icon, children }: { title?: string; icon?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="my-2 rounded-card border border-line bg-[#f7f9fb] px-3 py-2">
+    <section className="my-1 rounded-card border border-line bg-[#f7f9fb] px-2.5 py-1.5">
       {title && <h3 className="mb-1.5 flex items-center gap-1.5 text-[15px] font-bold text-ink">{icon}{title}</h3>}
       {children}
     </section>
@@ -22,10 +22,10 @@ function Section({ title, icon, children }: { title?: string; icon?: React.React
 }
 function Row({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-2 py-[3px] text-xs">
+    <div className="flex items-start gap-2 py-[2px] text-xs">
       <span className="mt-0.5 shrink-0 text-muted [&>svg]:h-3.5 [&>svg]:w-3.5" aria-hidden="true">{icon}</span>
-      <dt className="w-[70px] shrink-0 text-ink">{label}</dt>
-      <dd className="min-w-0 flex-1 text-[11.5px] font-medium text-ink">{children}</dd>
+      <dt className="w-[88px] shrink-0 whitespace-nowrap text-ink">{label}</dt>
+      <dd className="min-w-0 flex-1 text-[11px] font-medium text-ink">{children}</dd>
     </div>
   );
 }
@@ -108,7 +108,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
               <Row icon={<CircleAlert />} label="Vấn đề">{t.issue ?? t.title}</Row>
               <Row icon={<User />} label="Người phụ trách">{t.assignee?.fullName ?? 'Chưa phân công'}</Row>
               <Row icon={<Calendar />} label="Hạn xử lý"><span className={due.tone === 'overdue' || due.tone === 'today' ? 'text-sev-high' : undefined}>{t.dueDate ? due.text : '—'}</span></Row>
-              <Row icon={<FileText />} label="Trạng thái"><StatusBadge kind="ticket" value={t.status} icon={false} /></Row>
+              <Row icon={<FileText />} label="Trạng thái"><StatusBadge kind="ticket" value={t.status} icon={false} className={t.status === 'dang_xu_ly' ? 'bg-blue-100 text-blue-700' : undefined} /></Row>
             </dl>
           </Section>
           <Section title="Thông tin khách hàng">

@@ -28,7 +28,7 @@ export function eventItems(events: SiteEventDto[]): TimelineItem[] {
     return {
       id: `${e.at}-${e.type}-${i}`, date: eventDate(e.at), time: eventTime(e.at), tone: s.tone,
       title: <span data-boxed={isBoxedEvent(e.severity, i)} className="flex items-center gap-2"><Icon size={22} className={s.color} aria-hidden />{e.title}</span>,
-      body: e.detail,
+      body: typeof e.detail === 'string' ? e.detail.replace(/(\d) (°C|MWp|kWp|MWh|kWh|kW|MW|%|W\/m²|phút|ngày|giờ)/g, '$1\u00a0$2') : e.detail,
     };
   });
 }
