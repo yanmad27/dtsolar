@@ -32,7 +32,7 @@ export function AppShell({ nav, children, organizationName, organizationCode, us
         <Sidebar nav={nav} brand={brand} taglineLines={taglineLines} />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar organizationName={organizationName} organizationCode={organizationCode} userName={userName} onLogout={onLogout} bell={bell} tenantExtra={tenantExtra} simulated={simulated} />
-          <main className="flex-1 p-6 pt-2">{children}</main>
+          <main className="flex-1 p-6 pt-3">{children}</main>
         </div>
       </div>
     </ShellSearchProvider>

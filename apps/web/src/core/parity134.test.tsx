@@ -15,7 +15,7 @@ describe('parity scale #134', () => {
   it('page title token is the design 33px/800 (re-measured #148)', () => {
     expect(html(<PageHeader title="X" />)).toContain('var(--text-page-title)');
     const css = readFileSync(join(process.cwd(), 'src/core/tokens.css'), 'utf8');
-    expect(css).toMatch(/--text-page-title:\s*2.0625rem\s*;/); // 33px/800 renders the design's 381px title ink (#148, 07-dashboard)
+    expect(css).toMatch(/--text-page-title:\s*1.9375rem\s*;/); // 31px (#168)/800 renders the design's 381px title ink (#148, 07-dashboard)
   });
   it('DataTable compact: px-1.5 py-[9px] cells, nowrap custom actions header; default unchanged', () => {
     const c = table({ density: 'compact', rowActionsHeader: 'Hành động' });

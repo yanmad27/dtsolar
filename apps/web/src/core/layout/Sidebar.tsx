@@ -29,9 +29,9 @@ export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TA
   const pathname = usePathname();
   return (
     <aside className="sticky top-0 h-screen flex w-64 shrink-0 flex-col overflow-hidden bg-sidebar text-white lg:w-[258px]">
-      <div className="flex h-[78px] items-center gap-2 border-b border-sidebar-line px-5">
-        <img src="/dt-logo.svg" alt="" width={44} height={30} />
-        <span className="whitespace-nowrap text-[24px] font-extrabold tracking-tight">{brand}</span>
+      <div className="flex h-[78px] items-center gap-[9px] border-b border-sidebar-line pl-6 pr-5">
+        <img src="/dt-logo.svg" alt="" width={46} height={32} className="translate-y-px" />
+        <span className="whitespace-nowrap text-[25px] font-extrabold tracking-tight">{brand}</span>
       </div>
       <nav aria-label="Điều hướng chính" className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto scroll-py-4 px-3 pb-3 pt-6">
         {nav.map((item) => {
@@ -39,16 +39,16 @@ export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TA
           const active = isActiveRoute(pathname, item);
           return (
             <Link key={to} href={to} aria-current={active ? 'page' : undefined}
-              className={cn('flex h-[46px] shrink-0 items-center gap-3.5 rounded-lg px-3.5 text-[17.5px]', focusRing, active ? 'bg-gradient-to-b from-[#1b7f35] to-[#168036] font-bold shadow-sm' : 'font-medium text-white/90 hover:bg-white/10')}>
-              <span aria-hidden="true" className="flex"><Icon size={28} strokeWidth={2} /></span> {label}
+              className={cn('flex h-[46px] shrink-0 items-center gap-[21px] rounded-lg px-4 text-[18px]', focusRing, active ? 'bg-gradient-to-b from-[#1b7f35] to-[#168036] font-medium shadow-sm' : 'font-normal text-white/90 hover:bg-white/10')}>
+              <span aria-hidden="true" className="flex"><Icon size={26} strokeWidth={2} /></span> {label}
             </Link>
           );
         })}
       </nav>
-      <div className="relative mt-auto h-[232px] shrink-0 [@media(max-height:800px)]:hidden">
-        <img src="/sidebar-art.svg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover object-[50%_50%]" />
-        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-b from-sidebar from-0% via-sidebar/15 via-25% to-transparent to-45%" />
-        <p className="absolute inset-x-0 top-7 px-6 text-[17px] italic leading-snug text-white" data-testid="sidebar-tagline">
+      {/* Sky (CSS gradient sampled from the design) + the unobscured lower part of the design photo; the tagline is live text over the sky. */}
+      <div className="relative mt-auto h-[400px] shrink-0 [@media(max-height:800px)]:hidden" style={{ background: 'linear-gradient(to bottom, #112238 0px, #112342 60px, #0f2548 104px, #102549 134px, #102649 164px, #142a4e 194px, #172d50 224px, #203558 252px)' }}>
+        <img src="/sidebar-photo.png" alt="" aria-hidden="true" width={258} height={148} className="absolute bottom-0 left-0 h-[148px] w-[258px] max-w-none [mask-image:linear-gradient(to_bottom,transparent_0,#000_18px)]" />
+        <p className="absolute inset-x-0 top-[179px] px-[26px] text-[17.5px] italic leading-[24px] text-white" data-testid="sidebar-tagline">
           {taglineLines.map((l) => <span key={l} className="block">{l}</span>)}
         </p>
       </div>
