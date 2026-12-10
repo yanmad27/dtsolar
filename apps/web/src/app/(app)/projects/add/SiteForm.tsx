@@ -163,7 +163,7 @@ export function SiteForm() {
 
   return (
     <form onSubmit={(e) => void submit(e)} noValidate className="-mr-2.5 space-y-4 [&_label]:font-bold [&_input:not([type=checkbox])]:!h-10 [&_.h-\[42px\]]:!h-10 [&_.pointer-events-none]:!text-ink [&_.pointer-events-none>svg]:!h-5 [&_.pointer-events-none>svg]:!w-5">
-      <div className="-mt-0.5 mb-1 flex items-start gap-3 [&_h1]:!text-[29px]">
+      <div className="-mt-0.5 mb-1 flex items-start gap-3 [&_h1]:!text-[28.8px]">
         <Link href="/projects" aria-label="Quay lại danh sách công trình" className="mt-1 flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-ink hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
           <ArrowLeft size={20} />
         </Link>

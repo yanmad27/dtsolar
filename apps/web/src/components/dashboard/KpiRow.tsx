@@ -28,7 +28,7 @@ export function KpiDelta({ abs, percent, unit, label, invert }: { abs: number; p
 
 function Kpi({ tone, icon, label, value, danger, simulated, children }: { tone: Tone; icon: ReactNode; label: string; value: string; danger?: boolean; simulated?: boolean; children?: ReactNode }) {
   return (
-    <div className="flex items-center gap-[17px] rounded-card border border-line-card bg-surface pl-[18px] pr-3 py-[17.5px] shadow-card">
+    <div className="flex items-center gap-[17px] rounded-card border border-line-card bg-surface pl-[18px] pr-3 py-[17px] shadow-card">
       <span className={cn('flex h-[60px] w-[60px] shrink-0 items-center justify-center rounded-[18px] [&>svg]:h-8 [&>svg]:w-8', tile[tone])} aria-hidden="true">{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="text-base text-ink">{label}</p>
@@ -45,7 +45,7 @@ export function KpiRow({ data, simulated, label }: { data: DashboardData; simula
   const { kpis } = data;
   const p = data.previous?.kpis;
   return (
-    <div className="grid grid-cols-[minmax(0,287fr)_minmax(0,256fr)_minmax(0,294fr)_minmax(0,251fr)] gap-[19px] pb-[3px]">
+    <div className="grid grid-cols-[minmax(0,287fr)_minmax(0,256fr)_minmax(0,294fr)_minmax(0,251fr)] gap-[19px] pb-[3px] [&>div:nth-child(2)]:-ml-0.5">
       <Kpi tone="green" icon={<Users fill="currentColor" />} label="Tổng khách hàng" value={formatNumber(kpis.customers)} simulated={simulated}>
         {p && <KpiDelta abs={kpis.customers - p.customers} percent={pct(kpis.customers, p.customers)} label={label} />}
       </Kpi>

@@ -69,7 +69,7 @@ const when = (iso: string) => {
   return <span className="block leading-snug">{f({ day: '2-digit', month: '2-digit', year: 'numeric' })}<br />{f({ hour: '2-digit', minute: '2-digit' })}</span>;
 };
 const columns: Column<Alert>[] = [
-  { key: 'plantName', header: 'Công trình', className: 'h-[53px] w-[200px] !py-1.5 !pl-[22px]', cell: (a) => <Link href={`/alerts-analysis?alert=${encodeURIComponent(a.id)}`} title={a.plantName ?? a.plantId} className="flex items-center gap-2 font-bold text-ink hover:underline"><span className="shrink-0 text-muted" aria-hidden="true"><SolarPanelIcon size={20} /></span><span className="min-w-0 truncate">{a.plantName ?? a.plantId}</span></Link> },
+  { key: 'plantName', header: 'Công trình', className: 'h-[53px] w-[200px] !py-1.5 !pl-[22px] !pr-1', cell: (a) => <Link href={`/alerts-analysis?alert=${encodeURIComponent(a.id)}`} title={a.plantName ?? a.plantId} className="flex items-center gap-2 font-bold text-ink hover:underline"><span className="shrink-0 text-muted" aria-hidden="true"><SolarPanelIcon size={20} /></span><span className="min-w-0 truncate">{a.plantName ?? a.plantId}</span></Link> },
   { key: 'severity', header: 'Mức độ', className: 'w-[110px] !py-1.5 !pr-1', cell: (a) => <StatusBadge kind="severity" value={a.severity} size="chip" /> },
   { key: 'description', header: 'Mô tả', className: 'w-[262px] !py-1.5', cell: (a) => <span className="line-clamp-2 break-words" title={a.description}>{a.description}</span> },
   { key: 'occurredAt', header: 'Thời gian', className: 'whitespace-nowrap !py-1.5', cell: (a) => when(a.occurredAt) },
@@ -79,7 +79,7 @@ export function RecentAlerts({ data, simulated }: { data: DashboardData; simulat
   return (
     <Card className="!pt-2.5" icon={<AlertTriangle size={22} />} title="Cảnh báo gần đây" badge={sim(simulated)}
       actions={<LinkButton href="/alerts-analysis" variant="ghost" size="sm" className="!h-6 !min-h-0 !py-0 !text-[15px] !text-[#001343]">Xem tất cả →</LinkButton>}>
-      <div className="-mx-5 -mb-5 overflow-hidden rounded-b-[14px] [&_table]:table-fixed [&_thead_th]:!h-[38px] [&_thead_th]:!py-0 [&>div]:rounded-none [&>div]:border-0 [&>div]:shadow-none">
+      <div className="-mx-5 -mb-5 overflow-hidden rounded-b-[14px] [&_table]:table-fixed [&_thead_th]:!h-[36px] [&_thead_th]:!py-0 [&>div]:rounded-none [&>div]:border-0 [&>div]:shadow-none">
         <DataTable caption="Cảnh báo gần đây" columns={columns} rows={data.recentAlerts.slice(0, 4)} rowKey={(a) => a.id} emptyTitle="Chưa có cảnh báo." />
       </div>
     </Card>

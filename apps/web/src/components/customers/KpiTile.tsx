@@ -17,7 +17,7 @@ export function KpiTile({ label, kpi, icon, tone, period }: { period?: boolean; 
     <>
       {kpi ? formatNumber(kpi.current) : '—'}
       {d && (
-        <span className="mt-1 flex items-center gap-1.5 whitespace-nowrap text-[13.5px] font-normal leading-normal">
+        <span className="mt-1 flex items-center gap-1.5 whitespace-nowrap text-[13.5px] font-normal leading-4">
           <span className={cn('font-medium', color)} data-delta={d.dir}>
             {d.dir === 'up' && <span aria-hidden="true" className="text-[11px]">▲ </span>}{d.dir === 'down' && <span aria-hidden="true" className="text-[11px]">▼ </span>}{d.text}
           </span>
@@ -28,6 +28,6 @@ export function KpiTile({ label, kpi, icon, tone, period }: { period?: boolean; 
   );
   return (
     <StatCard label={label} value={value} tone={tone} icon={icon} tileSize={60} valueSize={32} solidIcon
-      className={`${tone === 'blue' ? '[&>span]:!bg-[#e3effc]' : '[&>span]:!bg-[#e7fae5]'} !gap-5 !px-5 !pb-[17.5px] !pt-[11.5px] [&_p:first-of-type]:text-[16.6px] [&_p:first-of-type]:text-ink`} />
+      className={`${tone === 'blue' ? '[&>span]:!bg-[#e3effc]' : '[&>span]:!bg-[#e7fae5]'} !gap-5 !px-5 !pb-[14.5px] !pt-[11.5px] [&_p:first-of-type]:text-[16.6px] [&_p:first-of-type]:text-ink`} />
   );
 }

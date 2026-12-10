@@ -73,8 +73,8 @@ export default function CustomersPage() {
   ];
 
   return (
-    <div className="-mr-1 space-y-4">
-      <PageHeader title="Khách hàng" />
+    <div className="min-[1000px]:-mr-1 space-y-4">
+      <div className="pl-px"><PageHeader title="Khách hàng" /></div>
       <div className="grid grid-cols-3 gap-5">
         <KpiTile label="Tổng khách hàng" period kpi={kpis?.total} icon={<Users />} tone="green" />
         <KpiTile label="Khách hàng doanh nghiệp" kpi={kpis?.enterprise} icon={<Building2 className="stroke-sev-low-bg" />} tone="blue" />
@@ -93,7 +93,7 @@ export default function CustomersPage() {
         </FilterBar>
       </div>
       {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} /> : (
-      <div className="!mt-[30px] -mr-2.5 grid grid-cols-[minmax(0,1fr)_326px] items-stretch gap-3">
+      <div className="!mt-[30px] -mr-3 grid grid-cols-[minmax(0,1fr)_326px] items-stretch gap-3">
         <DataTable
           caption="Khách hàng"
           columns={columns}

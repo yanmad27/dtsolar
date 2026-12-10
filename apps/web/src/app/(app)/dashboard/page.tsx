@@ -14,7 +14,7 @@ export default function DashboardPage() {
   const analysis = useAnalysis();
   const demoOrg = useIsDemoOrg();
   const picker = <DateRangePicker value={range ?? { preset: '7d', from: '', to: '' }} now={now} onChange={(v) => setPicked(v)} />;
-  const header = <div className="pt-px"><PageHeader title="Tổng quan doanh nghiệp" actions={picker} /></div>;
+  const header = <div className="pl-px pt-px"><PageHeader title="Tổng quan doanh nghiệp" actions={picker} /></div>;
   if (!ready && nowError) return <div className="space-y-4">{header}<ErrorState message="Không tải được thời gian của tổ chức." onRetry={refetchNow} /></div>;
   if (isLoading || !range) return <div className="space-y-4">{header}<LoadingSkeleton lines={6} /></div>;
   if (error || !data) return <div className="space-y-4">{header}<ErrorState message="Không tải được dữ liệu." onRetry={() => void refetch()} /></div>;
@@ -34,7 +34,7 @@ export default function DashboardPage() {
         <ProductionCard data={data} simulated={simulated} label={label} />
         <StatusCard data={data} simulated={simulated} />
       </div>
-      <div className="grid grid-cols-[681fr_446fr] gap-4">
+      <div className="grid grid-cols-[679fr_448fr] gap-4">
         <RecentAlerts data={data} simulated={simulated} />
         <AiSuggestion data={data} analysis={analysis} />
       </div>
