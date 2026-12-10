@@ -10,7 +10,7 @@ import { loadEnv } from '../src/config/env';
 import { FileLinkRegistry } from '../src/core/file-links';
 import { runSeed } from '../src/database/seeds/seed';
 import { SitesPermissions1796800040992 } from '../src/database/migrations/1796800040992-SitesPermissions';
-import { bearer, loginToken } from './helpers';
+import { bearer, loginToken, pinOrgClockAhead } from './helpers';
 
 loadEnv();
 let app: INestApplication;
@@ -25,11 +25,13 @@ const created: string[] = [];
 const uniq = () => `S${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
 const serial = () => `SN-${Math.random().toString(36).slice(2, 10)}`.toUpperCase();
 
-async function signup(): Promise<string> {
+/** `pinClock`: for tests that read the dashboard KPIs (snapshot capped at the org's now), see pinOrgClockAhead. */
+async function signup(pinClock = false): Promise<string> {
   const code = uniq(); created.push(code);
   const res = await http.post('/api/v1/auth/signup').send({
     organizationName: 'Công ty CT', organizationCode: code, fullName: 'Chủ', email: 'o@ct.vn', password: 'matkhau123',
   }).expect(201);
+  if (pinClock) await pinOrgClockAhead(app.get(DataSource), code);
   return res.body.accessToken as string;
 }
 const mkCustomer = async (t: string) => (await http.post('/api/v1/customers').set(bearer(t)).send({ name: 'KH site' }).expect(201)).body.id as string;
@@ -174,7 +176,7 @@ describe('sites CRUD', () => {
   });
 
   it('search, filters, pagination and KPI summary', async () => {
-    const t = await signup();
+    const t = await signup(true);
     const c1 = await mkCustomer(t);
     const c2 = await mkCustomer(t);
     for (let i = 1; i <= 12; i++) {
@@ -326,7 +328,7 @@ describe('connectors', () => {
 
 describe('DTSOLAR seed, cutover and permissions', () => {
   it('capacity totals use exact DECIMAL arithmetic: fractional capacities in DIFFERENT statuses (fails on JS float addition)', async () => {
-    const t = await signup();
+    const t = await signup(true);
     const c = await mkCustomer(t);
     // exact sum 5955,00 kWp = 5,955 MWp -> 5,96 (half up). Adding the per-status JS floats gives 5954.999999999999 -> 5,95.
     const caps: [number, string][] = [[230.23, 'dang_hoat_dong'], [4511.45, 'giam_hieu_suat'], [1213.32, 'su_co']];
@@ -456,7 +458,7 @@ describe('parent/child integrity', () => {
   const mkSite = async (t: string, customerId: string, slug: string) => (await postSite(t, site({ customerId, slug })).expect(201)).body.id as string;
 
   it('customer delete is blocked (409) while it has active sites, allowed after they are removed; everything stays consistent', async () => {
-    const t = await signup();
+    const t = await signup(true);
     const c = await mkCustomer(t);
     const s = (await postSite(t, site({ customerId: c, slug: 'cd-1', devices: [{ type: 'meter', vendor: 'deye', serial: serial() }] })).expect(201)).body;
     const r = await http.delete(`/api/v1/customers/${c}`).set(bearer(t)).expect(409);
@@ -525,7 +527,7 @@ describe('parent/child integrity', () => {
 describe('decimal capacity sums', () => {
   it('are aggregated exactly in SQL (these float sums would drift to 14.999999999999998 kWp)', async () => {
     expect(0.69 + 4.02 + 10.29).toBeLessThan(15); // float drift this test guards against: 15 kWp = 0.015 MWp must round to 0.02
-    const t = await signup();
+    const t = await signup(true);
     const c = await mkCustomer(t);
     for (const [i, kwp] of [0.69, 4.02, 10.29].entries()) await postSite(t, { customerId: c, name: `D${i}`, capacityKwp: kwp }).expect(201);
     const list = (await http.get('/api/v1/sites').set(bearer(t)).expect(200)).body;

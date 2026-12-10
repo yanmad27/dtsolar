@@ -9,7 +9,7 @@ import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import { runSeed } from '../src/database/seeds/seed';
 import { CustomersPermissions1796800000001 } from '../src/database/migrations/1796800000001-CustomersPermissions';
-import { bearer, loginToken } from './helpers';
+import { bearer, loginToken, pinOrgClockAhead } from './helpers';
 
 loadEnv();
 let app: INestApplication;
@@ -20,11 +20,13 @@ let other: string; // fresh org B OWNER
 const created: string[] = [];
 const uniq = () => `C${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
 
-async function signup(): Promise<string> {
+/** `pinClock`: the summary's newLast7Days/snapshot counts are capped at the org's now, see pinOrgClockAhead (#183). */
+async function signup(pinClock = false): Promise<string> {
   const code = uniq(); created.push(code);
   const res = await http.post('/api/v1/auth/signup').send({
     organizationName: 'Công ty KH', organizationCode: code, fullName: 'Chủ', email: 'o@kh.vn', password: 'matkhau123',
   }).expect(201);
+  if (pinClock) await pinOrgClockAhead(app.get(DataSource), code);
   return res.body.accessToken as string;
 }
 
@@ -86,7 +88,7 @@ describe('customers', () => {
   });
 
   it('search, filters, pagination and summary', async () => {
-    const t = await signup();
+    const t = await signup(true);
     for (let i = 1; i <= 12; i++) {
       await post(t, { name: `Khách ${String(i).padStart(2, '0')}`, type: i % 3 === 0 ? 'ho_san_xuat' : 'doanh_nghiep', status: i % 4 === 0 ? 'inactive' : 'active', province: i <= 6 ? 'Long An' : 'Cần Thơ', phone: `09000000${String(i).padStart(2, '0')}` }).expect(201);
     }
