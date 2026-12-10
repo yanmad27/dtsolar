@@ -19,6 +19,22 @@ Required: `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET` (
 Optional: `DB_NAME` (default `helio`), `DB_USER` (default `helio`), `COOKIE_SECURE` (default `true`; set `false` only for plain-http testing), `TRUST_PROXY` (default `2`, see below).
 Compose fixes `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true` (mysql2 needs it for MySQL 8 auth over the private network's plain TCP).
 
+## Demo reset
+
+The public demo is consumable (for example, completing a ticket linked to a seeded alert resolves that alert for good). The operator can restore the demo orgs (`organizations.is_demo = 1`: DTSOLAR, DEMO2) to their seeded state without recreating the stack. The migrate step runs `migrations → demo reset → seed`.
+
+**Reset**
+1. In the Dokploy env set `DEMO_RESET_TOKEN` to a **new** random value, for example the output of `date +%s`.
+2. Deploy.
+3. In the `migrate` log look for `Demo reset done: orgs DTSOLAR, DEMO2 (rows deleted N, files removed M), re-seeded`. A failed reset fails `migrate`, so `api`/`worker` do not start; fix the cause (the log says why) and redeploy.
+4. **Clear `DEMO_RESET_TOKEN`** from the Dokploy env afterwards (next deploy).
+
+**Why a forgotten value is harmless.** Each consumed token is stored as a sha256 in the `demo_resets` table (with the time and the orgs reset). A deploy whose value is already recorded logs `DEMO_RESET_TOKEN already consumed at <time>, skipped` and changes nothing, so auto-deploy on later pushes to `main` never repeats a reset. The next reset needs a different value. An empty or unset value logs `DEMO_RESET_TOKEN not set, demo reset skipped`.
+
+**Verify it is off.** The Dokploy env has no `DEMO_RESET_TOKEN`, or the latest `migrate` log shows `not set` or `skipped` (never `Demo reset done`).
+
+**Scope (what it touches).** Only rows whose `organization_id` belongs to an `is_demo = 1` org, across every table that has an `organization_id` column (discovered from the live schema, so new tables are included), deleted in foreign-key order in one transaction together with the token record; then those orgs' own files under `STORAGE_ROOT` (only paths of their `files` rows), then the normal seed. Non-demo tenants (real company signups), their files, global tables and the `organizations` rows are never touched; nothing is dropped or truncated. It refuses (migrate fails, exit 1) when no `is_demo = 1` org exists or when `SEED_DEMO=false` is set (the demo would stay empty). Local run: `DEMO_RESET_TOKEN=$(date +%s) npm run demo:reset -w @dt/api`.
+
 ## TRUST_PROXY and Cloudflare
 The real path is Cloudflare → Traefik → web (Next rewrite proxy) → api, i.e. up to 3 trusted hops, so `TRUST_PROXY=3` would give the real client IP **only if Cloudflare is the only way in** (otherwise a client can spoof `X-Forwarded-For`). The value stays env-driven; the compose default `2` is conservative. Phase 2 sets the final value after reading the actual `X-Forwarded-For` chain on the live site and checking whether the origin is reachable bypassing Cloudflare; if not provable it keeps `2` and records that. The effect is only the per-IP auth throttle key.
 
