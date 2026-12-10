@@ -94,16 +94,13 @@ export class CustomersService extends TenantCrudService<Customer> {
     return (await this.withStats(u, [c]))[0];
   }
 
-  /** Snapshot cutoff (DB time for real-clock orgs, see Clock.snapshotNow); stubs that only define `now` keep working. */
-  private snapshotNow(org: string): Promise<Date> { return typeof this.clock.snapshotNow === 'function' ? this.clock.snapshotNow(org) : this.clock.now(org); }
-
   /**
    * KPI cards. current = customers that existed at as_of = min(window end, org now). previous = customers that existed
    * at the start of the 7 VN-day window ending today (created before it, not yet deleted). No status history exists, so
    * previous "active" approximates with the CURRENT status of those customers (later status changes are not reversed).
    */
   async summary(u: AuthUser, w: { from?: string; to?: string } = {}): Promise<CustomerSummary> {
-    const now = await this.snapshotNow(u.organizationId);
+    const now = await this.clock.snapshotNow(u.organizationId);
     if (!!w.from !== !!w.to) throw appError('VALIDATION', 'Cần cung cấp cả ngày bắt đầu và ngày kết thúc');
     const today = localDateOf(now);
     let since = localDayStart(addDays(today, -6));

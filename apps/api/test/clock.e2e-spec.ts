@@ -78,6 +78,18 @@ describe('Clock.snapshotNow (#183)', () => {
   it('demo org: the frozen instant, same as now()', async () => {
     expect((await app.get(Clock).snapshotNow(anchored.org)).toISOString()).toBe(DEMO_NOW);
   });
+  it('rounds the DB microsecond clock UP to the ms, with second/day rollover (stubbed DB time)', async () => {
+    const at = async (s: string, us: number) => new Clock().snapshotNow(undefined, { query: async () => [{ s, us }] } as never).then((d) => d.toISOString());
+    const sec = '2026-03-04T05:06:07';
+    expect(await at(sec, 0)).toBe('2026-03-04T05:06:07.000Z');
+    expect(await at(sec, 1)).toBe('2026-03-04T05:06:07.001Z'); // 1 us -> next ms, never truncated down
+    expect(await at(sec, 999)).toBe('2026-03-04T05:06:07.001Z');
+    expect(await at(sec, 1000)).toBe('2026-03-04T05:06:07.001Z'); // exact ms stays
+    expect(await at(sec, 1001)).toBe('2026-03-04T05:06:07.002Z');
+    expect(await at(sec, 999999)).toBe('2026-03-04T05:06:08.000Z'); // second rollover
+    expect(await at('2026-12-31T23:59:59', 999999)).toBe('2027-01-01T00:00:00.000Z'); // day + year rollover
+    expect(await at('2026-02-28T23:59:59', 999500)).toBe('2026-03-01T00:00:00.000Z'); // month rollover
+  });
   it('real-clock org: DB UTC time rounded UP to the ms, so every row the DB already stamped is <= the cutoff', async () => {
     const clock = app.get(Clock);
     for (let i = 0; i < 5; i++) {

@@ -29,9 +29,6 @@ const pctLabel = (n: number, d: number): string => (d > 0 ? ((n / d) * 100).toFi
 export class DashboardService {
   constructor(private readonly alerts: AlertsService, private readonly tickets: TicketsService, private readonly ds: DataSource, private readonly clock: Clock, private readonly demo: DemoSummariesService) {}
 
-  /** Snapshot cutoff (DB time for real-clock orgs, see Clock.snapshotNow); stubs that only define `now` keep working. */
-  private snapshotNow(org: string): Promise<Date> { return typeof this.clock.snapshotNow === 'function' ? this.clock.snapshotNow(org) : this.clock.now(org); }
-
   private window(w: { from?: string; to?: string }, now: Date): { from: Date; to: Date } {
     if (!!w.from !== !!w.to) throw appError('VALIDATION', 'Cần cung cấp cả ngày bắt đầu và ngày kết thúc');
     if (!w.from || !w.to) { const today = localDateOf(now); return { from: localDayStart(addDays(today, -6)), to: localDayStart(addDays(today, 1)) }; }
@@ -50,7 +47,7 @@ export class DashboardService {
 
   async get(u: AuthUser, q: { from?: string; to?: string } = {}): Promise<DashboardData> {
     const org = u.organizationId;
-    const now = await this.snapshotNow(org);
+    const now = await this.clock.snapshotNow(org);
     const { from, to } = this.window(q, now);
     const prevFrom = new Date(from.getTime() - (to.getTime() - from.getTime()));
     // Snapshot cap (as F6): created_at <= now, deletion judged at min(to - 1ms, now); previous at min(from, now + 1ms)

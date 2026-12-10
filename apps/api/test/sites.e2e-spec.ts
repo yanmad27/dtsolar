@@ -535,6 +535,21 @@ describe('real-clock org snapshots (#183)', () => {
   });
 });
 
+describe('snapshots when Node time is behind DB time (#183)', () => {
+  it('rows the DB stamped "in the future" of Node still count in the customer summary and dashboard', async () => {
+    const t = await signup();
+    const c = await mkCustomer(t);
+    await postSite(t, { customerId: c, name: 'Behind', capacityKwp: 1000 }).expect(201);
+    // Node's Date only (timers/IO stay real) one hour behind the DB: created_at is now an hour AFTER Node's "now".
+    jest.useFakeTimers({ now: Date.now() - 3_600_000, doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'hrtime'] });
+    try {
+      expect(Date.now()).toBeLessThan((await app.get(DataSource).query('SELECT UNIX_TIMESTAMP(NOW(3)) * 1000 AS n'))[0].n - 3_000_000);
+      expect((await http.get('/api/v1/customers').set(bearer(t)).expect(200)).body.summary).toMatchObject({ total: 1, newLast7Days: { total: 1 } });
+      expect((await http.get('/api/v1/dashboard').set(bearer(t)).expect(200)).body.kpis).toMatchObject({ customers: 1, plants: 1, capacityMwp: 1 });
+    } finally { jest.useRealTimers(); }
+  });
+});
+
 describe('decimal capacity sums', () => {
   it('are aggregated exactly in SQL (these float sums would drift to 14.999999999999998 kWp)', async () => {
     expect(0.69 + 4.02 + 10.29).toBeLessThan(15); // float drift this test guards against: 15 kWp = 0.015 MWp must round to 0.02
