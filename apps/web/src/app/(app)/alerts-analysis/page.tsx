@@ -21,7 +21,7 @@ const opts = <T extends string>(ids: readonly T[], labels: Record<string, string
 const twoLine = (a: AlertDto) => { const [d, t] = formatDateTime(a.detectedAt).split(' '); return <span className="block leading-tight">{d}<br />{t}</span>; };
 const columns: Column<AlertDto>[] = [
   { key: 'detectedAt', header: 'Thời gian', sortable: true, className: 'whitespace-nowrap', cell: twoLine },
-  { key: 'siteName', header: 'Công trình', className: 'min-w-28', cell: (a) => <span className="font-medium">{a.siteName ?? '–'}</span> },
+  { key: 'siteName', header: 'Công trình', className: 'min-w-28', cell: (a) => <span className="font-bold">{a.siteName ?? '–'}</span> },
   {
     key: 'type', header: 'Loại cảnh báo',
     cell: (a) => {
@@ -30,7 +30,7 @@ const columns: Column<AlertDto>[] = [
       return k < 0 ? <span>{full}</span> : <span className="block leading-tight">{full.slice(0, k)}<br />{full.slice(k + 1)}</span>;
     },
   },
-  { key: 'severity', header: 'Mức độ', cell: (a) => <StatusBadge kind="severity" value={a.severity} size="sm" /> },
+  { key: 'severity', header: 'Mức độ', cell: (a) => <StatusBadge kind="severity" value={a.severity} size="chip" /> },
 ];
 
 function AlertsAnalysis({ now }: { now: Date }) {
@@ -103,7 +103,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
             <div className="w-36"><Select id="f-sev" label="Mức độ" placeholder="Tất cả" value={f.severity} onChange={(e) => patch({ severity: e.target.value })} options={opts(ALERT_SEVERITIES, ALERT_SEVERITY_LABELS)} /></div>
           </>,
           <div key="range" className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted">Thời gian</span>
+            <span className="text-sm font-bold text-ink">Thời gian</span>
             <DateRangePicker label="Thời gian" now={now} value={f.range} onChange={(range) => patch({ range })} />
           </div>,
         ]}
@@ -203,11 +203,11 @@ function AlertsAnalysis({ now }: { now: Date }) {
               actions={(
                 <>
                   <Can permission={PermissionCode.TICKETS_WRITE}>
-                    <Button size="md" className="py-3 text-base" loading={createTicket.isPending} disabled={!shown} onClick={() => doTicket(selected)}><Calendar size={16} aria-hidden="true" className="mr-2" />Tạo phiếu bảo trì</Button>
+                    <Button size="md" className="px-8 py-2.5 !text-[17px] !font-bold" loading={createTicket.isPending} disabled={!shown} onClick={() => doTicket(selected)}><Calendar size={20} aria-hidden="true" className="mr-2" />Tạo phiếu bảo trì</Button>
                   </Can>
                   <Can permission={AlertPermission.WRITE}>
-                    <Button variant="secondary" size="md" className="py-3 text-base" loading={seen.isPending} onClick={() => seen.mutate({ id: selected.id, seen: !selected.seenAt }, { onError: () => toast({ title: 'Không cập nhật được', tone: 'error' }) })}>
-                      <Check size={16} aria-hidden="true" className="mr-2" />{selected.seenAt ? 'Bỏ đánh dấu đã xem' : 'Đánh dấu đã xem'}
+                    <Button variant="secondary" size="md" className="!border-brand-700 px-8 py-2.5 !text-[17px] !font-bold" loading={seen.isPending} onClick={() => seen.mutate({ id: selected.id, seen: !selected.seenAt }, { onError: () => toast({ title: 'Không cập nhật được', tone: 'error' }) })}>
+                      <Check size={20} aria-hidden="true" className="mr-2" />{selected.seenAt ? 'Bỏ đánh dấu đã xem' : 'Đánh dấu đã xem'}
                     </Button>
                   </Can>
                 </>

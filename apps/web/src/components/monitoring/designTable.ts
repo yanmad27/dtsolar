@@ -21,6 +21,7 @@ export const CARD_TIGHT = '!py-4 [&>div:first-child]:!mb-3 [&>div:first-child]:!
 /** Timeline skin of design 06: dark 13 px date/time column, 14 px titles, 12.5 px bodies, tighter rows. */
 export const DESIGN_TIMELINE = [
   '[&_li>div:first-child]:!text-[13px] [&_li>div:first-child]:!text-ink [&_li>div:first-child>div]:!font-normal',
+  '[&_li>div:nth-child(2)]:order-first [&_li>div:first-child]:!text-left [&_[data-ring]]:!border-brand-600 [&_li>div:last-child>div]:!text-ink',
   '[&_li:has([data-boxed=false])>div:last-child]:!border-transparent [&_li:has([data-boxed=false])>div:last-child]:!bg-transparent',
   '[&_li>div:last-child]:!mb-1.5 [&_li>div:last-child]:!py-1.5 [&_li>div:last-child]:!text-[12.5px] [&_li>div:last-child>p]:!text-[14px]',
 ].join(' ');

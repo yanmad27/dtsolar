@@ -13,7 +13,7 @@ export function KpiCard({ label, value, icon, tone, delta, note, simulated }: Kp
     <div className="flex items-start gap-3 rounded-card border border-line bg-surface p-4 shadow-card">
       <span className={cn('flex h-12 w-12 shrink-0 items-center justify-center rounded-xl', tile[tone])} aria-hidden="true">{icon}</span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-ink">{label}</p>
+        <p className="text-[15px] font-bold text-ink">{label}</p>
         <p className="mt-0.5 text-[1.75rem] font-bold leading-tight text-ink">{value}</p>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[15px]">
           {delta && (
@@ -24,7 +24,7 @@ export function KpiCard({ label, value, icon, tone, delta, note, simulated }: Kp
               {delta.suffix && <span className="font-normal text-brand-700">{delta.suffix}</span>}
             </span>
           )}
-          {note && <span className="text-muted">{note}</span>}
+          {note && <span className={note.startsWith('Ổn định') ? 'font-medium text-brand-700' : note.startsWith('Cao') ? 'font-medium text-sev-high' : 'text-muted'}>{note}</span>}
           {simulated && <Badge tone="warning">mô phỏng</Badge>}
         </div>
       </div>

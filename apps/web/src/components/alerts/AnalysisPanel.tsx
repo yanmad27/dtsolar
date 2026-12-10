@@ -1,8 +1,8 @@
 'use client';
 import { useState, type ReactNode } from 'react';
-import { Activity, Bot, CalendarDays, ChevronDown, FileText, Info, Network, Sparkles, TrendingDown, Wrench } from 'lucide-react';
+import { Bot, CalendarDays, ChevronDown, FileText, Info, Network, Sparkles, TrendingDown, Wrench } from 'lucide-react';
 import { ALERT_STATUS_LABELS, type AlertAnalysisDto, type AlertDto } from '@dt/shared';
-import { Badge, Card, StatusBadge, Text, formatNumber } from '@/core';
+import { Badge, Card, SolarPanelIcon, StatusBadge, Text, formatNumber } from '@/core';
 import { formatChange, formatConfidence, formatCoverage, formatDateTime, formatMeasure, formatWindow } from '@/app/(app)/alerts-analysis/alertsLogic';
 
 /** Cause card (green), short explanation (blue) and numbered recommendations (green) of one analysis version. */
@@ -10,14 +10,14 @@ export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="space-y-2">
-      <Card title="Phân tích nguyên nhân gốc (AI)" icon={<Network size={20} aria-hidden="true" />} tone="green" className="p-3">
+      <Card title="Phân tích nguyên nhân gốc (AI)" icon={<Network size={20} aria-hidden="true" />} tone="green" className="!p-3 [&>div:first-child]:!mb-1 [&>div:first-child]:!pb-0">
         <div className="flex items-start justify-between gap-3">
-          <div className="rounded-control border border-brand-200 bg-white px-3 py-2"><Text className="text-[15px]"><b>Nguyên nhân chính:</b> {a.cause}</Text></div>
-          <div className="shrink-0 text-center"><Text variant="muted">Độ tin cậy</Text><div className="text-2xl font-bold text-brand-600">{formatConfidence(a.confidence)}</div></div>
+          <div className="rounded-control border border-[#d3e7d5] bg-[#ecfaec] px-3 py-2"><Text className="text-[14px] leading-[1.35]"><b>Nguyên nhân chính:</b> {a.cause}</Text></div>
+          <div className="shrink-0 text-center"><Text variant="muted" className="font-bold !text-brand-700">Độ tin cậy</Text><div className="text-[28px] font-bold leading-tight text-brand-700">{formatConfidence(a.confidence)}</div></div>
         </div>
         <div className="mt-2 flex gap-2">
           <FileText size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
-          <Text className="text-[15px]">{a.evidenceSummary}{' '}
+          <Text className="text-[14px] leading-[1.35]">{a.evidenceSummary}{' '}
             <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex items-center gap-0.5 whitespace-nowrap text-sm font-medium text-brand-700 hover:underline">
               Xem bằng chứng <ChevronDown size={14} aria-hidden="true" className={open ? 'rotate-180' : undefined} />
             </button>
@@ -44,13 +44,13 @@ export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
           </div>
         )}
       </Card>
-      <Card title="Giải thích ngắn gọn" icon={<Info size={20} aria-hidden="true" />} tone="blue" className="p-3"><Text className="text-[15px]">{a.explanation}</Text></Card>
-      <Card title="Khuyến nghị xử lý" icon={<Wrench size={20} aria-hidden="true" />} tone="green" className="p-3">
-        <ol className="space-y-1.5">
+      <Card title="Giải thích ngắn gọn" icon={<Info size={20} aria-hidden="true" />} tone="blue" className="!p-3 [&>div:first-child]:!mb-1 [&>div:first-child]:!pb-0"><Text className="text-[14px] leading-[1.35]">{a.explanation}</Text></Card>
+      <Card title="Khuyến nghị xử lý" icon={<Wrench size={20} aria-hidden="true" />} tone="green" className="!p-3 [&>div:first-child]:!mb-1 [&>div:first-child]:!pb-0">
+        <ol className="divide-y divide-[#dfeee3]">
           {a.recommendations.map((r) => (
-            <li key={r.step} className="flex items-start gap-2">
-              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">{r.step}</span>
-              <Text className="text-[15px]">{r.text}</Text>
+            <li key={r.step} className="flex items-start gap-2 py-1 first:pt-0 last:pb-0">
+              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">{r.step}</span>
+              <Text className="text-[14px] leading-[1.35]">{r.text}</Text>
             </li>
           ))}
         </ol>
@@ -63,13 +63,13 @@ export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
 export function AlertSummary({ alert }: { alert: AlertDto }) {
   return (
     <div className="flex items-start gap-3">
-      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-blue-50 text-blue-700"><Activity size={24} aria-hidden="true" /></div>
+      <div className="flex h-[56px] w-[56px] shrink-0 items-center justify-center rounded-card bg-blue-50 text-blue-700"><SolarPanelIcon size={36} /></div>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
-          <div><div className="text-[17px] font-semibold text-ink">{alert.siteName ?? '–'}</div><Text className="text-base">{alert.title}</Text></div>
-          <StatusBadge kind="severity" value={alert.severity} size="lg" className="px-[21px] py-2 text-base" />
+          <div><div className="text-[24px] font-bold leading-tight text-ink">{alert.siteName ?? '–'}</div><div className="mt-1 text-[16px] text-ink">{alert.title}</div></div>
+          <StatusBadge kind="severity" value={alert.severity} size="lg" className="px-[18px] py-2 !text-[17px] !font-bold" />
         </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink">
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-ink">
           <span className="inline-flex items-center gap-1.5"><CalendarDays size={16} aria-hidden="true" />{formatDateTime(alert.detectedAt)}</span>
           <span className="inline-flex items-center gap-1.5 text-brand-700"><TrendingDown size={16} aria-hidden="true" />{`${alert.changePercent < 0 ? 'Giảm' : 'Tăng'} ${formatNumber(Math.abs(alert.changePercent), 1)}% so với mức trung bình 7 ngày`}</span>
         </div>
@@ -94,10 +94,10 @@ export function AnalysisPanel({ alert, notices, body, actions, headerMenu, simul
   return (
     <section aria-label="Phân tích sự cố" className="space-y-2 rounded-card border border-line bg-surface p-3 shadow-card">
       <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-3 text-2xl font-bold text-ink"><Sparkles size={26} className="text-brand-600" aria-hidden="true" />Phân tích sự cố</h2>
+        <h2 className="flex items-center gap-3 text-2xl !font-bold text-ink"><Sparkles size={30} className="text-brand-600" aria-hidden="true" />Phân tích sự cố</h2>
         <div className="flex items-center gap-2">
           {simulatedBadge && <Badge tone="warning">mô phỏng</Badge>}
-          <Badge size="lg" className="px-[21px]" tone="success" icon={<Bot size={14} aria-hidden="true" />}>AI hỗ trợ</Badge>
+          <Badge size="lg" className="px-[21px] py-2 !text-[15px] !font-bold" tone="success" icon={<Bot size={14} aria-hidden="true" />}>AI hỗ trợ</Badge>
           {headerMenu}
         </div>
       </div>

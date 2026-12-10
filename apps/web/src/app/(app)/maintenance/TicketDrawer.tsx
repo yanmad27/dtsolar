@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Building2, Calendar, ChevronDown, CircleAlert, FileText, Mail, Phone, RefreshCw, User } from 'lucide-react';
+import { Building2, Calendar, ChevronDown, CircleAlert, FileText, Mail, Phone, RefreshCw, SquarePen, User } from 'lucide-react';
 import { TICKET_NOTES_MAX, TICKET_STATUS_LABELS, type ChecklistItem as TicketChecklistItem, type TicketStatus } from '@dt/shared';
 import { AttachmentList, Button, Checklist, ErrorState, LoadingSkeleton, Menu, Modal, SidePanel, Stepper, StatusBadge, Textarea, type ChecklistItem } from '@/core';
 import { useAuth } from '@/lib/api/auth';
@@ -14,18 +14,18 @@ const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ?
 
 function Section({ title, icon, children }: { title?: string; icon?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="border-t border-line py-1.5 first:border-0 first:pt-0">
-      {title && <h3 className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-ink">{icon}{title}</h3>}
+    <section className="my-1 rounded-card border border-line bg-[#f7f9fb] px-2.5 py-1.5">
+      {title && <h3 className="mb-1.5 flex items-center gap-1.5 text-[15px] font-bold text-ink">{icon}{title}</h3>}
       {children}
     </section>
   );
 }
 function Row({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-2 py-px text-xs">
+    <div className="flex items-start gap-2 py-[2px] text-xs">
       <span className="mt-0.5 shrink-0 text-muted [&>svg]:h-3.5 [&>svg]:w-3.5" aria-hidden="true">{icon}</span>
-      <dt className="w-24 shrink-0 text-muted">{label}</dt>
-      <dd className="min-w-0 flex-1 font-medium text-ink">{children}</dd>
+      <dt className="w-[88px] shrink-0 whitespace-nowrap text-ink">{label}</dt>
+      <dd className="min-w-0 flex-1 text-[11px] font-medium text-ink">{children}</dd>
     </div>
   );
 }
@@ -94,7 +94,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
         footer={next.length > 0 ? (
           <Menu label="Cập nhật trạng thái" items={menu} className="w-full"
             trigger={(p) => (
-              <button type="button" {...p} disabled={change.isPending} className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-brand-600 px-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-1">
+              <button type="button" {...p} disabled={change.isPending} className="flex h-12 w-full items-center justify-center gap-2 rounded-md bg-brand-600 px-4 text-[15px] font-bold text-white hover:bg-brand-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-1">
                 <RefreshCw className="h-4 w-4" aria-hidden="true" /><span className="flex-1 text-center">Cập nhật trạng thái</span><ChevronDown className="h-4 w-4" aria-hidden="true" />
               </button>
             )} />
@@ -108,7 +108,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
               <Row icon={<CircleAlert />} label="Vấn đề">{t.issue ?? t.title}</Row>
               <Row icon={<User />} label="Người phụ trách">{t.assignee?.fullName ?? 'Chưa phân công'}</Row>
               <Row icon={<Calendar />} label="Hạn xử lý"><span className={due.tone === 'overdue' || due.tone === 'today' ? 'text-sev-high' : undefined}>{t.dueDate ? due.text : '—'}</span></Row>
-              <Row icon={<FileText />} label="Trạng thái"><StatusBadge kind="ticket" value={t.status} icon={false} /></Row>
+              <Row icon={<FileText />} label="Trạng thái"><StatusBadge kind="ticket" value={t.status} icon={false} className={t.status === 'dang_xu_ly' ? '!bg-blue-100 !text-blue-700' : undefined} /></Row>
             </dl>
           </Section>
           <Section title="Thông tin khách hàng">
@@ -121,8 +121,8 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
           <Section>
             <div className="[&_li]:py-0 [&_label]:text-xs [&_ul]:space-y-0.5"><Checklist title="Checklist công việc" items={items} onChange={toggle} strikeDone={false} readOnly={!mayWork || items.length === 0 || update.isPending} /></div>
           </Section>
-          <Section>
-            <Textarea id="ticket-notes" label="Ghi chú" className="text-[11px]! leading-[18px] py-1" rows={2} limit={TICKET_NOTES_MAX} readOnly={!mayWork} value={noteValue} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} />
+          <Section title="Ghi chú" icon={<SquarePen className="h-4 w-4 text-brand-600" aria-hidden="true" />}>
+            <div className="[&_label[for=ticket-notes]]:sr-only"><Textarea id="ticket-notes" label="Ghi chú" className="text-[11px]! leading-[18px] py-1" rows={2} limit={TICKET_NOTES_MAX} readOnly={!mayWork} value={noteValue} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} /></div>
           </Section>
           <AttachmentList entityType="ticket" entityId={t.id} upload={{ module: 'tickets' }} />
         </div>

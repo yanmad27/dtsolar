@@ -1,6 +1,6 @@
 import { AlertTriangle, Check, ClipboardList, Settings } from 'lucide-react';
 import type { TicketSummary } from '@dt/shared';
-import { ErrorState, StatCard, formatNumber, type StatTone } from '@/core';
+import { ErrorState, cn, StatCard, formatNumber, type StatTone } from '@/core';
 import { KPI_FIELDS, kpiDelta } from './ticketLogic';
 
 /** Narrow tiles (drawer open): tighter padding/icon and a 10px delta so title and "so với 7 ngày trước" fit in full. */
@@ -25,7 +25,7 @@ export function TicketKpis({ summary, days, thisWeek, loading, error, onRetry, c
         const label = k.key === 'completed' && !thisWeek ? 'Hoàn thành trong kỳ' : k.label;
         return (
           <StatCard key={k.key} label={label} value={formatNumber(cur)} tone={v.tone} icon={v.icon} loading={loading && !summary}
-            valueDanger={k.key === 'overdue' && cur > 0} invertDelta={k.invert} density={compact ? 'compact' : undefined} className={compact ? COMPACT : undefined} {...d} deltaLabel={summary ? `so với ${days} ngày trước` : undefined} />
+            valueDanger={k.key === 'overdue' && cur > 0} invertDelta={k.invert} density={compact ? 'compact' : undefined} className={cn('[&_p:first-child]:font-bold [&_p:first-child]:text-ink', compact && COMPACT)} {...d} deltaLabel={summary ? `so với ${days} ngày trước` : undefined} />
         );
       })}
     </div>
