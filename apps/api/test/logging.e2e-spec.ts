@@ -16,6 +16,7 @@ describe('request logging never leaks secrets', () => {
     const app = (await Test.createTestingModule({ imports: [AppModule] }).compile()).createNestApplication();
     setupApp(app);
     await app.init();
+    await app.listen(0, '127.0.0.1'); // #112: loopback-only, see test/env.ts
     try {
       await request(app.getHttpServer()).post('/api/v1/auth/login?token=qs-secret-token')
         .set('Authorization', 'Bearer super-secret-bearer').set('Cookie', 'dt_refresh=super-secret-cookie')

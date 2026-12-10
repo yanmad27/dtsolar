@@ -34,6 +34,7 @@ beforeAll(async () => {
   app = mod.createNestApplication();
   setupApp(app);
   await app.init();
+  await app.listen(0, '127.0.0.1'); // #112: loopback-only, see test/env.ts
   await runSeed(app.get(DataSource));
   owner = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
   viewer = await loginToken(app, 'DTSOLAR', 'viewer@dtsolar.vn');

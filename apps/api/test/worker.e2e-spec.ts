@@ -26,6 +26,7 @@ beforeAll(async () => {
   api = (await Test.createTestingModule({ imports: [AppModule] }).compile()).createNestApplication();
   setupApp(api);
   await api.init();
+  await api.listen(0, '127.0.0.1'); // #112: loopback-only, see test/env.ts
   ds = api.get(DataSource);
   await runSeed(ds);
   worker = await NestFactory.createApplicationContext(WorkerModule, { logger: false });

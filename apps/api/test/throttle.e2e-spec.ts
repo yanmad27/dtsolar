@@ -13,6 +13,7 @@ async function makeApp(trustProxy: string): Promise<INestApplication> {
   const app = (await Test.createTestingModule({ imports: [AppModule] }).compile()).createNestApplication();
   setupApp(app);
   await app.init();
+  await app.listen(0, '127.0.0.1'); // #112: loopback-only, see test/env.ts
   return app;
 }
 const bad = (app: INestApplication, xff?: string) => {

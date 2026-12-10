@@ -93,7 +93,7 @@ beforeAll(async () => {
   const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Clock).useValue({ now: () => NOW, demoNow: async () => null }).compile();
   app = mod.createNestApplication();
   setupApp(app);
-  await app.listen(0);
+  await app.listen(0, '127.0.0.1');
   url = (await app.getUrl()).replace('[::1]', '127.0.0.1');
   ds = app.get(DataSource);
   app.get(AlertDetectionService).cooldownMs = 0;

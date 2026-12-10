@@ -50,7 +50,7 @@ beforeAll(async () => {
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = mod.createNestApplication();
   setupApp(app);
-  await app.listen(0);
+  await app.listen(0, '127.0.0.1');
   ds = app.get(DataSource);
   http = request(app.getHttpServer());
   A = await mk(DEMO_NOW);
