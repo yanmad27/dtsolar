@@ -1,3 +1,30 @@
 @import "tailwindcss";
 @import "../core/tokens.css";
 body { @apply bg-page text-ink antialiased; font-family: var(--font-sans); }
+
+/* Tailwind v4 preflight resets buttons to cursor:default; restore pointer on every interactive control. */
+@layer base {
+  a[href],
+  button,
+  summary,
+  select,
+  label[for],
+  [role="button"],
+  [role="tab"],
+  [role="radio"],
+  [role="menuitem"],
+  [role="option"],
+  input[type="radio"],
+  input[type="checkbox"],
+  input[type="file"],
+  input[type="submit"] {
+    cursor: pointer;
+  }
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  a[aria-disabled="true"],
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
