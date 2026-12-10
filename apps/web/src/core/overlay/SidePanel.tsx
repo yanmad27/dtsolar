@@ -3,10 +3,13 @@ import { X } from 'lucide-react';
 import { cn } from '../cn';
 
 /** Non-modal detail panel docked beside a list (e.g. selected row). Render conditionally; `onClose` shows a close button. */
-export function SidePanel({ title, subtitle, chips, actions, footer, onClose, children, className }: { title: ReactNode; subtitle?: ReactNode; /** Badges/chips shown under the title. */ chips?: ReactNode; actions?: ReactNode; /** Sticky footer, outside the scroll body. */ footer?: ReactNode; onClose?: () => void; children: ReactNode; className?: string }) {
+export function SidePanel({ title, subtitle, chips, actions, footer, onClose, children, className, dividerInset }: { title: ReactNode; subtitle?: ReactNode; /** Badges/chips shown under the title. */ chips?: ReactNode; actions?: ReactNode; /** Sticky footer, outside the scroll body. */ footer?: ReactNode; onClose?: () => void; children: ReactNode; className?: string; /** Opt-in: draw the header/footer section dividers inset by this many px from both panel edges (design 04 detail panel uses 16). Omitted = full-width borders (default). */ dividerInset?: number }) {
+  const inset = typeof dividerInset === 'number' && Number.isFinite(dividerInset) && dividerInset > 0;
+  const margin = inset ? `min(${dividerInset}px, 50%)` : undefined; // capped at half the panel per side so the rule never overflows
+  const rule = (): ReactNode => <div role="presentation" data-testid="sidepanel-divider" className="h-px shrink-0 bg-line/60" style={{ marginLeft: margin, marginRight: margin }} />;
   return (
     <aside aria-label="Chi tiết" className={cn('flex flex-col rounded-card border border-line bg-surface shadow-card', className)}>
-      <header className="flex items-start justify-between gap-2 border-b border-line p-4">
+      <header className={cn('flex items-start justify-between gap-2 p-4', !inset && 'border-b border-line')}>
         <div className="min-w-0">
           <h2 className="truncate text-base font-semibold">{title}</h2>
           {subtitle && <p className="text-xs text-muted">{subtitle}</p>}
@@ -21,8 +24,10 @@ export function SidePanel({ title, subtitle, chips, actions, footer, onClose, ch
           )}
         </div>
       </header>
+      {inset && rule()}
       <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
-      {footer && <footer className="flex justify-end gap-2 border-t border-line px-4 py-3">{footer}</footer>}
+      {footer && inset && rule()}
+      {footer && <footer className={cn('flex justify-end gap-2 px-4 py-3', !inset && 'border-t border-line')}>{footer}</footer>}
     </aside>
   );
 }
