@@ -213,3 +213,37 @@ describe('chart parity (#61)', () => {
     expect(c.container.querySelectorAll('.recharts-line-dots circle').length).toBe(0);
   });
 });
+
+describe('exact-match opt-in props (#171)', () => {
+  const bars = [{ key: 'e', label: 'Sản lượng' }];
+  const lines = [{ key: 'p', label: 'PR' }];
+  it('ComboChart: opaque gradient stops, black labels, solid grid, no tick lines', () => {
+    const { container } = render(<ComboChart data={data} xKey="d" xType="date" title="" ariaLabel="c" bars={bars} lines={lines} barGradient barGradientColors={['#88df7d', '#82e07b', '#a9ee94']} barLabels barLabelColor="#000" tickSize={14} tickLines={false} gridStyle="solid" gridColor="#eef0f3" />);
+    expect([...container.querySelectorAll('linearGradient stop')].map((n) => n.getAttribute('stop-color'))).toEqual(['#88df7d', '#82e07b', '#a9ee94']);
+    expect(container.querySelector('linearGradient stop')?.getAttribute('stop-opacity')).toBeNull();
+    expect(container.querySelector('.recharts-cartesian-grid line')?.getAttribute('stroke-dasharray')).toBeNull();
+    expect(container.querySelector('.recharts-yAxis .recharts-cartesian-axis-tick-line')).toBeNull();
+    expect(container.querySelector('.recharts-yAxis text')?.getAttribute('font-size')).toBe('14');
+  });
+  it('ComboChart defaults are unchanged (dashed grid, 12px ticks, tick lines)', () => {
+    const { container } = render(<ComboChart data={data} xKey="d" xType="date" title="" ariaLabel="c" bars={bars} lines={lines} barGradient />);
+    expect(container.querySelector('.recharts-cartesian-grid line')?.getAttribute('stroke-dasharray')).toBe('3 3');
+    expect(container.querySelector('.recharts-yAxis .recharts-cartesian-axis-tick-line')).not.toBeNull();
+    expect(container.querySelector('linearGradient stop')?.getAttribute('stop-opacity')).toBe('0.55');
+  });
+  it('AreaChart: areaFill is opaque, vertical grid on request', () => {
+    const { container } = render(<AreaChart title="" ariaLabel="a" data={data} xKey="d" xType="date" series={{ key: 'e', label: 'E' }} areaFill={['#a2e99a', '#e4f9e0']} gridVertical gridStyle="solid" />);
+    expect([...container.querySelectorAll('linearGradient stop')].map((n) => n.getAttribute('stop-color'))).toEqual(['#a2e99a', '#e4f9e0']);
+    expect(container.querySelector('.recharts-cartesian-grid-vertical')).not.toBeNull();
+    const d = render(<AreaChart title="" ariaLabel="a" data={data} xKey="d" xType="date" series={{ key: 'e', label: 'E' }} />);
+    expect(d.container.querySelector('.recharts-cartesian-grid-vertical')).toBeNull();
+  });
+  it('DonutChart: fromTop angles, legend swatch size/colour, text colour', () => {
+    const { getByTestId, container } = render(<DonutChart title="" ariaLabel="d" data={[{ name: 'A', value: 1, color: '#05953c', legendColor: '#329634' }, { name: 'B', value: 1 }]} legend="right" fromTop segmentStroke="none" legendSwatchSize={22} textColor="#000" center={{ value: '2' }} />);
+    const sw = getByTestId('donut-legend').querySelector('li span[aria-hidden]') as HTMLElement;
+    expect(sw.style.width).toBe('22px');
+    expect(sw.style.background).toContain('rgb(50, 150, 52)');
+    expect((getByTestId('donut-center').firstChild as HTMLElement).style.color).toBe('rgb(0, 0, 0)');
+    expect(container.querySelector('.recharts-pie-sector path')?.getAttribute('stroke')).toBe('none');
+  });
+});

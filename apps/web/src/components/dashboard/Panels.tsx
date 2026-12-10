@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { BarChart3, PieChart, AlertTriangle, Sparkles, TrendingDown, Wrench } from 'lucide-react';
 import type { DashboardData } from '@dt/shared';
-import { Badge, Button, SolarPanelIcon, Card, ComboChart, DataTable, DonutChart, EmptyState, LinkButton, StatusBadge, Text, colors, formatNumber, formatSigned, type Column } from '@/core';
+import { Badge, Button, SolarPanelIcon, Card, ComboChart, DataTable, DonutChart, EmptyState, LinkButton, StatusBadge, Text, formatNumber, formatSigned, type Column } from '@/core';
 import type { useAnalysis } from '@/lib/api/hooks';
 import { cn } from '@/core';
 
@@ -28,14 +28,18 @@ export function ProductionCard({ data, simulated, label }: { data: DashboardData
   return (
     <Card icon={<BarChart3 size={22} />} title={`Sản lượng điện ${rows.length || 7} ngày`} badge={sim(simulated)} actions={noData || rows.length === 0 ? undefined : header}>
       {noData || rows.length === 0 ? <EmptyState title="Chưa có dữ liệu sản lượng." description="Dữ liệu sẽ xuất hiện khi công trình có thiết bị và dữ liệu vận hành." /> : (
-        <ComboChart data={rows} xKey="date" xType="date" shortDate title="" ariaLabel={`Sản lượng điện ${rows.length || 7} ngày`} barGradient barLabelSize={13} barLabelWeight={700} lineWidth={2.5} markerRadius={4.5} height={250}
+        <ComboChart data={rows} xKey="date" xType="date" shortDate title="" ariaLabel={`Sản lượng điện ${rows.length || 7} ngày`} barGradient barGradientColors={BAR_GRADIENT} barLabelColor="#000" barCategoryGap="19%" barLabelSize={14} barLabelWeight={700} {...DESIGN_AXES} lineWidth={2.5} markerRadius={4.5} height={250}
           barUnit="MWh" lineUnit="%" barAxisTitle="Sản lượng (MWh)" lineAxisTitle="Hiệu suất (PR)" barLabels lineMarkers
-          barDomain={[0, Math.max(70, Math.ceil(maxE / 10) * 10)]} lineDomain={[Math.min(70, Math.floor(minPr / 5) * 5), 100]} lineTickCount={7}
+          barDomain={[0, Math.max(70, Math.ceil(maxE / 10) * 10)]} lineDomain={[Math.min(70, Math.floor(minPr / 5) * 5), 100]} lineTickCount={7} barTickCount={8}
           bars={[{ key: 'energyMwh', label: 'Sản lượng (MWh)' }]} lines={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} />
       )}
     </Card>
   );
 }
+
+/** Design 07 sampled fills (chart fills are not text-bearing; decision 5 does not apply). */
+const BAR_GRADIENT = ['#88df7d', '#82e07b', '#a9ee94'];
+const DESIGN_AXES = { tickSize: 14, tickColor: '#1f2430', tickLines: false, tickMargin: 7, axisColor: '#c3c7cb', gridStyle: 'solid', gridColor: '#eef0f3', axisTitleSize: 14, axisTitleColor: '#1f2430', yAxisWidth: 68, yAxisWidthRight: 82, legendColor: '#1f2430', legendSize: 15 } as const;
 
 const num = (s: string) => Number(s.replace(',', '.'));
 
@@ -43,15 +47,15 @@ export function StatusCard({ data, simulated }: { data: DashboardData; simulated
   const s = data.plantStatus;
   const L = data.plantStatusLabels;
   const pie = [
-    { name: 'Đang hoạt động', value: s.hoat_dong, color: colors.brand },
-    { name: 'Giảm hiệu suất', value: s.giam_hieu_suat, color: '#fbbf24' },
-    { name: 'Sự cố', value: s.su_co, color: colors.severity.high },
+    { name: 'Đang hoạt động', value: s.hoat_dong, color: '#05953c', legendColor: '#329634' },
+    { name: 'Giảm hiệu suất', value: s.giam_hieu_suat, color: '#fdc138', legendColor: '#fdbf37' },
+    { name: 'Sự cố', value: s.su_co, color: '#ed4247', legendColor: '#e64b51' },
   ];
   const total = pie.reduce((a, b) => a + b.value, 0);
   return (
     <Card icon={<PieChart size={22} />} title="Trạng thái công trình" badge={sim(simulated)}>
       {total === 0 ? <EmptyState title="Chưa có công trình." /> : (
-        <DonutChart title="" ariaLabel="Trạng thái công trình" ringRadii={[50, 100]} segmentLabelSize={13} legendNameSize={14} legendNameWeight={700} legendValueSize={14} data={pie} height={220} center={{ value: formatNumber(total), caption: 'công trình' }} segmentLabels legend="right" ring="wide"
+        <DonutChart title="" ariaLabel="Trạng thái công trình" ringRadii={[55, 100]} fromTop segmentStroke="none" legendSwatchSize={22} segmentLabelSize={13} textColor="#000" legendNameSize={14.5} legendNameWeight={700} legendValueSize={14.5} legendLayout={{ gap: 16, itemGap: 22, offsetY: -8 }} data={pie} height={232} center={{ value: formatNumber(total), caption: 'công trình' }} segmentLabels legend="right" ring="wide"
           percents={L && data.authored?.plantStatusLabels ? [num(L.hoat_dong), num(L.giam_hieu_suat), num(L.su_co)] : undefined} />
       )}
     </Card>

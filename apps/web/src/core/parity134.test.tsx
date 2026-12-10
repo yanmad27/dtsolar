@@ -58,4 +58,16 @@ describe('parity scale #134', () => {
     expect(d.root).toContain('gap-3'); expect(d.root).not.toContain('gap-2');
     expect(d.list).toContain('px-2'); expect(d.list).not.toContain('px-1.5');
   });
+
+  it('Checklist boxSize, muteDone and titleStyle are opt-in', () => {
+    const a = render(<Checklist title="T" items={[{ id: '1', label: 'Xong', checked: true }]} />);
+    expect(a.container.querySelector('input')?.className).toContain('size-4');
+    expect(a.container.querySelector('label')?.className).toContain('text-muted');
+    a.unmount();
+    const b = render(<Checklist title="T" items={[{ id: '1', label: 'Xong', checked: true }]} boxSize={18} muteDone={false} strikeDone={false} titleStyle="strong" />);
+    expect((b.container.querySelector('input') as HTMLElement).style.width).toBe('18px');
+    expect(b.container.querySelector('label')?.className).not.toContain('text-muted');
+    expect(b.container.querySelector('[role=group] > div')?.className).toContain('font-bold');
+    expect(b.getByRole('checkbox', { name: 'Xong' })).toBeTruthy();
+  });
 });

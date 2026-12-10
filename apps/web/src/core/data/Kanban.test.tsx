@@ -137,4 +137,17 @@ describe('Kanban', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }));
     expect(onLoadMore).toHaveBeenCalledTimes(2);
   });
+
+  it('prominent headers and thin selected card are opt-in', () => {
+    const a = render(<Kanban columns={cols()} {...base} selectedId="3" />);
+    expect(a.container.querySelector('h3')?.className).toContain('text-sm');
+    expect(a.container.querySelector('[data-current]')?.className).toContain('border-brand-600');
+    a.unmount();
+    const b = render(<Kanban columns={cols()} {...base} selectedId="3" headerVariant="prominent" selectedStyle="thin" />);
+    expect(b.container.querySelector('h3')?.className).toContain('text-base');
+    const card = b.container.querySelector('[data-current]')!;
+    expect(card.className).toContain('border-[#42c14b]');
+    expect(card.className).not.toContain('focus-within:ring-2');
+    expect(card.querySelector('button')?.getAttribute('aria-current')).toBe('true');
+  });
 });

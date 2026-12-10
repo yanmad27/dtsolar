@@ -79,7 +79,7 @@ function Maintenance() {
           <TicketKpis summary={summary.data} days={range ? rangeDays(range) : 7} thisWeek={!!range && !!today && range.preset === '7d' && range.to === today}
             loading={!range || summary.isPending} error={summary.isError} onRetry={() => void summary.refetch()} compact={!!selectedId} />
           {view === 'board'
-            ? <MaintenanceBoard filters={filters} summary={summary.data} today={today} selectedId={selectedId} onOpen={setSelectedId} renderActions={(t) => <TicketActions ticket={t} onOpen={setSelectedId} />} />
+            ? <div className="border-t border-[#eef1f5] pt-3.5"><MaintenanceBoard filters={filters} summary={summary.data} today={today} selectedId={selectedId} onOpen={setSelectedId} renderActions={(t) => <TicketActions ticket={t} onOpen={setSelectedId} />} /></div>
             : <MaintenanceList filters={filters} today={today} selectedId={selectedId} onOpen={setSelectedId} />}
         </div>
         {selectedId && <DrawerColumn><TicketDrawer ticketId={selectedId} today={today} onClose={closeDrawer} /></DrawerColumn>}
