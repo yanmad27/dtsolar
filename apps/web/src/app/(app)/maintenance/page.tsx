@@ -3,7 +3,7 @@ import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Columns3, List, Plus } from 'lucide-react';
 import { PermissionCode } from '@dt/shared';
-import { Button, Can, DateRangePicker, ErrorState, SegmentedControl, presetValue, toApiRange, useShellSearch, vnDateOf, type DateRangeValue } from '@/core';
+import { Button, Can, DateRangePicker, ErrorState, PageHeader, SegmentedControl, presetValue, toApiRange, useShellSearch, vnDateOf, type DateRangeValue } from '@/core';
 import { useAuth } from '@/lib/api/auth';
 import { CreateTicketModal } from '@/components/maintenance/CreateTicketModal';
 import { TicketActions } from '@/components/maintenance/TicketActions';
@@ -65,15 +65,14 @@ function Maintenance() {
   const closeDrawer = () => { setSelectedId(null); if (ticketParam) router.replace('/maintenance'); };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[length:var(--text-page-title)] font-bold leading-tight text-ink">Bảo trì</h1>
-        <div className="flex items-center gap-2">
+    <div className="space-y-3">
+      <PageHeader title="Bảo trì" actions={(
+        <>
           <SegmentedControl label="Chế độ xem" options={VIEWS} value={view} onChange={changeView} />
           {range && <DateRangePicker value={range} now={now} onChange={(v) => setPicked(v)} />}
           <Can permission={PermissionCode.TICKETS_WRITE}>{canManageTickets(user) && <Button onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Tạo phiếu bảo trì</Button>}</Can>
-        </div>
-      </div>
+        </>
+      )} />
       <div className={`flex items-start gap-3 ${selectedId ? '-mr-6' : ''}`}>
         <div className="min-w-0 flex-1 space-y-5">
           <TicketKpis summary={summary.data} days={range ? rangeDays(range) : 7} thisWeek={!!range && !!today && range.preset === '7d' && range.to === today}

@@ -46,10 +46,10 @@ export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
       </Card>
       <Card title="Giải thích ngắn gọn" icon={<Info size={20} aria-hidden="true" />} tone="blue" className="!p-3 [&>div:first-child]:!mb-1 [&>div:first-child]:!pb-0"><Text className="text-[14px] leading-[1.35]">{a.explanation}</Text></Card>
       <Card title="Khuyến nghị xử lý" icon={<Wrench size={20} aria-hidden="true" />} tone="green" className="!p-3 [&>div:first-child]:!mb-1 [&>div:first-child]:!pb-0">
-        <ol className="divide-y divide-[#dfeee3]">
+        <ol className="divide-y divide-[#dfeee3] pl-3">
           {a.recommendations.map((r) => (
-            <li key={r.step} className="flex items-start gap-2 py-1 first:pt-0 last:pb-0">
-              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">{r.step}</span>
+            <li key={r.step} className="flex items-center gap-3 py-1 first:pt-0 last:pb-0">
+              <span className="flex h-[27px] w-[27px] shrink-0 items-center justify-center rounded-full bg-brand-600 text-[14px] font-bold text-white">{r.step}</span>
               <Text className="text-[14px] leading-[1.35]">{r.text}</Text>
             </li>
           ))}
@@ -62,7 +62,7 @@ export function AnalysisBody({ a }: { a: AlertAnalysisDto }) {
 /** Panel header: icon tile, site, title, severity chip, detection time and change vs the 7-day mean. */
 export function AlertSummary({ alert }: { alert: AlertDto }) {
   return (
-    <div className="flex items-start gap-3">
+    <div className="flex items-start gap-3 pb-2">
       <div className="flex h-[56px] w-[56px] shrink-0 items-center justify-center rounded-card bg-blue-50 text-blue-700"><SolarPanelIcon size={36} /></div>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
@@ -92,8 +92,8 @@ export interface AnalysisPanelProps {
 }
 export function AnalysisPanel({ alert, notices, body, actions, headerMenu, simulatedBadge }: AnalysisPanelProps) {
   return (
-    <section aria-label="Phân tích sự cố" className="space-y-2 rounded-card border border-line bg-surface p-3 shadow-card">
-      <div className="flex items-center justify-between">
+    <section aria-label="Phân tích sự cố" className="space-y-2.5 rounded-card border border-line bg-surface p-3 shadow-card">
+      <div className="-mx-3 flex items-center justify-between border-b border-line px-3 pb-[13px] pt-0">
         <h2 className="flex items-center gap-3 text-2xl !font-bold text-ink"><Sparkles size={30} className="text-brand-600" aria-hidden="true" />Phân tích sự cố</h2>
         <div className="flex items-center gap-2">
           {simulatedBadge && <Badge tone="warning">mô phỏng</Badge>}
@@ -105,7 +105,7 @@ export function AnalysisPanel({ alert, notices, body, actions, headerMenu, simul
       <Text variant="muted" className="sr-only">{ALERT_STATUS_LABELS[alert.status]}</Text>
       {notices}
       {body}
-      <div className="flex items-center gap-3">{actions}</div>
+      <div data-testid="analysis-actions" className="flex flex-wrap items-center gap-x-3 gap-y-2">{actions}</div>
     </section>
   );
 }

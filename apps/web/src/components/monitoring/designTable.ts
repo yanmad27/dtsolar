@@ -12,7 +12,7 @@ export const DESIGN_TABLE = [
 /** Column className for centred numeric columns (applied to th and td). */
 export const NUM_COL = 'num !text-center';
 /** Status chip override: design chips are 13.5 px / 26 px tall (core `md` is 12 px / 20 px). */
-export const STATUS_CHIP = 'px-3 py-1 text-[13.5px] [&>span>svg]:!h-4 [&>span>svg]:!w-4';
+export const STATUS_CHIP = '!text-[#0b5a27] px-3 py-1 text-[13.5px] [&>span>svg]:!h-4 [&>span>svg]:!w-4';
 /** Recharts axis text of design 06: ink colour, 13 px ticks (core hard-codes 12 px muted); axis title stays 12 px, larger clips in core label placement. */
 export const DESIGN_CHART = '[&_.recharts-cartesian-axis-tick_text]:!fill-ink [&_.recharts-cartesian-axis-tick_text]:!text-[13px] [&_.recharts-label]:!fill-ink [&_[data-testid=area-tooltip]]:!text-[12.5px] [&_[data-testid=area-tooltip]]:!px-2.5 [&_[data-testid=area-tooltip]]:!py-1.5';
 
@@ -21,7 +21,7 @@ export const CARD_TIGHT = '!py-4 [&>div:first-child]:!mb-3 [&>div:first-child]:!
 /** Timeline skin of design 06: dark 13 px date/time column, 14 px titles, 12.5 px bodies, tighter rows. */
 export const DESIGN_TIMELINE = [
   '[&_li>div:first-child]:!text-[13px] [&_li>div:first-child]:!text-ink [&_li>div:first-child>div]:!font-normal',
-  '[&_li>div:nth-child(2)]:order-first [&_li>div:first-child]:!text-left [&_[data-ring]]:!border-brand-600 [&_li>div:last-child>div]:!text-ink',
+  '[&_li>div:nth-child(2)]:order-first [&_li>div:first-child]:!text-left [&_[data-ring]]:!border-brand-600 [&_[data-ring]]:!bg-brand-600 [&_li>div:last-child>div]:!text-ink',
   '[&_li:has([data-boxed=false])>div:last-child]:!border-transparent [&_li:has([data-boxed=false])>div:last-child]:!bg-transparent',
   '[&_li>div:last-child]:!mb-1.5 [&_li>div:last-child]:!py-1.5 [&_li>div:last-child]:!text-[12.5px] [&_li>div:last-child>p]:!text-[14px]',
 ].join(' ');

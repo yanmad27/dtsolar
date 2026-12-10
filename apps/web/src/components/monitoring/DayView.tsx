@@ -49,7 +49,7 @@ export function prDelta(pr: SiteDaySummaryDto['pr']): KpiDelta | null {
 /** Solid three-bar glyph of the design-06 "Sản lượng hôm nay" tile. */
 function BarsGlyph() {
   return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <rect x="3" y="12" width="5" height="9" rx="1.2" /><rect x="9.5" y="3" width="5" height="18" rx="1.2" /><rect x="16" y="8" width="5" height="13" rx="1.2" />
     </svg>
   );
@@ -59,11 +59,11 @@ export function DayKpis({ d, demo }: { d: SiteDaySummaryDto; demo: boolean }) {
   const sim = !demo;
   const small = powerUnitOf(d.capacityKwp.value) === 'kW';
   return (
-    <div className="grid grid-cols-4 gap-5">
-      <KpiCard label="Công suất hiện tại" value={fmtPowerU(d.power.value, small)} icon={<Zap size={24} fill="currentColor" />} tone="green" delta={powerDelta(d.power, small)} simulated={sim} />
+    <div className="grid grid-cols-2 gap-5 min-[1400px]:grid-cols-4">
+      <KpiCard label="Công suất hiện tại" value={fmtPowerU(d.power.value, small)} icon={<Zap size={28} fill="currentColor" />} tone="green" delta={powerDelta(d.power, small)} simulated={sim} />
       <KpiCard label="Sản lượng hôm nay" value={fmtEnergyU(d.energy.value, small)} icon={<BarsGlyph />} tone="blue" delta={energyDelta(d.energy)} simulated={sim} />
-      <KpiCard label="PR" value={fmtPct(d.pr.percent)} icon={<Layers size={24} fill="currentColor" fillOpacity={0.3} />} tone="teal" delta={prDelta(d.pr)} simulated={sim} />
-      <KpiCard label="Nhiệt độ inverter" value={d.inverterTemp.meanC === null ? DASH : `${formatNumber(d.inverterTemp.meanC, 1)} °C`} icon={<Thermometer size={24} fill="currentColor" fillOpacity={0.35} />} tone="red" note={tempNote(d.inverterTemp.meanC)} simulated={sim} />
+      <KpiCard label="PR" value={fmtPct(d.pr.percent)} icon={<Layers size={28} fill="currentColor" fillOpacity={0.3} />} tone="teal" delta={prDelta(d.pr)} simulated={sim} />
+      <KpiCard label="Nhiệt độ inverter" value={d.inverterTemp.meanC === null ? DASH : `${formatNumber(d.inverterTemp.meanC, 1)} °C`} icon={<Thermometer size={28} fill="currentColor" fillOpacity={0.35} />} tone="red" note={tempNote(d.inverterTemp.meanC)} simulated={sim} />
     </div>
   );
 }
@@ -93,7 +93,7 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
     >
       {rows.length === 0 ? <EmptyState title="Chưa có dữ liệu" description="Ngày này chưa có dữ liệu vận hành." /> : (
         <div role="group" aria-label="Đường cong công suất trong ngày" className={`${DESIGN_CHART} -mt-2`}>
-          <AreaChart title="" data={rows} xKey="label" series={{ key: 'power', label: 'Công suất', color: '#0db80d' }} yAxisTitle={`Công suất (${unit})`} valueUnit={unit} markers height={221} yTickStep={axis.yTickStep} yMax={axis.yMax} yAxisTitleSize={13} tooltipRich tooltipBold tooltipPlacement="right" lineWidth={2.5} areaFill={['#a2e99a', '#e4f9e0']} crosshair="dashed" gridVertical gridStyle="solid" gridColor="#eef1f4" tickSize={14} tickColor="#1f2430" tickLines={false} axisColor="#dce0e3" axisTitleColor="#1f2430" axisTitleSize={13} tooltipFormatter={dayTipFormat(unit)}
+          <AreaChart title="" data={rows} xKey="label" series={{ key: 'power', label: 'Công suất', color: '#0db80d' }} yAxisTitle={`Công suất (${unit})`} valueUnit={unit} markers height={217} yTickStep={axis.yTickStep} yMax={axis.yMax} yAxisTitleSize={13} tooltipRich tooltipBold tooltipPlacement="right" lineWidth={2.5} areaFill={['#a2e99a', '#e4f9e0']} crosshair="dashed" gridVertical gridStyle="solid" gridColor="#eef1f4" tickSize={14} tickColor="#1f2430" tickLines={false} axisColor="#dce0e3" axisTitleColor="#1f2430" axisTitleSize={13} tooltipFormatter={dayTipFormat(unit)}
             tooltipExtra={[{ key: 'pr', label: 'PR', unit: '%', color: '#d0d3dc' }]} markerRadius={3.5} />
           <p className="mt-1 flex items-center justify-center gap-2 text-sm text-brand-700"><span aria-hidden className="inline-flex items-center"><span className="h-0.5 w-4 bg-brand-600" /><span className="-mx-1 size-2.5 rounded-full border-2 border-brand-600 bg-white" /><span className="h-0.5 w-4 bg-brand-600" /></span>Công suất ({unit})</p>
         </div>
@@ -102,13 +102,24 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
   );
 }
 
+/** Original colour sun-and-cloud illustration approximating design 06 (inline SVG, no external asset). */
+function WeatherArt() {
+  return (
+    <svg width="72" height="64" viewBox="0 0 72 64" aria-hidden="true">
+      <g stroke="#f5b324" strokeWidth="3.5" strokeLinecap="round"><path d="M44 4v6M62 12l-4 4M69 30h-6M26 12l4 4M62 48l-4-4" /></g>
+      <circle cx="46" cy="28" r="14" fill="#fbbf24" />
+      <path d="M16 56a11 11 0 0 1-1-22 14 14 0 0 1 26 3 9 9 0 0 1 2 19z" fill="#bfd9f2" /><path d="M16 56a11 11 0 0 1-1-22 14 14 0 0 1 12-3c-8 3-10 14-5 25z" fill="#dcebfa" />
+    </svg>
+  );
+}
+
 export function WeatherCard({ w, demo }: { w: SiteDaySummaryDto['weather']; demo: boolean }) {
   return (
-    <Card headerDivider title="Thời tiết tại công trình" icon={<CloudSun size={22} />} badge={demo ? undefined : <Badge tone="warning">mô phỏng</Badge>}>
+    <Card title="Thời tiết tại công trình" icon={<CloudSun size={22} />} badge={demo ? undefined : <Badge tone="warning">mô phỏng</Badge>}>
       {!w ? <EmptyState title="Chưa có dữ liệu thời tiết" /> : (
         <div className="flex items-center gap-4">
           <div className="flex shrink-0 items-center gap-2">
-            <CloudSun size={64} strokeWidth={1.5} className="text-amber-400" aria-hidden />
+            <WeatherArt />
             <div><p className="text-3xl font-bold text-ink">{formatNumber(w.temperatureC, 0)} °C</p><p className="text-muted">{w.condition}</p></div>
           </div>
           <dl className="m-0 min-w-0 flex-1 space-y-2 whitespace-nowrap border-l border-line pl-3 text-sm">
@@ -128,7 +139,7 @@ const Row = ({ icon, label, value }: { icon: React.ReactNode; label: string; val
 export function EventsCard({ siteId, events, date, loading, error, onRetry }: { siteId: string; events: SiteEventDto[]; date: string; loading?: boolean; error?: boolean; onRetry?: () => void }) {
   return (
     <Card className={CARD_TIGHT} headerDivider title="Sự kiện gần đây" icon={<Clock size={22} />}
-      actions={<Link href={`/sites/${siteId}/monitoring/events${date ? `?date=${date}` : ''}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Xem tất cả <ArrowRight size={14} aria-hidden /></Link>}>
+      actions={<Link href={`/sites/${siteId}/monitoring/events${date ? `?date=${date}` : ''}`} className="inline-flex items-center gap-1 text-sm font-medium text-teal-800 hover:underline">Xem tất cả <ArrowRight size={14} aria-hidden /></Link>}>
       {loading ? <LoadingSkeleton lines={4} /> : error ? <ErrorState message="Không tải được sự kiện." onRetry={onRetry} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <div className={DESIGN_TIMELINE}><Timeline ringDots items={eventItems(events)} /></div>}
     </Card>
   );
@@ -142,7 +153,7 @@ const HEALTH: Record<DeviceHealth, { label: string; tone: 'success' | 'warning' 
 const num = (v: number | null) => (v === null ? DASH : formatNumber(v, 1));
 const baseColumns: Column<SiteDeviceDto>[] = [
   { key: 'label', header: 'Thiết bị (String/Inverter)', cell: (i) => { const l = splitLabel(i.label, i.code); return <span className="inline-flex items-center gap-2"><Keyboard size={22} className="text-ink" aria-hidden /><span><b>{l.code}</b> {l.rest}</span></span>; } },
-  { key: 'health', header: 'Trạng thái', cell: (i) => { const h = HEALTH[i.health]; const Icon = h.icon; return <Badge tone={h.tone} className={STATUS_CHIP}><Icon size={16} aria-hidden /> {h.label}</Badge>; } },
+  { key: 'health', header: 'Trạng thái', cell: (i) => { const h = HEALTH[i.health]; const Icon = h.icon; return <Badge tone={h.tone} className={STATUS_CHIP}><Icon size={16} strokeWidth={3} aria-hidden /> {h.label}</Badge>; } },
   { key: 'voltageV', header: 'Điện áp (V)', className: NUM_COL, cell: (i) => num(i.voltageV) },
   { key: 'currentA', header: 'Dòng điện (A)', className: NUM_COL, cell: (i) => num(i.currentA) },
   { key: 'temperatureC', header: 'Nhiệt độ (°C)', className: NUM_COL, cell: (i) => num(i.temperatureC) },

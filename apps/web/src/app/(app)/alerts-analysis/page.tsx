@@ -20,14 +20,14 @@ const opts = <T extends string>(ids: readonly T[], labels: Record<string, string
 
 const twoLine = (a: AlertDto) => { const [d, t] = formatDateTime(a.detectedAt).split(' '); return <span className="block leading-tight">{d}<br />{t}</span>; };
 const columns: Column<AlertDto>[] = [
-  { key: 'detectedAt', header: 'Thời gian', sortable: true, className: 'whitespace-nowrap', cell: twoLine },
-  { key: 'siteName', header: 'Công trình', className: 'min-w-28', cell: (a) => <span className="font-bold">{a.siteName ?? '–'}</span> },
+  { key: 'detectedAt', header: 'Thời gian', sortable: true, className: 'min-w-[88px] whitespace-nowrap pl-5 pr-[27px] text-[13.4px]', cell: twoLine },
+  { key: 'siteName', header: 'Công trình', className: 'min-w-[117px] pr-0', cell: (a) => <span className="-ml-2.5 whitespace-nowrap text-[13.4px] font-medium text-black">{a.siteName ?? "–"}</span> },
   {
-    key: 'type', header: 'Loại cảnh báo',
+    key: 'type', header: 'Loại cảnh báo', className: 'pl-4 pr-0 text-[13px]',
     cell: (a) => {
       const full = formatAlertTypeWithDetail(a.type, a.detail);
       const k = full.indexOf(' (');
-      return k < 0 ? <span>{full}</span> : <span className="block leading-tight">{full.slice(0, k)}<br />{full.slice(k + 1)}</span>;
+      return k < 0 ? <span>{full}</span> : <span className="block whitespace-nowrap leading-tight tracking-[-0.015em]">{full.slice(0, k)}<br />{full.slice(k + 1)}</span>;
     },
   },
   { key: 'severity', header: 'Mức độ', cell: (a) => <StatusBadge kind="severity" value={a.severity} size="chip" /> },
@@ -123,9 +123,9 @@ function AlertsAnalysis({ now }: { now: Date }) {
   const canWrite = usePermission(AlertPermission.WRITE);
   const detectSiteId = f.siteId || sites.data?.items[0]?.id || '';
   return (
-    <div className="space-y-4">
+    <div className="-ml-2 -mr-4 space-y-4">
       <PageHeader title="Cảnh báo & phân tích" />
-      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-[563fr_589fr]">
         <div className="flex flex-col [&>div]:flex [&>div]:flex-1 [&>div]:flex-col [&>div>.overflow-x-auto]:flex-1">
         <DataTable
           caption="Danh sách cảnh báo" columns={columns} rows={items} rowKey={(a) => a.id} density="compact" chevron sort={{ key: 'detectedAt', dir: order }} onSortChange={(s) => { setOrder(s?.dir === 'asc' ? 'asc' : s ? 'desc' : 'asc'); setF((c) => ({ ...c, page: 1 })); }} noun="cảnh báo"
@@ -203,10 +203,10 @@ function AlertsAnalysis({ now }: { now: Date }) {
               actions={(
                 <>
                   <Can permission={PermissionCode.TICKETS_WRITE}>
-                    <Button size="md" className="px-8 py-2.5 !text-[17px] !font-bold" loading={createTicket.isPending} disabled={!shown} onClick={() => doTicket(selected)}><Calendar size={20} aria-hidden="true" className="mr-2" />Tạo phiếu bảo trì</Button>
+                    <Button size="md" className="min-w-[206px] justify-center whitespace-nowrap px-4 py-2.5 !text-[17px] !font-bold" loading={createTicket.isPending} disabled={!shown} onClick={() => doTicket(selected)}><Calendar size={20} aria-hidden="true" className="mr-2" />Tạo phiếu bảo trì</Button>
                   </Can>
                   <Can permission={AlertPermission.WRITE}>
-                    <Button variant="secondary" size="md" className="!border-brand-700 px-8 py-2.5 !text-[17px] !font-bold" loading={seen.isPending} onClick={() => seen.mutate({ id: selected.id, seen: !selected.seenAt }, { onError: () => toast({ title: 'Không cập nhật được', tone: 'error' }) })}>
+                    <Button variant="secondary" size="md" className="min-w-[215px] justify-center whitespace-nowrap !border-brand-700 px-4 py-2.5 !text-[17px] !font-bold" loading={seen.isPending} onClick={() => seen.mutate({ id: selected.id, seen: !selected.seenAt }, { onError: () => toast({ title: 'Không cập nhật được', tone: 'error' }) })}>
                       <Check size={20} aria-hidden="true" className="mr-2" />{selected.seenAt ? 'Bỏ đánh dấu đã xem' : 'Đánh dấu đã xem'}
                     </Button>
                   </Can>
