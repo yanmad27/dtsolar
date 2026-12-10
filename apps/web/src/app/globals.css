@@ -23,6 +23,7 @@ body { @apply bg-page text-ink antialiased; font-family: var(--font-sans); }
   button:disabled,
   select:disabled,
   input:disabled,
+  a[aria-disabled="true"],
   [aria-disabled="true"] {
     cursor: not-allowed;
   }
