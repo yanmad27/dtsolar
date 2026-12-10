@@ -10,6 +10,7 @@ const pillars = [
 export default function LandingPage() {
   return (
     <div className="min-h-screen bg-page text-ink">
+      <main>
       <div className="bg-gradient-to-b from-brand-800 to-brand-900 text-white">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
         <div className="flex items-center gap-2 text-lg font-bold"><Sun className="text-green-400" /> DT ENERGY AI</div>
@@ -25,7 +26,7 @@ export default function LandingPage() {
         </div>
       </div>
       </div>
-      <main className="mx-auto max-w-6xl px-6 py-12">
+      <div className="mx-auto max-w-6xl px-6 py-12">
         <div className="grid gap-4 md:grid-cols-3">
           {pillars.map(({ icon: Icon, title, text }) => (
             <section key={title} className="rounded-card border border-line-card bg-surface p-5 shadow-card">
@@ -35,6 +36,7 @@ export default function LandingPage() {
             </section>
           ))}
         </div>
+      </div>
       </main>
     </div>
   );
