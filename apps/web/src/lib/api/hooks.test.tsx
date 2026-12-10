@@ -60,3 +60,40 @@ describe('alertQuery', () => {
     expect(alertQuery({ siteId: '', type: '', severity: 'cao', status: '', page: 2, pageSize: 8 })).toBe('page=2&pageSize=8&severity=cao');
   });
 });
+
+describe('useAllSites', () => {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>
+  );
+  const page = (from: number, n: number, total: number) => ({ items: Array.from({ length: n }, (_, i) => ({ id: String(from + i), name: `S${from + i}` })), total, page: 1, pageSize: 100 });
+
+  it('requests page 2 when total > 100 and stops on the short page', async () => {
+    api.mockResolvedValueOnce(page(1, 100, 158)).mockResolvedValueOnce(page(101, 58, 158));
+    const { useAllSites } = await import('./hooks');
+    const { result } = renderHook(() => useAllSites(), { wrapper });
+    await waitFor(() => expect(result.current.data).toHaveLength(158));
+    expect(api.mock.calls.map((c) => c[0])).toEqual(['/sites?page=1&pageSize=100', '/sites?page=2&pageSize=100']);
+  });
+  it('terminates on an empty page even when total overstates', async () => {
+    api.mockResolvedValueOnce(page(1, 100, 250)).mockResolvedValueOnce(page(101, 0, 250));
+    const { useAllSites } = await import('./hooks');
+    const { result } = renderHook(() => useAllSites(), { wrapper });
+    await waitFor(() => expect(result.current.data).toHaveLength(100));
+    expect(api).toHaveBeenCalledTimes(2);
+  });
+  it('makes a single request when everything fits one page', async () => {
+    api.mockResolvedValueOnce(page(1, 3, 3));
+    const { useAllSites } = await import('./hooks');
+    const { result } = renderHook(() => useAllSites(), { wrapper });
+    await waitFor(() => expect(result.current.data).toHaveLength(3));
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+  it('surfaces an error as a rejected query', async () => {
+    api.mockResolvedValueOnce(page(1, 100, 158)).mockRejectedValueOnce(new HttpError(500, 'boom'));
+    const { useAllSites } = await import('./hooks');
+    const { result } = renderHook(() => useAllSites(), { wrapper });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error?.message).toBe('boom');
+    expect(result.current.data).toBeUndefined();
+  });
+});
