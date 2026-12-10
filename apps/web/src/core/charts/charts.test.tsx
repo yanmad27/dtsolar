@@ -246,4 +246,14 @@ describe('exact-match opt-in props (#171)', () => {
     expect((getByTestId('donut-center').firstChild as HTMLElement).style.color).toBe('rgb(0, 0, 0)');
     expect(container.querySelector('.recharts-pie-sector path')?.getAttribute('stroke')).toBe('none');
   });
+  it('tickSize alone keeps the default Y interval; yTickInterval is explicit', () => {
+    const mk = (extra: object) => render(<ComboChart data={data} xKey="d" xType="date" title="" ariaLabel="c" bars={[{ key: 'e', label: 'E' }]} lines={[{ key: 'p', label: 'P' }]} tickSize={14} {...extra} />).container.querySelectorAll('.recharts-yAxis').length;
+    expect(mk({})).toBe(2);
+    expect(mk({ yTickInterval: 0 })).toBe(2);
+  });
+  it('AreaChart honours axisTitleSize, yAxisTitleSize wins', () => {
+    const t = (p: object) => render(<AreaChart title="" ariaLabel="a" data={data} xKey="d" xType="date" series={{ key: 'e', label: 'E' }} yAxisTitle="Y" {...p} />).container.querySelector('.recharts-yAxis .recharts-label')?.getAttribute('font-size');
+    expect(t({ axisTitleSize: 13 })).toBe('13');
+    expect(t({ axisTitleSize: 13, yAxisTitleSize: 15 })).toBe('15');
+  });
 });

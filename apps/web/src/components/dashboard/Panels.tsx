@@ -30,7 +30,7 @@ export function ProductionCard({ data, simulated, label }: { data: DashboardData
       {noData || rows.length === 0 ? <EmptyState title="Chưa có dữ liệu sản lượng." description="Dữ liệu sẽ xuất hiện khi công trình có thiết bị và dữ liệu vận hành." /> : (
         <ComboChart data={rows} xKey="date" xType="date" shortDate title="" ariaLabel={`Sản lượng điện ${rows.length || 7} ngày`} barGradient barGradientColors={BAR_GRADIENT} barLabelColor="#000" barCategoryGap="19%" barLabelSize={14} barLabelWeight={700} {...DESIGN_AXES} lineWidth={2.5} markerRadius={4.5} height={250}
           barUnit="MWh" lineUnit="%" barAxisTitle="Sản lượng (MWh)" lineAxisTitle="Hiệu suất (PR)" barLabels lineMarkers
-          barDomain={[0, Math.max(70, Math.ceil(maxE / 10) * 10)]} lineDomain={[Math.min(70, Math.floor(minPr / 5) * 5), 100]} lineTickCount={7} barTickCount={8}
+          barDomain={[0, Math.max(70, Math.ceil(maxE / 10) * 10)]} lineDomain={[Math.min(70, Math.floor(minPr / 5) * 5), 100]} lineTickCount={7} barTickCount={8} yTickInterval={0}
           bars={[{ key: 'energyMwh', label: 'Sản lượng (MWh)' }]} lines={[{ key: 'prPercent', label: 'Hiệu suất (PR)' }]} />
       )}
     </Card>

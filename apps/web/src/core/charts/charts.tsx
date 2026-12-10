@@ -284,6 +284,8 @@ export interface ComboChartProps extends Omit<XYChartProps, 'series' | 'unit'>, 
   /** Legend text colour and size px (default: series colour, 14). */
   legendColor?: string;
   legendSize?: number;
+  /** Y tick interval; `0` shows every tick (disables recharts' overlap avoidance). Default: recharts auto. */
+  yTickInterval?: number | 'preserveStart' | 'preserveEnd' | 'preserveStartEnd' | 'equidistantPreserveStart';
   /** Right Y axis width px (default 48). */
   yAxisWidthRight?: number;
   /** Left Y axis width px (default 56). */
@@ -303,10 +305,10 @@ export function comboTooltipFormatter(bars: Series[], lines: Series[], barUnit?:
   };
 }
 
-export function ComboChart({ data, xKey, bars, lines, xType = 'category', shortDate, title, barUnit, lineUnit, barAxisTitle, lineAxisTitle, barDomain, lineDomain, barTickCount, lineTickCount, barLabels, lineMarkers, header, simulated, height, ariaLabel, tooltipFormatter, lineWidth = 2, barGradient, barLabelSize = 12, barLabelWeight = 600, markerRadius = 4, barGradientColors, barLabelColor, barCategoryGap, legendColor, legendSize = 14, yAxisWidth = 56, yAxisWidthRight = 48, ...look }: ComboChartProps) {
+export function ComboChart({ data, xKey, bars, lines, xType = 'category', shortDate, title, barUnit, lineUnit, barAxisTitle, lineAxisTitle, barDomain, lineDomain, barTickCount, lineTickCount, barLabels, lineMarkers, header, simulated, height, ariaLabel, tooltipFormatter, lineWidth = 2, barGradient, barLabelSize = 12, barLabelWeight = 600, markerRadius = 4, barGradientColors, barLabelColor, barCategoryGap, legendColor, legendSize = 14, yAxisWidth = 56, yAxisWidthRight = 48, yTickInterval, ...look }: ComboChartProps) {
   const ax = axisProps(look);
   const titleStyle = { fontSize: look.axisTitleSize ?? 12, fill: look.axisTitleColor ?? colors.muted, ...(look.axisTitleSize ? { style: { textAnchor: 'middle' } } : {}) };
-  const yInterval = look.tickSize ? 0 : undefined;
+  const yInterval = yTickInterval;
   const gid = `bar-${useId().replace(/:/g, '')}`;
   const lt = barAxisTitle ?? barUnit;
   const rt = lineAxisTitle ?? lineUnit;
@@ -432,7 +434,7 @@ export function AreaChart({ data, xKey, series, secondary, xType = 'category', s
   const topNeeded = yMaxOk ? Math.max(yMax!, maxV) : maxV;
   const ticks = stepOk ? yTicks(yMaxOk ? Math.max(topNeeded, 0) : maxV, yTickStep!) : undefined;
   const domainMax = ticks ? ticks[ticks.length - 1] : yMaxOk ? topNeeded : undefined;
-  const titleSize = yAxisTitleSize && yAxisTitleSize > 0 ? yAxisTitleSize : 12;
+  const titleSize = yAxisTitleSize && yAxisTitleSize > 0 ? yAxisTitleSize : look.axisTitleSize && look.axisTitleSize > 0 ? look.axisTitleSize : 12;
   const color = series.color ?? colors.brand;
   const gid = `area-${useId().replace(/:/g, '')}`;
   const Tip = ({ active, payload, label, coordinate, viewBox }: AreaTipProps) => {
@@ -480,7 +482,7 @@ export function AreaChart({ data, xKey, series, secondary, xType = 'category', s
           </defs>
           <CartesianGrid {...gridProps(look)} vertical={!!gridVertical} />
           <XAxis dataKey={xKey} tickFormatter={(v) => chartFormat.x(v, xType, shortDate)} {...ax} />
-          <YAxis ticks={ticks} interval={yMaxOk && ticks ? 0 : undefined} domain={domainMax !== undefined ? [0, domainMax] : undefined} label={yAxisTitle ? { value: yAxisTitle, angle: -90, position: 'insideLeft', fontSize: titleSize, fill: look.axisTitleColor ?? colors.muted, ...(yAxisTitleSize ? { style: { textAnchor: 'middle' } } : {}) } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} {...ax} width={56 + Math.max(0, titleSize - 12) * 2} />
+          <YAxis ticks={ticks} interval={yMaxOk && ticks ? 0 : undefined} domain={domainMax !== undefined ? [0, domainMax] : undefined} label={yAxisTitle ? { value: yAxisTitle, angle: -90, position: 'insideLeft', fontSize: titleSize, fill: look.axisTitleColor ?? colors.muted, ...(yAxisTitleSize || look.axisTitleSize ? { style: { textAnchor: 'middle' } } : {}) } : undefined} tickFormatter={(v) => chartFormat.value(v, 1)} {...ax} width={56 + Math.max(0, titleSize - 12) * 2} />
           <Tooltip content={<Tip />} {...(crosshair === 'dashed' ? { cursor: { stroke: '#4b5563', strokeDasharray: '4 4' } } : {})} {...(tooltipPlacement === 'right' ? { position: { x: 0, y: 0 }, allowEscapeViewBox: { x: true, y: true } } : {})} />
           {legend && <Legend wrapperStyle={{ fontSize: 14 }} />}
           <Area type="monotone" dataKey={series.key} name={series.label} stroke={color} strokeWidth={lineWidth} fill={`url(#${gid})`} fillOpacity={areaFill ? 1 : undefined} dot={markers ? { r: markerRadius ?? 3, fill: '#fff', stroke: color, strokeWidth: markerRadius ? 2 : 1.5 } : false} activeDot={{ r: 5 }} isAnimationActive={false} />

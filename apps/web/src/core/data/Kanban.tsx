@@ -9,6 +9,8 @@ export type KanbanTone = 'neutral' | 'info' | 'warning' | 'success';
 export interface KanbanColumn<T> {
   id: string;
   title: string;
+  /** Title font size px for `prominent` headers, overriding `headerSize` for this column. */
+  titleSize?: number;
   icon?: ReactNode;
   tone?: KanbanTone;
   /** Column total from the server (not derived from loaded `items`). */
@@ -44,6 +46,8 @@ export interface KanbanProps<T> {
   density?: 'comfortable' | 'compact';
   /** `prominent` = design 05 column headers: 16 px bold title, 20 px tone-coloured icon, tinted band, count pill text-sm. Default `default` (unchanged). */
   headerVariant?: 'default' | 'prominent';
+  /** Title font size px for `prominent` headers (default 16). */
+  headerSize?: number;
   /** `thin` = design 05 selected card: 1 px light-green border, white fill, no ring. Default `strong` (unchanged). */
   selectedStyle?: 'strong' | 'thin';
   className?: string;
@@ -71,7 +75,7 @@ const NEAR_END = 48;
  * Each card has one named activation button (Enter/Space/click); `renderActions` controls are siblings,
  * so nested clicks/keys never select the card. The current card has `aria-current="true"`.
  */
-export function Kanban<T>({ columns, cardKey, renderCard, renderActions, selectedId, onSelect, onLoadMore, cardLabel, emptyText = 'Không có mục nào', listMaxHeight = '36rem', density, headerVariant = 'default', selectedStyle = 'strong', className }: KanbanProps<T>) {
+export function Kanban<T>({ columns, cardKey, renderCard, renderActions, selectedId, onSelect, onLoadMore, cardLabel, emptyText = 'Không có mục nào', listMaxHeight = '36rem', density, headerVariant = 'default', headerSize = 16, selectedStyle = 'strong', className }: KanbanProps<T>) {
   // Columns with a load-more in flight (blocks repeated scroll events before the parent re-renders).
   // Promise-returning onLoadMore: released when it settles. Void: released when the item count changes or
   // `loadingMore` drops. Entries of columns that are no longer present are dropped.
@@ -113,7 +117,7 @@ export function Kanban<T>({ columns, cardKey, renderCard, renderActions, selecte
         return (
           <section key={col.id} aria-labelledby={headId} className="flex min-w-0 flex-col rounded-card bg-page">
             <header className={cn('flex items-center justify-between gap-2 rounded-t-card text-ink', big ? 'py-3' : 'py-2.5', density === 'compact' ? 'px-2.5' : 'px-3', big ? pro.head : tone.head)}>
-              <h3 id={headId} className={cn('flex min-w-0 items-center gap-2', big ? cn('font-bold', col.title.length > 12 ? 'text-[11px]' : 'text-base') : 'text-sm font-semibold')}>
+              <h3 id={headId} style={big ? { fontSize: col.titleSize ?? headerSize } : undefined} className={cn('flex min-w-0 items-center gap-2', big ? 'font-bold' : 'text-sm font-semibold')}>
                 {col.icon && <span aria-hidden="true" className={cn('shrink-0', big ? cn(pro.icon, '[&>svg]:size-5') : tone.icon)}>{col.icon}</span>}
                 <span className="truncate">{col.title}</span>
               </h3>
