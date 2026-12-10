@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { BarChart3, PieChart, AlertTriangle, Sparkles, TrendingUp, Wrench } from 'lucide-react';
-import type { DashboardData } from '@dt/shared';
+import type { AlertAnalysisDto, DashboardData } from '@dt/shared';
 import { Badge, Button, SolarPanelIcon, Card, ComboChart, DataTable, DonutChart, EmptyState, LinkButton, StatusBadge, Text, formatNumber, formatSigned, type Column } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import type { useAnalysis, useDetectSite } from '@/lib/api/hooks';
@@ -96,8 +96,9 @@ export function analysisCardError(e: unknown): { conflict: boolean; message: str
   return { conflict: false, message: e instanceof HttpError && e.status === 403 ? 'Bạn không có quyền phân tích cảnh báo.' : 'Không chạy được phân tích. Vui lòng thử lại.' };
 }
 
-export function AiSuggestion({ data, analysis, detect }: { data: DashboardData; analysis: ReturnType<typeof useAnalysis>; detect?: ReturnType<typeof useDetectSite> }) {
+export function AiSuggestion({ data, analysis, detect, existing, existingLoading }: { data: DashboardData; analysis: ReturnType<typeof useAnalysis>; detect?: ReturnType<typeof useDetectSite>; existing?: AlertAnalysisDto; existingLoading?: boolean }) {
   const ai = data.aiSuggestion;
+  const shown = analysis.data && !analysis.isError ? analysis.data : existing; // latest analysis; a POST only on first run or explicit re-run
   const head = { tone: 'highlight' as const, icon: <Sparkles size={27} fill="currentColor" />, title: 'Gợi ý phân tích', badge: <Badge tone="success" size="chip" dark>AI</Badge>, className: '!px-[23px] !pb-[23px] !pt-[10px]' };
   if (!ai) return <Card {...head}><EmptyState title="Chưa có gợi ý" description="AI sẽ phân tích khi công trình có dữ liệu vận hành." /></Card>;
   return (
@@ -106,7 +107,7 @@ export function AiSuggestion({ data, analysis, detect }: { data: DashboardData; 
       <Text className="mt-3 !text-[15px] leading-relaxed">{ai.detail}</Text>
       <div className="mt-3 flex gap-2 rounded-lg bg-brand-100 p-3.5 text-[15px]"><Wrench size={20} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" /><Text lead="Khuyến nghị:" className="!text-[15px]">{ai.recommendation}</Text></div>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" loading={analysis.isPending} onClick={() => analysis.mutate(ai.alertId)}>Phân tích nguyên nhân</Button>
+        <Button size="sm" loading={analysis.isPending || (existingLoading && !shown)} onClick={() => analysis.mutate(ai.alertId)}>{shown ? 'Phân tích lại' : 'Phân tích nguyên nhân'}</Button>
         <LinkButton size="sm" variant="ghost" href={`/alerts-analysis?alert=${encodeURIComponent(ai.alertId)}`}>Xem phân tích chi tiết →</LinkButton>
         {ai.siteId && <LinkButton size="sm" variant="ghost" href={`/sites/${ai.siteId}/monitoring`}>Xem công trình →</LinkButton>}
       </div>
@@ -124,10 +125,10 @@ export function AiSuggestion({ data, analysis, detect }: { data: DashboardData; 
           </div>
         );
       })()}
-      {analysis.data && !analysis.isError && (
+      {shown && !analysis.isError && (
         <div className="mt-3">
-          <Text lead="Nguyên nhân:">{analysis.data.cause} ({analysis.data.confidencePct}%)</Text>
-          {analysis.data.recommendedActions.map((r) => <Text key={r}>• {r}</Text>)}
+          <Text lead="Nguyên nhân:">{shown.cause} ({shown.confidencePct}%)</Text>
+          {shown.recommendedActions.map((r) => <Text key={r}>• {r}</Text>)}
         </div>
       )}
     </Card>

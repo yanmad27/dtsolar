@@ -162,10 +162,11 @@ export class CustomersService extends TenantCrudService<Customer> {
     return { ...dto, sites: { total: items.length, capacityMwp: st?.capacityMwp ?? 0, items } };
   }
 
-  /** KH-0001, KH-0002, … (includes soft-deleted rows so a code is never reused). */
+  /** KH-<max numeric suffix + 1>, soft-deleted rows included so a code is never reused; manual or hard-deleted codes cannot make the count drift into a collision. */
   private async nextCode(organizationId: string): Promise<string> {
-    const n = await this.repo.count({ where: { organizationId }, withDeleted: true });
-    return `KH-${String(n + 1).padStart(4, '0')}`;
+    const [row] = await this.repo.query(
+      "SELECT MAX(CAST(SUBSTRING(code, 4) AS UNSIGNED)) AS n FROM customers WHERE organization_id = ? AND code REGEXP '^KH-[0-9]+$'", [organizationId]) as { n: string | number | null }[];
+    return `KH-${String(Number(row?.n ?? 0) + 1).padStart(4, '0')}`;
   }
 
   async create(u: AuthUser, dto: CreateCustomerDto): Promise<CustomerDto> {
