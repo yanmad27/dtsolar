@@ -238,9 +238,16 @@ export const useDetectSite = () => {
 };
 export const useMarkAlertSeen = () => {
   const done = useAlertInvalidate();
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { id: string } & UpdateAlertInput) => api<AlertDto>(`/alerts/${v.id}`, json('PATCH', { seen: v.seen })),
+    // The bell counts per-user seen state (POST /alerts/:id/seen), separate from the alert's own seenAt: record both so the badge follows.
+    mutationFn: async (v: { id: string } & UpdateAlertInput) => {
+      const alert = await api<AlertDto>(`/alerts/${v.id}`, json('PATCH', { seen: v.seen }));
+      if (v.seen) await api<AlertSeenResponse>(`/alerts/${v.id}/seen`, { method: 'POST' }).catch(() => undefined);
+      return alert;
+    },
     onSuccess: done,
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ['notifications'] }); },
   });
 };
 

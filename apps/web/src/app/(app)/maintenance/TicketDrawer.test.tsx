@@ -134,3 +134,16 @@ describe('drawer role gating', () => {
     authUser = { id: '1', role: 'MANAGER', permissions: ['tickets:read', 'tickets:write'] };
   });
 });
+
+describe('completed ticket lock (#194)', () => {
+  it('disables checklist and notes and says why', async () => {
+    const Drawer = (await import('./TicketDrawer')).TicketDrawer;
+    authUser = { id: '1', role: 'MANAGER', permissions: ['tickets:read', 'tickets:write'] };
+    current = detail({ status: 'hoan_thanh' });
+    render(<Drawer ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
+    expect((screen.getByRole('checkbox') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Ghi chú') as HTMLTextAreaElement).readOnly).toBe(true);
+    expect(screen.getByText(/Phiếu đã hoàn thành nên bị khóa/)).toBeTruthy();
+    current = detail();
+  });
+});
