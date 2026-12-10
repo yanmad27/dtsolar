@@ -313,6 +313,16 @@ describe('alerts API', () => {
 });
 
 describe('fixture alert-la1-output-drop (DTSOLAR seed, read-only)', () => {
+  it('#193: on a freshly seeded DB the showcase alert is analysable at once (no detect first) with plausible confidence', async () => {
+    const fx = (await ds.query("SELECT a.id, a.sim_revision r, (SELECT revision FROM site_simulations s WHERE s.site_id = a.site_id AND s.deleted_at IS NULL) sr FROM alerts a JOIN organizations o ON o.id = a.organization_id WHERE o.code = 'DTSOLAR' AND a.fixture_key = 'alert-la1-output-drop'"))[0];
+    expect(Number(fx.r)).toBe(Number(fx.sr)); // the seed stamps the site simulation's current revision
+    const before = Number((await ds.query('SELECT COALESCE(MAX(version), 0) v FROM alert_analyses WHERE alert_id = ?', [fx.id]))[0].v);
+    try {
+      const res = (await analyze(dtAdmin, String(fx.id)).expect((r) => { if (![200, 201].includes(r.status)) throw new Error(`analysis ${r.status}: ${JSON.stringify(r.body)}`); })).body;
+      expect(res.confidence).toBeGreaterThanOrEqual(0.6);
+      expect(res.evidence.length).toBeGreaterThanOrEqual(3);
+    } finally { await ds.query('DELETE FROM alert_analyses WHERE alert_id = ? AND version > ?', [fx.id, before]); }
+  });
   it('exists once, long-an-1 / INV-02, -18,7 %, with analysis v1 and numbers from evidence', async () => {
     expect(Number((await ds.query("SELECT COUNT(*) n FROM alerts a JOIN organizations o ON o.id = a.organization_id WHERE o.code = 'DTSOLAR' AND a.fixture_key = 'alert-la1-output-drop'"))[0].n)).toBe(1);
     const list = (await http.get('/api/v1/alerts?pageSize=100').set(bearer(dtAdmin)).expect(200)).body;

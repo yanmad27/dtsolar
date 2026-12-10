@@ -4,12 +4,13 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { DashboardData } from '@dt/shared';
 
-const h = vi.hoisted(() => ({ orgNow: vi.fn(), dashboard: vi.fn(), analysis: vi.fn(() => ({ isPending: false, mutate: vi.fn() })) }));
-vi.mock('@/lib/api/hooks', () => ({ useOrgNow: h.orgNow, useDashboard: h.dashboard, useAnalysis: h.analysis, useIsDemoOrg: () => true }));
+const h = vi.hoisted(() => ({ orgNow: vi.fn(), dashboard: vi.fn(), detectMutate: vi.fn(), analysis: vi.fn(() => ({ isPending: false, mutate: vi.fn() })) }));
+vi.mock('@/lib/api/hooks', () => ({ useOrgNow: h.orgNow, useDashboard: h.dashboard, useAnalysis: h.analysis, useDetectSite: () => ({ isPending: false, isError: false, mutate: h.detectMutate }), useIsDemoOrg: () => true }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 
 import DashboardPage from '@/app/(app)/dashboard/page';
-import { ProductionCard, StatusCard } from './Panels';
+import { HttpError } from '@/lib/api/client';
+import { AiSuggestion, ProductionCard, StatusCard } from './Panels';
 
 const base = {
   today: '2025-01-20', simulated: false,
@@ -61,5 +62,26 @@ describe('dashboard page', () => {
     expect(screen.getByRole('figure', { name: 'Sản lượng điện 2 ngày' })).toBeTruthy();
     expect(screen.getByRole('figure', { name: 'Trạng thái công trình' })).toBeTruthy();
     expect(document.querySelector('figcaption')).toBeNull();
+  });
+});
+
+describe('AiSuggestion 409 recovery', () => {
+  const withAi = { ...base, aiSuggestion: { alertId: '1', siteId: '1', headline: 'h', detail: 'd', recommendation: 'r' } } as unknown as DashboardData;
+  it('shows the Vietnamese conflict message and re-runs detect then analysis', () => {
+    const mutate = vi.fn();
+    const analysis = { isPending: false, isError: true, error: new HttpError(409, 'Dữ liệu mô phỏng đã được tạo lại sau lần phát hiện này. Vui lòng chạy phát hiện lại rồi phân tích.'), mutate, data: undefined } as never;
+    const detect = { isPending: false, isError: false, mutate: h.detectMutate } as never;
+    render(<AiSuggestion data={withAi} analysis={analysis} detect={detect} />);
+    expect(screen.getByRole('alert').textContent).toContain('Dữ liệu mô phỏng đã được tạo lại');
+    fireEvent.click(screen.getByRole('button', { name: 'Chạy phát hiện lại' }));
+    expect(h.detectMutate).toHaveBeenCalledWith('1', expect.objectContaining({ onSuccess: expect.any(Function) }));
+    (h.detectMutate.mock.calls[0]![1] as { onSuccess: () => void }).onSuccess();
+    expect(mutate).toHaveBeenCalledWith('1');
+  });
+  it('shows a plain retry message (no detect button) for other errors', () => {
+    const analysis = { isPending: false, isError: true, error: new HttpError(500, 'x'), mutate: vi.fn(), data: undefined } as never;
+    render(<AiSuggestion data={withAi} analysis={analysis} />);
+    expect(screen.getByRole('alert').textContent).toContain('Không chạy được phân tích');
+    expect(screen.queryByRole('button', { name: 'Chạy phát hiện lại' })).toBeNull();
   });
 });
