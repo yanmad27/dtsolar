@@ -15,6 +15,8 @@ export function useUpdateOnboarding() {
   return useMutation({
     mutationKey: ['onboarding', 'update'],
     mutationFn: (v: UpdateOnboardingRequest) => api<OnboardingDto>('/onboarding', { method: 'PATCH', body: JSON.stringify(v) }),
+    // a GET still in flight must not overwrite the fresher PATCH result
+    onMutate: () => qc.cancelQueries({ queryKey: ONBOARDING_KEY }),
     onSuccess: (dto) => { qc.setQueryData(ONBOARDING_KEY, dto); },
   });
 }

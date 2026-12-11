@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { TOUR_STEPS, type TourStep } from '@dt/shared';
 import { Button, computePlacement } from '@/core';
 
@@ -24,9 +25,13 @@ export interface TourProps {
   onStep: (step: number) => void;
   onSkip: () => void;
   onFinish: () => void;
+  /** A save is in flight: navigation is disabled until the server confirms. */
+  busy?: boolean;
 }
 
-export function Tour({ steps = TOUR_STEPS, step, onStep, onSkip, onFinish }: TourProps) {
+export function Tour({ steps = TOUR_STEPS, step, onStep, onSkip, onFinish, busy = false }: TourProps) {
+  const titleId = useId();
+  const [host, setHost] = useState<HTMLElement | null>(null);
   const last = steps.length - 1;
   const i = Math.min(Math.max(step, 0), last);
   const s = steps[i]!;
@@ -34,12 +39,33 @@ export function Tour({ steps = TOUR_STEPS, step, onStep, onSkip, onFinish }: Tou
   const [rect, setRect] = useState<Rect | null>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
-  useEffect(() => {
+  // portal host + page behind the dialog is inert; focus returns to where it was when the tour closes
+  useLayoutEffect(() => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    const prev = document.activeElement as HTMLElement | null;
+    const changed: Element[] = [];
+    for (const c of Array.from(document.body.children)) {
+      if (c === el || c.hasAttribute('inert')) continue;
+      c.setAttribute('inert', ''); c.setAttribute('aria-hidden', 'true'); changed.push(c);
+    }
+    setHost(el);
+    return () => {
+      for (const c of changed) { c.removeAttribute('inert'); c.removeAttribute('aria-hidden'); }
+      el.remove();
+      if (prev && document.contains(prev)) prev.focus();
+    };
+  }, []);
+
+  // measured before paint on every step change, then kept in sync with layout changes
+  useLayoutEffect(() => {
     const measure = () => setRect(findTarget(s.target));
     measure();
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, true);
-    return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); };
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    if (ro) { ro.observe(document.body); try { const t = document.querySelector(s.target); if (t) ro.observe(t); } catch { /* invalid selector */ } }
+    return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); ro?.disconnect(); };
   }, [s.target]);
 
   useLayoutEffect(() => {
@@ -57,12 +83,12 @@ export function Tour({ steps = TOUR_STEPS, step, onStep, onSkip, onFinish }: Tou
     }
   }, [rect, i]);
 
-  useEffect(() => { cardRef.current?.focus(); }, [i]);
+  useEffect(() => { if (host) cardRef.current?.focus(); }, [i, host]);
 
-  const next = () => (i >= last ? onFinish() : onStep(i + 1));
-  const back = () => { if (i > 0) onStep(i - 1); };
+  const next = () => { if (busy) return; if (i >= last) onFinish(); else onStep(i + 1); };
+  const back = () => { if (!busy && i > 0) onStep(i - 1); };
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); onSkip(); }
+    if (e.key === 'Escape') { e.preventDefault(); if (!busy) onSkip(); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); back(); }
     else if (e.key === 'Tab') { // keep focus inside the dialog
@@ -74,27 +100,29 @@ export function Tour({ steps = TOUR_STEPS, step, onStep, onSkip, onFinish }: Tou
     }
   };
 
-  return (
+  if (!host) return null;
+  return createPortal(
     <div className="fixed inset-0 z-[70]" data-testid="tour-overlay">
       {rect
         ? <div data-testid="tour-spotlight" aria-hidden="true" className="pointer-events-none absolute rounded-control motion-safe:transition-all" style={{ top: rect.top - PAD, left: rect.left - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2, boxShadow: '0 0 0 9999px rgb(17 34 56 / .55)' }} />
         : <div aria-hidden="true" className="absolute inset-0 bg-[#112238]/55" />}
       <div
-        ref={cardRef} role="dialog" aria-modal="true" aria-label={`Hướng dẫn: ${s.title}`} tabIndex={-1} onKeyDown={onKeyDown}
+        ref={cardRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}
         className="absolute rounded-card border border-line bg-surface p-4 shadow-pop outline-none"
         style={{ width: Math.min(CARD_W, (typeof window === 'undefined' ? CARD_W : window.innerWidth - 16)), top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? 'visible' : 'hidden' }}
       >
         <div className="mb-1 flex items-center justify-between text-xs text-muted">
           <span>{i + 1}/{steps.length}</span>
-          <button type="button" onClick={onSkip} className="rounded px-1 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600">Bỏ qua</button>
+          <button type="button" onClick={onSkip} disabled={busy} className="rounded px-1 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600">Bỏ qua</button>
         </div>
-        <h2 className="text-base font-semibold text-ink">{s.title}</h2>
+        <h2 id={titleId} className="text-base font-semibold text-ink">{s.title}</h2>
         <p className="mt-1 text-sm text-muted">{s.body}</p>
         <div className="mt-4 flex justify-end gap-2">
-          {i > 0 && <Button variant="secondary" size="sm" onClick={back}>Quay lại</Button>}
-          <Button size="sm" onClick={next}>{i >= last ? 'Hoàn thành' : 'Tiếp'}</Button>
+          {i > 0 && <Button variant="secondary" size="sm" disabled={busy} onClick={back}>Quay lại</Button>}
+          <Button size="sm" disabled={busy} onClick={next}>{i >= last ? 'Hoàn thành' : 'Tiếp'}</Button>
         </div>
       </div>
-    </div>
+    </div>,
+    host,
   );
 }

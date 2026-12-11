@@ -1,5 +1,4 @@
 'use client';
-import { useState } from 'react';
 import Link from 'next/link';
 import { Check, ChevronDown, Rocket } from 'lucide-react';
 import { ONBOARDING_ITEMS, type OnboardingDto } from '@dt/shared';
@@ -12,13 +11,13 @@ export interface ChecklistProps {
   onOpenChange: (open: boolean) => void;
   onDismiss: () => void;
   onReplayTour: () => void;
+  /** A save is in flight: the action buttons are disabled. */
+  pending?: boolean;
 }
 
-export function Checklist({ data, open, onOpenChange, onDismiss, onReplayTour }: ChecklistProps) {
-  const [busy, setBusy] = useState(false);
+export function Checklist({ data, open, onOpenChange, onDismiss, onReplayTour, pending = false }: ChecklistProps) {
   const done = data.items.filter((i) => i.done).length;
   const total = data.items.length;
-  const wrap = async (fn: () => void) => { setBusy(true); try { fn(); } finally { setBusy(false); } };
   return (
     <div className="fixed bottom-4 left-4 z-40 lg:left-[274px]" data-testid="onboarding-checklist">
       {open && (
@@ -42,8 +41,8 @@ export function Checklist({ data, open, onOpenChange, onDismiss, onReplayTour }:
             })}
           </ul>
           <div className="mt-4 flex items-center justify-between gap-2">
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => wrap(onReplayTour)}>Xem lại hướng dẫn</Button>
-            <Button variant="secondary" size="sm" disabled={busy} onClick={() => wrap(onDismiss)}>Ẩn</Button>
+            <Button variant="ghost" size="sm" disabled={pending} onClick={onReplayTour}>Xem lại hướng dẫn</Button>
+            <Button variant="secondary" size="sm" disabled={pending} onClick={onDismiss}>Ẩn</Button>
           </div>
         </section>
       )}

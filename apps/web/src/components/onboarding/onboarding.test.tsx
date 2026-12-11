@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ToastProvider } from '@/core';
 import { OnboardingItemKey, TOUR_STEPS, type OnboardingDto } from '@dt/shared';
 
 const api = vi.fn();
@@ -28,7 +29,9 @@ function mountNav() { // sidebar anchors the tour points at; jsdom has no layout
     document.body.appendChild(a);
   }
 }
-const renderHost = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><OnboardingHost /></QueryClientProvider>);
+let qcRef: QueryClient;
+const renderHost = () => { qcRef = new QueryClient({ defaultOptions: { queries: { retry: false } } }); return render(<QueryClientProvider client={qcRef}><ToastProvider><OnboardingHost /></ToastProvider></QueryClientProvider>); };
+const gets = () => api.mock.calls.filter((c) => !c[1]?.method).length;
 
 beforeEach(() => {
   server = dto();
@@ -56,8 +59,11 @@ describe('tour', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
     expect(await screen.findByRole('dialog', { name: /Tổng quan/ })).toBeTruthy();
     expect(patches()).toEqual([{ tour: { status: 'in_progress', step: 1 } }, { tour: { status: 'in_progress', step: 0 } }]);
-    for (let n = 0; n < TOUR_STEPS.length - 1; n++) fireEvent.click(screen.getByRole('button', { name: 'Tiếp' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Hoàn thành' }));
+    for (let n = 1; n < TOUR_STEPS.length; n++) {
+      fireEvent.click(screen.getByRole('button', { name: 'Tiếp' }));
+      await screen.findByText(`${n + 1}/${TOUR_STEPS.length}`);
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Hoàn thành' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(patches().at(-1)).toEqual({ tour: { status: 'completed' } });
   });
@@ -123,5 +129,81 @@ describe('checklist', () => {
     expect(patches()).toEqual([{ checklistDismissed: true }]);
     act(() => { window.dispatchEvent(new CustomEvent('dt:onboarding:open')); });
     expect(await screen.findByRole('region', { name: 'Bắt đầu nhanh' })).toBeTruthy();
+  });
+});
+
+describe('refetch policy', () => {
+  beforeEach(() => { server = dto({ auto: false }); });
+  it('refetches (debounced) after a relevant invalidation but not after unrelated ones', async () => {
+    renderHost();
+    await screen.findByText(/Bắt đầu nhanh/);
+    const base = gets();
+    await act(async () => { await qcRef.invalidateQueries({ queryKey: ['notifications'] }); await new Promise((r) => setTimeout(r, 700)); });
+    expect(gets()).toBe(base);
+    qcRef.setQueryData(['customers', 'list'], {});
+    await act(async () => { await qcRef.invalidateQueries({ queryKey: ['customers'] }); await qcRef.invalidateQueries({ queryKey: ['customers'] }); await new Promise((r) => setTimeout(r, 700)); });
+    expect(gets()).toBe(base + 1);
+  });
+  it('renders nothing when GET /onboarding fails', async () => {
+    api.mockRejectedValue(new Error('boom'));
+    renderHost();
+    await waitFor(() => expect(api).toHaveBeenCalled());
+    expect(screen.queryByTestId('onboarding-checklist')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('save failures and double clicks', () => {
+  it('keeps the tour on the same step and toasts when the PATCH fails', async () => {
+    renderHost();
+    await screen.findByRole('dialog', { name: /Tổng quan/ });
+    api.mockImplementation(async (_p: string, init?: RequestInit) => { if (init?.method === 'PATCH') throw new Error('500'); return server; });
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp' }));
+    expect(await screen.findByText(/Không lưu được tiến trình/)).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: /Tổng quan/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Bỏ qua' }));
+    await waitFor(() => expect(screen.getAllByText(/Không lưu được tiến trình/).length).toBe(2));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+  it('disables actions while a save is pending (no double PATCH)', async () => {
+    renderHost();
+    await screen.findByRole('dialog');
+    let release: () => void = () => undefined;
+    api.mockImplementation((_p: string, init?: RequestInit) => init?.method === 'PATCH'
+      ? new Promise((r) => { release = () => { server = { ...server, tour: { ...server.tour, step: 1 } }; r(server); }; })
+      : Promise.resolve(server));
+    const next = screen.getByRole('button', { name: 'Tiếp' });
+    fireEvent.click(next);
+    await waitFor(() => expect((next as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(next);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' });
+    expect(patches()).toHaveLength(1);
+    await act(async () => { release(); });
+    expect(await screen.findByRole('dialog', { name: /Khách hàng/ })).toBeTruthy();
+  });
+  it('checklist dismiss is disabled while saving', async () => {
+    server = dto({ auto: false });
+    renderHost();
+    fireEvent.click(await screen.findByRole('button', { name: /Bắt đầu nhanh/ }));
+    api.mockImplementation((_p: string, init?: RequestInit) => init?.method === 'PATCH' ? new Promise(() => undefined) : Promise.resolve(server));
+    const btn = screen.getByRole('button', { name: 'Ẩn' });
+    fireEvent.click(btn);
+    await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(btn);
+    expect(patches()).toHaveLength(1);
+  });
+});
+
+describe('dialog accessibility', () => {
+  it('is modal and labelled, makes the page inert, and restores focus when closed', async () => {
+    const trigger = document.createElement('button'); trigger.textContent = 'x'; document.body.appendChild(trigger); trigger.focus();
+    renderHost();
+    const d = await screen.findByRole('dialog', { name: 'Tổng quan' });
+    expect(d.getAttribute('aria-modal')).toBe('true');
+    expect(trigger.hasAttribute('inert')).toBe(true);
+    fireEvent.keyDown(d, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(trigger.hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(trigger);
   });
 });
