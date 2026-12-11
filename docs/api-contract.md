@@ -179,3 +179,27 @@ All list endpoints accept `q, page (1..100000), pageSize (1..100), sort, order` 
 - `plantStatusLabels: {hoat_dong, giam_hieu_suat, su_co}`: donut percent labels ("82,3", vi-VN comma) computed from the counts.
 - `recentAlerts` (4 newest) and `aiSuggestion` are NOT range-scoped (latest of the org, as before); `tickets` unchanged.
 - **Authored (R2)**: only when the org has `demo_now` AND `[from, to)` equals its W7 window (`DemoSummariesService.isDefaultW7Window`), the rows `dashboard` / `org` / `W7` override: `production.series` (S1: `production`, `totalEnergyMwh`, `totalEnergyPrevMwh`, `totalEnergyDeltaPct`, `prAvgPercent` = mean of `prPct`), `siteStatus.labels` (S2: `plantStatusLabels`), `kpi.openIncidents.previous` (S3: `previous.kpis.openIncidents`), `ai.suggestion` (S4: `aiSuggestion.headline/detail/recommendation/siteName`, `alertId`/`siteId` = the newest open alert of the site named `siteName` in the org; with no such site/alert the authored suggestion is NOT served and the domain one stays, flag false). `authored: {openIncidentsPrevious, production, plantStatusLabels, aiSuggestion}` flags each overridden block (`aiSuggestion.authored: true` too); every other figure stays domain. Missing rows mean domain values; any other window or an org without `demo_now` is always domain (all flags false). The rows are seeded by F4c.
+
+## Onboarding, log trace, support (issues #211–#234)
+Tracing headers: every response carries `X-Request-Id` (= the `traceId` in error bodies and in `app_logs`). A client value is kept only if it matches the safe id shape, else one is generated. `X-Session-Id` is a per-tab label that groups one browsing session; it is never an auth credential. Body-parser errors (413, 400) use the standard envelope with `traceId` (see Errors above).
+
+**Onboarding** (`AuthOnly`; scoped to the caller's user and org)
+- `GET /api/v1/onboarding` → `OnboardingDto`: `tour {status, step, shouldAutoStart}` and `checklist {dismissed, done, total, items[]}`. Items are hidden when the caller lacks their `requires` permission. `shouldAutoStart` is false for demo users.
+- `PATCH /api/v1/onboarding` body `UpdateOnboardingRequest` (`tour?: {status, step?}`, `checklistDismissed?`, `reset?`) → `OnboardingDto`.
+- `POST /api/v1/onboarding/events` body `{event: 'monitoring_viewed'}` → 204 (ticks the monitoring checklist item).
+
+**Log trace** (`logs:read`, OWNER only by default; organization from the JWT)
+- `GET /api/v1/logs?traceId=&sessionId=&userId=&level=&from=&to=&q=&limit=&cursor=` → `{items: LogEntryDto[], nextCursor}`. `traceId`/`sessionId` match `[\w.:-]{1,64}`; `level` one of `error|warn|log|debug|verbose`; `from`/`to` ISO instants, default the last 24 h, max 14 days; `q` (≤100 chars) requires `from`; `limit` default 50, max 200; `cursor` from the previous `nextCursor`. Invalid input → 400 (standard envelope).
+- `GET /api/v1/logs/trace/:traceId` → `LogEntryDto[]` for one trace.
+- `LogEntryDto` fields: `id, ts, level, source (api|worker), context, message, traceId, sessionId, userId, method, path, status, durationMs, jobName, stack, fields`. Values are redacted; column caps are in `APP_LOG_LIMITS` (`@dt/shared`).
+
+**AI support chat** (`AuthOnly`, any role incl. VIEWER)
+- `POST /api/v1/support/chat` body `{messages: [{role: 'user'|'assistant', content}] (≤10, ≤2000 chars each), route?}` → 200 `{reply, mode: 'ai'|'canned', suggestReport}`. `mode: 'canned'` = no model call (no `ANTHROPIC_API_KEY`, a cap was hit, or Redis is down). Never a 429: over a cap it degrades to canned.
+
+**Bug reports** (`AuthOnly` for create and own-report reads)
+- `POST /api/v1/support/reports` body `CreateSupportReportRequest` (`description` 10–4000 chars, `route`, `includeDiagnostics`, optional `title`, `clientEvents` ≤400, `sessionId`, `userAgent`, `viewport`; body limit 512 KB) → **202** `SupportReportDto` for a new report, **200** when it repeats the caller's report within 10 minutes. Oversize body → 413.
+- `GET /api/v1/support/reports/:id/status` → `SupportReportDto` (`status: pending|queued|creating|created|failed`, `statusNote`, `issueNumber`, `issueUrl`). Own reports only; another id → 404.
+- `GET /api/v1/support/reports/:id` → `SupportReportDetailDto` (adds `summary`, `serverTrace`, `clientEvents`, `reporter`). Own report, or any report of the org for `support_reports:read` (OWNER, MANAGER). Cross-tenant → 404.
+- `GET /api/v1/support/reports?cursor=&limit=` (`support_reports:read`) → `{items: SupportReportDto[], nextCursor}`, org-wide.
+
+Known limits: chat answers are canned until `ANTHROPIC_API_KEY` is set; reports stay `pending` (`Chờ cấu hình GitHub`) until `GITHUB_ISSUES_TOKEN` is set; `SUPPORT_REPORT_RETENTION_DAYS` is not enforced yet. See `docs/STATUS.md` and `docs/deploy.md`.

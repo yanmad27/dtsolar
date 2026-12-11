@@ -27,7 +27,7 @@ None of these is required: with nothing set the app runs, chat answers from cann
 |---|---|---|
 | `ANTHROPIC_API_KEY` | unset | Secret. Unset = canned chat mode. |
 | `SUPPORT_MODEL` | `claude-haiku-5-5` | `claude-…` model id. |
-| `SUPPORT_CHAT_PER_USER_HOUR` / `_PER_ORG_HOUR` / `_GLOBAL_HOUR` | 30 / 100 / 300 | Chat caps per hour (1-100000). In-memory, single API instance. |
+| `SUPPORT_CHAT_PER_USER_HOUR` / `_PER_ORG_HOUR` / `_GLOBAL_HOUR` | 30 / 100 / 300 | Chat caps per hour (1-100000), counted in Redis and shared by all api instances. Over a cap, or Redis down, the reply is canned (no 429). |
 | `SUPPORT_REPORTS_PER_USER_DAY` / `_PER_ORG_DAY` | 10 / 20 | Bug reports per day. |
 | `SUPPORT_GITHUB_ISSUES_GLOBAL_DAY` | 50 | GitHub issues created per UTC day, all orgs. |
 | `SUPPORT_DEMO_REPORTS_PER_ORG_DAY` | 5 | Per demo org; 0 = store only, never push. |
@@ -36,12 +36,39 @@ None of these is required: with nothing set the app runs, chat answers from cann
 | `GITHUB_ISSUES_REPO` | `yanmad27/dtsolar` | `owner/repo`. |
 | `GITHUB_API_URL` | `https://api.github.com` | https only (tests point it at a fake server). |
 | `SUPPORT_REPORT_LABELS` | `bug,from-app` | Comma-separated labels. |
-| `SUPPORT_REPORT_RETENTION_DAYS` | 180 | After this, a report's stored client events and server trace are cleared (7-3650). |
+| `SUPPORT_REPORT_RETENTION_DAYS` | 180 | Validated (7-3650) but **not enforced yet**: no job clears report data. See the privacy note. |
 | `LOG_PERSIST` | `true` | `false` stops writing `app_logs`. |
-| `LOG_RETENTION_DAYS` | 14 | Days of `app_logs` kept (1-365). |
-| `APP_VERSION` | `unknown` | Shown in reports; set to the release or commit. |
+| `LOG_RETENTION_DAYS` | 14 | Days of `app_logs` kept (1-365). The worker purges older rows daily (`logs.purge`, 03:30 container time). |
+| `LOG_FORMAT` | `json` in production, else `pretty` | `json` or `pretty`. Not passed by the compose file; set it only for local runs. |
+| `LOG_LEVEL` | `log` | `error`, `warn`, `log`, `debug` or `verbose`. Not passed by the compose file. |
+| `APP_VERSION` | `unknown` | Shown in reports; set to the release or commit (`[\w.+-]`, max 40). |
 
 An invalid value (for example a non-numeric cap) stops api and worker at boot with the variable name in the error.
+
+#### Operating the support features
+- **Worker: one instance only** (see the header). The `support` queue also runs a sweeper every 5 minutes that re-enqueues pending reports (for example after a Redis outage or a missing GitHub token).
+- **Chat.** Unset `ANTHROPIC_API_KEY` = canned answers. A response with `"mode": "canned"` means no model call was made for that reply (no key, over a cap, or Redis down). Set the key in the Dokploy env and redeploy; `"mode": "ai"` means the model answered.
+- **GitHub.** Create a fine-grained token limited to the one repository in `GITHUB_ISSUES_REPO` with Issues read and write. Set `GITHUB_ISSUES_TOKEN` and redeploy. Reports shown as `Chờ cấu hình GitHub` are created by the sweeper within about 5 minutes.
+- **Demo org.** `SUPPORT_DEMO_REPORTS_PER_ORG_DAY=0` keeps demo-org reports stored but never pushes them to GitHub.
+
+#### Tracing a problem (log trace)
+1. A failed request shows `Mã theo dõi: <traceId>` (with a copy button) in the toast, table, or upload error. The same id is in the `traceId` field of an error body.
+2. Every API response carries `X-Request-Id: <traceId>`. A client-supplied `X-Request-Id` is kept only if it matches the safe id shape; otherwise the server generates one. `X-Session-Id` is a per-tab label that groups one browsing session. It is never an auth credential.
+3. As an OWNER, query the persisted logs (`logs:read`, organization from the JWT):
+   ```
+   curl -H "Authorization: Bearer $ACCESS_TOKEN" "https://<host>/api/v1/logs?traceId=<traceId>"
+   curl -H "Authorization: Bearer $ACCESS_TOKEN" "https://<host>/api/v1/logs/trace/<traceId>"
+   ```
+   `GET /logs` returns `{items, nextCursor}`, newest first. Filters: `traceId`, `sessionId`, `userId`, `level`, `from`/`to` (ISO instants), `q` (max 100 chars, needs `from`), `limit` (default 50, max 200) and `cursor`. With no `from`/`to` it covers the last 24 hours; the range is at most 14 days. `GET /logs/trace/:traceId` returns the entries for one trace as an array.
+4. Pre-auth rows show fewer fields (no context, user, stack or fields).
+
+Pending or failed support reports keep the trace id; the reporter's own session trace is attached when `SUPPORT_TRACE_WINDOW_MIN` allows.
+
+#### Privacy note (read before enabling bug reports)
+- **Redaction.** Logs, reports and chat are redacted before they are stored or sent: passwords, tokens, cookies, `Authorization` headers, bearer/JWT values and URL credentials are replaced with `[REDACTED]`. Reports and chat also mask e-mail local parts and Vietnamese phone numbers (PII masking). Redaction is best-effort: do not rely on it to remove data you did not expect.
+- **Public publishing.** A bug report is created as a **public** issue plus comments in the GitHub repository `GITHUB_ISSUES_REPO` (default `yanmad27/dtsolar`). It contains the description, route, redacted session log and redacted server trace. Anyone can read it. Do not report sensitive customer data.
+- **User control.** The reporter sees a preview of the diagnostic data before sending and can untick **"Đính kèm dữ liệu chẩn đoán"** (`includeDiagnostics=false`). The server then stores no client events and no server trace for that report.
+- **Retention.** `app_logs` is purged after `LOG_RETENTION_DAYS` (default 14). Report data (`SUPPORT_REPORT_RETENTION_DAYS`, default 180) is **not purged yet**; once a GitHub issue is created, its content stays in GitHub until someone closes or deletes it there.
 
 ### Existing production deployment: pinned names
 Production keeps its original physical DB name, DB user, queue prefix and compose `appName`/volumes. They are pinned through the Dokploy env keys `DB_NAME`, `DB_USER` and `QUEUE_PREFIX`, so the repo defaults above do not repoint it. **Never change the compose `appName`** (it names the volumes). The pinned values live only in the Dokploy env, not in this repo.
