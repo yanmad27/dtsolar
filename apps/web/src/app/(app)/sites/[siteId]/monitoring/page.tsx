@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { MONITORING_RANGES, type MonitoringRange } from '@dt/shared';
 import { DayNavigator, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, SegmentedControl, vnDateOf } from '@/core';
 import { HttpError } from '@/lib/api/client';
+import { useReportMonitoringViewed } from '@/lib/api/onboarding-hooks';
 import { useIsDemoOrg, useSiteDaySummary, useSiteDetail, useSiteDevices, useSiteEvents } from '@/lib/api/hooks';
 import { DayCurveCard, DayKpis, DevicesCard, EventsCard, WeatherCard } from '@/components/monitoring/DayView';
 import { PeriodView } from '@/components/monitoring/PeriodView';
@@ -38,6 +39,7 @@ function useMonitoringQuery(): { range: MonitoringRange; date: string; setRange:
 function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
   const { siteId } = use(params);
   const { range, date, setRange, setDate } = useMonitoringQuery();
+  useReportMonitoringViewed();
   const demo = useIsDemoOrg();
   const summary = useSiteDaySummary(siteId, range === 'day' ? date : '');
   const detail = useSiteDetail(siteId);
