@@ -13,7 +13,8 @@ import { markerOf, markerSearchTerm, renderIssue, type RenderedIssue } from './r
 import { tokenFingerprint, utcDayStart } from './support-reports.service';
 import { SupportQueue } from './support.queue';
 
-const MAX_TOTAL_ATTEMPTS = 15;
+/** An exhausted BullMQ cycle bumps attempt_epoch via the sweeper; after this many exhausted cycles the report fails. */
+const MAX_EXHAUSTED_CYCLES = 3;
 const EXHAUSTED_RETRY_MS = 30 * 60_000;
 const STALE_MS = 15 * 60_000;
 export const SWEEP_LIMIT = 20;
@@ -87,7 +88,7 @@ export class SupportIssueService {
           const created = await this.gh.createIssue({ title: rendered.title, body: rendered.body, labels: this.env.support.reportLabels });
           row.issueNumber = created.number; row.issueUrl = created.htmlUrl.slice(0, 255);
         }
-        await this.patch(row.id, { issueNumber: row.issueNumber, issueUrl: row.issueUrl, commentsTotal: rendered.comments.length });
+        await this.patch(row.id, { issueNumber: row.issueNumber, issueUrl: row.issueUrl, issueCreatedAt: new Date(), commentsTotal: rendered.comments.length });
         this.log.log(`support report ${row.id}: GitHub issue #${row.issueNumber} linked`);
       }
       // Step D: comments, resume-safe.
@@ -117,7 +118,7 @@ export class SupportIssueService {
 
   private async overCap(row: SupportReport): Promise<boolean> {
     const day = utcDayStart();
-    const base = () => this.repo.createQueryBuilder('r').where('r.issue_number IS NOT NULL AND r.created_at >= :d', { d: day });
+    const base = () => this.repo.createQueryBuilder('r').where('r.issue_number IS NOT NULL AND r.issue_created_at >= :d', { d: day });
     if (row.isDemo) {
       const cap = this.env.support.demoReportsPerOrgDay;
       if (cap <= 0) return true;
@@ -163,7 +164,7 @@ export class SupportIssueService {
     }
     // 5xx / network / unexpected: let BullMQ back off, except on the last attempt.
     if (run.attemptsMade + 1 >= run.maxAttempts) {
-      if (row.attempts >= MAX_TOTAL_ATTEMPTS) {
+      if (row.attemptEpoch + 1 >= MAX_EXHAUSTED_CYCLES) {
         await this.patch(row.id, { status: 'failed', statusNote: 'GitHub tạm thời không phản hồi', tokenFp: tokenFingerprint(token) });
         return 'failed';
       }

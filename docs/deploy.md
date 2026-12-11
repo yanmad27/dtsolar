@@ -2,6 +2,7 @@
 
 Production stack: `docker-compose.dokploy.yml` + `Dockerfile` (targets `api`, `web`). Services: `mysql:8`, `redis:7`, `migrate` (one-shot), `api`, `worker`, `web`.
 Named volumes: `mysql_data`, `redis_data`, `storage_data` (uploaded files, mounted at `/data/storage` in api and worker).
+The `worker` must run as a single instance (one container, PM2 fork with `instances: 1`): the `support` queue relies on one consumer for the ≥ 1 s spacing of GitHub writes and the `attempt_epoch` re-enqueue safety.
 
 ## Routing
 One Dokploy domain (Traefik, HTTPS) → service `web`, port `3000`, path `/`. No path rules needed: `web` proxies `/api/*` and `/socket.io/*`

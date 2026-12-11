@@ -367,9 +367,13 @@ describe('state machine', () => {
     const id = await report(tokA);
     await waitFor(async () => (await row(id)).status === 'created');
     await ds.query("UPDATE support_reports SET status = 'pending', issue_number = NULL, issue_url = NULL, comments_posted = 0, attempts = 0, created_at = created_at - INTERVAL 5 MINUTE WHERE id = ?", [id]);
+    const run = jest.spyOn(processor, 'run');
     await queue.enqueueCreateIssue('1', id, 0); // same id as the completed job: ignored by BullMQ
-    await new Promise((r) => setTimeout(r, 800));
-    expect((await row(id)).status).toBe('pending');
+    await queue.enqueueCreateIssue('1', id, 7); // sentinel, FIFO behind the duplicate (concurrency 1)
+    await waitFor(async () => (await row(id)).status === 'created');
+    expect(run.mock.calls.map((c) => String((c[0] as { id: string }).id))).toEqual([`support-report-${id}-7`]); // the epoch-0 duplicate never ran
+    run.mockRestore();
+    await ds.query("UPDATE support_reports SET status = 'pending', issue_number = NULL, issue_url = NULL, comments_posted = 0, attempts = 0 WHERE id = ?", [id]);
     await issues.sweep();
     await waitFor(async () => (await row(id)).status === 'created');
     expect((await row(id)).attempt_epoch).toBe(1);
@@ -408,6 +412,19 @@ describe('state machine', () => {
     const db = await row(id);
     expect(db.status).toBe('pending');
     expect(new Date(db.next_attempt_at).getTime()).toBeGreaterThan(Date.now() + 25 * 60_000);
+  });
+
+  it('exhausted cycles: deferred twice, failed on the third (bounded by attempt_epoch, also for failures before the POST)', async () => {
+    setToken(TOKEN);
+    const id = await report(tokA, { includeDiagnostics: false });
+    await waitFor(async () => (await row(id)).status === 'created');
+    for (const [epoch, expected] of [[0, 'pending'], [1, 'pending'], [2, 'failed']] as const) {
+      await ds.query("UPDATE support_reports SET status = 'pending', issue_number = NULL, issue_url = NULL, comments_posted = 0, attempt_epoch = ? WHERE id = ?", [epoch, id]);
+      fake.failNext('GET user', { status: 502 }); // fails before any POST (attempts > 0 → search path)
+      await ds.query('UPDATE support_reports SET attempts = 1 WHERE id = ?', [id]);
+      expect(await runJob(id, 4)).toBe(expected === 'failed' ? 'failed' : 'exhausted');
+      expect((await row(id)).status).toBe(expected);
+    }
   });
 
   it('429 / secondary rate limit reschedules without throwing', async () => {
@@ -512,8 +529,8 @@ describe('state machine', () => {
   }, 60000);
 
   it('global and demo-org GitHub caps keep the report pending until the next UTC midnight', async () => {
-    const [{ n: globalBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE issue_number IS NOT NULL AND created_at >= UTC_DATE()');
-    const [{ n: orgBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE organization_id = 1 AND issue_number IS NOT NULL AND created_at >= UTC_DATE()');
+    const [{ n: globalBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE issue_number IS NOT NULL AND issue_created_at >= UTC_DATE()');
+    const [{ n: orgBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE organization_id = 1 AND issue_number IS NOT NULL AND issue_created_at >= UTC_DATE()');
     const ids = [await report(tokA, { includeDiagnostics: false }), await report(tokA, { includeDiagnostics: false }), await report(tokA, { includeDiagnostics: false })];
     setToken(TOKEN);
     env.support.demoReportsPerOrgDay = Number(orgBase) + 1;
@@ -533,6 +550,49 @@ describe('state machine', () => {
     // an issue that already exists keeps posting its comments even over the cap
     await ds.query("UPDATE support_reports SET status = 'pending' WHERE id = ?", [ids[0]]);
     expect(await runJob(ids[0])).toBe('created');
+    env.support.githubIssuesGlobalDay = 100000;
+  });
+
+  it('a stale creating/queued row (15 min) is re-enqueued; the second job resumes without a duplicate issue and a finished one is a noop', async () => {
+    setToken(TOKEN);
+    const sess = `sess-${rnd()}-stl`;
+    await insertLog({ message: `${D} stale`, org: 1, user: await userId('tech@dtsolar.vn'), sessionId: sess, level: 'error' });
+    setToken(undefined);
+    const id = await report(tokA, { clientEvents: [{ t: 1, type: 'click', target: 'x' }] }, { 'X-Session-Id': sess });
+    setToken(TOKEN);
+    fake.failNext('POST comment', { status: 502 });
+    await expect(runJob(id, 0)).rejects.toThrow();
+    expect(fake.issues).toHaveLength(1);
+    expect((await row(id)).status).toBe('creating');
+    await issues.sweep();
+    expect((await row(id)).status).toBe('creating'); // fresh: untouched
+    await ds.query("UPDATE support_reports SET updated_at = NOW(6) - INTERVAL 20 MINUTE WHERE id = ?", [id]);
+    expect((await issues.sweep()).enqueued).toBeGreaterThanOrEqual(1);
+    await waitFor(async () => (await row(id)).status === 'created');
+    expect(fake.issues).toHaveLength(1);
+    const db = await row(id);
+    expect(fake.comments.length).toBe(db.comments_total);
+    expect(await runJob(id, 0)).toBe('noop');
+    // queued but its job vanished
+    const id2 = await report(tokA, { includeDiagnostics: false });
+    await waitFor(async () => (await row(id2)).status === 'created');
+    await ds.query("UPDATE support_reports SET status = 'queued', issue_number = NULL, issue_url = NULL, comments_posted = 0, attempts = 0, updated_at = NOW(6) - INTERVAL 20 MINUTE WHERE id = ?", [id2]);
+    const before = fake.issues.length;
+    await issues.sweep();
+    await waitFor(async () => (await row(id2)).status === 'created');
+    expect(fake.issues.length).toBe(before + 1);
+  });
+
+  it('a report held since yesterday and released today counts toward today\'s GitHub caps (counted by issue creation time)', async () => {
+    const [{ n: base }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE issue_number IS NOT NULL AND issue_created_at >= UTC_DATE()');
+    const a = await report(tokA, { includeDiagnostics: false });
+    const b = await report(tokA, { includeDiagnostics: false });
+    await ds.query('UPDATE support_reports SET created_at = created_at - INTERVAL 2 DAY WHERE id = ?', [a]);
+    setToken(TOKEN);
+    env.support.githubIssuesGlobalDay = Number(base) + 1;
+    expect(await runJob(a)).toBe('created');
+    expect((await row(a)).issue_created_at).not.toBeNull();
+    expect(await runJob(b)).toBe('cap');
     env.support.githubIssuesGlobalDay = 100000;
   });
 });
