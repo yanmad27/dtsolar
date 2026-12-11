@@ -9,7 +9,8 @@ import { HttpError } from '@/lib/api/client';
 import { useCustomer } from '@/lib/api/hooks';
 import { CustomerForm } from '@/components/customers/CustomerForm';
 import { StatusChip, TypeBadge, contactDisplay } from '@/components/customers/customerUi';
-import { errorStateProps } from '@/lib/api/errors';
+import { errorStateProps, traceIdOf } from '@/lib/api/errors';
+import { TraceIdLine } from '@/core/feedback/TraceId';
 
 type SiteRow = { id: string; name: string; capacityKwp: number; connectorVendor: string | null; status: string };
 
@@ -25,7 +26,7 @@ export default function CustomerDetailPage() {
   const back = <Link href="/customers" className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline"><ArrowLeft size={16} /> Danh sách khách hàng</Link>;
 
   if (isPending) return <div className="space-y-4">{back}<LoadingSkeleton lines={6} /></div>;
-  if (error instanceof HttpError && error.status === 404) return <div className="space-y-4">{back}<EmptyState title="Không tìm thấy khách hàng" description="Khách hàng không tồn tại hoặc đã bị xóa." /></div>;
+  if (error instanceof HttpError && error.status === 404) return <div className="space-y-4">{back}<EmptyState title="Không tìm thấy khách hàng" description="Khách hàng không tồn tại hoặc đã bị xóa." />{traceIdOf(error) && <TraceIdLine traceId={traceIdOf(error)!} />}</div>;
   if (error || !c) return <div className="space-y-4">{back}<ErrorState message="Không tải được thông tin khách hàng." {...errorStateProps(error)} onRetry={() => void refetch()} /></div>;
 
   const contact = contactDisplay(c);

@@ -129,6 +129,8 @@ describe('checklist', () => {
     expect(patches()).toEqual([{ checklistDismissed: true }]);
     act(() => { window.dispatchEvent(new CustomEvent('dt:onboarding:open')); });
     expect(await screen.findByRole('region', { name: 'Bắt đầu nhanh' })).toBeTruthy();
+    // re-opening a dismissed guide persists dismissed=false
+    expect(patches()).toEqual([{ checklistDismissed: true }, { checklistDismissed: false }]);
   });
 });
 

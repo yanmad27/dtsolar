@@ -21,6 +21,8 @@ export function OnboardingHost() {
   const q = useOnboarding(!!user);
   const update = useUpdateOnboarding();
   const { toast } = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   const data = q.data;
   const [tour, setTour] = useState<{ open: boolean; step: number }>({ open: false, step: 0 });
   const [panel, setPanel] = useState(false);
@@ -46,9 +48,16 @@ export function OnboardingHost() {
     return () => { off(); clearTimeout(t); };
   }, [qc]);
 
-  // other UI (support widget menu "Hướng dẫn bắt đầu") can open the checklist
+  // other UI (support widget "Hướng dẫn bắt đầu") re-opens the checklist; a dismissed guide is un-dismissed on the server first
+  const dismissedRef = useRef(false);
+  dismissedRef.current = !!data?.checklist.dismissed;
+  const mutateRef = useRef(update.mutate);
+  mutateRef.current = update.mutate;
   useEffect(() => {
-    const open = () => setPanel(true);
+    const open = () => {
+      if (!dismissedRef.current) { setPanel(true); return; }
+      mutateRef.current({ checklistDismissed: false }, { onSuccess: () => setPanel(true), onError: () => toastRef.current({ title: 'Không lưu được tiến trình hướng dẫn. Vui lòng thử lại.', tone: 'error' }) });
+    };
     window.addEventListener(OPEN_EVENT, open);
     return () => window.removeEventListener(OPEN_EVENT, open);
   }, []);

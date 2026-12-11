@@ -4,7 +4,8 @@ import { CUSTOMER_STATUS_LABELS, CUSTOMER_STATUSES, CUSTOMER_TYPE_LABELS, CUSTOM
 import { Badge, Button, Drawer, Input, Select, Textarea, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useCreateCustomer, useUpdateCustomer } from '@/lib/api/hooks';
-import { withTraceId } from '@/lib/api/errors';
+import { traceIdOf } from '@/lib/api/errors';
+import { TraceIdLine } from '@/core/feedback/TraceId';
 
 type Form = Record<'code' | 'name' | 'type' | 'status' | 'contactName' | 'contactSalutation' | 'contactTitle' | 'phone' | 'email' | 'taxCode' | 'province' | 'address' | 'notes', string>;
 
@@ -37,6 +38,7 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
   const [f, setF] = useState<Form>(customer ? fromDto(customer) : blank);
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
   const [serverErr, setServerErr] = useState<string | null>(null);
+  const [serverTrace, setServerTrace] = useState<string | undefined>();
   const create = useCreateCustomer();
   const update = useUpdateCustomer();
   const { toast } = useToast();
@@ -47,7 +49,7 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
     ev.preventDefault();
     const errs = validate(f);
     setErrors(errs);
-    setServerErr(null);
+    setServerErr(null); setServerTrace(undefined);
     if (Object.keys(errs).length) return;
     const body: CustomerInput = {
       name: f.name.trim(), type: f.type as CustomerInput['type'], status: f.status as CustomerInput['status'],
@@ -60,7 +62,8 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
       toast({ title: customer ? 'Đã cập nhật khách hàng' : 'Đã thêm khách hàng', tone: 'success' });
       onSaved(saved as CustomerDto);
     } catch (e) {
-      setServerErr(withTraceId(e instanceof HttpError ? (e.details?.join('; ') ?? e.message) : 'Không lưu được khách hàng. Vui lòng thử lại.', e));
+      setServerErr(e instanceof HttpError ? (e.details?.join('; ') ?? e.message) : 'Không lưu được khách hàng. Vui lòng thử lại.');
+      setServerTrace(traceIdOf(e));
     }
   }
 
@@ -90,7 +93,7 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
         {field('province', 'Khu vực (tỉnh/thành)', { placeholder: 'VD: Long An' })}
         {field('address', 'Địa chỉ')}
         {field('notes', 'Ghi chú', { area: true })}
-        {serverErr && <div role="alert"><Badge tone="danger" className="whitespace-normal">{serverErr}</Badge></div>}
+        {serverErr && <div role="alert" className="space-y-1"><Badge tone="danger" className="whitespace-normal">{serverErr}</Badge>{serverTrace && <TraceIdLine traceId={serverTrace} className="flex-wrap justify-start [&_code]:break-all" />}</div>}
       </form>
     </Drawer>
   );

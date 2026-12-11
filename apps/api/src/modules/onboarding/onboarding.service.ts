@@ -4,7 +4,6 @@ import { ONBOARDING_ITEMS, OnboardingItemKey, type OnboardingDto, type Onboardin
 import type { AuthUser } from '../../common/decorators';
 import { AlertAnalysis } from '../../database/entities/alert-analysis.entity';
 import { Customer } from '../../database/entities/customer.entity';
-import { Device } from '../../database/entities/device.entity';
 import { OnboardingProgress } from '../../database/entities/onboarding-progress.entity';
 import { Site } from '../../database/entities/site.entity';
 import { Ticket } from '../../database/entities/ticket.entity';
@@ -60,10 +59,10 @@ export class OnboardingService {
       case OnboardingItemKey.TRY_AI_ANALYSIS: return this.ds.getRepository(AlertAnalysis).exist({ where: { organizationId } });
       case OnboardingItemKey.VIEW_MONITORING: return !!row.events?.monitoring_viewed;
       case OnboardingItemKey.ADD_SITE: {
-        // a site with a vendor connector and at least one device (inverter), both alive
+        // a live, non-draft site with a vendor connector. Devices are optional on the add-site form
+        // (inverter rows are an advanced option; otherwise they arrive via connector sync), so they do not gate the tick.
         const hit = await this.ds.getRepository(Site).createQueryBuilder('s')
-          .innerJoin(Device, 'd', 'd.organization_id = s.organization_id AND d.site_id = s.id AND d.deleted_at IS NULL')
-          .where('s.organization_id = :organizationId AND s.connector_vendor IS NOT NULL', { organizationId })
+          .where("s.organization_id = :organizationId AND s.connector_vendor IS NOT NULL AND s.status <> 'ban_nhap'", { organizationId })
           .select('s.id').limit(1).getRawOne();
         return !!hit;
       }

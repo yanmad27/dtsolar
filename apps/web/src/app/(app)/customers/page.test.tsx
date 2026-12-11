@@ -143,6 +143,18 @@ describe('customer detail page', () => {
     wrap(<P />);
     expect(await screen.findByText('Không tìm thấy khách hàng')).toBeTruthy();
   });
+  it('not-found state shows the trace id when the API returns one', async () => {
+    paramId = '404';
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/customers/404') throw new (await import('@/lib/api/client')).HttpError(404, 'Không tìm thấy', undefined, 'trace-404-abcdef');
+      return base(url, init);
+    });
+    const { default: P } = await import('./[id]/page');
+    wrap(<P />);
+    expect(await screen.findByText('trace-404-abcdef')).toBeTruthy();
+    expect(screen.getByText(/Mã theo dõi/)).toBeTruthy();
+  });
   it('a malformed id is the same not-found state', async () => {
     paramId = 'abc';
     api.mockImplementation(async (url: string) => { if (url === '/customers/abc') throw new (await import('@/lib/api/client')).HttpError(404, 'Không tìm thấy'); return {}; });
@@ -192,6 +204,25 @@ describe('customers list: errors, clock and edit', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Xóa' }));
     expect(await screen.findByText('Khách hàng còn công trình, không thể xóa')).toBeTruthy();
     expect(screen.getByText('Không xóa được khách hàng')).toBeTruthy();
+  });
+
+  it('drawer 409 shows the full trace id (wrappable) with a copy button', async () => {
+    const base = api.getMockImplementation()!;
+    const id = 'f3a9c2d1-7b4e-4c55-9d0a-123456789abc';
+    api.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && url === '/customers') throw new (await import('@/lib/api/client')).HttpError(409, 'Mã khách hàng đã tồn tại', undefined, id);
+      return base(url, init);
+    });
+    await page();
+    fireEvent.click(screen.getByRole('button', { name: /Thêm khách hàng/ }));
+    fireEvent.change(await screen.findByLabelText(/^Tên khách hàng/, { selector: 'input#cf-name' }), { target: { value: 'A' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu khách hàng' }));
+    expect(await screen.findByText('Mã khách hàng đã tồn tại')).toBeTruthy();
+    const code = screen.getByText(id);
+    const line = code.closest('[data-trace-id]')!;
+    expect(line.className).toContain('flex-wrap');
+    expect(line.className).toContain('[&_code]:break-all');
+    expect(screen.getByRole('button', { name: 'Sao chép mã theo dõi' })).toBeTruthy();
   });
 
   it('edit PATCHes and refetches the list', async () => {
