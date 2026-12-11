@@ -4,7 +4,7 @@ import type { AppEnv } from '../config/env';
 import { redisOptions } from '../config/redis';
 import type { AuthUser } from '../common/decorators';
 import { isDecimalId } from './validators';
-import { currentContext, runWithContext } from './request-context';
+import { currentContext, runWithContext, SAFE_TRACE_ID, type RequestContext } from './request-context';
 
 /**
  * Background jobs. Producer (API) = `QueueProducer`, consumer (worker process) = `QueueProcessor`.
@@ -24,6 +24,10 @@ export interface JobMeta {
   organizationId?: string;
   /** Request id of the API call that enqueued it (log correlation). */
   requestId?: string;
+  /** Verified user of the enqueuing request (copied from the ambient context, never from job input). */
+  userId?: string;
+  /** Client session label of the enqueuing request (X-Session-Id); a label only. */
+  sessionId?: string;
 }
 export type JobData<T extends object = object> = T & JobMeta;
 
@@ -53,13 +57,26 @@ export abstract class QueueProducer implements OnModuleDestroy {
   protected async enqueue<T extends object>(jobName: string, data: T, opts: EnqueueOptions = {}): Promise<string> {
     const { user, ...jobOpts } = opts;
     if (user && !isDecimalId(user.organizationId)) throw new Error('enqueue: user.organizationId must be a decimal id');
-    const payload: JobData<T> = { ...data, organizationId: user?.organizationId, requestId: currentContext()?.requestId };
+    const ctx = currentContext();
+    const payload: JobData<T> = { ...data, organizationId: user?.organizationId, requestId: ctx?.requestId, userId: ctx?.userId, sessionId: ctx?.sessionId };
     const job = await this.queue.add(jobName, payload, jobOpts);
     return String(job.id);
   }
   async onModuleDestroy() {
     await this.queue.close();
   }
+}
+
+/** Context restored in the worker. Ids come only from job meta written by the producer; shapes are re-validated. */
+function contextOfJob(job: Job<JobData>): RequestContext {
+  const d = job.data ?? {};
+  const org = d.organizationId !== undefined && isDecimalId(d.organizationId) ? d.organizationId : undefined;
+  return {
+    requestId: typeof d.requestId === 'string' && SAFE_TRACE_ID.test(d.requestId) ? d.requestId : undefined,
+    sessionId: typeof d.sessionId === 'string' && SAFE_TRACE_ID.test(d.sessionId) ? d.sessionId : undefined,
+    userId: typeof d.userId === 'string' && isDecimalId(d.userId) ? d.userId : undefined,
+    organizationId: org, jobId: String(job.id), jobName: job.name,
+  };
 }
 
 export interface JobContext<T extends object = object> {
@@ -92,8 +109,8 @@ export abstract class QueueProcessor implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     const connection = connectionOf(this.env);
     this.worker = new Worker(this.queueName, (job) => this.run(job as Job<JobData>), { connection, prefix: this.env.queuePrefix, concurrency: this.concurrency });
-    this.worker.on('completed', (j) => this.log.log(`job ${j.name}#${j.id} completed`));
-    this.worker.on('failed', (j, e) => this.log.error(`job ${j?.name}#${j?.id} failed (attempt ${j?.attemptsMade}/${j?.opts.attempts ?? 1}): ${e.message}`));
+    this.worker.on('completed', (j) => this.logCompleted(j as Job<JobData>));
+    this.worker.on('failed', (j, e) => this.logFailed(j as Job<JobData> | undefined, e));
     this.worker.on('error', (e) => this.log.error(e.message));
     if (this.schedules.length) {
       this.scheduler = new Queue(this.queueName, { connection, prefix: this.env.queuePrefix, defaultJobOptions: DEFAULT_JOB_OPTIONS });
@@ -103,6 +120,15 @@ export abstract class QueueProcessor implements OnModuleInit, OnModuleDestroy {
       }
     }
     this.log.log(`worker listening on queue "${this.queueName}"`);
+  }
+
+  /** Listener bodies run inside the job's context so their log lines carry requestId/jobId/etc. */
+  logCompleted(j: Job<JobData>): void {
+    runWithContext(contextOfJob(j), () => this.log.log(`job ${j.name}#${j.id} completed`));
+  }
+  logFailed(j: Job<JobData> | undefined, e: Error): void {
+    runWithContext(j ? contextOfJob(j) : {}, () =>
+      this.log.error(`job ${j?.name}#${j?.id} failed (attempt ${j?.attemptsMade}/${j?.opts.attempts ?? 1}): ${e.message}`));
   }
 
   /** Public so tests can run a job without Redis round-trips. */
@@ -118,7 +144,7 @@ export abstract class QueueProcessor implements OnModuleInit, OnModuleDestroy {
         return organizationId;
       },
     };
-    return runWithContext({ requestId: job.data?.requestId, organizationId, jobId: String(job.id), jobName: job.name }, () => handler(ctx));
+    return runWithContext(contextOfJob(job), () => handler(ctx));
   }
 
   async onModuleDestroy() {

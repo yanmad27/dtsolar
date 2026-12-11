@@ -56,7 +56,7 @@ All new props are opt-in; defaults keep existing callers working. Restyled by de
 `FormField({label, required?, error?, hint?})` generates the id and passes `{id, aria-invalid, aria-describedby, aria-required}` to a render-prop control; the message is `role=alert` on error. Primitives (`Input` …) already do this themselves.
 
 ## Feedback
-`EmptyState`, `ErrorState({message?, onRetry?})` ("Thử lại"), `LoadingSkeleton({lines?, variant?})`. Toasts: wrap the tree in `ToastProvider` (not yet mounted globally; mount it where needed or in `Providers`), then `const { toast } = useToast(); toast({title, description?, tone:'success'|'error'|'info', durationMs?})`. Live region, auto-dismiss 5 s.
+`EmptyState`, `ErrorState({title?, message?, onRetry?, traceId?})` ("Thử lại"; with `traceId` it shows "Mã theo dõi: <id>" and a "Sao chép" button), `LoadingSkeleton({lines?, variant?})`. Toasts: wrap the tree in `ToastProvider` (not yet mounted globally; mount it where needed or in `Providers`), then `const { toast } = useToast(); toast({title, description?, tone:'success'|'error'|'info', durationMs?})`. Live region, auto-dismiss 5 s.
 
 ## Charts (Recharts, data via props only)
 `LineChart` / `BarChart({data, xKey, series:[{key,label,color?}], xType:'date'|'category', shortDate? (dd/MM ticks), title (**required** on every chart; contract change from #27), simulated?, height?})`, `ComboChart({data, xKey, bars, lines, barUnit?, lineUnit?, title, …})` (axes labelled with their units; tooltip appends each series' unit) (bars on the left Y axis, lines on the right), `DonutChart({title, data:[{name,value,color?}], …})`. Ticks/tooltips use vi-VN numbers and dd/MM/yyyy dates (`chartFormat`). `simulated` shows a "mô phỏng" badge.

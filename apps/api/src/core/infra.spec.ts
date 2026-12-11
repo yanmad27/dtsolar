@@ -1,6 +1,11 @@
 import 'reflect-metadata';
 import { readEnv } from '../config/env';
-import { AppLogger, requestContextMiddleware } from './logging';
+import { Logger } from '@nestjs/common';
+import { HttpException } from '@nestjs/common';
+import { AppLogger, requestContextMiddleware, type LogRecord } from './logging';
+import { QueueProcessor, QueueProducer, type JobHandler } from './queue';
+import { AllExceptionsFilter } from '../common/http-exception.filter';
+import { currentContext } from './request-context';
 import { runWithContext, setContext } from './request-context';
 import { decodeBusMessage, encodeBusMessage } from './realtime';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -82,5 +87,104 @@ describe('realtime bus codec', () => {
       expect(decodeBusMessage(JSON.stringify({ organizationId: '1', event: ev, payload: {} }))).toBeNull();
     }
     for (const bad of ['[]', '"str"', '', '{', 'null', '{"organizationId":"a","event":"e"}', '{"organizationId":"1"}', '{"organizationId":1,"event":"e"}']) expect(decodeBusMessage(bad)).toBeNull();
+  });
+});
+
+describe('tracing: redaction in the logger, onRecord hook, session id', () => {
+  const lines: string[] = [];
+  const recs: LogRecord[] = [];
+  const log = new AppLogger({ format: 'json', level: 'log', sink: (l) => lines.push(l), onRecord: (r) => { recs.push(r); } });
+  beforeEach(() => { lines.length = 0; recs.length = 0; });
+
+  it('never prints a Bearer token or a password value (msg, fields, stack)', () => {
+    log.log('auth header Authorization: Bearer abc.def.ghi and password=hunter2', { password: 'hunter2', headers: { authorization: 'Bearer SECRETTOKEN1' }, ok: 1 }, 'Ctx');
+    log.error('failed', 'Error: x token=SECRETTOKEN2\n  at y', 'Ctx');
+    const all = lines.join('\n') + JSON.stringify(recs);
+    for (const leak of ['hunter2', 'SECRETTOKEN1', 'SECRETTOKEN2', 'abc.def.ghi']) expect(all).not.toContain(leak);
+    expect(JSON.parse(lines[0]).fields).toEqual({ password: '[REDACTED]', headers: { authorization: '[REDACTED]' }, ok: 1 });
+  });
+
+  it('onRecord gets the redacted record with context ids; a throwing or re-entrant hook cannot break logging', () => {
+    runWithContext({ requestId: 'req-12345678', sessionId: 'sess-12345678' }, () => log.warn('w', { status: 500 }, 'C'));
+    expect(recs[0]).toMatchObject({ level: 'warn', msg: 'w', requestId: 'req-12345678', sessionId: 'sess-12345678', fields: { status: 500 } });
+    expect(JSON.parse(lines[0])).toMatchObject({ sessionId: 'sess-12345678', fields: { status: 500 } });
+    let depth = 0;
+    const re: AppLogger = new AppLogger({ format: 'json', level: 'log', sink: () => undefined, onRecord: () => { depth++; re.log('inside hook'); throw new Error('boom'); } });
+    expect(() => re.log('x')).not.toThrow();
+    expect(depth).toBe(1);
+    const rej = new AppLogger({ format: 'json', level: 'log', sink: () => undefined, onRecord: () => Promise.reject(new Error('async boom')) });
+    expect(() => rej.log('x')).not.toThrow();
+  });
+
+  it('middleware keeps a safe X-Session-Id in the context and the access line carries fields', () => {
+    const out: unknown[][] = [];
+    const seen: (string | undefined)[] = [];
+    const mw = requestContextMiddleware({ log: (...a: unknown[]) => out.push(a) } as never);
+    const run = (sid?: string) => {
+      let finish: () => void = () => undefined;
+      const res = { statusCode: 200, setHeader: () => undefined, on: (_e: string, f: () => void) => { finish = f; } };
+      mw({ headers: { 'x-session-id': sid }, method: 'GET', originalUrl: '/a?b=1' } as never, res as never, () => seen.push(currentContext()?.sessionId));
+      finish();
+    };
+    run('sess-12345678'); run('bad id\r\n');
+    expect(seen).toEqual(['sess-12345678', undefined]);
+    expect(out[0][1]).toMatchObject({ method: 'GET', path: '/a', status: 200 });
+  });
+});
+
+describe('tracing: queue round trip, failed-job log, exception filter', () => {
+  class P extends QueueProducer {
+    constructor() { super('x', { redis: {}, queuePrefix: 'p' } as never); }
+  }
+  const makeProducer = (added: { name: string; data: Record<string, unknown> }[]) => {
+    const p = Object.create(P.prototype) as { queue: unknown; enqueue: (n: string, d: object, o?: object) => Promise<string> };
+    p.queue = { add: async (name: string, data: Record<string, unknown>) => { added.push({ name, data }); return { id: 5 }; } };
+    return p;
+  };
+  const seen: unknown[] = [];
+  class W extends QueueProcessor {
+    protected readonly queueName = 'x';
+    protected readonly handlers: Record<string, JobHandler<never, unknown>> = { t: (async () => { seen.push({ ...currentContext() }); }) as never };
+    constructor() { super({ redis: {}, queuePrefix: 'p' } as never); }
+  }
+
+  it('enqueue copies requestId/userId/sessionId from the context (never from input) and run() restores them', async () => {
+    const added: { name: string; data: Record<string, unknown> }[] = [];
+    const p = makeProducer(added);
+    await runWithContext({ requestId: 'req-12345678', userId: '42', sessionId: 'sess-12345678' }, () =>
+      (p as never as { enqueue: (n: string, d: object, o: object) => Promise<string> }).enqueue('t', { userId: '999', sessionId: 'evil-input', x: 1 }, { user: { organizationId: '7' } }));
+    expect(added[0].data).toMatchObject({ x: 1, organizationId: '7', requestId: 'req-12345678', userId: '42', sessionId: 'sess-12345678' });
+    const w = Object.create(W.prototype) as W;
+    (w as unknown as { handlers: unknown }).handlers = { t: async () => { seen.push({ ...currentContext() }); } };
+    await w.run({ id: 5, name: 't', data: added[0].data } as never);
+    expect(seen[0]).toMatchObject({ requestId: 'req-12345678', userId: '42', sessionId: 'sess-12345678', organizationId: '7', jobId: '5', jobName: 't' });
+  });
+
+  it('completed/failed worker lines carry the requestId and redact secrets in the error', () => {
+    const lines: string[] = [];
+    Logger.overrideLogger(new AppLogger({ format: 'json', level: 'log', sink: (l) => lines.push(l) }));
+    const w = Object.create(W.prototype) as W;
+    (w as unknown as { log: Logger }).log = new Logger('W');
+    const job = { id: 5, name: 't', attemptsMade: 1, opts: { attempts: 3 }, data: { requestId: 'req-12345678', organizationId: '7' } } as never;
+    w.logCompleted(job);
+    w.logFailed(job, new Error('boom password=hunter2'));
+    expect(lines.map((l) => JSON.parse(l))).toEqual([
+      expect.objectContaining({ requestId: 'req-12345678', jobId: '5', msg: 'job t#5 completed' }),
+      expect.objectContaining({ level: 'error', requestId: 'req-12345678', organizationId: '7' }),
+    ]);
+    expect(lines[1]).not.toContain('hunter2');
+  });
+
+  it('exception filter puts the request id in the body as traceId (and omits it outside a context)', () => {
+    const f = new AllExceptionsFilter();
+    const call = (ex: unknown) => {
+      let body: Record<string, unknown> = {};
+      const res = { status: () => ({ json: (b: Record<string, unknown>) => { body = b; } }) };
+      f.catch(ex, { switchToHttp: () => ({ getResponse: () => res }) } as never);
+      return body;
+    };
+    expect(runWithContext({ requestId: 'req-12345678' }, () => call(new HttpException('nope', 404)))).toMatchObject({ statusCode: 404, traceId: 'req-12345678' });
+    expect(runWithContext({ requestId: 'req-12345678' }, () => call(new Error('x')))).toMatchObject({ statusCode: 500, traceId: 'req-12345678' });
+    expect(call(new HttpException('nope', 404))).not.toHaveProperty('traceId');
   });
 });

@@ -1,16 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import type { LoggerService, LogLevel } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
-import { currentContext, runWithContext } from './request-context';
+import { redactValue } from '@dt/shared';
+import { currentContext, runWithContext, SAFE_TRACE_ID, type RequestContext } from './request-context';
 
 const ORDER: LogLevel[] = ['error', 'warn', 'log', 'debug', 'verbose'];
-const SAFE_REQUEST_ID = /^[\w.:-]{8,64}$/;
 
-export interface LoggerOptions { format: 'json' | 'pretty'; level: LogLevel; sink?: (line: string) => void }
+/** Redacted record handed to `LoggerOptions.onRecord` (e.g. a persistence buffer). */
+export interface LogRecord {
+  ts: string; level: LogLevel; context?: string; msg: string;
+  requestId?: string; sessionId?: string; organizationId?: string; userId?: string; jobId?: string; jobName?: string;
+  fields?: Record<string, unknown>; stack?: string;
+}
+export interface LoggerOptions {
+  format: 'json' | 'pretty'; level: LogLevel; sink?: (line: string) => void;
+  /** Called after each emitted line with the redacted record. Must be cheap; errors are swallowed, re-entrant calls dropped. */
+  onRecord?: (rec: LogRecord) => void | Promise<unknown>;
+}
+
+const isPlainObject = (x: unknown): x is Record<string, unknown> =>
+  typeof x === 'object' && x !== null && !Array.isArray(x) && !(x instanceof Error);
 
 /**
- * Nest LoggerService: one JSON object per line in prod (`ts, level, context, msg, requestId, organizationId, userId,
- * jobId`), readable lines in dev. Context fields come from the ambient RequestContext (request, socket message or job).
+ * Nest LoggerService: one JSON object per line in prod (`ts, level, context, msg, requestId, sessionId, organizationId, userId,
+ * jobId, fields?`), readable lines in dev. Context fields come from the ambient RequestContext (request, socket message or job).
  */
 export class AppLogger implements LoggerService {
   private readonly max: number;
@@ -26,23 +39,46 @@ export class AppLogger implements LoggerService {
   verbose(m: unknown, ...p: unknown[]) { this.write('verbose', m, p); }
   fatal(m: unknown, ...p: unknown[]) { this.write('error', m, p); }
 
+  private inHook = false;
+
   private write(level: LogLevel, message: unknown, rest: unknown[]) {
     if (ORDER.indexOf(level) > this.max) return;
     // Nest passes (message, ...optional, context) – last string is the context; an error stack comes as a string before it.
+    // An optional plain object is structured `fields`.
     const strs = rest.filter((x): x is string => typeof x === 'string');
     const context = strs.length ? strs[strs.length - 1] : undefined;
-    const stack = level === 'error' && strs.length > 1 ? strs[0] : undefined;
-    const msg = message instanceof Error ? message.message : typeof message === 'string' ? message : JSON.stringify(message);
-    const err = message instanceof Error ? message.stack : stack;
-    const c = currentContext() ?? {};
+    const rawStack = level === 'error' && strs.length > 1 ? strs[0] : undefined;
+    const rawFields = rest.find(isPlainObject);
+    let rawMsg: string;
+    try { rawMsg = message instanceof Error ? message.message : typeof message === 'string' ? message : JSON.stringify(message) ?? String(message); } catch { rawMsg = String(message); }
+    const rawErr = message instanceof Error ? message.stack : rawStack;
+    const msg = redactValue(rawMsg) as string;
+    const err = rawErr === undefined ? undefined : (redactValue(rawErr) as string);
+    const fields = rawFields ? (redactValue(rawFields) as Record<string, unknown>) : undefined;
+    const c: RequestContext = currentContext() ?? {};
+    const ts = new Date().toISOString();
     if (this.opts.format === 'json') {
-      const line: Record<string, unknown> = { ts: new Date().toISOString(), level, context, msg };
-      for (const k of ['requestId', 'organizationId', 'userId', 'jobId', 'jobName'] as const) if (c[k]) line[k] = c[k];
+      const line: Record<string, unknown> = { ts, level, context, msg };
+      for (const k of ['requestId', 'sessionId', 'organizationId', 'userId', 'jobId', 'jobName'] as const) if (c[k]) line[k] = c[k];
+      if (fields) line.fields = fields;
       if (err) line.stack = err;
       this.sink(JSON.stringify(line));
     } else {
       const tags = [c.requestId && `req=${c.requestId}`, c.organizationId && `org=${c.organizationId}`, c.jobId && `job=${c.jobId}`].filter(Boolean).join(' ');
-      this.sink(`${new Date().toISOString()} ${level.toUpperCase().padEnd(7)} [${context ?? '-'}] ${msg}${tags ? ` (${tags})` : ''}${err ? `\n${err}` : ''}`);
+      this.sink(`${ts} ${level.toUpperCase().padEnd(7)} [${context ?? '-'}] ${msg}${tags ? ` (${tags})` : ''}${fields ? ` ${JSON.stringify(fields)}` : ''}${err ? `\n${err}` : ''}`);
+    }
+    this.emitRecord({ ts, level, context, msg, requestId: c.requestId, sessionId: c.sessionId, organizationId: c.organizationId, userId: c.userId, jobId: c.jobId, jobName: c.jobName, fields, stack: err });
+  }
+
+  private emitRecord(rec: LogRecord) {
+    const hook = this.opts.onRecord;
+    if (!hook || this.inHook) return; // a hook that logs must not recurse
+    this.inHook = true;
+    try {
+      const r = hook(rec);
+      if (r && typeof (r as Promise<unknown>).catch === 'function') (r as Promise<unknown>).catch(() => undefined);
+    } catch { /* the hook must never break the request path */ } finally {
+      this.inHook = false;
     }
   }
 }
@@ -54,14 +90,18 @@ export class AppLogger implements LoggerService {
 export function requestContextMiddleware(log: Pick<LoggerService, 'log'>) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const hdr = req.headers['x-request-id'];
-    const requestId = typeof hdr === 'string' && SAFE_REQUEST_ID.test(hdr) ? hdr : randomUUID();
+    const requestId = typeof hdr === 'string' && SAFE_TRACE_ID.test(hdr) ? hdr : randomUUID();
+    const sh = req.headers['x-session-id'];
+    const sessionId = typeof sh === 'string' && SAFE_TRACE_ID.test(sh) ? sh : undefined;
     res.setHeader('X-Request-Id', requestId);
     const started = Date.now();
-    runWithContext({ requestId }, next);
+    runWithContext({ requestId, sessionId }, next);
     res.on('finish', () => {
       const org = (req as { user?: { organizationId?: string; userId?: string } }).user;
-      runWithContext({ requestId, organizationId: org?.organizationId, userId: org?.userId }, () =>
-        log.log(`${req.method} ${req.originalUrl.split('?')[0]} ${res.statusCode} ${Date.now() - started}ms`, 'Http'));
+      const durationMs = Date.now() - started;
+      const path = req.originalUrl.split('?')[0];
+      runWithContext({ requestId, sessionId, organizationId: org?.organizationId, userId: org?.userId }, () =>
+        log.log(`${req.method} ${path} ${res.statusCode} ${durationMs}ms`, { method: req.method, path, status: res.statusCode, durationMs }, 'Http'));
     });
   };
 }
