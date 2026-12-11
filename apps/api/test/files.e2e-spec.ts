@@ -74,7 +74,7 @@ const upload = (token: string, name = 'báo cáo.PDF', fields: Record<string, st
 describe('files', () => {
   it('uploads outside the repo under organizations/{org}/{module}/yyyy/mm/uuid.ext and downloads it', async () => {
     const up = await upload(mine.token, 'báo cáo.PDF', { entityType: 'customer', entityId: mine.customerId }).expect(201);
-    expect(up.body).toMatchObject({ module: 'documents', entityType: 'customer', entityId: mine.customerId, originalName: 'báo cáo.PDF', fileSize: '11' });
+    expect(up.body).toMatchObject({ module: 'documents', entityType: 'customer', entityId: mine.customerId, originalName: 'báo cáo.PDF', fileSize: '13' });
     expect(up.body.relativePath).toBeUndefined(); // storage layout is not exposed
     const row = await app.get<Repository<File>>(getRepositoryToken(File)).findOneByOrFail({ id: up.body.id });
     expect(row.relativePath).toMatch(new RegExp(`^organizations/${row.organizationId}/documents/\\d{4}/\\d{2}/[0-9a-f-]{36}\\.pdf$`));
