@@ -7,6 +7,7 @@ import { Badge, BarChart, Card, DataTable, EmptyState, ErrorState, LoadingSkelet
 import { HttpError } from '@/lib/api/client';
 import { useSiteMonitoring } from '@/lib/api/hooks';
 import { CHART_TITLES, EMPTY, INVERTER_STATUS, RANGE_LABELS, fmt, fmtDelta, fmtEnergy, toChartRows } from '@/app/(app)/sites/[siteId]/monitoring/helpers';
+import { errorStateProps } from '@/lib/api/errors';
 
 const formatTime = (iso: string) => new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
 
@@ -25,7 +26,7 @@ export function PeriodView({ siteId, range, date, demo }: { siteId: string; rang
   if (q.isPending) return <LoadingSkeleton lines={6} />;
   if (q.error || !q.data) {
     if (q.error instanceof HttpError && q.error.status === 404) return <EmptyState title="Không tìm thấy công trình" />;
-    return <ErrorState message="Không tải được dữ liệu giám sát." onRetry={() => void q.refetch()} />;
+    return <ErrorState message="Không tải được dữ liệu giám sát." {...errorStateProps(q.error)} onRetry={() => void q.refetch()} />;
   }
   const d = q.data;
   const k = d.kpis;

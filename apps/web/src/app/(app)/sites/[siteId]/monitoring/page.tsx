@@ -11,6 +11,7 @@ import { PeriodView } from '@/components/monitoring/PeriodView';
 import { SiteHeaderCard } from '@/components/monitoring/SiteHeaderCard';
 import { DateField } from './DateField';
 import { RANGE_LABELS, normalizeUrlDate } from './helpers';
+import { errorStateProps, traceIdOf } from '@/lib/api/errors';
 
 const FEATURED_DEVICES = 3;
 const FEATURED_EVENTS = 4;
@@ -60,7 +61,7 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
             <DateField committed={date || vnDateOf(new Date())} range={range} onCommit={setDate} />
           </>
         )} />
-        <ErrorState message="Không tải được dữ liệu giám sát." onRetry={() => void summary.refetch()} />
+        <ErrorState message="Không tải được dữ liệu giám sát." {...errorStateProps(summary.error)} onRetry={() => void summary.refetch()} />
       </div>
     );
   }
@@ -89,11 +90,11 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
           <div className="grid grid-cols-[709fr_415fr] gap-[18px]">
             <div className="min-w-0 space-y-5">
               <DayCurveCard d={d} demo={demo} />
-              <DevicesCard siteId={siteId} devices={devices.data?.items ?? []} total={devices.data?.total ?? 0} loading={devices.isPending} error={devices.isError} onRetry={() => void devices.refetch()} />
+              <DevicesCard siteId={siteId} devices={devices.data?.items ?? []} total={devices.data?.total ?? 0} loading={devices.isPending} error={devices.isError} errorTraceId={traceIdOf(devices.error)} onRetry={() => void devices.refetch()} />
             </div>
             <div className="space-y-5">
               <WeatherCard w={d.weather} demo={demo} />
-              <EventsCard siteId={siteId} events={events.data?.items ?? []} date={date} loading={events.isPending} error={events.isError} onRetry={() => void events.refetch()} />
+              <EventsCard siteId={siteId} events={events.data?.items ?? []} date={date} loading={events.isPending} error={events.isError} errorTraceId={traceIdOf(events.error)} onRetry={() => void events.refetch()} />
             </div>
           </div>
         </>

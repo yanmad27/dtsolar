@@ -9,6 +9,7 @@ import { HttpError } from '@/lib/api/client';
 import { useCustomer } from '@/lib/api/hooks';
 import { CustomerForm } from '@/components/customers/CustomerForm';
 import { StatusChip, TypeBadge, contactDisplay } from '@/components/customers/customerUi';
+import { errorStateProps } from '@/lib/api/errors';
 
 type SiteRow = { id: string; name: string; capacityKwp: number; connectorVendor: string | null; status: string };
 
@@ -25,7 +26,7 @@ export default function CustomerDetailPage() {
 
   if (isPending) return <div className="space-y-4">{back}<LoadingSkeleton lines={6} /></div>;
   if (error instanceof HttpError && error.status === 404) return <div className="space-y-4">{back}<EmptyState title="Không tìm thấy khách hàng" description="Khách hàng không tồn tại hoặc đã bị xóa." /></div>;
-  if (error || !c) return <div className="space-y-4">{back}<ErrorState message="Không tải được thông tin khách hàng." onRetry={() => void refetch()} /></div>;
+  if (error || !c) return <div className="space-y-4">{back}<ErrorState message="Không tải được thông tin khách hàng." {...errorStateProps(error)} onRetry={() => void refetch()} /></div>;
 
   const contact = contactDisplay(c);
   const columns: Column<SiteRow>[] = [

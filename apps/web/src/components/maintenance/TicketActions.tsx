@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/api/auth';
 import { useChangeTicketStatusById, useTechnicians, useUpdateTicketById } from '@/lib/api/hooks';
 import { allowedTransitions, transitionGuard } from '@/app/(app)/maintenance/ticketDrawerLogic';
 import { canManageTickets, canWorkOnTicket } from './ticketPermissions';
+import { withTraceId } from '@/lib/api/errors';
 
 const msg = (e: unknown, fb: string) => (e instanceof Error && e.message ? e.message : fb);
 
@@ -31,7 +32,7 @@ function AssignModal({ ticket: t, onClose }: { ticket: TicketDto; onClose: () =>
   const update = useUpdateTicketById();
   const [id, setId] = useState(t.assignee?.id ?? '');
   const [error, setError] = useState<string | null>(null);
-  const save = () => update.mutate({ id: t.id, assigneeId: id || null }, { onSuccess: onClose, onError: (e) => setError(msg(e, 'Không thể đổi người phụ trách')) });
+  const save = () => update.mutate({ id: t.id, assigneeId: id || null }, { onSuccess: onClose, onError: (e) => setError(withTraceId(msg(e, 'Không thể đổi người phụ trách'), e)) });
   return (
     <Modal open onClose={onClose} title={`Đổi người phụ trách – ${t.code}`}
       footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button disabled={update.isPending} onClick={save}>Lưu</Button></>}>
@@ -53,7 +54,7 @@ function StatusModal({ ticket: t, onClose }: { ticket: TicketDto; onClose: () =>
     if (guard?.kind === 'assignee') { setError(guard.message); return; }
     if (guard?.kind === 'note' && !note.trim()) { setError(guard.message); return; }
     setError(null);
-    change.mutate({ id: t.id, status: to, ...(note.trim() ? { note: note.trim() } : {}) }, { onSuccess: onClose, onError: (e) => setError(msg(e, 'Không thể cập nhật trạng thái')) });
+    change.mutate({ id: t.id, status: to, ...(note.trim() ? { note: note.trim() } : {}) }, { onSuccess: onClose, onError: (e) => setError(withTraceId(msg(e, 'Không thể cập nhật trạng thái'), e)) });
   };
   return (
     <Modal open onClose={onClose} title={`Cập nhật trạng thái – ${t.code}`}

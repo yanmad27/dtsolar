@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Card, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, Timeline, formatVnInstant } from '@/core';
 import { useSiteEvents } from '@/lib/api/hooks';
 import { eventItems } from '@/components/monitoring/DayView';
+import { errorStateProps } from '@/lib/api/errors';
 
 const PAGE_SIZE = 20;
 
@@ -13,7 +14,7 @@ function Events({ siteId }: { siteId: string }) {
   const [page, setPage] = useState(1);
   const q = useSiteEvents(siteId, /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '', page, PAGE_SIZE);
   if (q.isPending) return <LoadingSkeleton lines={6} />;
-  if (q.error || !q.data) return <ErrorState message="Không tải được danh sách sự kiện." onRetry={() => void q.refetch()} />;
+  if (q.error || !q.data) return <ErrorState message="Không tải được danh sách sự kiện." {...errorStateProps(q.error)} onRetry={() => void q.refetch()} />;
   const pages = Math.max(1, Math.ceil(q.data.total / PAGE_SIZE));
   return (
     <Card title={`Sự kiện${q.data.summary ? ` ngày ${formatVnInstant(new Date(q.data.summary.from))}` : ''}`}>

@@ -4,9 +4,10 @@ import { DateRangePicker, EmptyState, ErrorState, LoadingSkeleton, PageHeader, p
 import { AiSuggestion, ProductionCard, RecentAlerts, StatusCard } from '@/components/dashboard/Panels';
 import { KpiRow } from '@/components/dashboard/KpiRow';
 import { useAlertAnalyses, useDashboard, useDetectSite, useIsDemoOrg, useOrgNow, useRunAlertAnalysis } from '@/lib/api/hooks';
+import { errorStateProps } from '@/lib/api/errors';
 
 export default function DashboardPage() {
-  const { now, ready, error: nowError, refetch: refetchNow } = useOrgNow();
+  const { now, ready, error: nowError, traceId: nowTrace, refetch: refetchNow } = useOrgNow();
   const [picked, setPicked] = useState<DateRangeValue | null>(null);
   const range = picked ?? (now ? presetValue('7d', now) : null);
   const api = range ? toApiRange(range) : undefined;
@@ -18,9 +19,9 @@ export default function DashboardPage() {
   const demoOrg = useIsDemoOrg();
   const picker = <DateRangePicker value={range ?? { preset: '7d', from: '', to: '' }} now={now} onChange={(v) => setPicked(v)} />;
   const header = <div className="pl-px pt-px"><PageHeader title="Tổng quan doanh nghiệp" actions={picker} /></div>;
-  if (!ready && nowError) return <div className="space-y-4">{header}<ErrorState message="Không tải được thời gian của tổ chức." onRetry={refetchNow} /></div>;
+  if (!ready && nowError) return <div className="space-y-4">{header}<ErrorState message="Không tải được thời gian của tổ chức." traceId={nowTrace} onRetry={refetchNow} /></div>;
   if (isLoading || !range) return <div className="space-y-4">{header}<LoadingSkeleton lines={6} /></div>;
-  if (error || !data) return <div className="space-y-4">{header}<ErrorState message="Không tải được dữ liệu." onRetry={() => void refetch()} /></div>;
+  if (error || !data) return <div className="space-y-4">{header}<ErrorState message="Không tải được dữ liệu." {...errorStateProps(error)} onRetry={() => void refetch()} /></div>;
   const simulated = data.simulated && !demoOrg; // R5: the demo org carries one org-level marker instead
   // The comparison label follows the window the data was computed for (not the picker, which may be ahead while loading).
   const days = data.range ? Math.round((Date.parse(data.range.to) - Date.parse(data.range.from)) / 86_400_000) : 0;

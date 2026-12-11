@@ -13,6 +13,7 @@ import {
 import { AnalysisBody, AnalysisPanel } from '@/components/alerts/AnalysisPanel';
 import { useAlert, useAlertAnalyses, useAlerts, useCreateTicketFromAlert, useDetectSite, useIsDemoOrg, useMarkAlertSeen, useOrgNow, useRunAlertAnalysis, useSites } from '@/lib/api/hooks';
 import { AlertTypeCell } from './AlertTypeCell';
+import { errorStateProps, toastError } from '@/lib/api/errors';
 import {
   analysisFailure, detectNotice, formatDateTime, initialFilters, isUnchangedRun, maintenanceHref, pickSelected, rangeParams, type AnalysisFailure,
 } from './alertsLogic';
@@ -67,7 +68,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
   const doDetect = (target: string, onDone?: () => void) =>
     detect.mutate(target, {
       onSuccess: (r) => { const n = detectNotice(r); toast({ title: n.title, description: n.description, tone: n.tone }); onDone?.(); },
-      onError: () => toast({ title: 'Không chạy được phát hiện', tone: 'error' }),
+      onError: (e) => toastError(toast, e, 'Không chạy được phát hiện'),
     });
   const doAnalyze = (a: AlertDto) => {
     setFailure(null);
@@ -83,7 +84,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
   const doTicket = (a: AlertDto) =>
     createTicket.mutate({ alertId: a.id, analysisId: shown?.id }, {
       onSuccess: (t) => router.push(maintenanceHref(t.id)),
-      onError: (e) => toast({ title: 'Không tạo được phiếu bảo trì', description: e instanceof Error ? e.message : undefined, tone: 'error' }),
+      onError: (e) => toastError(toast, e, 'Không tạo được phiếu bảo trì', e instanceof Error ? e.message : undefined),
     });
 
   const total = list.data?.total ?? 0;
@@ -134,7 +135,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
         </div>
         <div>
           {!showPanel ? (
-            alertId && direct.isError ? <ErrorState message="Không tìm thấy cảnh báo." onRetry={() => router.replace('/alerts-analysis')} />
+            alertId && direct.isError ? <ErrorState message="Không tìm thấy cảnh báo." {...errorStateProps(direct.error)} onRetry={() => router.replace('/alerts-analysis')} />
               : list.isPending || (alertId && direct.isPending) ? <LoadingSkeleton lines={6} />
               : <Card title="Phân tích sự cố" icon={<Sparkles size={18} />}>
                 <EmptyState
@@ -179,7 +180,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
                   {unchangedFor === selected.id && <Text variant="muted">Kết quả không đổi: dữ liệu đầu vào giống lần phân tích trước.</Text>}
                 </>
               )}
-              body={analyses.isPending ? <LoadingSkeleton lines={4} /> : analyses.isError ? <ErrorState message="Không tải được phân tích." onRetry={() => void analyses.refetch()} /> : shown ? <AnalysisBody a={shown} /> : (
+              body={analyses.isPending ? <LoadingSkeleton lines={4} /> : analyses.isError ? <ErrorState message="Không tải được phân tích." {...errorStateProps(analyses.error)} onRetry={() => void analyses.refetch()} /> : shown ? <AnalysisBody a={shown} /> : (
                 <EmptyState title="Chưa có phân tích" description="Mở menu ⋮ ở đầu bảng phân tích và chọn “Phân tích” để chạy phân tích nguyên nhân gốc." />
               )}
               headerMenu={(
@@ -203,7 +204,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
                     <Button size="md" className="min-w-[206px] justify-center whitespace-nowrap px-4 py-2.5 !text-[17px] !font-bold" loading={createTicket.isPending} disabled={!shown} onClick={() => doTicket(selected)}><Calendar size={20} aria-hidden="true" className="mr-2" />Tạo phiếu bảo trì</Button>
                   </Can>
                   <Can permission={AlertPermission.WRITE}>
-                    <Button variant="secondary" size="md" className="min-w-[215px] justify-center whitespace-nowrap !border-brand-700 px-4 py-2.5 !text-[17px] !font-bold" loading={seen.isPending} onClick={() => seen.mutate({ id: selected.id, seen: !selected.seenAt }, { onError: () => toast({ title: 'Không cập nhật được', tone: 'error' }) })}>
+                    <Button variant="secondary" size="md" className="min-w-[215px] justify-center whitespace-nowrap !border-brand-700 px-4 py-2.5 !text-[17px] !font-bold" loading={seen.isPending} onClick={() => seen.mutate({ id: selected.id, seen: !selected.seenAt }, { onError: (e) => toastError(toast, e, 'Không cập nhật được') })}>
                       <Check size={20} aria-hidden="true" className="mr-2" />{selected.seenAt ? 'Bỏ đánh dấu đã xem' : 'Đánh dấu đã xem'}
                     </Button>
                   </Can>
@@ -218,9 +219,9 @@ function AlertsAnalysis({ now }: { now: Date }) {
 }
 
 function Gate() {
-  const { now, ready, error, refetch } = useOrgNow();
+  const { now, ready, error, traceId, refetch } = useOrgNow();
   if (ready && now) return <AlertsAnalysis now={now} />;
-  return error ? <ErrorState message="Không tải được thông tin tổ chức." onRetry={refetch} /> : <LoadingSkeleton lines={6} />;
+  return error ? <ErrorState message="Không tải được thông tin tổ chức." traceId={traceId} onRetry={refetch} /> : <LoadingSkeleton lines={6} />;
 }
 
 export default function Page() {

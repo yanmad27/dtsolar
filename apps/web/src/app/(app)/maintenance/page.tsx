@@ -14,6 +14,7 @@ import { MaintenanceList } from '@/components/maintenance/MaintenanceList';
 import { TicketKpis } from '@/components/maintenance/TicketKpis';
 import { rangeDays, readView, writeView, type MaintenanceView } from '@/components/maintenance/ticketLogic';
 import { useOrgNow, useTicketSummary } from '@/lib/api/hooks';
+import { traceIdOf } from '@/lib/api/errors';
 
 const SEARCH_PLACEHOLDER = 'Tìm kiếm phiếu bảo trì (mã phiếu, tên công trình, người phụ trách, vấn đề...)';
 const VIEWS = [
@@ -40,7 +41,7 @@ function Maintenance() {
   const router = useRouter();
   const { user } = useAuth();
   const [creating, setCreating] = useState(false);
-  const { now, error: clockError, refetch: refetchClock } = useOrgNow();
+  const { now, error: clockError, traceId: clockTrace, refetch: refetchClock } = useOrgNow();
   const [view, setView] = useState<MaintenanceView>('board');
   useEffect(() => setView(readView()), []);
   const [picked, setPicked] = useState<DateRangeValue | null>(null);
@@ -60,7 +61,7 @@ function Maintenance() {
   const summary = useTicketSummary(filters && { from: filters.from, to: filters.to });
   const changeView = (v: MaintenanceView) => { setView(v); writeView(v); };
 
-  if (clockError) return <div className="rounded-card border border-line bg-surface"><ErrorState title="Không thể tải thời gian của tổ chức" onRetry={refetchClock} /></div>;
+  if (clockError) return <div className="rounded-card border border-line bg-surface"><ErrorState title="Không thể tải thời gian của tổ chức" traceId={clockTrace} onRetry={refetchClock} /></div>;
   // Closing also drops `?ticket=` so a reload does not reopen it and the same link can select it again.
   const closeDrawer = () => { setSelectedId(null); if (ticketParam) router.replace('/maintenance'); };
 
@@ -76,7 +77,7 @@ function Maintenance() {
       <div className={`flex items-start gap-3 ${selectedId ? '-mr-6' : ''}`}>
         <div className="min-w-0 flex-1 space-y-5">
           <TicketKpis summary={summary.data} days={range ? rangeDays(range) : 7} thisWeek={!!range && !!today && range.preset === '7d' && range.to === today}
-            loading={!range || summary.isPending} error={summary.isError} onRetry={() => void summary.refetch()} compact={!!selectedId} />
+            loading={!range || summary.isPending} error={summary.isError} errorTraceId={traceIdOf(summary.error)} onRetry={() => void summary.refetch()} compact={!!selectedId} />
           {view === 'board'
             ? <div className="border-t border-[#eef1f5] pt-3.5"><MaintenanceBoard filters={filters} summary={summary.data} today={today} selectedId={selectedId} onOpen={setSelectedId} renderActions={(t) => <TicketActions ticket={t} onOpen={setSelectedId} />} /></div>
             : <MaintenanceList filters={filters} today={today} selectedId={selectedId} onOpen={setSelectedId} />}

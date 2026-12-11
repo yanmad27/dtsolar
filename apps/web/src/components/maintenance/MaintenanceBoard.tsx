@@ -6,6 +6,7 @@ import { ErrorState, Kanban, type KanbanColumn } from '@/core';
 import { useTicketColumn } from '@/lib/api/hooks';
 import { TicketCard } from './TicketCard';
 import { BOARD_COLUMNS } from './ticketLogic';
+import { errorStateProps } from '@/lib/api/errors';
 
 const ICONS: Record<TicketStatus, ReactNode> = {
   moi_tao: <ClipboardList size={18} />, dang_xu_ly: <Settings size={18} />, cho_khach_xac_nhan: <MessageSquare size={18} />, hoan_thanh: <CircleCheck size={18} />,
@@ -57,7 +58,7 @@ export function MaintenanceBoard({ filters, summary, today, selectedId, onOpen, 
   const listMaxHeight = useBoardListHeight(boardRef, BOARD_COLUMNS.map((c) => `${queries[c.status].isPending}${queries[c.status].data?.pages.length ?? 0}`).join());
   const searching = !!filters?.q?.trim();
   const failed = BOARD_COLUMNS.find((c) => queries[c.status].isError && !queries[c.status].data);
-  if (failed) return <ErrorState onRetry={() => void queries[failed.status].refetch()} />;
+  if (failed) return <ErrorState {...errorStateProps(queries[failed.status].error)} onRetry={() => void queries[failed.status].refetch()} />;
   const columns: KanbanColumn<TicketDto>[] = BOARD_COLUMNS.map(({ status, tone }) => {
     const q = queries[status];
     const items = q.data?.pages.flatMap((p) => p.items) ?? [];

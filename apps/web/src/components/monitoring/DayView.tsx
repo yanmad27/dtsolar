@@ -136,11 +136,11 @@ const Row = ({ icon, label, value }: { icon: React.ReactNode; label: string; val
   <div className="flex items-center justify-between gap-2"><dt className="flex items-center gap-2 text-ink"><span className="text-muted" aria-hidden>{icon}</span>{label}</dt><dd className="m-0 font-medium">{value}</dd></div>
 );
 
-export function EventsCard({ siteId, events, date, loading, error, onRetry }: { siteId: string; events: SiteEventDto[]; date: string; loading?: boolean; error?: boolean; onRetry?: () => void }) {
+export function EventsCard({ siteId, events, date, loading, error, errorTraceId, onRetry }: { siteId: string; events: SiteEventDto[]; date: string; loading?: boolean; error?: boolean; errorTraceId?: string; onRetry?: () => void }) {
   return (
     <Card className={CARD_TIGHT} headerDivider title="Sự kiện gần đây" icon={<Clock size={22} />}
       actions={<Link href={`/sites/${siteId}/monitoring/events${date ? `?date=${date}` : ''}`} className="inline-flex items-center gap-1 text-sm font-medium text-[#0c4050] hover:underline">Xem tất cả <ArrowRight size={14} aria-hidden /></Link>}>
-      {loading ? <LoadingSkeleton lines={4} /> : error ? <ErrorState message="Không tải được sự kiện." onRetry={onRetry} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <div className={DESIGN_TIMELINE}><Timeline ringDots items={eventItems(events)} /></div>}
+      {loading ? <LoadingSkeleton lines={4} /> : error ? <ErrorState message="Không tải được sự kiện." traceId={errorTraceId} onRetry={onRetry} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <div className={DESIGN_TIMELINE}><Timeline ringDots items={eventItems(events)} /></div>}
     </Card>
   );
 }
@@ -164,12 +164,12 @@ const vendorColumn: Column<SiteDeviceDto> = { key: 'vendor', header: 'Hãng', ce
 export const deviceColumnsFor = (devices: SiteDeviceDto[]): Column<SiteDeviceDto>[] => (vendorsOf(devices).length > 1 ? [baseColumns[0], vendorColumn, ...baseColumns.slice(1)] : baseColumns);
 export const deviceColumns = baseColumns;
 
-export function DevicesCard({ siteId, devices, total, loading, error, onRetry }: { siteId: string; devices: SiteDeviceDto[]; total: number; loading: boolean; error?: boolean; onRetry?: () => void }) {
+export function DevicesCard({ siteId, devices, total, loading, error, errorTraceId, onRetry }: { siteId: string; devices: SiteDeviceDto[]; total: number; loading: boolean; error?: boolean; errorTraceId?: string; onRetry?: () => void }) {
   return (
     <Card className="!py-4" title={<>Danh sách inverter <span className="font-normal">({formatNumber(devices.length)} thiết bị tiêu biểu)</span></>} icon={<Layers size={22} />}
       actions={<Link href={`/sites/${siteId}/monitoring/devices`} aria-label={`Xem chi tiết ${total} thiết bị`} className="inline-flex items-center gap-1 text-sm font-medium text-[#0c4050] hover:underline">Xem chi tiết <ArrowRight size={14} aria-hidden /></Link>}>
       <div className={DESIGN_TABLE}>
-        <DataTable caption="Danh sách inverter" density="compact" columns={deviceColumnsFor(devices)} rows={devices} rowKey={(i) => i.id} loading={loading} error={error ? 'Không tải được danh sách inverter.' : undefined} onRetry={onRetry} emptyTitle="Chưa có inverter." />
+        <DataTable caption="Danh sách inverter" density="compact" columns={deviceColumnsFor(devices)} rows={devices} rowKey={(i) => i.id} loading={loading} error={error ? `Không tải được danh sách inverter.${errorTraceId ? ` Mã theo dõi: ${errorTraceId}` : ''}` : undefined} onRetry={onRetry} emptyTitle="Chưa có inverter." />
       </div>
     </Card>
   );
