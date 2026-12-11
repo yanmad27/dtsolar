@@ -49,6 +49,15 @@ const ref = (id: string): string => `#\u200b${id}`;
 const line = (s: unknown, max: number): string => cleanText(String(s ?? ''), max);
 /** Untrusted multi-line text for a fence: redacted + neutralised, newlines kept. */
 const block = (s: string, max: number): string => neutralizeText(redactString(s, { pii: true, maxLen: max * 2 })).slice(0, max);
+/**
+ * Issue titles are plain text on GitHub: no Markdown escaping. Undo the `\\` escapes cleanText adds (the AI summary title arrives
+ * pre-escaped), then redact + neutralise (mentions, #n, HTML comments) and collapse control chars/newlines.
+ */
+const titleText = (s: unknown, max: number): string => {
+  const flat = String(s ?? '').replace(/\\([<>|`[\]\\])/g, '$1').replace(/\p{Cc}|\u200b/gu, ' ').replace(/\s+/g, ' ').trim();
+  const safe = neutralizeText(redactString(flat, { pii: true, maxLen: max * 2 })).replace(/\s+/g, ' ').trim();
+  return safe.length > max ? `${safe.slice(0, max - 1)}…` : safe;
+};
 const cell = (s: unknown, max: number): string => line(s, max).replace(/\|/g, '\\|');
 const safeId = (s: string | null | undefined): string => (s && ID_RE.test(s) ? s : '');
 const fmtTs = (iso: string | number): string => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '?' : d.toISOString().replace('T', ' ').replace('Z', ''); };
@@ -122,7 +131,7 @@ export function renderIssue(i: RenderInput): RenderedIssue {
   const traceIds = [...failedIds, ...otherIds, ...(safeId(i.traceId) && ![...failedIds, ...otherIds].includes(i.traceId) ? [i.traceId] : [])].slice(0, 12);
 
   const titleSrc = i.summary?.title || i.title || i.description.replace(/\s+/g, ' ').slice(0, 70);
-  const title = `[App] ${line(titleSrc, 105)}`.slice(0, 120);
+  const title = `[App] ${titleText(titleSrc, 105)}`.slice(0, 120);
 
   const buildBody = (timelineLines: number, errorRows: number, descMax = 4000): string => {
     const errors = failed.slice(-errorRows).map((r) =>
