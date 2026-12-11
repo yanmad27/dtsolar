@@ -1,5 +1,10 @@
 import { Module } from '@nestjs/common';
+import { SupportAiModule } from '../ai/support-ai.module';
+import { GithubClient } from './github.client';
+import { SupportIssueService } from './support-issue.service';
+import { SupportProcessor } from './support.processor';
+import { SupportQueue } from './support.queue';
 
-/** Owned by H2: the `support` queue processor (issue creation, sweeper). Empty stub from S0; imported by WorkerModule. */
-@Module({})
+/** Owned by H2: the `support` queue processor (issue creation, sweeper). Imported by WorkerModule. */
+@Module({ imports: [SupportAiModule], providers: [GithubClient, SupportQueue, SupportIssueService, SupportProcessor] })
 export class SupportWorkerModule {}
