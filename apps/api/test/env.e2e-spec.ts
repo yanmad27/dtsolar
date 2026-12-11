@@ -35,10 +35,14 @@ describe('readEnv: support, logs and tracing vars', () => {
   it.each([
     ['SUPPORT_CHAT_PER_USER_HOUR', '0'], ['SUPPORT_CHAT_GLOBAL_HOUR', '100001'], ['SUPPORT_REPORTS_PER_USER_DAY', 'abc'],
     ['SUPPORT_TRACE_WINDOW_MIN', '241'], ['SUPPORT_REPORT_RETENTION_DAYS', '6'], ['LOG_RETENTION_DAYS', '366'],
-    ['SUPPORT_MODEL', 'bad model'], ['LLM_BASE_URL', 'http://insecure.test'], ['LLM_BASE_URL', 'https://u:p@llm.test'], ['GITHUB_ISSUES_REPO', 'nope'], ['GITHUB_API_URL', 'http://insecure.test'],
+    ['SUPPORT_MODEL', 'bad model'], ['LLM_BASE_URL', 'http://insecure.test'], ['LLM_BASE_URL', 'https://u:p@llm.test'], ['LLM_BASE_URL', 'https://llm.test/?k=v'], ['LLM_BASE_URL', 'https://llm.test/#f'], ['LLM_BASE_URL', 'http://example.com'], ['GITHUB_ISSUES_REPO', 'nope'], ['GITHUB_API_URL', 'http://insecure.test'],
     ['SUPPORT_REPORT_LABELS', 'ok,bad<label>'], ['LOG_PERSIST', 'maybe'], ['APP_VERSION', 'has space'],
   ])('rejects %s=%s', (k, v) => {
     expect(() => readEnv({ ...base2, [k]: v })).toThrow(new RegExp(k));
+  });
+  it('http loopback only outside production', () => {
+    expect(readEnv({ ...base2, LLM_BASE_URL: 'http://127.0.0.1:9' }).support.llmBaseUrl).toBe('http://127.0.0.1:9');
+    expect(() => readEnv({ ...base2, NODE_ENV: 'production', LLM_BASE_URL: 'http://127.0.0.1:9' })).toThrow(/LLM_BASE_URL/);
   });
   it('never echoes the secrets in an error', () => {
     expect(() => readEnv({ ...base2, LLM_API_KEY: 'sk-secret-key', LLM_BASE_URL: 'ftp://x', GITHUB_ISSUES_TOKEN: 'ghp_secret', SUPPORT_MODEL: 'bad model' })).toThrow(/^(?!.*(sk-secret-key|ghp_secret))/s);

@@ -10,11 +10,11 @@ import { validateBugSummary } from './bug-summary';
 import { ACQUIRE_LUA, ChatRateLimiter, RELEASE_LUA } from '../chat/chat-rate-limiter';
 
 const KEY = 'sk-test-secret-key-123';
-interface Seen { url: string; auth?: string; body: { model: string; max_tokens: number; messages: { role: string; content: string }[]; response_format?: unknown } }
+interface Seen { url: string; auth?: string; body: { model: string; max_completion_tokens: number; messages: { role: string; content: string }[]; response_format?: unknown } }
 let server: Server;
 let base: string;
 let seen: Seen[] = [];
-let handler: (n: number) => { status?: number; json?: unknown; delayMs?: number };
+let handler: (n: number) => { status?: number; json?: unknown; delayMs?: number; location?: string; raw?: string };
 const ok = (content: string, finish = 'stop', extra: object = {}) => ({ json: { choices: [{ message: { content, ...extra }, finish_reason: finish }] } });
 
 beforeAll(async () => {
@@ -24,7 +24,7 @@ beforeAll(async () => {
     req.on('end', () => {
       seen.push({ url: req.url ?? '', auth: req.headers.authorization, body: JSON.parse(raw) });
       const h = handler(seen.length);
-      setTimeout(() => { res.writeHead(h.status ?? 200, { 'content-type': 'application/json' }); res.end(JSON.stringify(h.json ?? {})); }, h.delayMs ?? 0);
+      setTimeout(() => { res.writeHead(h.status ?? 200, { 'content-type': 'application/json', ...(h.location ? { location: h.location } : {}) }); res.end(h.raw ?? JSON.stringify(h.json ?? {})); }, h.delayMs ?? 0);
     });
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -52,7 +52,7 @@ describe('LlmSupportAssistant', () => {
     expect(seen[0].auth).toBe(`Bearer ${KEY}`);
     const b = seen[0].body;
     expect(b.model).toBe('gpt-test');
-    expect(b.max_tokens).toBe(1024);
+    expect(b.max_completion_tokens).toBe(1024);
     expect(b).not.toHaveProperty('response_format');
     expect(b.messages[0].role).toBe('system');
     expect(b.messages[0].content).toMatch(/dữ liệu cần trả lời/);
@@ -94,6 +94,13 @@ describe('LlmSupportAssistant', () => {
     const dead = new LlmClient({ support: { llmBaseUrl: 'http://127.0.0.1:1', llmApiKey: KEY, model: 'm' } } as never);
     expect((await new LlmSupportAssistant(dead).reply(msg('xin chào'))).mode).toBe('canned');
     handler = () => ({ json: { nope: true } });
+    expect((await new LlmSupportAssistant(llm()).reply(msg('xin chào'))).mode).toBe('canned');
+  });
+  it('relay redirect is not followed → canned; oversized body → canned', async () => {
+    handler = (n) => (n === 1 ? { status: 302, location: `${base}/elsewhere` } : ok('x'));
+    expect((await new LlmSupportAssistant(llm()).reply(msg('xin chào'))).mode).toBe('canned');
+    expect(seen).toHaveLength(1);
+    handler = () => ({ raw: JSON.stringify(ok('y'.repeat(300 * 1024)).json) });
     expect((await new LlmSupportAssistant(llm()).reply(msg('xin chào'))).mode).toBe('canned');
   });
   it('truncates long output; malfunction → suggestReport', async () => {

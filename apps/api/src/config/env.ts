@@ -56,7 +56,7 @@ export interface AppEnv {
 
 /** Support chat + bug reports. Nothing here is required; secrets are never logged. */
 export interface SupportEnv {
-  /** OpenAI-compatible endpoint (https, or http on loopback for tests). AI is on only when both base URL and key are set; otherwise canned/template mode. */
+  /** OpenAI-compatible endpoint (https; http on loopback outside production, for tests). AI is on only when both base URL and key are set; otherwise canned/template mode. */
   llmBaseUrl?: string;
   /** Secret. */
   llmApiKey?: string;
@@ -143,9 +143,10 @@ function parseSupportEnv(e: NodeJS.ProcessEnv): SupportEnv {
     try {
       const u = new URL(llmBaseUrl);
       const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
-      if (u.username || u.password || (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback))) throw new Error('bad');
+      const devHttp = u.protocol === 'http:' && loopback && e.NODE_ENV !== 'production';
+      if (u.username || u.password || u.search || u.hash || (u.protocol !== 'https:' && !devHttp)) throw new Error('bad');
     } catch {
-      throw new Error('LLM_BASE_URL must be an https URL without credentials');
+      throw new Error('LLM_BASE_URL must be an https URL without credentials, query or fragment (http only on loopback outside production)');
     }
   }
   const reportLabels = (str('SUPPORT_REPORT_LABELS') ?? 'bug,from-app').split(',').map((s) => s.trim()).filter(Boolean);

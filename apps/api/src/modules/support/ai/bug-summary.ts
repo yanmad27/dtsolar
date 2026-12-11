@@ -5,7 +5,7 @@ import type { BugBundle } from './bug-summarizer';
 export const SUMMARY_LIMITS = { title: 120, step: 200, field: 300, steps: 10 } as const;
 const SEVERITIES = ['cao', 'trung_binh', 'thap'] as const;
 
-/** JSON schema sent to the model (output_config.format). */
+/** JSON schema sent to the model (response_format). */
 export const BUG_SUMMARY_JSON_SCHEMA = {
   type: 'object',
   properties: {
