@@ -9,12 +9,24 @@ type Holder = { [KEY]?: Uninstall };
 const MSG_MAX = 500;
 const STACK_MAX = 1500;
 const now = () => Date.now();
-const clip = (s: string, n: number) => redactString(s, { maxLen: n });
+const PRE = 10_000;
+/** Redact first (bounded input), then truncate to n, so a secret is never cut in half and left unmasked. */
+const clip = (s: string, n: number) => redactString(s.slice(0, PRE), { pii: true, maxLen: PRE }).slice(0, n);
 
+const ARG_MAX = 500;
+const MAX_NODES = 500;
+/** Per-arg bounded stringify: never serializes a huge object in full. */
 function fmt(a: unknown): string {
-  if (typeof a === 'string') return a;
-  if (a instanceof Error) return `${a.name}: ${a.message}`;
-  try { return JSON.stringify(a) ?? String(a); } catch { return String(a); }
+  if (typeof a === 'string') return a.slice(0, ARG_MAX);
+  if (a instanceof Error) return `${a.name}: ${a.message}`.slice(0, ARG_MAX);
+  try {
+    let nodes = 0;
+    const out = JSON.stringify(a, (_k, v: unknown) => {
+      if (++nodes > MAX_NODES) throw new RangeError('too large');
+      return typeof v === 'string' && v.length > ARG_MAX ? v.slice(0, ARG_MAX) : v;
+    });
+    return (out ?? String(a)).slice(0, ARG_MAX);
+  } catch { return '[unserializable]'; }
 }
 
 function isApiUrl(u: URL): boolean {
@@ -79,12 +91,13 @@ function installErrors(): Uninstall {
   return () => { window.removeEventListener('error', onError); window.removeEventListener('unhandledrejection', onRej); };
 }
 
+const FIELD_SELECTOR = 'input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox],[role=combobox],[role=searchbox],[role=spinbutton],[role=slider]';
 const SENSITIVE_AC = /cc-|one-time-code|password/i;
 
 /** Short descriptor of a click target; null = record nothing. Never reads values. */
 export function describeTarget(el: Element | null): string | null {
   if (!el) return null;
-  const field = el.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]');
+  const field = el.closest(FIELD_SELECTOR);
   if (field) {
     const type = (field.getAttribute('type') ?? '').toLowerCase();
     const ac = field.getAttribute('autocomplete') ?? '';

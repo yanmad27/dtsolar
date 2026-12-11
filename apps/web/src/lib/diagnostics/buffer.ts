@@ -4,6 +4,7 @@ import type { ClientEvent } from '@dt/shared';
 export const MAX_EVENTS = SUPPORT_REPORT_MAX_CLIENT_EVENTS;
 export const MAX_BYTES = 150 * 1024;
 
+const enc = new TextEncoder();
 interface Entry { ev: ClientEvent; size: number }
 let ring: Entry[] = [];
 let bytes = 0;
@@ -14,7 +15,7 @@ export const setPendingFlush = (fn: (() => void) | null) => { pendingFlush = fn;
 
 export function pushEvent(ev: ClientEvent): void {
   let size: number;
-  try { size = JSON.stringify(ev).length; } catch { return; }
+  try { size = enc.encode(JSON.stringify(ev)).length; } catch { return; }
   ring.push({ ev, size });
   bytes += size;
   while (ring.length > MAX_EVENTS || (bytes > MAX_BYTES && ring.length > 1)) bytes -= ring.shift()!.size;

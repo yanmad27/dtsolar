@@ -139,3 +139,27 @@ describe('capture', () => {
     expect(getDiagnosticsSnapshot()).toHaveLength(0);
   });
 });
+
+describe('privacy (review fixes)', () => {
+  it('role=textbox / contenteditable are fields; email in link label is masked', () => {
+    document.body.innerHTML = '<div id="a" role="textbox">typed-secret-text</div><div id="b" contenteditable="plaintext-only">more-secret</div><a id="c" href="#">jane.doe@example.com</a>';
+    installDiagnostics();
+    for (const id of ['a', 'b', 'c']) document.getElementById(id)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const dump = JSON.stringify(getDiagnosticsSnapshot());
+    expect(dump).not.toContain('typed-secret');
+    expect(dump).not.toContain('more-secret');
+    expect(dump).not.toContain('jane.doe');
+    expect(dump.match(/\[input\]/g)).toHaveLength(2);
+  });
+
+  it('counts UTF-8 bytes and truncates huge console args', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    installDiagnostics();
+    console.error({ a: 'x'.repeat(100000), list: Array.from({ length: 5000 }, (_, i) => i) });
+    const m = getDiagnosticsSnapshot()[0] as { msg: string };
+    expect(m.msg.length).toBeLessThanOrEqual(500);
+    clearDiagnostics();
+    for (let i = 0; i < 100; i++) pushEvent({ t: i, type: 'console', level: 'error', msg: 'ệ'.repeat(1500) });
+    expect(new TextEncoder().encode(JSON.stringify(getDiagnosticsSnapshot())).length).toBeLessThanOrEqual(MAX_BYTES + 400);
+  });
+});

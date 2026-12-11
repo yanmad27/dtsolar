@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AuthResponse, LoginRequest, SignupRequest, UserDto } from '@dt/shared';
 import { clearDiagnostics } from '@/lib/diagnostics';
@@ -22,8 +22,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserDto | null>(null);
   const qc = useQueryClient();
 
+  const lastUserId = useRef<string | null>(null);
+
   const apply = useCallback((r: AuthResponse | null, transient = false) => {
     if (transient) { setStatus((s) => (s === 'authed' ? s : 'error')); return; } // not logged out: keep user/queries
+    // Diagnostics belong to one user: drop them on any anonymous transition and when a different user signs in.
+    if (!r) clearDiagnostics();
+    else {
+      if (lastUserId.current !== null && lastUserId.current !== r.user.id) clearDiagnostics();
+      lastUserId.current = r.user.id;
+    }
     setUser(r?.user ?? null);
     setStatus(r ? 'authed' : 'anon');
     if (!r) qc.clear();
@@ -54,7 +62,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     bumpGeneration();
     try { await api<void>('/auth/logout', { method: 'POST' }); } catch { /* clear locally anyway */ }
     setAccessToken(null);
-    clearDiagnostics();
     apply(null);
   }, [apply]);
 
