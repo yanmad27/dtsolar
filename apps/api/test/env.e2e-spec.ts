@@ -10,3 +10,37 @@ describe('readEnv', () => {
     expect(readEnv(base).throttleLimit).toBe(10);
   });
 });
+
+describe('readEnv: support, logs and tracing vars', () => {
+  const base2 = { JWT_SECRET: 'x'.repeat(40), DB_NAME: 'a', DB_USER: 'b', DB_PASSWORD: 'c' };
+  it('applies defaults with no new env', () => {
+    const e = readEnv(base2);
+    expect(e.support).toEqual({
+      anthropicApiKey: undefined, model: 'claude-haiku-5-5',
+      chatPerUserHour: 30, chatPerOrgHour: 100, chatGlobalHour: 300,
+      reportsPerUserDay: 10, reportsPerOrgDay: 20, githubIssuesGlobalDay: 50, demoReportsPerOrgDay: 5,
+      traceWindowMin: 30, githubToken: undefined, githubRepo: 'yanmad27/dtsolar', githubApiUrl: 'https://api.github.com',
+      reportLabels: ['bug', 'from-app'], reportRetentionDays: 180,
+    });
+    expect([e.logPersist, e.logRetentionDays, e.appVersion]).toEqual([true, 14, 'unknown']);
+  });
+  it('treats empty strings as unset (compose passes ${VAR:-})', () => {
+    const empty = Object.fromEntries(['ANTHROPIC_API_KEY', 'SUPPORT_MODEL', 'SUPPORT_CHAT_PER_USER_HOUR', 'SUPPORT_REPORTS_PER_ORG_DAY', 'SUPPORT_GITHUB_ISSUES_GLOBAL_DAY', 'SUPPORT_DEMO_REPORTS_PER_ORG_DAY', 'SUPPORT_REPORT_LABELS', 'GITHUB_ISSUES_TOKEN', 'GITHUB_ISSUES_REPO', 'GITHUB_API_URL', 'LOG_PERSIST', 'LOG_RETENTION_DAYS', 'APP_VERSION', 'SUPPORT_REPORT_RETENTION_DAYS'].map((k) => [k, '']));
+    expect(readEnv({ ...base2, ...empty })).toEqual(readEnv(base2));
+  });
+  it('reads overrides, trims secrets and allows 0 demo reports', () => {
+    const e = readEnv({ ...base2, ANTHROPIC_API_KEY: ' k ', GITHUB_ISSUES_TOKEN: ' t ', SUPPORT_DEMO_REPORTS_PER_ORG_DAY: '0', SUPPORT_REPORT_LABELS: 'a, b c', LOG_PERSIST: 'false', GITHUB_API_URL: 'https://gh.test' });
+    expect([e.support.anthropicApiKey, e.support.githubToken, e.support.demoReportsPerOrgDay, e.support.reportLabels, e.logPersist, e.support.githubApiUrl]).toEqual(['k', 't', 0, ['a', 'b c'], false, 'https://gh.test']);
+  });
+  it.each([
+    ['SUPPORT_CHAT_PER_USER_HOUR', '0'], ['SUPPORT_CHAT_GLOBAL_HOUR', '100001'], ['SUPPORT_REPORTS_PER_USER_DAY', 'abc'],
+    ['SUPPORT_TRACE_WINDOW_MIN', '241'], ['SUPPORT_REPORT_RETENTION_DAYS', '6'], ['LOG_RETENTION_DAYS', '366'],
+    ['SUPPORT_MODEL', 'gpt-4'], ['GITHUB_ISSUES_REPO', 'nope'], ['GITHUB_API_URL', 'http://insecure.test'],
+    ['SUPPORT_REPORT_LABELS', 'ok,bad<label>'], ['LOG_PERSIST', 'maybe'], ['APP_VERSION', 'has space'],
+  ])('rejects %s=%s', (k, v) => {
+    expect(() => readEnv({ ...base2, [k]: v })).toThrow(new RegExp(k));
+  });
+  it('never echoes the secrets in an error', () => {
+    expect(() => readEnv({ ...base2, ANTHROPIC_API_KEY: 'sk-ant-secret', GITHUB_ISSUES_TOKEN: 'ghp_secret', SUPPORT_MODEL: 'bad' })).toThrow(/^(?!.*(sk-ant-secret|ghp_secret))/s);
+  });
+});

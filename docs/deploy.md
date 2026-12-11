@@ -19,6 +19,29 @@ Required: `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET` (
 Optional: `DB_NAME` (default `dtsolar`), `DB_USER` (default `dtsolar`), `QUEUE_PREFIX` (default `dtsolar-<DB_NAME>`), `COOKIE_SECURE` (default `true`; set `false` only for plain-http testing), `TRUST_PROXY` (default `2`, see below).
 Compose fixes `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true` (mysql2 needs it for MySQL 8 auth over the private network's plain TCP).
 
+### Support chat, bug reports and persisted logs (all optional)
+None of these is required: with nothing set the app runs, chat answers from canned text, and bug reports are stored and stay `pending`. Compose passes each through with an empty default (empty == unset). Values live only in the Dokploy env.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | unset | Secret. Unset = canned chat mode. |
+| `SUPPORT_MODEL` | `claude-haiku-5-5` | `claude-…` model id. |
+| `SUPPORT_CHAT_PER_USER_HOUR` / `_PER_ORG_HOUR` / `_GLOBAL_HOUR` | 30 / 100 / 300 | Chat caps per hour (1-100000). In-memory, single API instance. |
+| `SUPPORT_REPORTS_PER_USER_DAY` / `_PER_ORG_DAY` | 10 / 20 | Bug reports per day. |
+| `SUPPORT_GITHUB_ISSUES_GLOBAL_DAY` | 50 | GitHub issues created per UTC day, all orgs. |
+| `SUPPORT_DEMO_REPORTS_PER_ORG_DAY` | 5 | Per demo org; 0 = store only, never push. |
+| `SUPPORT_TRACE_WINDOW_MIN` | 30 | Minutes of the reporter's session trace attached to a report (1-240). |
+| `GITHUB_ISSUES_TOKEN` | unset | Secret. Fine-grained personal access token, **one repository (`yanmad27/dtsolar`), Issues: read and write**, nothing else. Unset = reports stay `pending` and are created once a token appears. |
+| `GITHUB_ISSUES_REPO` | `yanmad27/dtsolar` | `owner/repo`. |
+| `GITHUB_API_URL` | `https://api.github.com` | https only (tests point it at a fake server). |
+| `SUPPORT_REPORT_LABELS` | `bug,from-app` | Comma-separated labels. |
+| `SUPPORT_REPORT_RETENTION_DAYS` | 180 | After this, a report's stored client events and server trace are cleared (7-3650). |
+| `LOG_PERSIST` | `true` | `false` stops writing `app_logs`. |
+| `LOG_RETENTION_DAYS` | 14 | Days of `app_logs` kept (1-365). |
+| `APP_VERSION` | `unknown` | Shown in reports; set to the release or commit. |
+
+An invalid value (for example a non-numeric cap) stops api and worker at boot with the variable name in the error.
+
 ### Existing production deployment: pinned names
 Production keeps its original physical DB name, DB user, queue prefix and compose `appName`/volumes. They are pinned through the Dokploy env keys `DB_NAME`, `DB_USER` and `QUEUE_PREFIX`, so the repo defaults above do not repoint it. **Never change the compose `appName`** (it names the volumes). The pinned values live only in the Dokploy env, not in this repo.
 

@@ -10,3 +10,6 @@ export * from './alerts';
 export * from './tickets';
 export * from './search';
 export * from './notifications';
+export * from './onboarding';
+export * from './logs';
+export * from './support';

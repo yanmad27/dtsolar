@@ -27,6 +27,9 @@ import { ReportsModule } from './modules/reports/reports.module';
 import { FilesModule } from './modules/files/files.module';
 import { SearchModule } from './modules/search/search.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { OnboardingModule } from './modules/onboarding/onboarding.module';
+import { LogsModule } from './modules/logs/logs.module';
+import { SupportModule } from './modules/support/support.module';
 import { RealtimeModule } from './realtime/realtime.module';
 
 @Module({
@@ -34,6 +37,7 @@ import { RealtimeModule } from './realtime/realtime.module';
     ConfigModule, DatabaseModule, CommonModule, AuthModule, UsersModule, OrganizationsModule, HealthModule, AiModule,
     FilesModule, RealtimeModule, SearchModule, NotificationsModule,
     CustomersModule, LeadsModule, SurveysModule, QuotationsModule, ProjectsModule, SitesModule, InventoryModule, DocumentsModule, DevicesModule, ConnectorsModule, TelemetryModule, MonitoringModule, AlertsModule, TicketsModule, TechniciansModule, MaintenanceModule, ReportsModule,
+    OnboardingModule, LogsModule, SupportModule,
   ],
 })
 export class AppModule {}
