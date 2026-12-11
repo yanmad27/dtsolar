@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { LifeBuoy, X } from 'lucide-react';
-import { ChatPanel } from './ChatPanel';
+import { ChatPanel, type ChatMessage } from './ChatPanel';
 import { ReportForm } from './ReportForm';
 
 const HIDDEN_ROUTES = ['/', '/login', '/signup'];
@@ -17,7 +17,7 @@ export function SupportWidget() {
   const [tab, setTab] = useState<'chat' | 'report'>('chat');
   const panelRef = useRef<HTMLDivElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
-  const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; content: string; mode?: 'ai' | 'canned' }[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   useEffect(() => { if (open) panelRef.current?.focus(); }, [open]);
   const close = () => { setOpen(false); launcherRef.current?.focus(); };
@@ -25,11 +25,11 @@ export function SupportWidget() {
   if (HIDDEN_ROUTES.includes(pathname)) return null;
   return (
     <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2" data-testid="support-widget">
-      {open && (
+      {(
         <div
-          ref={panelRef} role="dialog" aria-modal="false" aria-label="Hỗ trợ" tabIndex={-1}
+          ref={panelRef} hidden={!open} role="dialog" aria-modal="false" aria-label="Hỗ trợ" tabIndex={-1}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}
-          className="flex h-[520px] max-h-[80vh] w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[14px] border border-[#eaedf1] bg-white shadow-lg max-sm:w-[calc(100vw-2rem)]"
+          className={`${open ? 'flex' : 'hidden'} h-[520px] max-h-[80vh] w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[14px] border border-[#eaedf1] bg-white shadow-lg max-sm:w-[calc(100vw-2rem)]`}
         >
           <div className="flex items-center justify-between bg-[#112238] px-4 py-3 text-white">
             <span className="font-semibold">Hỗ trợ</span>
@@ -42,9 +42,8 @@ export function SupportWidget() {
             ))}
           </div>
           <div className="min-h-0 flex-1">
-            {tab === 'chat'
-              ? <ChatPanel pathname={pathname} messages={messages} setMessages={setMessages} onReport={() => setTab('report')} />
-              : <ReportForm route={pathname} />}
+            <div className="h-full" hidden={tab !== 'chat'}><ChatPanel pathname={pathname} messages={messages} setMessages={setMessages} onReport={() => setTab('report')} /></div>
+            <div className="h-full" hidden={tab !== 'report'}><ReportForm route={pathname} /></div>
           </div>
         </div>
       )}

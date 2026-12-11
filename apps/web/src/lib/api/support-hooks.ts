@@ -16,10 +16,12 @@ export const POLL_TOTAL_MS = 120000;
 /** Bounded backoff: 3s, 4.5s, 6.75s … capped at 15s. */
 export const pollDelay = (attempt: number) => Math.min(POLL_FIRST_MS * 1.5 ** attempt, POLL_MAX_DELAY_MS);
 
-/** Follows a report until created/failed, or POLL_TOTAL_MS elapsed. Stops on unmount. */
-export function useSupportReportStatus(initial: SupportReportDto | null): SupportReportDto | null {
+/** Follows a report until created/failed, a 4xx, or POLL_TOTAL_MS elapsed (then `timedOut`; `recheck` restarts). Stops on unmount. */
+export function useSupportReportStatus(initial: SupportReportDto | null) {
   const [report, setReport] = useState<SupportReportDto | null>(initial);
-  useEffect(() => { setReport(initial); }, [initial]);
+  const [timedOut, setTimedOut] = useState(false);
+  const [run, setRun] = useState(0);
+  useEffect(() => { setReport(initial); setTimedOut(false); }, [initial]);
   const id = report?.id;
   const done = report ? isTerminalReport(report) : true;
   useEffect(() => {
@@ -27,6 +29,7 @@ export function useSupportReportStatus(initial: SupportReportDto | null): Suppor
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const start = Date.now();
+    setTimedOut(false);
     const schedule = (attempt: number) => {
       timer = setTimeout(async () => {
         try {
@@ -34,13 +37,17 @@ export function useSupportReportStatus(initial: SupportReportDto | null): Suppor
           if (stopped) return;
           setReport(next);
           if (isTerminalReport(next)) return;
-        } catch { /* transient: keep backing off */ }
-        if (stopped || Date.now() - start >= POLL_TOTAL_MS) return;
+        } catch (e) {
+          const st = (e as { status?: number })?.status;
+          if (stopped || (st && st >= 400 && st < 500)) return; // 4xx will not fix itself
+        }
+        if (stopped) return;
+        if (Date.now() - start >= POLL_TOTAL_MS) { setTimedOut(true); return; }
         schedule(attempt + 1);
       }, pollDelay(attempt));
     };
     schedule(0);
     return () => { stopped = true; if (timer) clearTimeout(timer); };
-  }, [id, done]);
-  return report;
+  }, [id, done, run]);
+  return { report, timedOut, recheck: () => setRun((n) => n + 1) };
 }

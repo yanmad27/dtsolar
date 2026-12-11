@@ -1,9 +1,16 @@
 'use client';
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { SUPPORT_CHAT_MAX_CHARS, SUPPORT_CHAT_MAX_MESSAGES } from '@dt/shared';
 import { useSupportChat } from '@/lib/api/support-hooks';
 
 export interface ChatMessage { role: 'user' | 'assistant'; content: string; mode?: 'ai' | 'canned' }
+
+/** Last 10 messages, starting with a user turn. */
+export function historyToSend(all: ChatMessage[]) {
+  const tail = all.slice(-SUPPORT_CHAT_MAX_MESSAGES);
+  const first = tail.findIndex((m) => m.role === 'user');
+  return tail.slice(Math.max(first, 0)).map(({ role, content }) => ({ role, content }));
+}
 
 export const chatErrorText = (e: unknown) =>
   (e as { status?: number })?.status === 429
@@ -17,20 +24,25 @@ export function ChatPanel({ pathname, messages, setMessages, onReport }: {
   const [error, setError] = useState<string | null>(null);
   const [suggest, setSuggest] = useState(false);
   const chat = useSupportChat();
+  const busy = useRef(false);
 
   const send = async () => {
     const content = text.trim();
-    if (!content || chat.isPending) return;
+    if (!content || busy.current) return;
+    busy.current = true;
     const next: ChatMessage[] = [...messages, { role: 'user', content }];
     setMessages(next); setText(''); setError(null); setSuggest(false);
     try {
       const res = await chat.mutateAsync({
-        messages: next.slice(-SUPPORT_CHAT_MAX_MESSAGES).map(({ role, content: c }) => ({ role, content: c })),
+        messages: historyToSend(next),
         route: pathname,
       });
       setMessages((m) => [...m, { role: 'assistant', content: res.reply, mode: res.mode }]);
       setSuggest(res.suggestReport);
-    } catch (e) { setError(chatErrorText(e)); }
+    } catch (e) {
+      setMessages(messages); setText(content); // roll back the unanswered message so history stays alternating
+      setError(chatErrorText(e));
+    } finally { busy.current = false; }
   };
 
   return (

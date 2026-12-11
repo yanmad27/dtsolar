@@ -9,7 +9,8 @@ vi.mock('@/lib/api/client', () => ({ api: (...a: unknown[]) => api(...a), HttpEr
 let path = '/dashboard';
 vi.mock('next/navigation', () => ({ usePathname: () => path }));
 const EVENTS: ClientEvent[] = [{ t: 1, type: 'route', path: '/dashboard' }, { t: 2, type: 'click', target: 'button#x' }];
-vi.mock('@/lib/diagnostics', () => ({ getDiagnosticsSnapshot: () => EVENTS, getSessionId: () => 'sess-1' }));
+const snapSpy = vi.fn(() => EVENTS);
+vi.mock('@/lib/diagnostics', () => ({ getDiagnosticsSnapshot: () => snapSpy(), getSessionId: () => 'sess-1' }));
 import { SupportWidget } from './SupportWidget';
 
 const rpt = (o: Partial<SupportReportDto> = {}): SupportReportDto => ({ id: '7', status: 'pending', title: 't', issueNumber: null, issueUrl: null, createdAt: '', statusNote: null, ...o });
@@ -155,5 +156,93 @@ describe('SupportWidget', () => {
     await screen.findByText(/Chưa tạo được issue/);
     await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
     expect(api).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the draft across tab switches and close/reopen', () => {
+    mount(); open();
+    fireEvent.click(screen.getByRole('tab', { name: 'Báo lỗi' }));
+    fireEvent.change(screen.getByLabelText('Mô tả lỗi'), { target: { value: 'nháp mô tả dài' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Trợ lý' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Báo lỗi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng hỗ trợ' })); open();
+    expect((screen.getByLabelText('Mô tả lỗi') as HTMLTextAreaElement).value).toBe('nháp mô tả dài');
+  });
+
+  it('renders the issue link only for https github.com', async () => {
+    for (const [url, link] of [['javascript:alert(1)', false], ['https://evil.example/issues/1', false], ['https://github.com/o/r/issues/5', true]] as const) {
+      api.mockReset(); api.mockResolvedValueOnce(rpt({ status: 'created', issueNumber: 5, issueUrl: url }));
+      const { unmount } = mount(); open(); fillAndSend();
+      await screen.findByText('Đã tạo issue #5');
+      expect(screen.queryByRole('link') !== null).toBe(link);
+      unmount();
+    }
+  });
+
+  it('rolls back a failed chat message and never sends consecutive user turns', async () => {
+    mount(); open();
+    api.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 429 }))
+      .mockResolvedValueOnce({ reply: 'ok', mode: 'canned', suggestReport: false });
+    const q = screen.getByLabelText('Câu hỏi') as HTMLInputElement;
+    fireEvent.change(q, { target: { value: 'một' } }); fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
+    await screen.findByRole('alert');
+    expect(q.value).toBe('một');
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
+    await screen.findByText('Trả lời tự động');
+    expect(bodyOf(1).messages).toEqual([{ role: 'user', content: 'một' }]);
+  });
+
+  it('historyToSend starts with a user turn', async () => {
+    const { historyToSend } = await import('./ChatPanel');
+    const all = Array.from({ length: 11 }, (_, i) => ({ role: i % 2 === 0 ? 'user' : 'assistant', content: String(i) }) as const);
+    const out = historyToSend([...all]);
+    expect(out.length).toBeLessThanOrEqual(10); expect(out[0]!.role).toBe('user');
+  });
+
+  it('submits exactly the previewed snapshot, read once', async () => {
+    const spy = snapSpy; spy.mockClear();
+    mount(); open(); api.mockResolvedValueOnce(rpt());
+    fireEvent.click(screen.getByRole('tab', { name: 'Báo lỗi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem dữ liệu sẽ gửi' }));
+    const n = spy.mock.calls.length;
+    fireEvent.change(screen.getByLabelText('Mô tả lỗi'), { target: { value: 'đủ dài để gửi đi' } });
+    expect(spy.mock.calls.length).toBe(n);
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi báo lỗi' }));
+    await screen.findByRole('status');
+    expect(spy.mock.calls.length).toBe(n);
+    expect(bodyOf(0).clientEvents).toEqual(EVENTS);
+  });
+
+  it('capEvents trims below the limit, dropping oldest', async () => {
+    const { capEvents } = await import('./ReportForm');
+    const big = Array.from({ length: 400 }, (_, i) => ({ t: i, type: 'console', level: 'error', msg: 'x'.repeat(2000) }) as ClientEvent);
+    const out = capEvents(big);
+    expect(JSON.stringify(out).length).toBeLessThanOrEqual(400 * 1024);
+    expect(out[out.length - 1]).toBe(big[399]);
+  });
+
+  it('stops polling on 4xx; times out with a manual recheck', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mount(); open();
+    api.mockResolvedValueOnce(rpt()).mockRejectedValueOnce(Object.assign(new Error('nf'), { status: 404 }));
+    fillAndSend();
+    await screen.findByText(/Đã ghi nhận/);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(api).toHaveBeenCalledTimes(2);
+  });
+
+  it('after 120s shows the note and Kiểm tra lại resumes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mount(); open();
+    api.mockResolvedValueOnce(rpt()).mockResolvedValue(rpt());
+    fillAndSend();
+    await screen.findByText(/Đã ghi nhận/);
+    await act(async () => { await vi.advanceTimersByTimeAsync(130000); });
+    const btn = await screen.findByRole('button', { name: 'Kiểm tra lại' });
+    const n = api.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(api.mock.calls.length).toBe(n);
+    fireEvent.click(btn);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(api.mock.calls.length).toBeGreaterThan(n);
   });
 });
