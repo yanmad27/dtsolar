@@ -32,15 +32,24 @@ export function keyTokens(key: string): string[] {
     .map((t) => t.toLowerCase());
 }
 
-/** Whole-token match: `refreshToken`, `x-api-key`, `Set-Cookie` yes; `sessionId`, `traceId`, `discard`, `cardinality` no. */
-export function isSensitiveKey(key: string): boolean {
+const GLUED = /password|passwd|passphrase|passcode|secret|apikey|accesskey|privatekey|signingkey|accesstoken|refreshtoken|sessiontoken|authtoken|authorization|bearer|credential/;
+const WEAK_TOKENS = new Set(['token', 'tokens']);
+
+function sensitiveKey(key: string, includeWeak: boolean): boolean {
   const t = keyTokens(key);
-  if (t.some((x) => SENSITIVE_TOKENS.has(x))) return true;
+  if (t.some((x) => SENSITIVE_TOKENS.has(x) && (includeWeak || !WEAK_TOKENS.has(x)))) return true;
   for (let i = 0; i < t.length - 1; i++) if (SENSITIVE_PAIRS.includes(`${t[i]}+${t[i + 1]}`)) return true;
-  return false;
+  return GLUED.test(t.join(''));
 }
 
-const HEADER_LINE = /^([ \t]*(?:set-cookie|cookie|authorization|proxy-authorization)[ \t]*:)[^\r\n]*/gim;
+/** Whole-token match: `refreshToken`, `x-api-key`, `Set-Cookie` yes; `sessionId`, `traceId`, `discard`, `cardinality` no. */
+export function isSensitiveKey(key: string): boolean {
+  return sensitiveKey(key, true);
+}
+
+// Anywhere in a line: cookies run to the end of the line, authorization values to the next ';' or line end.
+const COOKIE_HEADER = /(?<![\w-])((?:set-)?cookie[ \t]*:[ \t]*)[^\r\n]*/gi;
+const AUTH_HEADER = /(?<![\w-])((?:proxy-)?authorization[ \t]*:[ \t]*)[^;\r\n]*/gi;
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
 const TOKEN_PATTERNS: RegExp[] = [
   /\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, // JWT
@@ -50,17 +59,19 @@ const TOKEN_PATTERNS: RegExp[] = [
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\bxox[abp]-[\w-]+/g,
 ];
-const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+):[^\s/@]+@/gi;
-const KEY_VALUE = /([A-Za-z][\w-]*)(["']?[ \t]*[=:][ \t]*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s&;,"']+)/g;
+const URL_USERINFO = /((?<![\w+.-])[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+):[^\s/@]+@/gi;
+const KEY_VALUE = /((?<![\w-])[A-Za-z][\w-]*)(["']?[ \t]*[=:][ \t]*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s&;,"']+)/g;
 const HEX_RUN = /\b[A-Fa-f0-9]{32,}\b/g;
-const B64_RUN = /[A-Za-z0-9+/]{32,}={0,2}/g;
-const EMAIL = /([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g;
+const B64_RUN = /[A-Za-z0-9+]{32,}={0,2}/g;
+const EMAIL = /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g;
 const VN_PHONE = /(?<![\d*])(?:\+?84|0)(?:[ .-]?\d){8,9}(?!\d)/g;
 
 /** Strip secrets from free text. Idempotent. */
-export function redactString(input: string, opts: Pick<RedactOptions, 'pii'> = {}): string {
-  let s = input.length > PRE_CUT ? input.slice(0, PRE_CUT) : input;
-  s = s.replace(HEADER_LINE, `$1 ${REDACTED}`);
+export function redactString(input: string, opts: Pick<RedactOptions, 'pii'> & { maxLen?: number } = {}): string {
+  const cut = opts.maxLen ?? PRE_CUT;
+  let s = input.length > cut ? `${input.slice(0, cut)}…[truncated]` : input;
+  s = s.replace(COOKIE_HEADER, `$1${REDACTED}`);
+  s = s.replace(AUTH_HEADER, `$1${REDACTED}`);
   s = s.replace(BEARER, `Bearer ${REDACTED}`);
   for (const re of TOKEN_PATTERNS) s = s.replace(re, REDACTED);
   s = s.replace(URL_USERINFO, `$1:${REDACTED}@`);
@@ -92,7 +103,19 @@ export function sanitizeUrl(url: string): string {
 
 /** Make text safe to render into GitHub markdown: no @mentions, no #123 autolinks, no HTML comments. */
 export function neutralizeText(s: string): string {
-  return s.replace(/<!--/g, '').replace(/-->/g, '').replace(/@/g, '@​').replace(/#(?=\d)/g, '#​');
+  return s
+    .replace(/<!--/g, '').replace(/-->/g, '')
+    .replace(/</g, '&lt;')
+    .replace(/!(?=\[)/g, '!\u200b') // no image embeds
+    .replace(/`{3}/g, '`\u200b``') // cannot open or close a fence
+    .replace(/@/g, '@\u200b').replace(/#(?=\d)/g, '#\u200b');
+}
+
+/** Wrap text in a code fence longer than any backtick run inside it, so it cannot break out. */
+export function fenceCode(text: string, lang = ''): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((r) => r.length));
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return `${fence}${lang.replace(/[^\w+-]/g, '')}\n${text}\n${fence}`;
 }
 
 const isPlainish = (v: object): boolean => { const p = Object.getPrototypeOf(v); return p === Object.prototype || p === null; };
@@ -102,7 +125,7 @@ export function redactValue(value: unknown, options: RedactOptions = {}): unknow
   const o = { ...LIMITS, ...options };
   const stack = new Set<object>();
   const str = (s: string): string => {
-    const r = redactString(s, { pii: o.pii });
+    const r = redactString(s, { pii: o.pii, maxLen: o.maxString * 2 });
     return r.length > o.maxString ? `${r.slice(0, o.maxString)}…` : r;
   };
   const walk = (v: unknown, depth: number): unknown => {
@@ -132,7 +155,8 @@ export function redactValue(value: unknown, options: RedactOptions = {}): unknow
         for (const k of keys.slice(0, o.maxKeys)) {
           let val: unknown;
           try { val = (obj as Record<string, unknown>)[k]; } catch { val = '[UNREDACTABLE]'; }
-          out[k] = isSensitiveKey(k) && val !== null && val !== undefined ? REDACTED : walk(val, depth + 1);
+          const counter = (typeof val === 'number' || typeof val === 'boolean') && !sensitiveKey(k, false); // tokenCount, maxTokens
+          out[k] = isSensitiveKey(k) && val !== null && val !== undefined && !counter ? REDACTED : walk(val, depth + 1);
         }
         if (keys.length > o.maxKeys) out['…'] = `[+${keys.length - o.maxKeys} more keys]`;
         return out;

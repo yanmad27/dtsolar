@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSensitiveKey, neutralizeText, redactString, redactValue, sanitizeUrl } from '@dt/shared';
+import { fenceCode, isSensitiveKey, neutralizeText, redactString, redactValue, sanitizeUrl } from '@dt/shared';
 
 const R = '[REDACTED]';
 
@@ -7,7 +7,7 @@ describe('isSensitiveKey (whole key tokens)', () => {
   it.each([
     'password', 'passwd', 'pwd', 'secret', 'token', 'accessToken', 'refreshToken', 'access_token', 'authorization', 'Authorization',
     'cookie', 'Set-Cookie', 'set_cookie', 'apiKey', 'api_key', 'x-api-key', 'X-API-KEY', 'jwt', 'otp', 'cardNumber', 'card_number', 'cvv',
-    'newPassword', 'DB_PASSWORD', 'clientSecret', 'password1', 'privateKey', 'credentials',
+    'apikey', 'accesstoken', 'refreshtoken', 'clientsecret', 'sessiontoken', 'privatekey', 'passphrase', 'passcode', 'bearer', 'newPassword', 'DB_PASSWORD', 'clientSecret', 'password1', 'privateKey', 'credentials',
   ])('%s is sensitive', (k) => expect(isSensitiveKey(k)).toBe(true));
   it.each([
     'sessionId', 'session_id', 'traceId', 'requestId', 'footprint', 'discard', 'cardinality', 'tokenizer', 'optional', 'organizationId', 'key', 'status', 'name', 'x-session-id',
@@ -86,5 +86,48 @@ describe('sanitizeUrl / neutralizeText', () => {
   it('neutralizes mentions, autolinks and html comments', () => {
     const out = neutralizeText('hi @bob see #12 <!-- x -->');
     expect(out).toBe('hi @​bob see #​12  x ');
+  });
+});
+
+describe('review repairs', () => {
+  it('S1 redacts mid-line Authorization/Cookie values', () => {
+    expect(redactString('req failed; Authorization: Basic dXNlcjpwYXNz; next=1')).toBe(`req failed; Authorization: ${R}; next=1`);
+    expect(redactString('hdr Cookie: sid=abc; a=b')).toBe(`hdr Cookie: ${R}`);
+    expect(redactString('x Proxy-Authorization: Basic Zm9vOmJhcg==')).toBe(`x Proxy-Authorization: ${R}`);
+  });
+  it('S2 stays fast on adversarial 10k inputs', () => {
+    const inputs = ['a'.repeat(10000), 'a-'.repeat(5000), `${'x'.repeat(9990)}=`, 'f'.repeat(9999) + 'g', 'a.'.repeat(5000) + '@x', '0'.repeat(10000), 'http://' + 'a'.repeat(9000)];
+    for (const i of inputs) for (const pii of [false, true]) {
+      const t = performance.now();
+      redactString(i, { pii });
+      expect(performance.now() - t).toBeLessThan(25);
+    }
+  });
+  it('S3 glued keys and free text', () => {
+    expect(redactString('apikey=abcd1234')).toBe(`apikey=${R}`);
+    expect(redactValue({ apikey: 'a', passphrase: 'b', sessionId: 'ok' })).toEqual({ apikey: R, passphrase: R, sessionId: 'ok' });
+  });
+  it('S4 neutralizes images, html and backticks; fenceCode outgrows inner fences', () => {
+    const out = neutralizeText('![x](https://evil/a.png) <img src=x> ```js');
+    expect(out).not.toContain('![');
+    expect(out).not.toContain('<img');
+    expect(out).not.toContain('```');
+    const f = fenceCode('a ```` b ``` c', 'ts');
+    expect(f.startsWith('`````ts\n')).toBe(true);
+    expect(f.endsWith('\n`````')).toBe(true);
+    expect(fenceCode('x').startsWith('```\n')).toBe(true);
+  });
+  it('N1 keeps long stacks only under a larger maxString; N4 marks pre-cut', () => {
+    expect((redactValue('x'.repeat(5000), { maxString: 8000 }) as string).length).toBe(5000);
+    expect(redactString('y'.repeat(20000))).toContain('[truncated]');
+  });
+  it('N2 numeric token counters survive, string tokens do not', () => {
+    expect(redactValue({ tokenCount: 5, maxTokens: 100, inputTokens: 1, outputTokens: 2, token: 'abc', password: 123456, otp: 123 })).toEqual({
+      tokenCount: 5, maxTokens: 100, inputTokens: 1, outputTokens: 2, token: R, password: R, otp: R,
+    });
+  });
+  it('B64 keeps URL paths', () => {
+    const p = '/api/v1/organizations/12/customers/ImportExport2024Reports/ImportExport2024Reports';
+    expect(redactString(p)).toBe(p);
   });
 });

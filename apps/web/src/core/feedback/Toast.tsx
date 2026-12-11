@@ -9,6 +9,9 @@ export type ToastTone = 'success' | 'error' | 'info';
 export interface ToastItem { id: number; title: string; description?: string; tone: ToastTone; traceId?: string }
 export type ToastInput = Omit<ToastItem, 'id' | 'tone'> & { tone?: ToastTone; durationMs?: number };
 
+/** An error toast with a trace id stays long enough to copy it. */
+const TRACE_TOAST_MS = 15_000;
+
 const toneBorder: Record<ToastTone, string> = { success: 'border-l-brand-600', error: 'border-l-sev-high', info: 'border-l-sev-low' };
 
 /** Presentational list (live region). Used by ToastProvider; exported for tests/catalog. */
@@ -46,7 +49,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const toast = useCallback((t: ToastInput) => {
     const id = ++seq.current;
     setItems((l) => [...l, { id, title: t.title, description: t.description, tone: t.tone ?? 'info', traceId: t.traceId }]);
-    timers.current.set(id, setTimeout(() => dismiss(id), t.durationMs ?? 5000));
+    timers.current.set(id, setTimeout(() => dismiss(id), t.durationMs ?? (t.traceId && t.tone === 'error' ? TRACE_TOAST_MS : 5000)));
     return id;
   }, [dismiss]);
   useEffect(() => { const m = timers.current; return () => { m.forEach(clearTimeout); m.clear(); }; }, []);

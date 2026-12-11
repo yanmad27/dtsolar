@@ -116,6 +116,19 @@ describe('tracing: redaction in the logger, onRecord hook, session id', () => {
     expect(() => rej.log('x')).not.toThrow();
   });
 
+  it('an async hook that logs after an await is not re-entered', async () => {
+    let calls = 0;
+    const l: AppLogger = new AppLogger({ format: 'json', level: 'log', sink: () => undefined, onRecord: async () => { calls++; await Promise.resolve(); l.log('from hook'); } });
+    l.log('x');
+    await new Promise((r) => setTimeout(r, 10));
+    expect(calls).toBe(1);
+  });
+
+  it('keeps long stacks (8000) while msg is capped', () => {
+    log.error('boom', `Error: x\n${'at f (file.ts:1:1)\n'.repeat(300)}`, 'C');
+    expect(JSON.parse(lines[0]).stack.length).toBeGreaterThan(4000);
+  });
+
   it('middleware keeps a safe X-Session-Id in the context and the access line carries fields', () => {
     const out: unknown[][] = [];
     const seen: (string | undefined)[] = [];
@@ -158,6 +171,18 @@ describe('tracing: queue round trip, failed-job log, exception filter', () => {
     (w as unknown as { handlers: unknown }).handlers = { t: async () => { seen.push({ ...currentContext() }); } };
     await w.run({ id: 5, name: 't', data: added[0].data } as never);
     expect(seen[0]).toMatchObject({ requestId: 'req-12345678', userId: '42', sessionId: 'sess-12345678', organizationId: '7', jobId: '5', jobName: 't' });
+  });
+
+  it('middleware -> setContext (guard) -> enqueue carries requestId, userId and org end to end', async () => {
+    const added: { name: string; data: Record<string, unknown> }[] = [];
+    const p = makeProducer(added) as never as { enqueue: (n: string, d: object, o: object) => Promise<string> };
+    const mw = requestContextMiddleware({ log: () => undefined } as never);
+    const res = { statusCode: 200, setHeader: () => undefined, on: () => undefined };
+    await new Promise<void>((done) => mw({ headers: { 'x-request-id': 'req-abcdefgh', 'x-session-id': 'sess-abcdefgh' }, method: 'POST', originalUrl: '/x' } as never, res as never, () => {
+      setContext({ userId: '42', organizationId: '7' });
+      void p.enqueue('t', {}, { user: { organizationId: '7' } }).then(() => done());
+    }));
+    expect(added[0].data).toMatchObject({ requestId: 'req-abcdefgh', sessionId: 'sess-abcdefgh', userId: '42', organizationId: '7' });
   });
 
   it('completed/failed worker lines carry the requestId and redact secrets in the error', () => {

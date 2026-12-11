@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LoggerService, LogLevel } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { redactValue } from '@dt/shared';
@@ -14,9 +15,13 @@ export interface LogRecord {
 }
 export interface LoggerOptions {
   format: 'json' | 'pretty'; level: LogLevel; sink?: (line: string) => void;
-  /** Called after each emitted line with the redacted record. Must be cheap; errors are swallowed, re-entrant calls dropped. */
+  /** Called after each emitted line with the redacted record. Must be cheap; errors are swallowed; log calls made inside the hook, including after an await, are not passed to it again. */
   onRecord?: (rec: LogRecord) => void | Promise<unknown>;
 }
+
+const STACK_MAX = 8000;
+/** Set while a hook runs (and in its async continuations) so log calls made by the hook are not re-emitted to it. */
+const inHookStore = new AsyncLocalStorage<true>();
 
 const isPlainObject = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x) && !(x instanceof Error);
@@ -39,8 +44,6 @@ export class AppLogger implements LoggerService {
   verbose(m: unknown, ...p: unknown[]) { this.write('verbose', m, p); }
   fatal(m: unknown, ...p: unknown[]) { this.write('error', m, p); }
 
-  private inHook = false;
-
   private write(level: LogLevel, message: unknown, rest: unknown[]) {
     if (ORDER.indexOf(level) > this.max) return;
     // Nest passes (message, ...optional, context) – last string is the context; an error stack comes as a string before it.
@@ -53,7 +56,7 @@ export class AppLogger implements LoggerService {
     try { rawMsg = message instanceof Error ? message.message : typeof message === 'string' ? message : JSON.stringify(message) ?? String(message); } catch { rawMsg = String(message); }
     const rawErr = message instanceof Error ? message.stack : rawStack;
     const msg = redactValue(rawMsg) as string;
-    const err = rawErr === undefined ? undefined : (redactValue(rawErr) as string);
+    const err = rawErr === undefined ? undefined : (redactValue(rawErr, { maxString: STACK_MAX }) as string);
     const fields = rawFields ? (redactValue(rawFields) as Record<string, unknown>) : undefined;
     const c: RequestContext = currentContext() ?? {};
     const ts = new Date().toISOString();
@@ -72,14 +75,11 @@ export class AppLogger implements LoggerService {
 
   private emitRecord(rec: LogRecord) {
     const hook = this.opts.onRecord;
-    if (!hook || this.inHook) return; // a hook that logs must not recurse
-    this.inHook = true;
+    if (!hook || inHookStore.getStore()) return; // a hook that logs (sync or after an await) must not recurse
     try {
-      const r = hook(rec);
+      const r = inHookStore.run(true, () => hook(rec));
       if (r && typeof (r as Promise<unknown>).catch === 'function') (r as Promise<unknown>).catch(() => undefined);
-    } catch { /* the hook must never break the request path */ } finally {
-      this.inHook = false;
-    }
+    } catch { /* the hook must never break the request path */ }
   }
 }
 

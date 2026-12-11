@@ -28,7 +28,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.log.error(ex instanceof Error ? ex.message : String(ex), ex instanceof Error ? ex.stack : undefined, { status: 500 });
       body = { statusCode: HttpStatus.INTERNAL_SERVER_ERROR, error: 'Internal Server Error', message: ERRORS.INTERNAL.message };
     }
-    if (ex instanceof HttpException && body.statusCode >= 500) this.log.error(body.message, undefined, { status: body.statusCode });
+    if (ex instanceof HttpException && body.statusCode >= 500) this.log.error(body.message, ex.stack, { status: body.statusCode });
     const traceId = currentContext()?.requestId;
     if (traceId) body.traceId = traceId;
     res.status(body.statusCode).json(body);

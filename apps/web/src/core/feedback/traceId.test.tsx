@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ErrorState, ToastList } from '@/core';
+import { ErrorState, ToastList, ToastProvider, useToast } from '@/core';
+import { act } from '@testing-library/react';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -33,5 +34,19 @@ describe('trace id in error UI', () => {
     render(<><ErrorState message="Không tải được" /><ToastList items={[{ id: 2, title: 'Lỗi', tone: 'error' }]} onDismiss={() => {}} /></>);
     expect(document.body.textContent).not.toContain('Mã theo dõi');
     expect(screen.queryByRole('button', { name: 'Sao chép mã theo dõi' })).toBeNull();
+  });
+
+  it('an error toast with a traceId lives 15 s; one without keeps 5 s', () => {
+    vi.useFakeTimers();
+    let api!: ReturnType<typeof useToast>;
+    const Grab = () => { api = useToast(); return null; };
+    render(<ToastProvider><Grab /></ToastProvider>);
+    act(() => { api.toast({ title: 'A', tone: 'error', traceId: ID }); api.toast({ title: 'B', tone: 'error' }); });
+    act(() => { vi.advanceTimersByTime(6000); });
+    expect(screen.queryByText('B')).toBeNull();
+    expect(screen.getByText('A')).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(10000); });
+    expect(screen.queryByText('A')).toBeNull();
+    vi.useRealTimers();
   });
 });
