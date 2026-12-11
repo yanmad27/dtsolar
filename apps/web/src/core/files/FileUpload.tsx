@@ -3,8 +3,9 @@ import { useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import type { FileDto } from '@dt/shared';
 import { cn } from '../cn';
+import { TraceIdLine } from '../feedback/TraceId';
 import { Button } from '../ui/Button';
-import { DEFAULT_MAX_BYTES, formatBytes, uploadFile, validateFile, type FileTarget } from './filesApi';
+import { DEFAULT_MAX_BYTES, formatBytes, traceIdFrom, uploadFile, validateFile, type FileTarget } from './filesApi';
 
 export interface FileUploadProps extends FileTarget {
   /** Storage module (whitelisted by the API), e.g. `tickets`. */
@@ -12,6 +13,8 @@ export interface FileUploadProps extends FileTarget {
   /** MIME types or `.ext`s; omitted = any type. */
   accept?: string[];
   maxBytes?: number;
+  /** Trace id shown under an upload error; defaults to the `traceId` carried by the thrown error. */
+  errorTraceId?: string;
   disabled?: boolean;
   label?: string;
   onUploaded?: (file: FileDto) => void;
@@ -19,10 +22,12 @@ export interface FileUploadProps extends FileTarget {
 }
 
 /** Pick-and-upload button: validates type/size client-side, shows progress, reports errors in Vietnamese. */
-export function FileUpload({ entityType, entityId, module, accept, maxBytes = DEFAULT_MAX_BYTES, disabled, label = 'Tải tệp lên', onUploaded, className }: FileUploadProps) {
+export function FileUpload({ entityType, entityId, module, accept, maxBytes = DEFAULT_MAX_BYTES, disabled, label = 'Tải tệp lên', errorTraceId, onUploaded, className }: FileUploadProps) {
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [invalidErr, setInvalidErr] = useState(false);
+  const [errTrace, setErrTrace] = useState<string | undefined>();
   const busy = progress !== null;
 
   async function onPick(files: FileList | null) {
@@ -30,14 +35,17 @@ export function FileUpload({ entityType, entityId, module, accept, maxBytes = DE
     if (input.current) input.current.value = '';
     if (!file) return;
     const invalid = validateFile(file, { accept, maxBytes });
-    if (invalid) { setError(invalid); return; }
+    if (invalid) { setError(invalid); setErrTrace(undefined); setInvalidErr(true); return; }
     setError(null);
+    setInvalidErr(false);
+    setErrTrace(undefined);
     setProgress(0);
     try {
       const saved = await uploadFile(file, { entityType, entityId, module, onProgress: setProgress });
       onUploaded?.(saved);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Tải tệp lên thất bại');
+      setErrTrace(traceIdFrom(e));
     } finally {
       setProgress(null);
     }
@@ -61,6 +69,7 @@ export function FileUpload({ entityType, entityId, module, accept, maxBytes = DE
         </div>
       )}
       {error && <p role="alert" className="text-xs text-sev-high">{error}</p>}
+      {error && (errTrace ?? errorTraceId) && !invalidErr && <TraceIdLine traceId={(errTrace ?? errorTraceId)!} className="justify-start" />}
     </div>
   );
 }

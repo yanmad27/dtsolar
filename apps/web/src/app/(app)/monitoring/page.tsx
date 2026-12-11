@@ -4,6 +4,7 @@ import { CONNECTOR_VENDORS, CONNECTOR_VENDOR_LABELS, SITE_STATUSES, SITE_STATUS_
 import { DataTable, EmptyState, FilterBar, Input, LinkButton, PageHeader, Select, StatusBadge, formatMWp, formatNumber, type Column } from '@/core';
 import { useSites } from '@/lib/api/hooks';
 import { VendorBadges } from '@/components/monitoring/VendorBadges';
+import { traceIdOf } from '@/lib/api/errors';
 
 const PAGE_SIZE = 10;
 const formatCapacity = (kwp: number) => (kwp >= 1000 ? formatMWp(kwp / 1000) : `${formatNumber(kwp, 2)} kWp`);
@@ -47,7 +48,7 @@ export default function MonitoringPage() {
         <EmptyState title="Chưa có công trình" description="Thêm công trình để bắt đầu giám sát." action={<LinkButton href="/projects/add">Thêm công trình</LinkButton>} />
       ) : (
         <DataTable caption="Công trình" filters={filters} columns={columns} rows={data?.items ?? []} rowKey={(s) => s.id} loading={isLoading} pageSize={PAGE_SIZE} total={data?.total ?? 0} page={page} onPageChange={setPage} noun="công trình"
-          emptyTitle="Không có công trình phù hợp" error={error ? 'Không tải được danh sách công trình.' : undefined} onRetry={() => void refetch()} />
+          emptyTitle="Không có công trình phù hợp" error={error ? 'Không tải được danh sách công trình.' : undefined} errorTraceId={traceIdOf(error)} onRetry={() => void refetch()} />
       )}
     </div>
   );

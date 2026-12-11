@@ -7,7 +7,7 @@ import { cn } from '../cn';
 import { formatDate } from '../format';
 import { ErrorState, LoadingSkeleton } from '../feedback/states';
 import { FileUpload, type FileUploadProps } from './FileUpload';
-import { deleteFile, downloadFile, formatBytes, listFiles, type FileTarget } from './filesApi';
+import { deleteFile, downloadFile, formatBytes, listFiles, traceIdFrom, type FileTarget } from './filesApi';
 
 export interface AttachmentListProps extends FileTarget {
   /** Show the upload control (needs `module`). */
@@ -15,13 +15,15 @@ export interface AttachmentListProps extends FileTarget {
   /** Show a delete button per file (files:write). */
   canDelete?: boolean;
   defaultOpen?: boolean;
+  /** Trace id shown when the list fails to load; defaults to the `traceId` carried by the query error. */
+  errorTraceId?: string;
   className?: string;
 }
 
 export const attachmentsKey = (t: FileTarget) => ['files', t.entityType, t.entityId] as const;
 
 /** Collapsible "Tệp đính kèm (n)" section: name, size, date, authenticated download; optional upload and delete. */
-export function AttachmentList({ entityType, entityId, upload, canDelete, defaultOpen = false, className }: AttachmentListProps) {
+export function AttachmentList({ entityType, entityId, upload, canDelete, defaultOpen = false, errorTraceId, className }: AttachmentListProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [actionError, setActionError] = useState<string | null>(null);
   const qc = useQueryClient();
@@ -52,7 +54,7 @@ export function AttachmentList({ entityType, entityId, upload, canDelete, defaul
       {open && (
         <div id={body} className="flex flex-col gap-3 border-t border-line px-3 py-3">
           {q.isPending ? <LoadingSkeleton lines={2} /> : q.isError ? (
-            <ErrorState title="Không thể tải danh sách tệp" message={q.error instanceof Error ? q.error.message : undefined} onRetry={() => void q.refetch()} className="py-4" />
+            <ErrorState title="Không thể tải danh sách tệp" message={q.error instanceof Error ? q.error.message : undefined} traceId={errorTraceId ?? traceIdFrom(q.error)} onRetry={() => void q.refetch()} className="py-4" />
           ) : files.length === 0 ? (
             <p className="text-xs text-muted">Chưa có tệp đính kèm</p>
           ) : (

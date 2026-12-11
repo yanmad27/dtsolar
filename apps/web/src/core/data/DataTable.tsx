@@ -26,6 +26,8 @@ export interface DataTableProps<T> {
   caption: string;
   loading?: boolean;
   error?: string | boolean;
+  /** Trace id of the failed request; shown under the error ("Mã theo dõi", copyable). Ignored without `error`. */
+  errorTraceId?: string;
   onRetry?: () => void;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -191,7 +193,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
   };
 
   let body: ReactNode;
-  if (error) body = <ErrorState message={typeof error === 'string' ? error : undefined} onRetry={onRetry} />;
+  if (error) body = <ErrorState message={typeof error === 'string' ? error : undefined} traceId={p.errorTraceId} onRetry={onRetry} />;
   else if (!loading && shown.length === 0) body = <EmptyState title={p.emptyTitle} description={p.emptyDescription} />;
   else body = null;
 

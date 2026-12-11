@@ -16,6 +16,7 @@ import { CustomerDetailPanel } from '@/components/customers/CustomerDetailPanel'
 import { CustomerForm } from '@/components/customers/CustomerForm';
 import { KpiTile } from '@/components/customers/KpiTile';
 import { CustomerIcon, StatusChip, TypeBadge, sortParam } from '@/components/customers/customerUi';
+import { traceIdOf } from '@/lib/api/errors';
 
 const PAGE_SIZES = [10, 20, 50] as const;
 
@@ -101,6 +102,7 @@ export default function CustomersPage() {
           rowKey={(c) => c.id}
           loading={isLoading || !ready}
           error={!!error || (ready && !isLoading && !data) ? 'Không tải được danh sách khách hàng.' : false}
+          errorTraceId={traceIdOf(error)}
           onRetry={() => void refetch()}
           emptyTitle={filtered ? 'Không có khách hàng nào khớp bộ lọc.' : 'Chưa có khách hàng nào.'}
           emptyDescription={filtered ? undefined : canWrite ? 'Bấm “Thêm khách hàng” để bắt đầu.' : undefined}

@@ -21,9 +21,11 @@ class FakeXhr {
   send(f: FormData) { this.form = f; FakeXhr.last = this; }
   finish() { this.status = FakeXhr.queue.shift() ?? FakeXhr.status; this.responseText = JSON.stringify(FakeXhr.body); this.onload?.(); }
   abort() { this.onabort?.(); }
+  static headers: Record<string, string> = {};
+  getResponseHeader(k: string) { return FakeXhr.headers[k] ?? null; }
 }
 
-beforeEach(() => { FakeXhr.last = undefined; FakeXhr.queue = []; vi.stubGlobal('XMLHttpRequest', FakeXhr); FakeXhr.status = 201; FakeXhr.body = FILES[0]; setAccessToken('tok'); });
+beforeEach(() => { FakeXhr.last = undefined; FakeXhr.queue = []; vi.stubGlobal('XMLHttpRequest', FakeXhr); FakeXhr.status = 201; FakeXhr.headers = {}; FakeXhr.body = FILES[0]; setAccessToken('tok'); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); setAccessToken(null); });
 
 describe('validateFile / formatBytes', () => {
@@ -200,5 +202,48 @@ describe('AttachmentList', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Xóa báo cáo.pdf' }));
     await waitFor(() => expect(screen.queryByText('báo cáo.pdf')).toBeNull());
     expect(f.mock.calls.some((c) => String(c[0]) === '/api/v1/files/11' && (c[1] as RequestInit).method === 'DELETE')).toBe(true);
+  });
+});
+
+describe('trace id on failures', () => {
+  const ID = 'trace-abc-123';
+  it('AttachmentList shows a copyable trace id when the load fails, none without one', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ statusCode: 500, error: 'Internal', message: 'Lỗi', traceId: ID }, 500)));
+    wrap(<AttachmentList {...T} defaultOpen />);
+    expect(await screen.findByText(ID)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sao chép mã theo dõi' })).toBeTruthy();
+    cleanup();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('x', { status: 500 })));
+    wrap(<AttachmentList {...T} defaultOpen />);
+    await screen.findByText('Không thể tải danh sách tệp');
+    expect(document.querySelector('[data-trace-id]')).toBeNull();
+  });
+  const fail = async (ui: React.ReactElement) => {
+    wrap(ui);
+    fireEvent.change(screen.getByTestId('file-input'), { target: { files: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] } });
+    await waitFor(() => expect(FakeXhr.last).toBeTruthy());
+    FakeXhr.last!.finish();
+    await screen.findByRole('alert');
+  };
+  it('FileUpload shows the trace id from the response body, else X-Request-Id, else the prop; none without', async () => {
+    FakeXhr.status = 500; FakeXhr.body = { message: 'Lỗi', traceId: ID };
+    await fail(<FileUpload {...T} module="documents" />);
+    expect(screen.getByText(ID)).toBeTruthy();
+    cleanup(); FakeXhr.last = undefined;
+    FakeXhr.body = { message: 'Lỗi' }; FakeXhr.headers = { 'X-Request-Id': 'hdr-1' };
+    await fail(<FileUpload {...T} module="documents" />);
+    expect(screen.getByText('hdr-1')).toBeTruthy();
+    cleanup(); FakeXhr.last = undefined; FakeXhr.headers = {};
+    await fail(<FileUpload {...T} module="documents" errorTraceId="prop-1" />);
+    expect(screen.getByText('prop-1')).toBeTruthy();
+    cleanup(); FakeXhr.last = undefined;
+    await fail(<FileUpload {...T} module="documents" />);
+    expect(document.querySelector('[data-trace-id]')).toBeNull();
+  });
+  it('FileUpload never shows a trace id under a client-side validation error', () => {
+    wrap(<FileUpload {...T} module="documents" errorTraceId={ID} />);
+    fireEvent.change(screen.getByTestId('file-input'), { target: { files: [new File([], 'a.pdf', { type: 'application/pdf' })] } });
+    expect(screen.getByRole('alert').textContent).toMatch(/rỗng/);
+    expect(document.querySelector('[data-trace-id]')).toBeNull();
   });
 });
