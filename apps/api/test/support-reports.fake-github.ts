@@ -49,7 +49,7 @@ export class FakeGithub {
       const q = url.searchParams.get('q') ?? '';
       const term = /"(dt-report-[^"]+)"/.exec(q)?.[1] ?? '';
       const items = this.issues.filter((i) => i.body.replace(/[:]/g, '-').includes(term)).map((i) => ({
-        number: i.number, html_url: `https://github.com/o/r/issues/${i.number}`, body: i.body, user: { login: i.login }, labels: i.labels.map((name) => ({ name })),
+        number: i.number, html_url: `https://github.com/o/r/issues/${i.number}`, body: i.body, created_at: new Date(i.at).toISOString(), user: { login: i.login }, labels: i.labels.map((name) => ({ name })),
       }));
       return send(200, { total_count: items.length, items });
     }

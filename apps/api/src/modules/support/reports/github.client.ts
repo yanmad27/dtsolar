@@ -9,7 +9,7 @@ export const GITHUB_WRITE_GAP_MS = 1000;
 export class GithubError extends Error {
   constructor(readonly status: number, message: string, readonly retryAt?: Date, readonly rateLimited = false) { super(message); this.name = 'GithubError'; }
 }
-export interface GithubIssue { number: number; htmlUrl: string; body: string; login: string | null; labels: string[] }
+export interface GithubIssue { number: number; htmlUrl: string; body: string; login: string | null; labels: string[]; createdAt: Date | null }
 
 /** Retry-After (seconds) or x-ratelimit-reset (epoch seconds) → absolute time, or undefined. */
 export function rateLimitRetryAt(h: { get(n: string): string | null }, now = Date.now()): Date | undefined {
@@ -94,10 +94,10 @@ export class GithubClient {
     const items = (json as { items?: unknown[] } | null)?.items;
     if (!Array.isArray(items)) return [];
     return items.flatMap((i) => {
-      const o = i as { number?: unknown; html_url?: unknown; body?: unknown; user?: { login?: unknown }; labels?: unknown[] };
+      const o = i as { number?: unknown; html_url?: unknown; body?: unknown; user?: { login?: unknown }; labels?: unknown[]; created_at?: unknown };
       if (typeof o.number !== 'number' || typeof o.html_url !== 'string') return [];
       const labels = Array.isArray(o.labels) ? o.labels.map((l) => (typeof l === 'string' ? l : (l as { name?: unknown })?.name)).filter((x): x is string => typeof x === 'string') : [];
-      return [{ number: o.number, htmlUrl: o.html_url, body: typeof o.body === 'string' ? o.body : '', login: typeof o.user?.login === 'string' ? o.user.login : null, labels }];
+      return [{ number: o.number, htmlUrl: o.html_url, body: typeof o.body === 'string' ? o.body : '', login: typeof o.user?.login === 'string' ? o.user.login : null, labels, createdAt: typeof o.created_at === 'string' && !Number.isNaN(Date.parse(o.created_at)) ? new Date(o.created_at) : null }];
     });
   }
 

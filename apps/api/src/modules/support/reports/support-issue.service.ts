@@ -13,7 +13,7 @@ import { markerOf, markerSearchTerm, renderIssue, type RenderedIssue } from './r
 import { tokenFingerprint, utcDayStart } from './support-reports.service';
 import { SupportQueue } from './support.queue';
 
-/** An exhausted BullMQ cycle bumps attempt_epoch via the sweeper; after this many exhausted cycles the report fails. */
+/** Exhausted BullMQ attempt cycles (own counter, not attempt_epoch) after which the report fails. */
 const MAX_EXHAUSTED_CYCLES = 3;
 const EXHAUSTED_RETRY_MS = 30 * 60_000;
 const STALE_MS = 15 * 60_000;
@@ -80,15 +80,16 @@ export class SupportIssueService {
       const rendered = await this.render(row, token);
       // Step C: issue.
       if (row.issueNumber == null) {
+        let issueCreatedAt = new Date();
         const found = row.attempts > 0 ? await this.findExisting(row) : null;
-        if (found) { row.issueNumber = found.number; row.issueUrl = found.htmlUrl; }
+        if (found) { row.issueNumber = found.number; row.issueUrl = found.htmlUrl; issueCreatedAt = found.createdAt ?? issueCreatedAt; }
         else {
           row.attempts += 1;
           await this.patch(row.id, { attempts: row.attempts }); // persisted BEFORE the POST: a lost response is searched for next time
           const created = await this.gh.createIssue({ title: rendered.title, body: rendered.body, labels: this.env.support.reportLabels });
           row.issueNumber = created.number; row.issueUrl = created.htmlUrl.slice(0, 255);
         }
-        await this.patch(row.id, { issueNumber: row.issueNumber, issueUrl: row.issueUrl, issueCreatedAt: new Date(), commentsTotal: rendered.comments.length });
+        await this.patch(row.id, { issueNumber: row.issueNumber, issueUrl: row.issueUrl, issueCreatedAt: issueCreatedAt, commentsTotal: rendered.comments.length });
         this.log.log(`support report ${row.id}: GitHub issue #${row.issueNumber} linked`);
       }
       // Step D: comments, resume-safe.
@@ -128,7 +129,7 @@ export class SupportIssueService {
   }
 
   /** A previous attempt may have created the issue and lost the response. Accept a hit only when author, label and exact marker all match. */
-  private async findExisting(row: SupportReport): Promise<{ number: number; htmlUrl: string } | null> {
+  private async findExisting(row: SupportReport): Promise<{ number: number; htmlUrl: string; createdAt: Date | null } | null> {
     let hits;
     try {
       const login = await this.gh.login();
@@ -136,7 +137,7 @@ export class SupportIssueService {
       hits = await this.gh.searchIssues(`repo:${this.env.support.githubRepo} is:issue author:${login} label:"${label}" "${markerSearchTerm(String(row.id), row.markerNonce)}" in:body`);
       const marker = markerOf(String(row.id), row.markerNonce);
       const hit = hits.find((h) => h.login === login && h.labels.includes(label) && h.body.includes(marker));
-      return hit ? { number: hit.number, htmlUrl: hit.htmlUrl } : null;
+      return hit ? { number: hit.number, htmlUrl: hit.htmlUrl, createdAt: hit.createdAt } : null;
     } catch (e) {
       if (e instanceof GithubError && e.status === 422) return null; // search rejected the query: proceed, a rare duplicate is tolerated
       throw e;
@@ -164,11 +165,11 @@ export class SupportIssueService {
     }
     // 5xx / network / unexpected: let BullMQ back off, except on the last attempt.
     if (run.attemptsMade + 1 >= run.maxAttempts) {
-      if (row.attemptEpoch + 1 >= MAX_EXHAUSTED_CYCLES) {
-        await this.patch(row.id, { status: 'failed', statusNote: 'GitHub tạm thời không phản hồi', tokenFp: tokenFingerprint(token) });
+      if (row.exhaustedCycles + 1 >= MAX_EXHAUSTED_CYCLES) {
+        await this.patch(row.id, { status: 'failed', exhaustedCycles: row.exhaustedCycles + 1, statusNote: 'GitHub tạm thời không phản hồi', tokenFp: tokenFingerprint(token) });
         return 'failed';
       }
-      await this.patch(row.id, { status: 'pending', statusNote: 'GitHub tạm thời lỗi, sẽ thử lại', nextAttemptAt: new Date(Date.now() + EXHAUSTED_RETRY_MS) });
+      await this.patch(row.id, { status: 'pending', exhaustedCycles: row.exhaustedCycles + 1, statusNote: 'GitHub tạm thời lỗi, sẽ thử lại', nextAttemptAt: new Date(Date.now() + EXHAUSTED_RETRY_MS) });
       this.log.warn(`support report ${row.id}: ${msg}; attempts exhausted, deferred 30 min`);
       return 'exhausted';
     }
@@ -189,7 +190,7 @@ export class SupportIssueService {
     let enqueued = 0;
     for (const r of rows) {
       const res = await this.repo.createQueryBuilder().update(SupportReport)
-        .set({ attemptEpoch: () => 'attempt_epoch + 1', status: 'queued', statusNote: null, nextAttemptAt: null, tokenFp: null })
+        .set({ attemptEpoch: () => 'attempt_epoch + 1', exhaustedCycles: () => "CASE WHEN status = 'failed' THEN 0 ELSE exhausted_cycles END", status: 'queued', statusNote: null, nextAttemptAt: null, tokenFp: null })
         .where('id = :id AND attempt_epoch = :e', { id: r.id, e: r.attemptEpoch }).execute();
       if (!res.affected) continue;
       try {

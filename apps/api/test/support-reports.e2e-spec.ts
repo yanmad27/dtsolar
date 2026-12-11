@@ -138,7 +138,7 @@ describe('POST /support/reports', () => {
   it('accepts a ~400 kB body and rejects above 512 kB', async () => {
     const ev = (n: number) => Array.from({ length: 400 }, (_, i) => ({ t: i, type: 'console', level: 'error', msg: 'x'.repeat(n) }));
     await post(tokA, { description: `${D} ${rnd()} big`, clientEvents: ev(1000) }).expect(202);
-    await post(tokA, { description: `${D} ${rnd()} huge`, clientEvents: ev(1400) }).expect((r) => { if (r.status < 400) throw new Error(`oversize body accepted: ${r.status}`); }); // 413 expected; the shared exception filter currently maps parser errors to 500 (pre-existing, core)
+    await post(tokA, { description: `${D} ${rnd()} huge`, clientEvents: ev(1400) }).expect(413);
   });
 
   it('enforces the per-user and per-org daily caps (429)', async () => {
@@ -414,17 +414,39 @@ describe('state machine', () => {
     expect(new Date(db.next_attempt_at).getTime()).toBeGreaterThan(Date.now() + 25 * 60_000);
   });
 
-  it('exhausted cycles: deferred twice, failed on the third (bounded by attempt_epoch, also for failures before the POST)', async () => {
+  it('exhausted cycles have their own counter: deferred twice, failed on the third; rate limits and sweeps do not count', async () => {
     setToken(TOKEN);
     const id = await report(tokA, { includeDiagnostics: false });
     await waitFor(async () => (await row(id)).status === 'created');
-    for (const [epoch, expected] of [[0, 'pending'], [1, 'pending'], [2, 'failed']] as const) {
-      await ds.query("UPDATE support_reports SET status = 'pending', issue_number = NULL, issue_url = NULL, comments_posted = 0, attempt_epoch = ? WHERE id = ?", [epoch, id]);
-      fake.failNext('GET user', { status: 502 }); // fails before any POST (attempts > 0 → search path)
-      await ds.query('UPDATE support_reports SET attempts = 1 WHERE id = ?', [id]);
-      expect(await runJob(id, 4)).toBe(expected === 'failed' ? 'failed' : 'exhausted');
-      expect((await row(id)).status).toBe(expected);
+    const reset = () => ds.query("UPDATE support_reports SET status = 'pending', issue_number = NULL, issue_url = NULL, comments_posted = 0, attempts = 1, exhausted_cycles = 0, attempt_epoch = 0, next_attempt_at = NULL WHERE id = ?", [id]);
+    await reset();
+    fake.reset(); // the worker's first issue must not be found by the search path
+    // two rate-limit releases (epoch bumps) then one exhausted cycle: still pending
+    for (let i = 0; i < 2; i++) {
+      fake.failNext('POST issue', { status: 429, headers: { 'retry-after': '1' } });
+      expect(await runJob(id)).toBe('rate-limited');
+      await ds.query('UPDATE support_reports SET attempt_epoch = attempt_epoch + 1 WHERE id = ?', [id]);
     }
+    fake.failNext('GET search', { status: 502 }); // fails before any POST
+    expect(await runJob(id, 4)).toBe('exhausted');
+    expect(await row(id)).toMatchObject({ status: 'pending', exhausted_cycles: 1, attempt_epoch: 2 });
+    fake.failNext('GET search', { status: 502 });
+    expect(await runJob(id, 4)).toBe('exhausted');
+    fake.failNext('GET search', { status: 502 });
+    expect(await runJob(id, 4)).toBe('failed');
+    expect(await row(id)).toMatchObject({ status: 'failed', exhausted_cycles: 3 });
+    // a token change re-enqueues the failed row and resets the counter (3 fresh cycles)
+    await ds.query('UPDATE support_reports SET token_fp = ? WHERE id = ?', [tokenFingerprint(TOKEN), id]);
+    setToken(TOKEN2);
+    fake.reset();
+    await issues.sweep();
+    await waitFor(async () => (await row(id)).status === 'created');
+    expect(await row(id)).toMatchObject({ exhausted_cycles: 0, attempt_epoch: 3 });
+    // a stale/rate-limit sweep of a non-failed row keeps the counter
+    await ds.query("UPDATE support_reports SET status = 'pending', issue_number = NULL, issue_url = NULL, comments_posted = 0, exhausted_cycles = 2, next_attempt_at = NULL, created_at = created_at - INTERVAL 5 MINUTE WHERE id = ?", [id]);
+    await issues.sweep();
+    await waitFor(async () => (await row(id)).status === 'created');
+    expect((await row(id)).exhausted_cycles).toBe(2);
   });
 
   it('429 / secondary rate limit reschedules without throwing', async () => {
@@ -494,6 +516,7 @@ describe('state machine', () => {
     expect(await runJob(id, 1)).toBe('created');
     expect(fake.issues).toHaveLength(1);
     expect((await row(id)).issue_number).toBe(fake.issues[0].number);
+    expect(new Date((await row(id)).issue_created_at).getTime()).toBe(fake.issues[0].at); // from the found issue's created_at
   });
 
   it('marker injection: issues of another author, label or marker are never adopted', async () => {
