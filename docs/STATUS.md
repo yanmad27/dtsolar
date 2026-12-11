@@ -34,7 +34,8 @@ The credentials are public on purpose, including on production. This is an accep
 4. Site monitoring (`/sites/<id>/monitoring`): Ngày / Tháng / Năm radios; mode and date survive reload.
 5. Alert `alert-la1-output-drop` (`/alerts-analysis`, or "Phân tích nguyên nhân" on the dashboard card) → AI analysis with evidence table and "Độ tin cậy". The dashboard card ("Phân tích nguyên nhân") shows the latest existing analysis (86% "bụi bẩn" on a fresh seed). No manual detect needed on a fresh deploy.
 6. Create a ticket and assign a technician → Mới tạo → Đang xử lý → Chờ khách xác nhận → Hoàn thành. A completed ticket locks: checklist disabled, notes read-only, edits return 409.
-7. Extras: open `/maintenance` in a second tab/browser; the card moves between kanban columns in ≤3 s without reload. File attachments: the "Tệp đính kèm" section is collapsed by default; expand it to upload and download. A new-company signup (`/signup`) gives an empty, isolated tenant (cross-tenant reads return 404).
+7b. Support and onboarding (#211–#234): first login shows a tour and a setup checklist (`GET /api/v1/onboarding`). The "Trợ giúp" widget answers questions (canned until `ANTHROPIC_API_KEY` is set) and sends bug reports (preview, then `POST /api/v1/support/reports`). Trace an error with the "Mã theo dõi" shown under it: `GET /api/v1/logs?traceId=…` as OWNER. Setup, env names and the privacy note are in [`docs/deploy.md`](deploy.md) ("Support chat, bug reports and persisted logs", "Tracing a problem", "Privacy note"); endpoints in `docs/api-contract.md`.
+8. Extras: open `/maintenance` in a second tab/browser; the card moves between kanban columns in ≤3 s without reload. File attachments: the "Tệp đính kèm" section is collapsed by default; expand it to upload and download. A new-company signup (`/signup`) gives an empty, isolated tenant (cross-tenant reads return 404).
 
 ## 5. Production
 - **URL:** https://dtsolar.rsrm.dev (Cloudflare-proxied; Traefik + Let's Encrypt on the Dokploy host). Health: `/api/v1/health`.
@@ -67,6 +68,11 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 
 ## 7. Known limits
 - `/reports` is a placeholder ("Trang này đang được phát triển.").
+- **Support chat** answers from canned text until `ANTHROPIC_API_KEY` is set. The real-key path (`"mode": "ai"`) is not yet verified live.
+- **Bug reports** stay `pending` ("Chờ cấu hình GitHub") until `GITHUB_ISSUES_TOKEN` is set; the sweeper then creates them within about 5 minutes. Real GitHub issue creation is not yet verified live.
+- **Support worker is single-instance** (the `support` queue's ≥1 s GitHub spacing and re-enqueue safety rely on one consumer; see `docs/deploy.md`).
+- **`SUPPORT_REPORT_RETENTION_DAYS` is not enforced yet.** Report data is kept until removed by hand; no purge job or delete endpoint exists. Reports already created on GitHub stay public there.
+- Log trace: `app_logs` is purged daily after `LOG_RETENTION_DAYS`; there is no repo script for trace lookup, use the API (`docs/deploy.md`, "Tracing a problem").
 - The dashboard card shows cause, confidence and actions but no evidence rows; the detail page is one click away. The card shows the latest existing analysis and creates one only on first run or an explicit "Phân tích lại" (#199).
 - Opening an alert from the bell marks it seen.
 - Notes of a completed ticket are `readOnly` (checklist `disabled`); the API rejects edits with 409.
