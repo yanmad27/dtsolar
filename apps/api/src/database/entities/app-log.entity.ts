@@ -11,7 +11,7 @@ import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 export class AppLog {
   @PrimaryGeneratedColumn({ type: 'bigint', unsigned: true }) id: string;
   @Column({ type: 'datetime', precision: 3 }) ts: Date;
-  @Column({ type: 'varchar', length: 5 }) level: string;
+  @Column({ type: 'varchar', length: 8 }) level: string;
   @Column({ type: 'varchar', length: 6 }) source: string;
   @Column({ type: 'varchar', length: 80, nullable: true }) context: string | null;
   @Column({ type: 'varchar', length: 2000 }) message: string;

@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { Body, Controller, Post, type INestApplication } from '@nestjs/common';
+import { Body, Controller, Post, Put, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { Public } from '../src/common/decorators';
@@ -12,6 +12,8 @@ loadEnv();
 @Controller()
 class EchoController {
   @Post('support/reports') reports(@Body() b: { pad?: string }) { return { len: b.pad?.length ?? 0 }; }
+  @Put('support/reports') put(@Body() b: { pad?: string }) { return { len: b.pad?.length ?? 0 }; }
+  @Post('support/reports/:id/x') sub(@Body() b: { pad?: string }) { return { len: b.pad?.length ?? 0 }; }
   @Post('other') other(@Body() b: { pad?: string }) { return { len: b.pad?.length ?? 0 }; }
 }
 
@@ -31,6 +33,12 @@ describe('JSON body limits', () => {
     const url = await app.getUrl();
     await request(url).post('/api/v1/support/reports').send(pad(400_000)).expect(201).expect({ len: 400_000 });
     await request(url).post('/api/v1/support/reports').send(pad(600_000)).expect(413);
+  });
+  it('keeps the default limit on other methods and sub-paths of /support/reports', async () => {
+    const url = await app.getUrl();
+    await request(url).put('/api/v1/support/reports').send(pad(200_000)).expect(413);
+    await request(url).post('/api/v1/support/reports/1/x').send(pad(200_000)).expect(413);
+    await request(url).post('/api/v1/support/reports/1/x').send(pad(10)).expect(201);
   });
   it('keeps the default limit elsewhere and still parses normal bodies', async () => {
     const url = await app.getUrl();

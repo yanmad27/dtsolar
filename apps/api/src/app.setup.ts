@@ -14,10 +14,14 @@ export function setupApp(app: INestApplication): void {
   const logger = new AppLogger({ format: env.logFormat, level: env.logLevel });
   app.useLogger(logger);
   app.use(requestContextMiddleware(logger));
-  // Larger JSON limit for bug reports only. Registered before Nest's default parser (added on init), which then skips an already-parsed body (`req._body`).
+  // Larger JSON limit for POST /support/reports only. Registered before Nest's default parser (added on init), which then skips an already-parsed body (`req._body`).
   // The wrapper is deliberate: Nest skips its default parsers when it finds a layer named 'jsonParser', which would leave every other route unparsed.
   const reportsJson = json({ limit: SUPPORT_REPORT_BODY_LIMIT });
-  app.use('/api/v1/support/reports', (req: Request, res: Response, next: NextFunction) => reportsJson(req, res, next));
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    // Exactly POST /api/v1/support/reports (query string allowed); sub-paths and other methods keep the default limit.
+    if (req.method === 'POST' && req.path.replace(/\/+$/, '') === '/api/v1/support/reports') return reportsJson(req, res, next);
+    next();
+  });
   app.setGlobalPrefix('api/v1');
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
