@@ -194,7 +194,7 @@ Tracing headers: every response carries `X-Request-Id` (= the `traceId` in error
 - `LogEntryDto` fields: `id, ts, level, source (api|worker), context, message, traceId, sessionId, userId, method, path, status, durationMs, jobName, stack, fields`. Values are redacted; column caps are in `APP_LOG_LIMITS` (`@dt/shared`).
 
 **AI support chat** (`AuthOnly`, any role incl. VIEWER)
-- `POST /api/v1/support/chat` body `{messages: [{role: 'user'|'assistant', content}] (≤10, ≤2000 chars each), route?}` → 200 `{reply, mode: 'ai'|'canned', suggestReport}`. `mode: 'canned'` = no model call (no `ANTHROPIC_API_KEY`, a cap was hit, or Redis is down). Never a 429: over a cap it degrades to canned.
+- `POST /api/v1/support/chat` body `{messages: [{role: 'user'|'assistant', content}] (≤10, ≤2000 chars each), route?}` → 200 `{reply, mode: 'ai'|'canned', suggestReport}`. `mode: 'canned'` = no model call (no `LLM_BASE_URL`/`LLM_API_KEY`, the model call failed or timed out, a cap was hit, or Redis is down). Never a 429: over a cap it degrades to canned.
 
 **Bug reports** (`AuthOnly` for create and own-report reads)
 - `POST /api/v1/support/reports` body `CreateSupportReportRequest` (`description` 10–4000 chars, `route`, `includeDiagnostics`, optional `title`, `clientEvents` ≤400, `sessionId`, `userAgent`, `viewport`; body limit 512 KB) → **202** `SupportReportDto` for a new report, **200** when it repeats the caller's report within 10 minutes. Oversize body → 413.
@@ -202,4 +202,4 @@ Tracing headers: every response carries `X-Request-Id` (= the `traceId` in error
 - `GET /api/v1/support/reports/:id` → `SupportReportDetailDto` (adds `summary`, `serverTrace`, `clientEvents`, `reporter`). Own report, or any report of the org for `support_reports:read` (OWNER, MANAGER). Cross-tenant → 404.
 - `GET /api/v1/support/reports?cursor=&limit=` (`support_reports:read`) → `{items: SupportReportDto[], nextCursor}`, org-wide.
 
-Known limits: chat answers are canned until `ANTHROPIC_API_KEY` is set; reports stay `pending` (`Chờ cấu hình GitHub`) until `GITHUB_ISSUES_TOKEN` is set; `SUPPORT_REPORT_RETENTION_DAYS` is not enforced yet. See `docs/STATUS.md` and `docs/deploy.md`.
+Known limits: chat answers are canned until `LLM_BASE_URL` and `LLM_API_KEY` are set; reports stay `pending` (`Chờ cấu hình GitHub`) until `GITHUB_ISSUES_TOKEN` is set; `SUPPORT_REPORT_RETENTION_DAYS` is not enforced yet. See `docs/STATUS.md` and `docs/deploy.md`.

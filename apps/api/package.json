@@ -19,7 +19,6 @@
     "test": "jest --runInBand"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0",
     "@dt/shared": "*",
     "@nestjs/common": "11.2.12",
     "@nestjs/config": "4.0.4",
