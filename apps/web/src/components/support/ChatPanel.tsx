@@ -40,7 +40,7 @@ export function ChatPanel({ pathname, messages, setMessages, onReport }: {
       setMessages((m) => [...m, { role: 'assistant', content: res.reply, mode: res.mode }]);
       setSuggest(res.suggestReport);
     } catch (e) {
-      setMessages(messages); setText(content); // roll back the unanswered message so history stays alternating
+      setMessages(messages); setText((cur) => cur || content); // roll back the unanswered message so history stays alternating
       setError(chatErrorText(e));
     } finally { busy.current = false; }
   };

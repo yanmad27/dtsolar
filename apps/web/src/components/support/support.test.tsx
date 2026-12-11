@@ -245,4 +245,38 @@ describe('SupportWidget', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
     expect(api.mock.calls.length).toBeGreaterThan(n);
   });
+
+  it('capEvents measures UTF-8 bytes', async () => {
+    const { capEvents } = await import('./ReportForm');
+    const ev = Array.from({ length: 50 }, (_, i) => ({ t: i, type: 'console', level: 'error', msg: 'ệ'.repeat(1000) }) as ClientEvent);
+    const out = capEvents(ev, 60 * 1024);
+    expect(new TextEncoder().encode(JSON.stringify(out)).length).toBeLessThanOrEqual(60 * 1024);
+    expect(out.length).toBeLessThan(50);
+  });
+
+  it('keeps retrying on 429/5xx; other 4xx shows Kiểm tra lại', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mount(); open();
+    api.mockResolvedValueOnce(rpt()).mockRejectedValueOnce(Object.assign(new Error('r'), { status: 429 }))
+      .mockRejectedValueOnce(Object.assign(new Error('s'), { status: 503 })).mockRejectedValueOnce(Object.assign(new Error('f'), { status: 403 }));
+    fillAndSend();
+    await screen.findByText(/Đã ghi nhận/);
+    await act(async () => { await vi.advanceTimersByTimeAsync(40000); });
+    expect(api).toHaveBeenCalledTimes(4);
+    expect(screen.getByRole('button', { name: 'Kiểm tra lại' })).toBeTruthy();
+  });
+
+  it('preview survives hide/show and equals the submission; "Gửi báo cáo khác" resets', async () => {
+    mount(); open(); api.mockResolvedValueOnce(rpt({ status: 'created', issueNumber: 9, issueUrl: null }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Báo lỗi' }));
+    const toggle = () => fireEvent.click(screen.getByRole('button', { name: 'Xem dữ liệu sẽ gửi' }));
+    toggle(); toggle(); snapSpy.mockClear(); toggle();
+    expect(snapSpy).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Mô tả lỗi'), { target: { value: 'mô tả đủ dài rồi' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi báo lỗi' }));
+    await screen.findByText('Đã tạo issue #9');
+    expect(bodyOf(0).clientEvents).toEqual(EVENTS);
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi báo cáo khác' }));
+    expect((screen.getByLabelText('Mô tả lỗi') as HTMLTextAreaElement).value).toBe('');
+  });
 });

@@ -8,8 +8,9 @@ const MAX_BODY_BYTES = 400 * 1024; // server limit is SUPPORT_REPORT_BODY_LIMIT 
 /** Drops the oldest events until the serialized list fits. */
 export function capEvents(events: ClientEvent[], maxBytes = MAX_BODY_BYTES): ClientEvent[] {
   const out = [...events];
-  let size = JSON.stringify(out).length;
-  while (out.length > 0 && size > maxBytes) { size -= JSON.stringify(out.shift()).length + 1; }
+  const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+  let size = bytes(out);
+  while (out.length > 0 && size > maxBytes) { size -= bytes(out.shift()) + 1; }
   return out;
 }
 
@@ -42,7 +43,7 @@ export function ReportForm({ route }: { route: string }) {
     const body: CreateSupportReportRequest = { description: description.trim(), route, includeDiagnostics: attach };
     if (title.trim()) body.title = title.trim().slice(0, 200);
     if (attach) {
-      body.clientEvents = capEvents(snap ?? getDiagnosticsSnapshot());
+      body.clientEvents = snap ?? capEvents(getDiagnosticsSnapshot());
       body.sessionId = getSessionId();
       body.userAgent = navigator.userAgent;
       body.viewport = { w: window.innerWidth, h: window.innerHeight };
@@ -55,7 +56,8 @@ export function ReportForm({ route }: { route: string }) {
     } finally { busy.current = false; }
   };
 
-  if (report) return <ReportStatus report={report} timedOut={timedOut} onRecheck={recheck} />;
+  const reset = () => { setSubmitted(null); setDescription(''); setTitle(''); setSnap(null); setShowData(false); setTouched(false); setError(null); };
+  if (report) return <ReportStatus report={report} timedOut={timedOut} onRecheck={recheck} onAnother={reset} />;
   return (
     <form className="flex h-full flex-col gap-2 overflow-y-auto p-3 text-sm" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <label className="flex flex-col gap-1">Tiêu đề (không bắt buộc)
@@ -75,7 +77,7 @@ export function ReportForm({ route }: { route: string }) {
       </label>
       {attach && (
         <div className="text-xs text-slate-600">
-          Nhật ký phiên đã được ẩn thông tin nhạy cảm. <button type="button" className="underline" onClick={() => { setShowData((v) => !v); setSnap(showData ? null : getDiagnosticsSnapshot()); }}>Xem dữ liệu sẽ gửi</button>
+          Nhật ký phiên đã được ẩn thông tin nhạy cảm. <button type="button" className="underline" onClick={() => { setShowData((v) => !v); if (!showData && !snap) setSnap(capEvents(getDiagnosticsSnapshot())); }}>Xem dữ liệu sẽ gửi</button>
           {showData && <pre className="mt-1 max-h-32 overflow-auto rounded bg-[#eef2f3] p-2">{JSON.stringify(snap ?? [], null, 1)}</pre>}
         </div>
       )}
@@ -87,7 +89,7 @@ export function ReportForm({ route }: { route: string }) {
   );
 }
 
-export function ReportStatus({ report, timedOut = false, onRecheck }: { report: SupportReportDto; timedOut?: boolean; onRecheck?: () => void }) {
+export function ReportStatus({ report, timedOut = false, onRecheck, onAnother }: { report: SupportReportDto; timedOut?: boolean; onRecheck?: () => void; onAnother?: () => void }) {
   const href = safeIssueUrl(report.issueUrl);
   return (
     <div className="space-y-2 p-4 text-sm" role="status">
@@ -103,6 +105,9 @@ export function ReportStatus({ report, timedOut = false, onRecheck }: { report: 
       )}
       {timedOut && !(report.status === 'created' || report.status === 'failed') && (
         <p>Chưa có kết quả, kiểm tra lại sau. <button type="button" className="font-semibold text-[#0a8723] underline" onClick={onRecheck}>Kiểm tra lại</button></p>
+      )}
+      {onAnother && (report.status === 'created' || report.status === 'failed') && (
+        <button type="button" className="block text-[#0a8723] underline" onClick={onAnother}>Gửi báo cáo khác</button>
       )}
     </div>
   );

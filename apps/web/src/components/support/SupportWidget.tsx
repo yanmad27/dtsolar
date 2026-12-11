@@ -25,8 +25,7 @@ export function SupportWidget() {
   if (HIDDEN_ROUTES.includes(pathname)) return null;
   return (
     <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2" data-testid="support-widget">
-      {(
-        <div
+      <div
           ref={panelRef} hidden={!open} role="dialog" aria-modal="false" aria-label="Hỗ trợ" tabIndex={-1}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}
           className={`${open ? 'flex' : 'hidden'} h-[520px] max-h-[80vh] w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[14px] border border-[#eaedf1] bg-white shadow-lg max-sm:w-[calc(100vw-2rem)]`}
@@ -45,8 +44,7 @@ export function SupportWidget() {
             <div className="h-full" hidden={tab !== 'chat'}><ChatPanel pathname={pathname} messages={messages} setMessages={setMessages} onReport={() => setTab('report')} /></div>
             <div className="h-full" hidden={tab !== 'report'}><ReportForm route={pathname} /></div>
           </div>
-        </div>
-      )}
+      </div>
       <button
         ref={launcherRef} type="button" data-tour="support-widget" aria-expanded={open} aria-haspopup="dialog"
         onClick={() => (open ? close() : setOpen(true))}

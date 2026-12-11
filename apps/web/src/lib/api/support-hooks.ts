@@ -16,7 +16,7 @@ export const POLL_TOTAL_MS = 120000;
 /** Bounded backoff: 3s, 4.5s, 6.75s … capped at 15s. */
 export const pollDelay = (attempt: number) => Math.min(POLL_FIRST_MS * 1.5 ** attempt, POLL_MAX_DELAY_MS);
 
-/** Follows a report until created/failed, a 4xx, or POLL_TOTAL_MS elapsed (then `timedOut`; `recheck` restarts). Stops on unmount. */
+/** Follows a report until created/failed, a non-429 4xx, or POLL_TOTAL_MS elapsed (then `timedOut`; `recheck` restarts). Stops on unmount. */
 export function useSupportReportStatus(initial: SupportReportDto | null) {
   const [report, setReport] = useState<SupportReportDto | null>(initial);
   const [timedOut, setTimedOut] = useState(false);
@@ -39,7 +39,8 @@ export function useSupportReportStatus(initial: SupportReportDto | null) {
           if (isTerminalReport(next)) return;
         } catch (e) {
           const st = (e as { status?: number })?.status;
-          if (stopped || (st && st >= 400 && st < 500)) return; // 4xx will not fix itself
+          if (stopped) return;
+          if (st && st >= 400 && st < 500 && st !== 429) { setTimedOut(true); return; } // won't fix itself: let the user recheck manually
         }
         if (stopped) return;
         if (Date.now() - start >= POLL_TOTAL_MS) { setTimedOut(true); return; }
