@@ -5,9 +5,14 @@ export interface RequestContext {
   requestId?: string;
   organizationId?: string;
   userId?: string;
+  /** Client-supplied label (X-Session-Id) for grouping a browsing session; never an auth credential. */
+  sessionId?: string;
   jobId?: string;
   jobName?: string;
 }
+
+/** Shape accepted for client-supplied trace labels (X-Request-Id, X-Session-Id). */
+export const SAFE_TRACE_ID = /^[\w.:-]{8,64}$/;
 
 const als = new AsyncLocalStorage<RequestContext>();
 

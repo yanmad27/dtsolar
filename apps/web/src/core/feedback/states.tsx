@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { AlertTriangle, Inbox } from 'lucide-react';
 import { cn } from '../cn';
 import { Button } from '../ui/Button';
+import { TraceIdLine } from './TraceId';
 
 export function EmptyState({ title = 'Chưa có dữ liệu', description, action, className }: { title?: string; description?: string; action?: ReactNode; className?: string }) {
   return (
@@ -14,12 +15,13 @@ export function EmptyState({ title = 'Chưa có dữ liệu', description, actio
   );
 }
 
-export function ErrorState({ title = 'Không thể tải dữ liệu', message, onRetry, className }: { title?: string; message?: string; onRetry?: () => void; className?: string }) {
+export function ErrorState({ title = 'Không thể tải dữ liệu', message, onRetry, traceId, className }: { title?: string; message?: string; onRetry?: () => void; traceId?: string; className?: string }) {
   return (
     <div role="alert" className={cn('flex flex-col items-center gap-2 px-4 py-10 text-center', className)}>
       <AlertTriangle className="h-8 w-8 text-sev-high" aria-hidden="true" />
       <p className="text-sm font-medium text-ink">{title}</p>
       {message && <p className="max-w-sm text-xs text-muted">{message}</p>}
+      {traceId && <TraceIdLine traceId={traceId} />}
       {onRetry && <Button variant="secondary" size="sm" onClick={onRetry}>Thử lại</Button>}
     </div>
   );
