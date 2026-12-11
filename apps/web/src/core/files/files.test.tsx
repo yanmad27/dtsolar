@@ -202,3 +202,29 @@ describe('AttachmentList', () => {
     expect(f.mock.calls.some((c) => String(c[0]) === '/api/v1/files/11' && (c[1] as RequestInit).method === 'DELETE')).toBe(true);
   });
 });
+
+describe('trace id on failures', () => {
+  const ID = 'trace-abc-123';
+  it('AttachmentList shows a copyable trace id when the load fails, none without one', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ statusCode: 500, error: 'Internal', message: 'Lỗi', traceId: ID }, 500)));
+    wrap(<AttachmentList {...T} defaultOpen />);
+    expect(await screen.findByText(ID)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sao chép mã theo dõi' })).toBeTruthy();
+    cleanup();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('x', { status: 500 })));
+    wrap(<AttachmentList {...T} defaultOpen />);
+    await screen.findByText('Không thể tải danh sách tệp');
+    expect(document.querySelector('[data-trace-id]')).toBeNull();
+  });
+  it('FileUpload shows the trace id from a prop; nothing without it', () => {
+    const { container } = wrap(<FileUpload {...T} module="documents" errorTraceId={ID} />);
+    expect(container.querySelector('[data-trace-id]')).toBeNull(); // only with an error
+    fireEvent.change(screen.getByTestId('file-input'), { target: { files: [new File([], 'a.pdf', { type: 'application/pdf' })] } });
+    expect(screen.getByText(ID)).toBeTruthy();
+    cleanup();
+    wrap(<FileUpload {...T} module="documents" />);
+    fireEvent.change(screen.getByTestId('file-input'), { target: { files: [new File([], 'a.pdf', { type: 'application/pdf' })] } });
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(document.querySelector('[data-trace-id]')).toBeNull();
+  });
+});

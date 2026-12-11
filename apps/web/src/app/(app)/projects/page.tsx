@@ -8,6 +8,7 @@ import {
 import { Badge, Can, DataTable, FilterBar, Input, LinkButton, PageHeader, Select, StatCard, StatusBadge, formatDate, formatMWp, formatNumber, type Column } from '@/core';
 import { useSites } from '@/lib/api/hooks';
 import { VendorBadges } from '@/components/monitoring/VendorBadges';
+import { traceIdOf } from '@/lib/api/errors';
 
 const PAGE_SIZE = 10;
 const formatCapacity = (kwp: number) => (kwp >= 1000 ? formatMWp(kwp / 1000) : `${formatNumber(kwp, 2)} kWp`);
@@ -70,6 +71,7 @@ export default function ProjectsPage() {
         rowKey={(s) => s.id}
         loading={isLoading}
         error={!!error || (!isLoading && !data) ? 'Không tải được danh sách công trình.' : false}
+        errorTraceId={traceIdOf(error)}
         onRetry={() => void refetch()}
         emptyTitle={filtered ? 'Không có công trình nào khớp bộ lọc.' : 'Chưa có công trình nào.'}
         emptyDescription={filtered ? undefined : 'Bấm “Thêm công trình” để bắt đầu.'}

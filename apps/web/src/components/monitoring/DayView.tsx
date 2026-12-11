@@ -169,7 +169,7 @@ export function DevicesCard({ siteId, devices, total, loading, error, errorTrace
     <Card className="!py-4" title={<>Danh sách inverter <span className="font-normal">({formatNumber(devices.length)} thiết bị tiêu biểu)</span></>} icon={<Layers size={22} />}
       actions={<Link href={`/sites/${siteId}/monitoring/devices`} aria-label={`Xem chi tiết ${total} thiết bị`} className="inline-flex items-center gap-1 text-sm font-medium text-[#0c4050] hover:underline">Xem chi tiết <ArrowRight size={14} aria-hidden /></Link>}>
       <div className={DESIGN_TABLE}>
-        <DataTable caption="Danh sách inverter" density="compact" columns={deviceColumnsFor(devices)} rows={devices} rowKey={(i) => i.id} loading={loading} error={error ? `Không tải được danh sách inverter.${errorTraceId ? ` Mã theo dõi: ${errorTraceId}` : ''}` : undefined} onRetry={onRetry} emptyTitle="Chưa có inverter." />
+        <DataTable caption="Danh sách inverter" density="compact" columns={deviceColumnsFor(devices)} rows={devices} rowKey={(i) => i.id} loading={loading} error={error ? 'Không tải được danh sách inverter.' : undefined} errorTraceId={errorTraceId} onRetry={onRetry} emptyTitle="Chưa có inverter." />
       </div>
     </Card>
   );

@@ -5,6 +5,11 @@ import { HttpError, api, getAccessToken, withSession } from '@/lib/api/client';
 const BASE = '/api/v1/files';
 
 export const DEFAULT_MAX_BYTES = FILE_MAX_BYTES;
+/** Trace id carried by an error (HttpError.traceId), duck-typed so core needs no lib/api import. */
+export function traceIdFrom(err: unknown): string | undefined {
+  const id = (err as { traceId?: unknown } | null)?.traceId;
+  return typeof id === 'string' && id ? id : undefined;
+}
 export interface FileTarget { entityType: string; entityId: string }
 export interface UploadOptions extends FileTarget { module: string; onProgress?: (percent: number) => void; signal?: AbortSignal }
 

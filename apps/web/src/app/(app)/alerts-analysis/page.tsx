@@ -17,6 +17,7 @@ import { errorStateProps, toastError } from '@/lib/api/errors';
 import {
   analysisFailure, detectNotice, formatDateTime, initialFilters, isUnchangedRun, maintenanceHref, pickSelected, rangeParams, type AnalysisFailure,
 } from './alertsLogic';
+import { traceIdOf } from '@/lib/api/errors';
 
 const opts = <T extends string>(ids: readonly T[], labels: Record<string, string>) => ids.map((v) => ({ value: v, label: labels[v] ?? v }));
 
@@ -127,7 +128,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
         <div className="flex flex-col [&_table]:table-fixed [&_nav]:justify-start [&_nav]:gap-x-[30px] [&_nav_button]:!px-0 [&_nav]:border-t-0 [&_nav]:pt-[38px] [&_nav]:pl-[25px] [&_nav]:pr-1 [&_nav]:text-[13.4px] [&_nav>div>span:last-child]:ml-6 [&>div]:flex [&>div]:flex-1 [&>div]:flex-col">
         <DataTable
           caption="Danh sách cảnh báo" columns={columns} rows={items} rowKey={(a) => a.id} density="compact" chevron sort={{ key: 'detectedAt', dir: order }} onSortChange={(s) => { setOrder(s?.dir === 'asc' ? 'asc' : s ? 'desc' : 'asc'); setF((c) => ({ ...c, page: 1 })); }} noun="cảnh báo"
-          loading={list.isPending} error={list.isError ? 'Không tải được danh sách cảnh báo.' : undefined} onRetry={() => void list.refetch()}
+          loading={list.isPending} error={list.isError ? 'Không tải được danh sách cảnh báo.' : undefined} errorTraceId={traceIdOf(list.error)} onRetry={() => void list.refetch()}
           emptyTitle="Chưa có cảnh báo." emptyDescription="Không có cảnh báo trong bộ lọc hiện tại." pageSizePosition="after" pageSizeLabel="Số dòng/trang" pageSize={pageSize} total={total} page={f.page} onPageChange={(page) => setF((c) => ({ ...c, page }))}
           pageSizeOptions={TABLE_PAGE_SIZES.alerts.options} onPageSizeChange={(n) => { setPageSize(n); setF((c) => ({ ...c, page: 1 })); }}
           selectedKeys={selected ? [selected.id] : []} onRowClick={(a) => select(a.id)} filters={filters}
