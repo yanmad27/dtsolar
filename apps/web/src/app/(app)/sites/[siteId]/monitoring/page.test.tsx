@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { Suspense } from 'react';
 
 let search = '';
@@ -15,7 +15,9 @@ vi.mock('@/lib/api/hooks', () => ({
   useSiteEvents: () => ({ data: undefined, isPending: true }),
   useSiteMonitoring: () => ({ isPending: true }),
 }));
-afterEach(() => { cleanup(); search = ''; daySummary.mockReset(); });
+const viewed = vi.fn();
+vi.mock('@/lib/api/onboarding-hooks', () => ({ useReportMonitoringViewed: () => viewed() }));
+afterEach(() => { cleanup(); search = ''; daySummary.mockReset(); viewed.mockReset(); });
 const params = Promise.resolve({ siteId: '1' });
 Object.assign(params, { status: 'fulfilled', value: { siteId: '1' } }); // React `use()` reads a settled promise synchronously
 
@@ -29,6 +31,12 @@ describe('site monitoring page', () => {
     expect(screen.getByRole('radio', { name: 'Tháng' })).toBeTruthy();
     expect(screen.getByLabelText('Kỳ trước')).toBeTruthy();
     expect(daySummary).toHaveBeenCalledWith('1', ''); // invalid date → default (and the day query is off for month)
+  });
+  it('reports the onboarding monitoring_viewed event from the page', async () => {
+    daySummary.mockReturnValue({ isPending: true, error: null, data: undefined, refetch: vi.fn() });
+    const { default: Page } = await import('./page');
+    render(<Suspense fallback={null}><Page params={params} /></Suspense>);
+    await waitFor(() => expect(viewed).toHaveBeenCalled());
   });
   it('devices page uses the vendor-aware columns ("Hãng" when multi-vendor)', async () => {
     const { default: Devices } = await import('./devices/page');
