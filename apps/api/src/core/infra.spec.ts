@@ -211,5 +211,13 @@ describe('tracing: queue round trip, failed-job log, exception filter', () => {
     expect(runWithContext({ requestId: 'req-12345678' }, () => call(new HttpException('nope', 404)))).toMatchObject({ statusCode: 404, traceId: 'req-12345678' });
     expect(runWithContext({ requestId: 'req-12345678' }, () => call(new Error('x')))).toMatchObject({ statusCode: 500, traceId: 'req-12345678' });
     expect(call(new HttpException('nope', 404))).not.toHaveProperty('traceId');
+    const perr = (o: Record<string, unknown>) => Object.assign(new Error('raw parser detail'), o);
+    expect(call(perr({ status: 413, type: 'entity.too.large', expose: true }))).toMatchObject({ statusCode: 413, message: 'Dữ liệu gửi lên quá lớn' });
+    expect(call(perr({ statusCode: 400, type: 'entity.parse.failed' }))).toMatchObject({ statusCode: 400, message: 'Dữ liệu gửi lên không hợp lệ' });
+    expect(call(perr({ status: 415, expose: true, type: 'encoding.unsupported' }))).toMatchObject({ statusCode: 415 });
+    expect(call(perr({ status: 400 }))).toMatchObject({ statusCode: 500 });
+    expect(call(perr({ status: 400, expose: 'yes' }))).toMatchObject({ statusCode: 500 });
+    expect(call(perr({ status: 500, expose: true }))).toMatchObject({ statusCode: 500 });
+    expect(JSON.stringify(call(perr({ status: 400, expose: true })))).not.toContain('raw parser detail');
   });
 });
