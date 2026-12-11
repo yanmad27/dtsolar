@@ -5,7 +5,7 @@ import type { FileDto } from '@dt/shared';
 import { cn } from '../cn';
 import { TraceIdLine } from '../feedback/TraceId';
 import { Button } from '../ui/Button';
-import { DEFAULT_MAX_BYTES, formatBytes, uploadFile, traceIdFrom, validateFile, type FileTarget } from './filesApi';
+import { DEFAULT_MAX_BYTES, formatBytes, traceIdFrom, uploadFile, validateFile, type FileTarget } from './filesApi';
 
 export interface FileUploadProps extends FileTarget {
   /** Storage module (whitelisted by the API), e.g. `tickets`. */
@@ -26,6 +26,7 @@ export function FileUpload({ entityType, entityId, module, accept, maxBytes = DE
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [invalidErr, setInvalidErr] = useState(false);
   const [errTrace, setErrTrace] = useState<string | undefined>();
   const busy = progress !== null;
 
@@ -34,8 +35,9 @@ export function FileUpload({ entityType, entityId, module, accept, maxBytes = DE
     if (input.current) input.current.value = '';
     if (!file) return;
     const invalid = validateFile(file, { accept, maxBytes });
-    if (invalid) { setError(invalid); setErrTrace(undefined); return; }
+    if (invalid) { setError(invalid); setErrTrace(undefined); setInvalidErr(true); return; }
     setError(null);
+    setInvalidErr(false);
     setErrTrace(undefined);
     setProgress(0);
     try {
@@ -67,7 +69,7 @@ export function FileUpload({ entityType, entityId, module, accept, maxBytes = DE
         </div>
       )}
       {error && <p role="alert" className="text-xs text-sev-high">{error}</p>}
-      {error && (errorTraceId ?? errTrace) && <TraceIdLine traceId={(errorTraceId ?? errTrace)!} className="justify-start" />}
+      {error && (errTrace ?? errorTraceId) && !invalidErr && <TraceIdLine traceId={(errTrace ?? errorTraceId)!} className="justify-start" />}
     </div>
   );
 }

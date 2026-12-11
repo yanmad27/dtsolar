@@ -6,9 +6,8 @@ import type { FileDto } from '@dt/shared';
 import { cn } from '../cn';
 import { formatDate } from '../format';
 import { ErrorState, LoadingSkeleton } from '../feedback/states';
-import { traceIdFrom } from './filesApi';
 import { FileUpload, type FileUploadProps } from './FileUpload';
-import { deleteFile, downloadFile, formatBytes, listFiles, type FileTarget } from './filesApi';
+import { deleteFile, downloadFile, formatBytes, listFiles, traceIdFrom, type FileTarget } from './filesApi';
 
 export interface AttachmentListProps extends FileTarget {
   /** Show the upload control (needs `module`). */

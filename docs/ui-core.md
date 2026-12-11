@@ -23,7 +23,7 @@ Defined in `core/tokens.css` (Tailwind v4 `@theme`, imported by `app/globals.css
 
 ## Data display
 - `StatCard({label, value, delta? (percent), deltaAbs? (absolute, "+N" + deltaLabel; shown when no percent delta), deltaLabel?, icon?, simulated?, loading?})` — KPI card; pass a pre-formatted `value`.
-- `DataTable({caption, columns, rows, rowKey, loading?, error?, onRetry?, filters?, rowActions?, onRowClick?, pageSize?, defaultSort?, defaultPage?})` with `Column {key, header, cell?, sortable?, sortValue?, align?}`. Client mode sorts (Vietnamese collation, stable, asc→desc→none) and paginates. Server mode: pass `total`, `page`, `onPageChange` (and `sort`/`onSortChange`); rows are shown as given. Has loading skeleton rows, `EmptyState`, `ErrorState` (retry). Optional `errorTraceId?: string` (pass `traceIdOf(query.error)` from `@/lib/api/errors`) renders the copyable "Mã theo dõi" line under the error (#230).
+- `DataTable({caption, columns, rows, rowKey, loading?, error?, errorTraceId?, onRetry?, filters?, rowActions?, onRowClick?, pageSize?, defaultSort?, defaultPage?})` with `Column {key, header, cell?, sortable?, sortValue?, align?}`. Client mode sorts (Vietnamese collation, stable, asc→desc→none) and paginates. Server mode: pass `total`, `page`, `onPageChange` (and `sort`/`onSortChange`); rows are shown as given. Has loading skeleton rows, `EmptyState`, `ErrorState` (retry). Optional `errorTraceId?: string` (pass `traceIdOf(query.error)` from `@/lib/api/errors`) renders the copyable "Mã theo dõi" line under the error (#230).
 ```tsx
 <DataTable caption="Khách hàng" columns={cols} rows={q.data?.items ?? []} rowKey={(r) => r.id}
   loading={q.isPending} error={q.isError && q.error.message} onRetry={q.refetch}

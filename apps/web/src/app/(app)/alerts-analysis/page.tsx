@@ -13,11 +13,10 @@ import {
 import { AnalysisBody, AnalysisPanel } from '@/components/alerts/AnalysisPanel';
 import { useAlert, useAlertAnalyses, useAlerts, useCreateTicketFromAlert, useDetectSite, useIsDemoOrg, useMarkAlertSeen, useOrgNow, useRunAlertAnalysis, useSites } from '@/lib/api/hooks';
 import { AlertTypeCell } from './AlertTypeCell';
-import { errorStateProps, toastError } from '@/lib/api/errors';
+import { errorStateProps, toastError, traceIdOf } from '@/lib/api/errors';
 import {
   analysisFailure, detectNotice, formatDateTime, initialFilters, isUnchangedRun, maintenanceHref, pickSelected, rangeParams, type AnalysisFailure,
 } from './alertsLogic';
-import { traceIdOf } from '@/lib/api/errors';
 
 const opts = <T extends string>(ids: readonly T[], labels: Record<string, string>) => ids.map((v) => ({ value: v, label: labels[v] ?? v }));
 
