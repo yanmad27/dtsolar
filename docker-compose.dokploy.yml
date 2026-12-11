@@ -22,7 +22,8 @@ x-api-env: &api-env
   TRUST_PROXY: ${TRUST_PROXY:-2}
   STORAGE_ROOT: /data/storage
   # Support chat, bug reports and persisted logs. All optional (empty = built-in default); see docs/deploy.md. Never put values in this file.
-  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  LLM_BASE_URL: ${LLM_BASE_URL:-}
+  LLM_API_KEY: ${LLM_API_KEY:-}
   SUPPORT_MODEL: ${SUPPORT_MODEL:-}
   SUPPORT_CHAT_PER_USER_HOUR: ${SUPPORT_CHAT_PER_USER_HOUR:-}
   SUPPORT_CHAT_PER_ORG_HOUR: ${SUPPORT_CHAT_PER_ORG_HOUR:-}

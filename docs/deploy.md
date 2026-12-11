@@ -25,8 +25,9 @@ None of these is required: with nothing set the app runs, chat answers from cann
 
 | Variable | Default | Notes |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | unset | Secret. Unset = canned chat mode. |
-| `SUPPORT_MODEL` | `claude-haiku-5-5` | `claude-…` model id. |
+| `LLM_BASE_URL` | unset | OpenAI-compatible endpoint, https (`/v1/chat/completions` is appended). AI is on only when this and the key are both set; otherwise canned chat / template summaries. |
+| `LLM_API_KEY` | unset | Secret (sent as `Authorization: Bearer`, never logged). |
+| `SUPPORT_MODEL` | `gpt-6-luna` | Chat model id on that endpoint; must support `response_format: json_schema` (used by the bug summarizer). |
 | `SUPPORT_CHAT_PER_USER_HOUR` / `_PER_ORG_HOUR` / `_GLOBAL_HOUR` | 30 / 100 / 300 | Chat caps per hour (1-100000), counted in Redis and shared by all api instances. Over a cap, or Redis down, the reply is canned (no 429). |
 | `SUPPORT_REPORTS_PER_USER_DAY` / `_PER_ORG_DAY` | 10 / 20 | Bug reports per day. |
 | `SUPPORT_GITHUB_ISSUES_GLOBAL_DAY` | 50 | GitHub issues created per UTC day, all orgs. |
@@ -47,7 +48,8 @@ An invalid value (for example a non-numeric cap) stops api and worker at boot wi
 
 #### Operating the support features
 - **Worker: one instance only** (see the header). The `support` queue also runs a sweeper every 5 minutes that re-enqueues pending reports (for example after a Redis outage or a missing GitHub token).
-- **Chat.** Unset `ANTHROPIC_API_KEY` = canned answers. A response with `"mode": "canned"` means no model call was made for that reply (no key, over a cap, or Redis down). Set the key in the Dokploy env and redeploy; `"mode": "ai"` means the model answered.
+- **Chat.** Unset `LLM_BASE_URL`/`LLM_API_KEY` = canned answers. A response with `"mode": "canned"` means no answer came from the model for that reply (not configured, over a cap, Redis down, or the call failed: timeout 10 s, non-2xx, `length`/refusal). Set both in the Dokploy env and redeploy; `"mode": "ai"` means the model answered.
+- **Third-party relay.** The endpoint is a third-party relay, so every chat turn and every bug-report summary leaves our infrastructure. What is sent is redacted (secrets, tokens, emails/phones) and capped (chat: last 10 messages × 2000 chars; summary: ≤24 000 chars of the redacted bundle). Chat input never includes logs or customer data; the summarizer receives only the redacted report bundle (description, route, browser events, server trace). Errors log only the failure class and HTTP status, never the key, headers or payload. Summarizer: 20 s timeout, 1 retry on network/5xx/429; chat: no retry.
 - **GitHub.** Create a fine-grained token limited to the one repository in `GITHUB_ISSUES_REPO` with Issues read and write. Set `GITHUB_ISSUES_TOKEN` and redeploy. Reports shown as `Chờ cấu hình GitHub` are created by the sweeper within about 5 minutes.
 - **Demo org.** `SUPPORT_DEMO_REPORTS_PER_ORG_DAY=0` keeps demo-org reports stored but never pushes them to GitHub.
 
@@ -77,7 +79,7 @@ Production keeps its original physical DB name, DB user, queue prefix and compos
 `REDIRECT_FROM_HOSTS` (comma-separated legacy hostnames, exact match, port ignored) and `CANONICAL_ORIGIN` (e.g. `https://dtsolar.rsrm.dev`). When both are set, the `web` Next.js middleware (`apps/web/src/middleware.ts`) answers **page** requests whose `x-forwarded-host` (else `Host`) is a legacy host with a redirect to `CANONICAL_ORIGIN` + path + query, trailing slash kept: `301` for GET/HEAD, `308` for other methods. It does nothing when the canonical host equals the request host or is itself listed (loop guard). `/api` and `/socket.io` are deliberately excluded from the middleware: a matched route makes Next buffer request bodies (10MB cap), which would truncate large uploads through the `/api` rewrite. So the old host redirects pages while its API and websocket stay usable (proxied as before) until the old host is retired. Read at runtime (`next start`), so changing the values needs a restart, not a rebuild. Users on the old host must log in again on the new one (the refresh cookie is host-only).
 
 ### Env variables added later and Dokploy API updates
-`ANTHROPIC_API_KEY` and `GITHUB_ISSUES_TOKEN` will be added to the env later. The owner may add variables in the Dokploy UI at any time, so any update of the env through the Dokploy API must read the current env, change only the intended keys and write the whole thing back (read-modify-write); never send a freshly built env.
+`LLM_BASE_URL`, `LLM_API_KEY` and `GITHUB_ISSUES_TOKEN` will be added to the env later. The owner may add variables in the Dokploy UI at any time, so any update of the env through the Dokploy API must read the current env, change only the intended keys and write the whole thing back (read-modify-write); never send a freshly built env.
 
 ## Demo reset
 

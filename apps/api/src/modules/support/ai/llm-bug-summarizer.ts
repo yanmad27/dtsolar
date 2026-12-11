@@ -1,10 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { redactValue, type BugSummary } from '@dt/shared';
-import { AnthropicClientFactory } from './anthropic-client.factory';
+import { LlmClient } from './llm-client';
 import { BugSummarizer, type BugBundle } from './bug-summarizer';
 import { BUG_SUMMARY_JSON_SCHEMA, templateSummary, validateBugSummary } from './bug-summary';
 
 export const SUMMARY_MAX_TOKENS = 2048;
+export const SUMMARY_TIMEOUT_MS = 20_000;
 const MAX_PAYLOAD_CHARS = 24_000;
 
 const SYSTEM = `Bạn tóm tắt báo lỗi của ứng dụng DT ENERGY AI thành JSON theo schema. Viết tiếng Việt, ngắn gọn.
@@ -18,28 +19,24 @@ export function buildPayload(b: BugBundle): string {
 }
 
 @Injectable()
-export class ClaudeBugSummarizer extends BugSummarizer {
-  private readonly log = new Logger(ClaudeBugSummarizer.name);
-  constructor(private readonly factory: AnthropicClientFactory) { super(); }
+export class LlmBugSummarizer extends BugSummarizer {
+  private readonly log = new Logger(LlmBugSummarizer.name);
+  constructor(private readonly llm: LlmClient) { super(); }
 
   async summarize(bundle: BugBundle): Promise<BugSummary> {
-    const client = this.factory.get();
-    if (!client) return templateSummary(bundle);
+    if (!this.llm.enabled) return templateSummary(bundle);
     try {
-      const res = await client.messages.create({
-        model: this.factory.model,
-        max_tokens: SUMMARY_MAX_TOKENS,
-        system: SYSTEM,
-        messages: [{ role: 'user', content: `<data>${buildPayload(bundle)}</data>` }],
-        output_config: { effort: 'low', format: { type: 'json_schema', schema: BUG_SUMMARY_JSON_SCHEMA as unknown as Record<string, unknown> } },
+      const res = await this.llm.complete({
+        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: `<data>${buildPayload(bundle)}</data>` }],
+        maxTokens: SUMMARY_MAX_TOKENS,
+        timeoutMs: SUMMARY_TIMEOUT_MS,
+        retries: 1,
+        jsonSchema: { name: 'bug_summary', schema: BUG_SUMMARY_JSON_SCHEMA as unknown as Record<string, unknown> },
       });
-      if (res.stop_reason === 'refusal' || res.stop_reason === 'max_tokens') return templateSummary(bundle);
-      const text = res.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('');
-      const valid = validateBugSummary(JSON.parse(text));
-      return valid ?? templateSummary(bundle);
+      if (res.finishReason !== 'stop') return templateSummary(bundle);
+      return validateBugSummary(JSON.parse(res.text)) ?? templateSummary(bundle);
     } catch (e) {
-      const status = (e as { status?: number }).status;
-      this.log.warn(`Claude summary failed (${(e as Error).name}${status ? ` ${status}` : ''}); using template`);
+      this.log.warn(`LLM summary failed (${(e as Error).name === 'SyntaxError' ? 'invalid JSON' : (e as Error).message}); using template`);
       return templateSummary(bundle);
     }
   }

@@ -56,8 +56,10 @@ export interface AppEnv {
 
 /** Support chat + bug reports. Nothing here is required; secrets are never logged. */
 export interface SupportEnv {
-  /** Unset = canned chat mode. */
-  anthropicApiKey?: string;
+  /** OpenAI-compatible endpoint (https, or http on loopback for tests). AI is on only when both base URL and key are set; otherwise canned/template mode. */
+  llmBaseUrl?: string;
+  /** Secret. */
+  llmApiKey?: string;
   model: string;
   chatPerUserHour: number;
   chatPerOrgHour: number;
@@ -136,11 +138,22 @@ function parseSupportEnv(e: NodeJS.ProcessEnv): SupportEnv {
   } catch {
     throw new Error('GITHUB_API_URL must be an https URL');
   }
+  const llmBaseUrl = str('LLM_BASE_URL');
+  if (llmBaseUrl) {
+    try {
+      const u = new URL(llmBaseUrl);
+      const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+      if (u.username || u.password || (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback))) throw new Error('bad');
+    } catch {
+      throw new Error('LLM_BASE_URL must be an https URL without credentials');
+    }
+  }
   const reportLabels = (str('SUPPORT_REPORT_LABELS') ?? 'bug,from-app').split(',').map((s) => s.trim()).filter(Boolean);
   if (reportLabels.length === 0 || reportLabels.some((l) => !/^[\w .:-]{1,50}$/.test(l))) throw new Error('SUPPORT_REPORT_LABELS must be a comma-separated list of labels ([\\w .:-], max 50 chars each)');
   return {
-    anthropicApiKey: str('ANTHROPIC_API_KEY'),
-    model: matching('SUPPORT_MODEL', 'claude-haiku-5-5', /^claude-[a-z0-9.-]{3,60}$/, 'a Claude model id such as claude-haiku-5-5'),
+    llmBaseUrl,
+    llmApiKey: str('LLM_API_KEY'),
+    model: matching('SUPPORT_MODEL', 'gpt-6-luna', /^[A-Za-z0-9][A-Za-z0-9._:/-]{1,79}$/, 'a model id such as gpt-6-luna'),
     chatPerUserHour: boundedInt(e, 'SUPPORT_CHAT_PER_USER_HOUR', 30, 1, 100000),
     chatPerOrgHour: boundedInt(e, 'SUPPORT_CHAT_PER_ORG_HOUR', 100, 1, 100000),
     chatGlobalHour: boundedInt(e, 'SUPPORT_CHAT_GLOBAL_HOUR', 300, 1, 100000),
