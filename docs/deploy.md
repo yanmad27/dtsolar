@@ -36,7 +36,7 @@ None of these is required: with nothing set the app runs, chat answers from cann
 | `GITHUB_ISSUES_REPO` | `yanmad27/dtsolar` | `owner/repo`. |
 | `GITHUB_API_URL` | `https://api.github.com` | https only (tests point it at a fake server). |
 | `SUPPORT_REPORT_LABELS` | `bug,from-app` | Comma-separated labels. |
-| `SUPPORT_REPORT_RETENTION_DAYS` | 180 | Validated (7-3650) but **not enforced yet**: no job clears report data. See the privacy note. |
+| `SUPPORT_REPORT_RETENTION_DAYS` | 180 | Days before the worker clears a finished (`created`/`failed`) report's description, client events, server trace and summary (7-3650). The daily `logs.purge` job does it; id, status, GitHub link and timestamps stay. See the privacy note. |
 | `LOG_PERSIST` | `true` | `false` stops writing `app_logs`. |
 | `LOG_RETENTION_DAYS` | 14 | Days of `app_logs` kept (1-365). The worker purges older rows daily (`logs.purge`, 03:30 container time). |
 | `LOG_FORMAT` | `json` in production, else `pretty` | `json` or `pretty`. Not passed by the compose file; set it only for local runs. |
@@ -68,7 +68,7 @@ Pending or failed support reports keep the trace id; the reporter's own session 
 - **Redaction.** Logs, reports and chat are redacted before they are stored or sent: passwords, tokens, cookies, `Authorization` headers, bearer/JWT values and URL credentials are replaced with `[REDACTED]`. Reports and chat also mask e-mail local parts and Vietnamese phone numbers (PII masking). Redaction is best-effort: do not rely on it to remove data you did not expect.
 - **Public publishing.** A bug report is created as a **public** issue plus comments in the GitHub repository `GITHUB_ISSUES_REPO` (default `yanmad27/dtsolar`). It contains the description, route, redacted session log and redacted server trace. Anyone can read it. Do not report sensitive customer data.
 - **User control.** The reporter sees a preview of the diagnostic data before sending and can untick **"Đính kèm dữ liệu chẩn đoán"** (`includeDiagnostics=false`). The server then stores no client events and no server trace for that report.
-- **Retention.** `app_logs` is purged after `LOG_RETENTION_DAYS` (default 14). Report data (`SUPPORT_REPORT_RETENTION_DAYS`, default 180) is **not purged yet**; once a GitHub issue is created, its content stays in GitHub until someone closes or deletes it there.
+- **Retention.** `app_logs` is purged after `LOG_RETENTION_DAYS` (default 14). Report data (`SUPPORT_REPORT_RETENTION_DAYS`, default 180) is cleared by the same daily job for finished reports (metadata and GitHub link are kept); once a GitHub issue is created, its content stays in GitHub until someone closes or deletes it there.
 
 ### Existing production deployment: pinned names
 Production keeps its original physical DB name, DB user, queue prefix and compose `appName`/volumes. They are pinned through the Dokploy env keys `DB_NAME`, `DB_USER` and `QUEUE_PREFIX`, so the repo defaults above do not repoint it. **Never change the compose `appName`** (it names the volumes). The pinned values live only in the Dokploy env, not in this repo.

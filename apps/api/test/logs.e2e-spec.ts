@@ -146,4 +146,40 @@ describe('logs persistence + API', () => {
     const left = await q('SELECT message FROM app_logs WHERE trace_id = ?', [tag]);
     expect(left.map((r) => r.message)).toEqual(['fresh']);
   });
+  it('support report purge clears old terminal reports in chunks, keeps metadata, and is idempotent', async () => {
+    const { purgeSupportReports, REPORT_PURGED_PLACEHOLDER } = await import('../src/modules/logs/worker/logs-purge');
+    const old = new Date(Date.now() - 400 * 86_400_000);
+    const cutoff = new Date(Date.now() - 365 * 86_400_000);
+    const tag = id('rep');
+    const ins = async (status: string, createdAt: Date, n: number) => {
+      const ids: string[] = [];
+      for (let i = 0; i < n; i++) {
+        const r = (await ds.query(
+          `INSERT INTO support_reports (organization_id, user_id, title, description, route, trace_id, status, issue_number, issue_url, summary, client_events, server_trace, marker_nonce, desc_hash, created_at)
+           VALUES (1, 1, 'T', 'secret text', '/x', ?, ?, 7, 'https://github.com/o/r/issues/7', '{"a":1}', '[1]', '[2]', 'n0n0n0n0n0n0n0n0', ?, ?)`,
+          [tag, status, `${tag}${status}${i}`.padEnd(64, '0').slice(0, 64), createdAt])) as { insertId: number };
+        ids.push(String(r.insertId));
+      }
+      return ids;
+    };
+    const oldDone = [...(await ins('created', old, 2)), ...(await ins('failed', old, 2))];
+    const oldOpen = [...(await ins('pending', old, 1)), ...(await ins('queued', old, 1)), ...(await ins('creating', old, 1))];
+    const recent = await ins('created', new Date(), 1);
+    const res = await purgeSupportReports(ds, cutoff, 2);
+    expect(res.cleared).toBeGreaterThanOrEqual(4);
+    expect(res.chunks).toBeGreaterThanOrEqual(2);
+    const get = (ids: string[]) => q(`SELECT * FROM support_reports WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+    for (const r of await get(oldDone)) {
+      expect([r.client_events, r.server_trace, r.summary]).toEqual([null, null, null]);
+      expect(r.description).toBe(REPORT_PURGED_PLACEHOLDER);
+      expect(r).toMatchObject({ issue_number: 7, issue_url: 'https://github.com/o/r/issues/7', trace_id: tag, title: 'T', user_id: '1' });
+    }
+    for (const r of [...(await get(oldOpen)), ...(await get(recent))]) {
+      expect(r.description).toBe('secret text');
+      expect(r.client_events).toBe('[1]');
+      expect(r.server_trace).toBe('[2]');
+    }
+    expect((await purgeSupportReports(ds, cutoff, 2)).cleared).toBe(0);
+    await ds.query('DELETE FROM support_reports WHERE trace_id = ?', [tag]);
+  });
 });

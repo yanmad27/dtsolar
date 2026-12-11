@@ -71,7 +71,7 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 - **Support chat** answers from canned text until `ANTHROPIC_API_KEY` is set. The real-key path (`"mode": "ai"`) is not yet verified live.
 - **Bug reports** stay `pending` ("Chờ cấu hình GitHub") until `GITHUB_ISSUES_TOKEN` is set; the sweeper then creates them within about 5 minutes. Real GitHub issue creation is not yet verified live.
 - **Support worker is single-instance** (the `support` queue's ≥1 s GitHub spacing and re-enqueue safety rely on one consumer; see `docs/deploy.md`).
-- **`SUPPORT_REPORT_RETENTION_DAYS` is not enforced yet.** Report data is kept until removed by hand; no purge job or delete endpoint exists. Reports already created on GitHub stay public there.
+- Support reports: after `SUPPORT_REPORT_RETENTION_DAYS` the daily purge clears finished reports' data (metadata and GitHub link kept). There is no delete endpoint; reports already created on GitHub stay public there.
 - Log trace: `app_logs` is purged daily after `LOG_RETENTION_DAYS`; there is no repo script for trace lookup, use the API (`docs/deploy.md`, "Tracing a problem").
 - The dashboard card shows cause, confidence and actions but no evidence rows; the detail page is one click away. The card shows the latest existing analysis and creates one only on first run or an explicit "Phân tích lại" (#199).
 - Opening an alert from the bell marks it seen.

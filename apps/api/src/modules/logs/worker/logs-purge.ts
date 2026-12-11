@@ -17,3 +17,29 @@ export async function purgeAppLogs(ds: DataSource, cutoff: Date, chunk = PURGE_C
   }
   return { deleted, chunks };
 }
+
+export const REPORT_PURGE_CHUNK = 500;
+export const REPORT_PURGED_PLACEHOLDER = '[đã xoá theo chính sách lưu trữ]';
+
+/**
+ * Clears the bulky / user-data fields of terminal (created, failed) support reports older than the cutoff.
+ * Metadata, GitHub link and trace id are kept. The WHERE excludes already-cleared rows, so reruns are no-ops.
+ */
+export async function purgeSupportReports(ds: DataSource, cutoff: Date, chunk = REPORT_PURGE_CHUNK): Promise<{ cleared: number; chunks: number }> {
+  let cleared = 0;
+  let chunks = 0;
+  for (;;) {
+    const res = (await ds.query(
+      `UPDATE support_reports SET client_events = NULL, server_trace = NULL, summary = NULL, description = ?
+       WHERE created_at < ? AND status IN ('created', 'failed')
+         AND (client_events IS NOT NULL OR server_trace IS NOT NULL OR summary IS NOT NULL OR description <> ?)
+       LIMIT ?`,
+      [REPORT_PURGED_PLACEHOLDER, cutoff, REPORT_PURGED_PLACEHOLDER, chunk],
+    )) as { affectedRows?: number; changedRows?: number };
+    const n = res.affectedRows ?? 0;
+    if (n === 0) break;
+    cleared += n;
+    chunks++;
+  }
+  return { cleared, chunks };
+}
