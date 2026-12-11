@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AuthResponse, LoginRequest, SignupRequest, UserDto } from '@dt/shared';
+import { clearDiagnostics } from '@/lib/diagnostics';
 import { api, bumpGeneration, hasSessionHint, refreshSession, setAccessToken, subscribeSession } from './client';
 
 type Status = 'loading' | 'authed' | 'anon' | 'error';
@@ -53,6 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     bumpGeneration();
     try { await api<void>('/auth/logout', { method: 'POST' }); } catch { /* clear locally anyway */ }
     setAccessToken(null);
+    clearDiagnostics();
     apply(null);
   }, [apply]);
 
