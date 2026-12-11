@@ -55,7 +55,7 @@ describe('realtime relay resilience', () => {
     await raw.publish(realtimeChannel(queuePrefix), JSON.stringify({ organizationId: '7777', event: 'realtime.ping', payload: { message: 'good' } }));
     // another database's prefix (another worktree's worker) must never reach this API's sockets
     await raw.publish(realtimeChannel(`${queuePrefix}-other-db`), JSON.stringify({ organizationId: '7777', event: 'realtime.ping', payload: { message: 'foreign' } }));
-    await raw.publish(realtimeChannel('helio-someone-else'), JSON.stringify({ organizationId: '7777', event: 'realtime.ping', payload: { message: 'foreign' } }));
+    await raw.publish(realtimeChannel('dtsolar-someone-else'), JSON.stringify({ organizationId: '7777', event: 'realtime.ping', payload: { message: 'foreign' } }));
     await new Promise((r) => setTimeout(r, 600));
     expect(got).toEqual([{ message: 'good' }]);
     const { default: request } = await import('supertest');

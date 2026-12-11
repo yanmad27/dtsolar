@@ -23,9 +23,9 @@ jobs:
         image: mysql:8
         env:
           MYSQL_ROOT_PASSWORD: dev_root_pw
-          MYSQL_DATABASE: helio
-          MYSQL_USER: helio
-          MYSQL_PASSWORD: helio_dev_pw
+          MYSQL_DATABASE: dtsolar
+          MYSQL_USER: dtsolar
+          MYSQL_PASSWORD: dtsolar_dev_pw
           TZ: UTC
         ports:
           - 3306:3306
@@ -43,9 +43,9 @@ jobs:
       # Non-secret dev placeholders (mirrors .env.example)
       DB_HOST: 127.0.0.1
       DB_PORT: "3306"
-      DB_NAME: helio
-      DB_USER: helio
-      DB_PASSWORD: helio_dev_pw
+      DB_NAME: dtsolar
+      DB_USER: dtsolar
+      DB_PASSWORD: dtsolar_dev_pw
       REDIS_HOST: 127.0.0.1
       REDIS_PORT: "6379"
       JWT_SECRET: dev-only-change-me-please-use-32+chars

@@ -1,4 +1,4 @@
-# helio-hub — DT ENERGY AI
+# dtsolar — DT ENERGY AI
 
 Vietnamese multi-tenant web app for a solar EPC/O&M company (first tenant **DTSOLAR**), built demo-first and grown into a real SaaS.
 Official stack (set by the product owner): **Next.js/React · NestJS + TypeORM + MySQL 8 · Redis + BullMQ · socket.io · JWT + RBAC · PM2 + Nginx**. Binding API contract: `docs/api-contract.md` (read it before touching auth, tenancy, IDs, errors). Decision record: `docs/stack.md`.

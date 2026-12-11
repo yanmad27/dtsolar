@@ -255,10 +255,10 @@ describe('demo reset (#191)', () => {
     const holder = ds.createQueryRunner();
     await holder.connect();
     try {
-      await holder.query("SELECT GET_LOCK('helio_demo_reset', 5)");
+      await holder.query("SELECT GET_LOCK('dtsolar_demo_reset', 5)");
       await expect(run(tok('lockto'), { lockTimeoutSeconds: 1 })).rejects.toThrow(/Could not acquire the demo reset lock/);
     } finally {
-      await holder.query("SELECT RELEASE_LOCK('helio_demo_reset')");
+      await holder.query("SELECT RELEASE_LOCK('dtsolar_demo_reset')");
       await holder.release();
     }
   }, 60000);
@@ -296,7 +296,7 @@ describe('demo reset (#191)', () => {
 
   it('(e) refuses, with a non-zero exit from the CLI, when no is_demo=1 org exists', async () => {
     const o = buildDataSourceOptions() as { host: string; port: number };
-    const name = `helio_r191_nodemo_${process.pid}`;
+    const name = `dtsolar_r191_nodemo_${process.pid}`;
     const root = await new DataSource({ type: 'mysql', host: o.host, port: o.port, username: 'root', password: process.env.MYSQL_ROOT_PASSWORD ?? 'dev_root_pw' }).initialize();
     try {
       await root.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4`);

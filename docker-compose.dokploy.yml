@@ -7,9 +7,11 @@ x-api-env: &api-env
   DB_PORT: "3306"
   # mysql is only reachable on the private compose network; allow caching_sha2 key retrieval over plain TCP.
   DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
-  DB_NAME: ${DB_NAME:-helio}
-  DB_USER: ${DB_USER:-helio}
+  DB_NAME: ${DB_NAME:-dtsolar}
+  DB_USER: ${DB_USER:-dtsolar}
   DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+  # Empty = default dtsolar-<DB_NAME>. Pin it in the Dokploy env on an existing deployment so the queue keys do not move.
+  QUEUE_PREFIX: ${QUEUE_PREFIX:-}
   REDIS_HOST: redis
   REDIS_PORT: "6379"
   REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
@@ -27,8 +29,8 @@ services:
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=+00:00
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${DB_NAME:-helio}
-      MYSQL_USER: ${DB_USER:-helio}
+      MYSQL_DATABASE: ${DB_NAME:-dtsolar}
+      MYSQL_USER: ${DB_USER:-dtsolar}
       MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
       TZ: UTC
     volumes:
@@ -55,7 +57,7 @@ services:
 
   migrate:
     build: { context: ., target: api }
-    image: helio-hub-api
+    image: dtsolar-api
     restart: "no"
     command:
       - sh
@@ -78,7 +80,7 @@ services:
 
   api:
     build: { context: ., target: api }
-    image: helio-hub-api
+    image: dtsolar-api
     restart: unless-stopped
     environment:
       <<: *api-env
@@ -96,7 +98,7 @@ services:
 
   worker:
     build: { context: ., target: api }
-    image: helio-hub-api
+    image: dtsolar-api
     restart: unless-stopped
     command: ["node", "dist/worker.js"]
     environment: *api-env
@@ -114,6 +116,9 @@ services:
     restart: unless-stopped
     environment:
       PORT: "3000"
+      # Legacy-host 301 (apps/web/src/middleware.ts). Read at runtime; both must be set to enable it.
+      REDIRECT_FROM_HOSTS: ${REDIRECT_FROM_HOSTS:-}
+      CANONICAL_ORIGIN: ${CANONICAL_ORIGIN:-}
     depends_on:
       api: { condition: service_healthy }
 

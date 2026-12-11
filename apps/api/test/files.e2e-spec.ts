@@ -68,23 +68,23 @@ const upload = (token: string, name = 'báo cáo.PDF', fields: Record<string, st
   const r = request(app.getHttpServer()).post('/api/v1/files').set(bearer(token))
     .field('module', fields.module ?? 'documents').field('entityType', fields.entityType ?? 'customer');
   if (fields.entityId) r.field('entityId', fields.entityId);
-  return r.attach('file', Buffer.from('hello helio'), { filename: name, contentType: 'application/pdf' });
+  return r.attach('file', Buffer.from('hello dtsolar'), { filename: name, contentType: 'application/pdf' });
 };
 
 describe('files', () => {
   it('uploads outside the repo under organizations/{org}/{module}/yyyy/mm/uuid.ext and downloads it', async () => {
     const up = await upload(mine.token, 'báo cáo.PDF', { entityType: 'customer', entityId: mine.customerId }).expect(201);
-    expect(up.body).toMatchObject({ module: 'documents', entityType: 'customer', entityId: mine.customerId, originalName: 'báo cáo.PDF', fileSize: '11' });
+    expect(up.body).toMatchObject({ module: 'documents', entityType: 'customer', entityId: mine.customerId, originalName: 'báo cáo.PDF', fileSize: '13' });
     expect(up.body.relativePath).toBeUndefined(); // storage layout is not exposed
     const row = await app.get<Repository<File>>(getRepositoryToken(File)).findOneByOrFail({ id: up.body.id });
     expect(row.relativePath).toMatch(new RegExp(`^organizations/${row.organizationId}/documents/\\d{4}/\\d{2}/[0-9a-f-]{36}\\.pdf$`));
     const abs = join(STORAGE, row.relativePath);
     expect(existsSync(abs)).toBe(true);
-    expect(readFileSync(abs, 'utf8')).toBe('hello helio');
+    expect(readFileSync(abs, 'utf8')).toBe('hello dtsolar');
     expect(abs.startsWith(process.cwd())).toBe(false);
 
     const dl = await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(mine.token)).expect(200);
-    expect(dl.body.toString()).toBe('hello helio');
+    expect(dl.body.toString()).toBe('hello dtsolar');
     expect(dl.headers['content-disposition']).toContain(`filename*=UTF-8''b%C3%A1o%20c%C3%A1o.PDF`);
     expect(dl.headers['content-disposition']).toMatch(/^attachment;/);
     expect(dl.headers['x-content-type-options']).toBe('nosniff');

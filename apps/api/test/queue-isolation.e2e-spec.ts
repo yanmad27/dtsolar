@@ -69,8 +69,8 @@ describe('queue prefix isolation', () => {
   });
 
   it('the prefix is derived from DB_NAME unless QUEUE_PREFIX is set', () => {
-    const e = { JWT_SECRET: 'x'.repeat(40), DB_NAME: 'helio_x', DB_USER: 'u', DB_PASSWORD: 'p' };
-    expect(readEnv(e).queuePrefix).toBe('helio-helio_x');
+    const e = { JWT_SECRET: 'x'.repeat(40), DB_NAME: 'dtsolar_x', DB_USER: 'u', DB_PASSWORD: 'p' };
+    expect(readEnv(e).queuePrefix).toBe('dtsolar-dtsolar_x');
     expect(readEnv({ ...e, QUEUE_PREFIX: 'custom' }).queuePrefix).toBe('custom');
     expect(() => readEnv({ ...e, QUEUE_PREFIX: 'bad:prefix' })).toThrow(/QUEUE_PREFIX/);
   });

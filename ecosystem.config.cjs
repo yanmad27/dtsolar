@@ -1,5 +1,5 @@
 /**
- * PM2 ecosystem for DT Energy (helio-hub).
+ * PM2 ecosystem for DT Energy (dtsolar).
  *
  * Deployment configuration only: this file does not deploy anything.
  * Secrets are NOT stored here. Each app reads its environment from an env
