@@ -7,6 +7,8 @@ import { TenantEntity } from '../../core/tenant.entity';
 @Index('idx_support_reports_org_created', ['organizationId', 'createdAt'])
 @Index('idx_support_reports_status_next', ['status', 'nextAttemptAt'])
 @Index('idx_support_reports_org_user_created', ['organizationId', 'userId', 'createdAt'])
+@Index('idx_support_reports_issue_created', ['issueCreatedAt'])
+@Index('idx_support_reports_org_issue_created', ['organizationId', 'issueCreatedAt'])
 @Index('idx_support_reports_org_user_hash', ['organizationId', 'userId', 'descHash'])
 export class SupportReport extends TenantEntity {
   @Column({ type: 'bigint', unsigned: true }) userId: string;
@@ -21,6 +23,10 @@ export class SupportReport extends TenantEntity {
   @Column({ type: 'varchar', length: 10, default: 'pending' }) status: SupportReportStatus;
   @Column({ type: 'varchar', length: 255, nullable: true }) statusNote: string | null;
   @Column({ type: 'int', nullable: true }) issueNumber: number | null;
+  /** When the GitHub issue was created/linked; the daily GitHub caps count by it. */
+  @Column({ type: 'datetime', precision: 3, nullable: true }) issueCreatedAt: Date | null;
+  /** BullMQ attempt cycles that were exhausted; the report fails on the 3rd. Reset when a token change re-enqueues it. */
+  @Column({ type: 'tinyint', unsigned: true, default: 0 }) exhaustedCycles: number;
   @Column({ type: 'varchar', length: 255, nullable: true }) issueUrl: string | null;
   @Column({ type: 'json', nullable: true }) summary: Record<string, unknown> | null;
   @Column({ type: 'longtext', nullable: true }) clientEvents: string | null;
