@@ -1,8 +1,8 @@
-.helio-map .leaflet-container { width: 100%; height: 100%; font-family: inherit; background: #e8efe6; }
-.helio-map .leaflet-tooltip.helio-map-label {
+.dtsolar-map .leaflet-container { width: 100%; height: 100%; font-family: inherit; background: #e8efe6; }
+.dtsolar-map .leaflet-tooltip.dtsolar-map-label {
   background: #fff; border: 1px solid #e5e7eb; border-radius: 9999px; padding: 3px 12px;
   font-size: 12px; font-weight: 500; color: #111827; box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
 }
-.helio-map .leaflet-tooltip-bottom.helio-map-label::before { display: none; }
-.helio-map .helio-map-pin { background: none; border: 0; }
-.helio-map .leaflet-control-attribution { font-size: 10px; }
+.dtsolar-map .leaflet-tooltip-bottom.dtsolar-map-label::before { display: none; }
+.dtsolar-map .dtsolar-map-pin { background: none; border: 0; }
+.dtsolar-map .leaflet-control-attribution { font-size: 10px; }

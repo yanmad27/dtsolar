@@ -43,7 +43,7 @@ describe('LocationMap', () => {
     expect(screen.getByText('Xã Tân Lập, Huyện Thủ Thừa')).toBeTruthy();
     expect(screen.getByText('Chỉnh sửa')).toBeTruthy();
     expect((markers[0].getTooltip()?.getContent() as HTMLElement).textContent).toBe('NM ĐMT Long An 2');
-    expect(document.querySelector('.helio-map-pin svg')).toBeTruthy();
+    expect(document.querySelector('.dtsolar-map-pin svg')).toBeTruthy();
   });
 
   it('follows a controlled position change', () => {
@@ -79,14 +79,14 @@ describe('LocationMap', () => {
   it('renders a label with markup literally', () => {
     const evil = '<img src=x onerror=alert(1)>';
     render(<MapView marker={{ ...pos, label: evil }} />);
-    const tip = document.querySelector('.helio-map-label') as HTMLElement;
+    const tip = document.querySelector('.dtsolar-map-label') as HTMLElement;
     expect(tip.querySelector('img')).toBeNull();
     expect(tip.textContent).toBe(evil);
   });
 
   it('survives StrictMode remount and disposes on unmount', () => {
     const { unmount } = render(<StrictMode><MapView marker={pos} /></StrictMode>);
-    expect(document.querySelectorAll('.helio-map-pin')).toHaveLength(1);
+    expect(document.querySelectorAll('.dtsolar-map-pin')).toHaveLength(1);
     const spies = maps.map((m) => vi.spyOn(m, 'remove'));
     unmount();
     expect(spies.some((s) => s.mock.calls.length > 0)).toBe(true);
@@ -117,7 +117,7 @@ describe('LocationMap', () => {
     expect(dlg.contains(document.activeElement)).toBe(true);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Toàn màn hình' }).closest('.helio-map > div')!.className).toContain('relative');
+    expect(screen.getByRole('button', { name: 'Toàn màn hình' }).closest('.dtsolar-map > div')!.className).toContain('relative');
     expect(document.body.style.overflow).toBe('auto');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Toàn màn hình' }));
   });

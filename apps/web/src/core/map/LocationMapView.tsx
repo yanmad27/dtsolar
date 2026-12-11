@@ -42,7 +42,7 @@ const PIN_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 32 40"><path d="M16 1C8.3 1 2 7.1 2 14.7 2 25 16 39 16 39s14-14 14-24.3C30 7.1 23.7 1 16 1z" fill="#16a34a" stroke="#fff" stroke-width="2"/><circle cx="16" cy="14.5" r="5.5" fill="#fff"/></svg>';
 
 const pinIcon = () =>
-  L.divIcon({ className: 'helio-map-pin', html: PIN_SVG, iconSize: [32, 40], iconAnchor: [16, 39] });
+  L.divIcon({ className: 'dtsolar-map-pin', html: PIN_SVG, iconSize: [32, 40], iconAnchor: [16, 39] });
 
 const ctrlBtn =
   'flex h-8 w-8 items-center justify-center bg-white text-ink hover:bg-brand-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600';
@@ -107,7 +107,7 @@ export default function LocationMapView({
       const el = document.createElement('span');
       el.textContent = label;
       if (m.getTooltip()) m.setTooltipContent(el);
-      else m.bindTooltip(el, { permanent: true, direction: 'bottom', offset: [0, 2], className: 'helio-map-label' });
+      else m.bindTooltip(el, { permanent: true, direction: 'bottom', offset: [0, 2], className: 'dtsolar-map-label' });
     } else m.unbindTooltip();
     if (editable) m.dragging?.enable();
     else m.dragging?.disable();
@@ -147,7 +147,7 @@ export default function LocationMapView({
   }, [full]);
 
   return (
-    <div className={cn('helio-map', className)}>
+    <div className={cn('dtsolar-map', className)}>
       <div
         ref={shell}
         onKeyDown={onShellKey}
