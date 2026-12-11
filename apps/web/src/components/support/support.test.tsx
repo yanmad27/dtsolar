@@ -27,6 +27,15 @@ beforeEach(() => { api.mockReset(); path = '/dashboard'; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('SupportWidget', () => {
+  it('"Hướng dẫn bắt đầu" dispatches the onboarding open event and closes the panel', () => {
+    const seen = vi.fn();
+    window.addEventListener('dt:onboarding:open', seen);
+    mount(); open();
+    fireEvent.click(screen.getByRole('button', { name: 'Hướng dẫn bắt đầu' }));
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Hỗ trợ/ }).getAttribute('aria-expanded')).toBe('false');
+    window.removeEventListener('dt:onboarding:open', seen);
+  });
   it('hidden on /, /login, /signup; launcher carries the tour target', () => {
     for (const p of ['/', '/login', '/signup']) { path = p; const { container, unmount } = mount(); expect(container.innerHTML).toBe(''); unmount(); }
     path = '/dashboard'; mount();

@@ -86,7 +86,9 @@ describe('onboarding', () => {
     const bare = await mkSite(t, customerId);
     await ds.query('UPDATE sites SET connector_vendor = NULL WHERE id = ?', [bare.id]);
     expect(item(await get(t.token), K.ADD_SITE)!.done).toBe(false);
-    const site = await mkSite(t, customerId);
+    // the normal add-site form request: connector vendor, no device rows (inverter details are optional)
+    const site = await mkSite(t, customerId, { devices: undefined });
+    expect((await ds.query('SELECT COUNT(*) n FROM devices WHERE site_id = ?', [site.id]))[0].n).toBe('0');
     expect(item(await get(t.token), K.ADD_SITE)!.done).toBe(true);
 
     expect(item(await get(t.token), K.CREATE_TICKET)!.done).toBe(false);
@@ -117,10 +119,11 @@ describe('onboarding', () => {
     expect(item(await get(t.token), K.CREATE_CUSTOMER)!.done).toBe(false);
     const c2 = await mkCustomer(t);
     const site = await mkSite(t, c2);
-    await ds.query('UPDATE devices SET deleted_at = NOW() WHERE site_id = ?', [site.id]);
+    await ds.query('UPDATE sites SET deleted_at = NOW() WHERE id = ?', [site.id]);
     expect(item(await get(t.token), K.ADD_SITE)!.done).toBe(false);
     expect(item(await get(t.token), K.TRY_AI_ANALYSIS)!.done).toBe(false);
-    const r = (await http.post(`/api/v1/sites/${site.id}/detect`).set(bearer(t.token)).expect(200)).body;
+    const live = await mkSite(t, c2);
+    const r = (await http.post(`/api/v1/sites/${live.id}/detect`).set(bearer(t.token)).expect(200)).body;
     const alertId = r.created?.[0]?.id;
     if (alertId) {
       await http.post(`/api/v1/alerts/${alertId}/analysis`).set(bearer(t.token)).expect(200);
