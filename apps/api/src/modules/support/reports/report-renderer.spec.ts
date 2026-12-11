@@ -14,6 +14,19 @@ const input = (o: Partial<RenderInput> = {}): RenderInput => ({
 });
 
 describe('renderIssue', () => {
+  it('renders titles as plain text without Markdown backslashes', () => {
+    expect(renderIssue(input({ title: '[V1 kiểm thử] lỗi' })).title).toBe('[App] [V1 kiểm thử] lỗi');
+    const pre = renderIssue(input({ summary: { title: '\\[V1 kiểm thử\\] lỗi', steps: [], expected: 'e', actual: 'a', suspectedArea: 's', severity: 'thap', source: 'ai' } }));
+    expect(pre.title).toBe('[App] [V1 kiểm thử] lỗi');
+  });
+  it('keeps poisoned titles safe', () => {
+    const tok = 'ghp_' + 'a'.repeat(36);
+    const r = renderIssue(input({ title: `@user #12 <!--x--> \`code\`\nline2 ${tok}`, secrets: [tok] }));
+    expect(r.title).not.toMatch(/\\/);
+    expect(r.title).not.toMatch(/@(?!\u200b)|#(?=\d)|<!--|\n/);
+    expect(r.title).not.toContain(tok);
+    expect(r.title.length).toBeLessThanOrEqual(120);
+  });
   it('ends with the only marker and keeps the body within budget', () => {
     const r = renderIssue(input({ serverTrace: Array.from({ length: 50 }, (_, i) => row(i)), clientEvents: Array.from({ length: 300 }, (_, i): ClientEvent => ({ t: i, type: 'click', target: 'b'.repeat(300) })) }));
     expect(r.body.length).toBeLessThanOrEqual(ISSUE_BODY_MAX);
