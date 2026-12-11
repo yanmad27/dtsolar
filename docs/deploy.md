@@ -16,8 +16,17 @@ The `migrate` service runs on every deploy: `migration:run` then the demo seed. 
 
 ## Environment (set in the Dokploy app, never in the repo)
 Required: `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET` (random, ≥32 chars), `CORS_ORIGIN` (the public origin, e.g. `https://<host>`).
-Optional: `DB_NAME` (default `helio`), `DB_USER` (default `helio`), `COOKIE_SECURE` (default `true`; set `false` only for plain-http testing), `TRUST_PROXY` (default `2`, see below).
+Optional: `DB_NAME` (default `dtsolar`), `DB_USER` (default `dtsolar`), `QUEUE_PREFIX` (default `dtsolar-<DB_NAME>`), `COOKIE_SECURE` (default `true`; set `false` only for plain-http testing), `TRUST_PROXY` (default `2`, see below).
 Compose fixes `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true` (mysql2 needs it for MySQL 8 auth over the private network's plain TCP).
+
+### Existing production deployment: pinned names
+Production keeps its original physical DB name, DB user, queue prefix and compose `appName`/volumes. They are pinned through the Dokploy env keys `DB_NAME`, `DB_USER` and `QUEUE_PREFIX`, so the repo defaults above do not repoint it. **Never change the compose `appName`** (it names the volumes). The pinned values live only in the Dokploy env, not in this repo.
+
+### Legacy host redirect
+`REDIRECT_FROM_HOSTS` (comma-separated legacy hostnames, exact match, port ignored) and `CANONICAL_ORIGIN` (e.g. `https://dtsolar.rsrm.dev`). When both are set, the `web` Next.js middleware (`apps/web/src/middleware.ts`) answers requests whose `x-forwarded-host` (else `Host`) is a legacy host with a `301` to `CANONICAL_ORIGIN` + path + query, trailing slash kept (also `/api` and `/socket.io/`). Read at runtime (`next start`), so changing the values needs a restart, not a rebuild. Users on the old host must log in again on the new one (the refresh cookie is host-only).
+
+### Env variables added later and Dokploy API updates
+`ANTHROPIC_API_KEY` and `GITHUB_ISSUES_TOKEN` will be added to the env later. The owner may add variables in the Dokploy UI at any time, so any update of the env through the Dokploy API must read the current env, change only the intended keys and write the whole thing back (read-modify-write); never send a freshly built env.
 
 ## Demo reset
 
@@ -43,7 +52,7 @@ The public demo is consumable (for example, completing a ticket linked to a seed
 
 **Restoring an older DB backup.** A backup taken before a reset does not contain its ledger row, so a `DEMO_RESET_TOKEN` still set in the env would reset again on the next deploy. **Clear `DEMO_RESET_TOKEN` before restoring.**
 
-**Scope (what it touches).** Only rows whose `organization_id` belongs to an `is_demo = 1` org, across every table that has an `organization_id` column (discovered from the live schema, so new tables are included), deleted in foreign-key order in one transaction; then those orgs' own files under `STORAGE_ROOT` (only paths of their `files` rows, never through symlinks or `..`); then the normal seed. Only one reset runs at a time (a MySQL named lock `helio_demo_reset` around the whole run; a second run waits, then skips or resumes). It locks only the demo `organizations` rows and the demo-owned rows of tables other tables reference, so other tenants can keep signing up during a reset. It refuses before deleting anything (migrate fails, token not consumed) when no `is_demo = 1` org exists, when a non-demo row references a demo row through a foreign key, when a table without `organization_id` cascades or nulls from a tenant table, or when `SEED_DEMO=false` is set for a new reset. Non-demo tenants (real company signups), their files, global tables and the `organizations` rows are never touched; nothing is dropped or truncated. Local run: `DEMO_RESET_TOKEN=$(openssl rand -hex 16) npm run demo:reset -w @dt/api`.
+**Scope (what it touches).** Only rows whose `organization_id` belongs to an `is_demo = 1` org, across every table that has an `organization_id` column (discovered from the live schema, so new tables are included), deleted in foreign-key order in one transaction; then those orgs' own files under `STORAGE_ROOT` (only paths of their `files` rows, never through symlinks or `..`); then the normal seed. Only one reset runs at a time (a MySQL named lock `dtsolar_demo_reset` around the whole run; a second run waits, then skips or resumes). It locks only the demo `organizations` rows and the demo-owned rows of tables other tables reference, so other tenants can keep signing up during a reset. It refuses before deleting anything (migrate fails, token not consumed) when no `is_demo = 1` org exists, when a non-demo row references a demo row through a foreign key, when a table without `organization_id` cascades or nulls from a tenant table, or when `SEED_DEMO=false` is set for a new reset. Non-demo tenants (real company signups), their files, global tables and the `organizations` rows are never touched; nothing is dropped or truncated. Local run: `DEMO_RESET_TOKEN=$(openssl rand -hex 16) npm run demo:reset -w @dt/api`.
 
 ## TRUST_PROXY and Cloudflare
 The real path is Cloudflare → Traefik → web (Next rewrite proxy) → api, i.e. up to 3 trusted hops, so `TRUST_PROXY=3` would give the real client IP **only if Cloudflare is the only way in** (otherwise a client can spoof `X-Forwarded-For`). The value stays env-driven; the compose default `2` is conservative. Phase 2 sets the final value after reading the actual `X-Forwarded-For` chain on the live site and checking whether the origin is reachable bypassing Cloudflare; if not provable it keeps `2` and records that. The effect is only the per-IP auth throttle key.
@@ -53,6 +62,6 @@ Auto-deploy from the `main` branch (Dokploy webhook/GitHub). Images are rebuilt 
 
 ## Local smoke test
 ```
-docker compose -p helio-deploytest -f docker-compose.dokploy.yml -f <override publishing web/api ports> --env-file <test env> up -d --build --wait
-docker compose -p helio-deploytest -f docker-compose.dokploy.yml --env-file <test env> down -v
+docker compose -p dtsolar-deploytest -f docker-compose.dokploy.yml -f <override publishing web/api ports> --env-file <test env> up -d --build --wait
+docker compose -p dtsolar-deploytest -f docker-compose.dokploy.yml --env-file <test env> down -v
 ```

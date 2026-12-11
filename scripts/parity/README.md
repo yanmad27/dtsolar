@@ -21,13 +21,13 @@ Screens: `dashboard`, `projects-add`, `alerts-analysis`, `customers`, `maintenan
 npm i --prefix /tmp/pwtool playwright-core@1.65.2 && npx playwright-core@1.65.2 install chromium   # once; or set PW_NODE_MODULES to any node_modules containing playwright-core
 npm install
 cp .env.example .env   # then set PORT=3801, DB_PORT=3318, REDIS_PORT=6388, CORS_ORIGIN=http://localhost:3802,
-                       # AUTH_THROTTLE_LIMIT=1000, AUTH_REFRESH_THROTTLE_LIMIT=1000, STORAGE_ROOT=/tmp/helio-parfinal-storage, QUEUE_PREFIX=helio-parfinal
-DB_PORT=3318 REDIS_PORT=6388 docker compose -p helio-parfinal up -d --wait
+                       # AUTH_THROTTLE_LIMIT=1000, AUTH_REFRESH_THROTTLE_LIMIT=1000, STORAGE_ROOT=/tmp/dtsolar-parfinal-storage, QUEUE_PREFIX=dtsolar-parfinal
+DB_PORT=3318 REDIS_PORT=6388 docker compose -p dtsolar-parfinal up -d --wait
 npm run db:migrate && npm run db:seed
 (cd apps/api && node dist/main.js) &                                         # :3801
 (cd apps/web && API_ORIGIN=http://localhost:3801 npx next dev -p 3802) &     # :3802
 ```
-Teardown: `docker compose -p helio-parfinal down -v` and kill only your own api/web PIDs.
+Teardown: `docker compose -p dtsolar-parfinal down -v` and kill only your own api/web PIDs.
 
 ## Run
 ```

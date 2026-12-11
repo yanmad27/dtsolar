@@ -1,4 +1,4 @@
-# Production images for helio-hub. Targets: api (also used for worker + migrate), web.
+# Production images for dtsolar. Targets: api (also used for worker + migrate), web.
 # Build args hold no secrets. See docs/deploy.md.
 FROM node:22-bookworm-slim AS build
 WORKDIR /app

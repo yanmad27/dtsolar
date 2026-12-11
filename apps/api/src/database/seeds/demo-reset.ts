@@ -143,12 +143,12 @@ export async function runDemoReset(ds: DataSource, opts: DemoResetOptions): Prom
   const lockConn = ds.createQueryRunner();
   await lockConn.connect();
   try {
-    const [got] = (await lockConn.query('SELECT GET_LOCK(?, ?) AS ok', ['helio_demo_reset', opts.lockTimeoutSeconds ?? 600])) as { ok: string | number | null }[];
+    const [got] = (await lockConn.query('SELECT GET_LOCK(?, ?) AS ok', ['dtsolar_demo_reset', opts.lockTimeoutSeconds ?? 600])) as { ok: string | number | null }[];
     if (Number(got.ok) !== 1) throw new DemoResetError('Could not acquire the demo reset lock (another reset is still running); redeploy later.');
     try {
       return await runLocked(ds, opts, token, log);
     } finally {
-      await lockConn.query('SELECT RELEASE_LOCK(?)', ['helio_demo_reset']).catch(() => undefined);
+      await lockConn.query('SELECT RELEASE_LOCK(?)', ['dtsolar_demo_reset']).catch(() => undefined);
     }
   } finally {
     await lockConn.release();

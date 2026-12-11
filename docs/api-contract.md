@@ -1,4 +1,4 @@
-# helio-hub API contract v1 (Lead-owned; change only via Lead)
+# dtsolar API contract v1 (Lead-owned; change only via Lead)
 
 Official stack (set by the product owner): Next.js/React web (port 3000), NestJS + TypeORM + mysql2 API (port 3001, global prefix /api/v1), MySQL 8 (utf8mb4, UTC), Redis + BullMQ + separate worker process, socket.io, local file storage outside source tree, JWT + refresh, RBAC, multi-tenant. PM2 + Nginx (/ -> :3000, /api/ -> :3001, /socket.io/ upgrade). AI = stub behind an interface in Nest (Python later).
 

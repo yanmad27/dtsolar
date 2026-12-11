@@ -91,7 +91,7 @@ function parseLogLevel(v: string | undefined): AppEnv['logLevel'] {
 
 function parseQueuePrefix(v: string | undefined, dbName: string): string {
   const t = v?.trim();
-  const prefix = t || `helio-${dbName}`;
+  const prefix = t || `dtsolar-${dbName}`;
   if (!/^[A-Za-z0-9_.-]{1,100}$/.test(prefix)) throw new Error('QUEUE_PREFIX (or DB_NAME when it is unset) may only contain letters, digits, "_", "." and "-" (max 100)');
   return prefix;
 }

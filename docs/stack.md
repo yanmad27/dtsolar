@@ -1,6 +1,6 @@
 # Stack decision record
 
-Status: accepted. **Official stack set by the product owner**, replacing the earlier hackathon choice (Vite + Fastify + in-memory, `@helio/domain`). Binding API contract: `docs/api-contract.md`.
+Status: accepted. **Official stack set by the product owner**, replacing the earlier hackathon choice (Vite + Fastify + in-memory, a former shared domain package). Binding API contract: `docs/api-contract.md`.
 
 | Area | Choice |
 |---|---|
