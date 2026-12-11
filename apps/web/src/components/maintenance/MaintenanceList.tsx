@@ -4,6 +4,7 @@ import type { TicketDto } from '@dt/shared';
 import { DataTable, StatusBadge, type Column, type SortState } from '@/core';
 import { useTicketList } from '@/lib/api/hooks';
 import { cardDate } from './ticketLogic';
+import { traceIdOf } from '@/lib/api/errors';
 
 const PAGE_SIZES = [10, 20, 50] as const;
 const SORT_KEYS = { code: 'code', dueDate: 'dueDate', updatedAt: 'updatedAt', createdAt: 'createdAt' } as const;
@@ -35,7 +36,7 @@ export function MaintenanceList({ filters, today, selectedId, onOpen }: {
   return (
     <DataTable<TicketDto>
       caption="Danh sách phiếu bảo trì" density="compact" columns={columns} rows={q.data?.items ?? []} rowKey={(t) => t.id}
-      loading={q.isPending && !!filters} error={q.isError && !q.data} onRetry={() => void q.refetch()}
+      loading={q.isPending && !!filters} error={q.isError && !q.data} errorTraceId={traceIdOf(q.error)} onRetry={() => void q.refetch()}
       emptyTitle={filters?.q ? 'Không có dữ liệu phù hợp' : 'Chưa có phiếu bảo trì'}
       emptyDescription={filters?.q ? 'Không có phiếu nào khớp từ khóa tìm kiếm.' : 'Không có phiếu nào trong khoảng thời gian đã chọn.'}
       total={q.data?.total ?? 0} page={page} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={(n) => { setPageSize(n); setPage(1); }}

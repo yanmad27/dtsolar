@@ -5,6 +5,11 @@ import { HttpError, api, getAccessToken, withSession } from '@/lib/api/client';
 const BASE = '/api/v1/files';
 
 export const DEFAULT_MAX_BYTES = FILE_MAX_BYTES;
+/** Trace id carried by an error (`HttpError.traceId`), duck-typed: core may not import `@/lib/api/errors` (core-boundary lint). */
+export function traceIdFrom(err: unknown): string | undefined {
+  const id = (err as { traceId?: unknown } | null)?.traceId;
+  return typeof id === 'string' && id ? id : undefined;
+}
 export interface FileTarget { entityType: string; entityId: string }
 export interface UploadOptions extends FileTarget { module: string; onProgress?: (percent: number) => void; signal?: AbortSignal }
 
@@ -43,7 +48,7 @@ export const listFiles = (t: FileTarget) =>
 export const deleteFile = (id: string) => api<void>(`/files/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 const aborted = () => new HttpError(0, 'Đã hủy tải lên');
-interface XhrResult { status: number; body: { message?: string | string[] } & Partial<FileDto> }
+interface XhrResult { status: number; header?: string; body: { message?: string | string[]; traceId?: string } & Partial<FileDto> }
 
 /** multipart upload with progress (fetch has no upload progress, so XHR); shares the transport's 401 refresh/terminal handling. */
 export async function uploadFile(file: File, o: UploadOptions): Promise<FileDto> {
@@ -53,7 +58,8 @@ export async function uploadFile(file: File, o: UploadOptions): Promise<FileDto>
   }, (r) => r.status);
   if (res.status >= 200 && res.status < 300) return res.body as FileDto;
   const m = res.body.message;
-  throw new HttpError(res.status, Array.isArray(m) ? m.join(', ') : (m ?? 'Tải tệp lên thất bại'));
+  const tid = typeof res.body.traceId === 'string' && res.body.traceId ? res.body.traceId : res.header;
+  throw new HttpError(res.status, Array.isArray(m) ? m.join(', ') : (m ?? 'Tải tệp lên thất bại'), undefined, tid);
 }
 
 function xhrUpload(file: File, o: UploadOptions): Promise<XhrResult> {
@@ -71,7 +77,7 @@ function xhrUpload(file: File, o: UploadOptions): Promise<XhrResult> {
       let body: XhrResult['body'] = {};
       try { body = JSON.parse(xhr.responseText); } catch { /* non-JSON error */ }
       if (xhr.status >= 200 && xhr.status < 300) o.onProgress?.(100);
-      resolve({ status: xhr.status, body });
+      resolve({ status: xhr.status, body, header: xhr.getResponseHeader?.('X-Request-Id') ?? undefined });
     };
     xhr.onerror = () => { settle(); reject(new HttpError(0, 'Lỗi kết nối, không thể tải tệp lên')); };
     xhr.onabort = () => { settle(); reject(aborted()); };
