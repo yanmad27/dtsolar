@@ -1,7 +1,12 @@
 'use client';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
+import { installDiagnostics, recordRoute } from '@/lib/diagnostics';
 
-/** Owned by W1: installs the client diagnostics buffer and trace headers. Pass-through until W1 lands; mounted in Providers inside AuthProvider. */
+/** Installs the client diagnostics buffer (idempotent) and records route changes. Capture itself starts at import of lib/diagnostics. */
 export function DiagnosticsProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  useEffect(() => { installDiagnostics(); }, []);
+  useEffect(() => { if (pathname) recordRoute(pathname); }, [pathname]);
   return <>{children}</>;
 }
