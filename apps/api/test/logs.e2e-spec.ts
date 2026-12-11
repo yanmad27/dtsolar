@@ -83,7 +83,7 @@ describe('logs persistence + API', () => {
     const row = hit.find((r) => r.traceId === trace);
     expect(row).toMatchObject({ status: 401, fields: null, stack: null, userId: null });
     expect((await svc.recentForUser({ orgId: org, userId: '1', sinceMinutes: 30 })).some((r) => r.traceId === trace)).toBe(false);
-    expect((await svc.recentForUser({ orgId: org, userId: '1', traceIds: [trace], sinceMinutes: 30 })).some((r) => r.traceId === trace)).toBe(true);
+    expect((await svc.recentForUser({ orgId: org, userId: '1', traceIds: [trace], sinceMinutes: 30 })).some((r) => r.traceId === trace)).toBe(false); // pre-auth rows match by session only
     // the wrong password never reaches storage
     expect(JSON.stringify(await q('SELECT message, fields FROM app_logs WHERE trace_id = ?', [trace]))).not.toContain('wrong-pass-123');
   });

@@ -70,7 +70,8 @@ export class LogQueryService {
 
   /**
    * For bug reports (H2): the user's own rows of the window by session/trace plus their warn/error rows. Pre-auth rows
-   * (organization_id IS NULL) are included only when matched by `sessionId` or explicit `traceIds`, with limited fields.
+   * (organization_id IS NULL) are included ONLY when matched by `sessionId` within the window, with limited fields. Callers (H2) must pass
+   * the sessionId of the authenticated request context (ALS), never one taken from a request body. `traceIds` match the caller's own org rows only.
    */
   async recentForUser(a: { orgId: string; userId: string; sessionId?: string; traceIds?: string[]; sinceMinutes: number }): Promise<LogEntryDto[]> {
     const since = new Date(Date.now() - Math.min(Math.max(a.sinceMinutes, 1), LOGS_MAX_RANGE_DAYS * 1440) * 60_000);
@@ -81,9 +82,8 @@ export class LogQueryService {
       .orderBy('l.ts', 'DESC').take(2000);
     const own = await mine.getMany();
     let pre: AppLog[] = [];
-    if (sid || ids.length) {
-      pre = await this.base().where('l.organization_id IS NULL AND l.ts >= :since', { since })
-        .andWhere(`(${[sid ? 'l.session_id = :sid' : '', ids.length ? 'l.trace_id IN (:...ids)' : ''].filter(Boolean).join(' OR ')})`, { sid, ids })
+    if (sid) {
+      pre = await this.base().where('l.organization_id IS NULL AND l.session_id = :sid AND l.ts >= :since', { sid, since })
         .orderBy('l.ts', 'DESC').take(500).getMany();
     }
     const out = [...own.map(toDto), ...pre.map((r) => limited(toDto(r)))];

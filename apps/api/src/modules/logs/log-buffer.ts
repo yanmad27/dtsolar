@@ -15,6 +15,7 @@ export const LOG_FLUSH_SIZE = 200;
 export const LOG_FLUSH_MS = 2000;
 /** Max pre-auth (no organization) rows kept per minute: 4xx/5xx and warn/error only, so a scanner cannot fill the table. */
 export const ANON_ROWS_PER_MINUTE = 120;
+export const ANON_LIMITS = { job: 200, access: 60, other: 60 } as const;
 
 const cut = (s: string | undefined | null, n: number): string | null => (s == null ? null : s.length > n ? s.slice(0, n) : s);
 const isHealthOrSocket = (p: string | null): boolean => !!p && /^\/(api\/v1\/health|socket\.io)(\/|$)/.test(p);
@@ -61,7 +62,7 @@ export class LogBuffer {
   private dropped = 0;
   private lastDropReport = 0;
   private anonWindow = 0;
-  private anonCount = 0;
+  private buckets = { job: 0, access: 0, other: 0 };
   private flushFn?: FlushFn;
   private source: LogSource = 'api';
   private running?: Promise<void>;
@@ -78,16 +79,19 @@ export class LogBuffer {
     try {
       const row = toRow(rec, this.source);
       if (!row) return;
-      if (!row.organizationId) {
-        const minute = Math.floor(Date.now() / 60000);
-        if (minute !== this.anonWindow) { this.anonWindow = minute; this.anonCount = 0; }
-        if (++this.anonCount > ANON_ROWS_PER_MINUTE && row.level !== 'error') return;
-        if (this.anonCount > ANON_ROWS_PER_MINUTE * 2) return;
-      }
+      if (!row.organizationId && !this.admit(row)) return;
       if (this.queue.length >= LOG_BUFFER_MAX) { this.queue.shift(); this.drop(1); }
       this.queue.push(row);
       if (this.queue.length >= LOG_FLUSH_SIZE) void this.flush();
     } catch { /* never into the request path */ }
+  }
+
+  /** Separate per-minute buckets for org-less rows: job rows, anonymous access lines, other anonymous warn/error. */
+  private admit(row: LogRow): boolean {
+    const minute = Math.floor(Date.now() / 60000);
+    if (minute !== this.anonWindow) { this.anonWindow = minute; this.buckets = { job: 0, access: 0, other: 0 }; }
+    const kind = row.jobName ? 'job' : row.method || row.status !== null ? 'access' : 'other';
+    return ++this.buckets[kind] <= ANON_LIMITS[kind];
   }
 
   get size(): number { return this.queue.length; }
@@ -109,7 +113,8 @@ export class LogBuffer {
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
-    await this.flush();
+    const deadline = Date.now() + 5000;
+    while ((this.queue.length || this.running) && Date.now() < deadline) await this.flush();
     this.flushFn = undefined;
   }
 

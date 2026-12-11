@@ -1,6 +1,6 @@
 import { APP_LOG_LIMITS } from '@dt/shared';
 import type { LogRecord } from '../../core/logging';
-import { ANON_ROWS_PER_MINUTE, LOG_BUFFER_MAX, LogBuffer, toRow } from './log-buffer';
+import { ANON_LIMITS, LOG_BUFFER_MAX, LogBuffer, toRow } from './log-buffer';
 
 const access = (over: Partial<LogRecord> & { path?: string; status?: number } = {}): LogRecord => ({
   ts: new Date().toISOString(), level: 'log', context: 'Http', msg: 'GET /x 200 3ms', requestId: 'req-00000001', organizationId: '5', userId: '7',
@@ -61,10 +61,29 @@ describe('LogBuffer', () => {
     expect(b.size).toBe(LOG_BUFFER_MAX);
     expect(b.droppedCount).toBe(10);
   });
-  it('caps anonymous rows per minute', () => {
+  it('caps anonymous rows per bucket so scanners cannot starve job or pre-auth rows', () => {
     const b = new LogBuffer();
     const h = b.hook('api');
-    for (let i = 0; i < ANON_ROWS_PER_MINUTE * 3; i++) h({ ts: new Date().toISOString(), level: 'warn', msg: 'anon' });
-    expect(b.size).toBeLessThanOrEqual(ANON_ROWS_PER_MINUTE);
+    const t = new Date().toISOString();
+    for (let i = 0; i < 500; i++) h({ ts: t, level: 'warn', msg: 'scan', context: 'Http', requestId: 'req-00000001', fields: { method: 'GET', path: '/x', status: 401 } });
+    for (let i = 0; i < 5; i++) h({ ts: t, level: 'error', msg: 'job failed', jobName: 'j' });
+    for (let i = 0; i < 5; i++) h({ ts: t, level: 'warn', msg: 'startup' });
+    expect(b.size).toBe(ANON_LIMITS.access + 5 + 5);
+  });
+  it('stop() writes rows pushed during an in-flight flush', async () => {
+    const b = new LogBuffer();
+    const h = b.hook('api');
+    let written = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    b.start(async (rows) => { await gate; written += rows.length; });
+    h(warn(0));
+    const f = b.flush();
+    h(warn(1)); h(warn(2));
+    release();
+    await f;
+    h(warn(3));
+    await b.stop();
+    expect(written).toBe(4);
   });
 });
