@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
+import { LogsWriterService } from '../logs-writer.service';
+import { LogsPurgeProcessor } from './logs-purge.processor';
 
-/** Owned by L1: worker-side log persistence and the `logs.purge` job. Empty stub from S0; imported by WorkerModule. */
-@Module({})
+/** Worker-side log persistence (same buffer, source 'worker') and the `logs.purge` job. Imported by WorkerModule. */
+@Module({ providers: [LogsWriterService, LogsPurgeProcessor] })
 export class LogsWorkerModule {}

@@ -9,6 +9,7 @@ async function bootstrap() {
   loadEnv();
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
   setupApp(app);
+  app.enableShutdownHooks(); // flushes the log buffer (LogsWriterService.onModuleDestroy) on SIGTERM/SIGINT
   const { port } = readEnv();
   await app.listen(port);
   new Logger('Bootstrap').log(`API listening on http://localhost:${port}/api/v1`);
