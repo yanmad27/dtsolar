@@ -90,7 +90,7 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
           <div className="grid grid-cols-[709fr_415fr] gap-[18px]">
             <div className="min-w-0 space-y-5">
               <DayCurveCard d={d} demo={demo} />
-              <DevicesCard siteId={siteId} devices={devices.data?.items ?? []} total={devices.data?.total ?? 0} loading={devices.isPending} error={devices.isError} onRetry={() => void devices.refetch()} />
+              <DevicesCard siteId={siteId} devices={devices.data?.items ?? []} total={devices.data?.total ?? 0} loading={devices.isPending} error={devices.isError} errorTraceId={traceIdOf(devices.error)} onRetry={() => void devices.refetch()} />
             </div>
             <div className="space-y-5">
               <WeatherCard w={d.weather} demo={demo} />

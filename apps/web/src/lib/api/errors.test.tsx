@@ -23,6 +23,16 @@ describe('trace id helpers', () => {
     expect(withTraceId('Lỗi.', new Error('x'))).toBe('Lỗi.');
   });
 
+  it('toastError keeps a non-HttpError message and falls back otherwise', () => {
+    const toast = vi.fn();
+    toastError(toast, new TypeError('Failed to fetch'), 'Tiêu đề');
+    expect(toast).toHaveBeenLastCalledWith({ title: 'Tiêu đề', description: 'Failed to fetch', tone: 'error', traceId: undefined });
+    toastError(toast, 'weird', 'Tiêu đề', 'Vui lòng thử lại.');
+    expect(toast).toHaveBeenLastCalledWith({ title: 'Tiêu đề', description: 'Vui lòng thử lại.', tone: 'error', traceId: undefined });
+    toastError(toast, err, 'Tiêu đề');
+    expect(toast).toHaveBeenLastCalledWith({ title: 'Tiêu đề', description: 'Lỗi máy chủ', tone: 'error', traceId: ID });
+  });
+
   it('failing mutation toast renders and copies the id', async () => {
     const writeText = stubClipboard();
     function Btn() { const { toast } = useToast(); return <button onClick={() => toastError(toast, err, 'Không lưu được')}>go</button>; }

@@ -98,7 +98,7 @@ export function SiteForm() {
     } catch (e) {
       if (!testGate.isCurrent(token)) return;
       setTestResult(null);
-      setServerErrors((p) => ({ ...p, connector: e instanceof HttpError ? e.message : 'Không kiểm tra được kết nối.' }));
+      setServerErrors((p) => ({ ...p, connector: e instanceof HttpError ? withTraceId(e.message, e) : 'Không kiểm tra được kết nối.' }));
     }
   }
 
@@ -121,11 +121,11 @@ export function SiteForm() {
   function reportError(e: unknown) {
     if (!(e instanceof HttpError)) { setServerErrors({ form: 'Không lưu được công trình. Vui lòng thử lại.' }); return; }
     const msg = e.details?.join('; ') ?? e.message;
-    if (e.status === 404) setServerErrors({ customerId: 'Khách hàng không tồn tại hoặc không thuộc tổ chức của bạn' });
-    else if (e.status === 409 && /serial/i.test(msg)) { setAdvanced(true); setServerErrors({ devices: msg }); }
-    else if (e.status === 409 && /Mã công trình/i.test(msg)) { setAdvanced(true); setServerErrors({ code: msg }); }
-    else if (e.status === 409) setServerErrors({ name: msg });
-    else if (e.status === 400 && /connector|kết nối/i.test(msg)) setServerErrors({ connector: msg });
+    if (e.status === 404) setServerErrors({ customerId: withTraceId('Khách hàng không tồn tại hoặc không thuộc tổ chức của bạn', e) });
+    else if (e.status === 409 && /serial/i.test(msg)) { setAdvanced(true); setServerErrors({ devices: withTraceId(msg, e) }); }
+    else if (e.status === 409 && /Mã công trình/i.test(msg)) { setAdvanced(true); setServerErrors({ code: withTraceId(msg, e) }); }
+    else if (e.status === 409) setServerErrors({ name: withTraceId(msg, e) });
+    else if (e.status === 400 && /connector|kết nối/i.test(msg)) setServerErrors({ connector: withTraceId(msg, e) });
     else setServerErrors({ form: withTraceId(msg, e) });
   }
 

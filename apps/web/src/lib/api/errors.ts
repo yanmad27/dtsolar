@@ -14,7 +14,7 @@ interface ToastLike { (t: { title: string; description?: string; tone: 'error'; 
 
 /** Error toast carrying the trace id, so a user can quote it and an operator can find the server logs. */
 export function toastError(toast: ToastLike, err: unknown, title: string, fallbackDescription?: string): void {
-  const description = err instanceof HttpError ? err.message : fallbackDescription;
+  const description = err instanceof Error && err.message ? err.message : fallbackDescription;
   toast({ title, description, tone: 'error', traceId: traceIdOf(err) });
 }
 
