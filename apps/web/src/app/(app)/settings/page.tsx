@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { MonitoringPermission } from '@dt/shared';
 import { Button, Can, Card, Input, PageHeader, Select, Text, useToast } from '@/core';
+import { toastError } from '@/lib/api/errors';
 import { useAllSites, useSimulateTelemetry } from '@/lib/api/hooks';
 
 /** Demo tool (moved off the site header): re-arms the output-drop scenario on a chosen site. Permission-gated. */
@@ -19,7 +20,7 @@ function DemoTools() {
   const simulate = useSimulateTelemetry(target);
   const run = () => simulate.mutate(undefined, {
     onSuccess: () => toast({ title: 'Đã tạo lại kịch bản sụt giảm', description: 'Dữ liệu mô phỏng đang được cập nhật.', tone: 'success' }),
-    onError: (e) => toast({ title: 'Không thể tạo lại kịch bản', description: e.message, tone: 'error' }),
+    onError: (e) => toastError(toast, e, 'Không thể tạo lại kịch bản'),
   });
   return (
     <Card title="Công cụ demo">

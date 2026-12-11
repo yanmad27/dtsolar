@@ -136,11 +136,11 @@ const Row = ({ icon, label, value }: { icon: React.ReactNode; label: string; val
   <div className="flex items-center justify-between gap-2"><dt className="flex items-center gap-2 text-ink"><span className="text-muted" aria-hidden>{icon}</span>{label}</dt><dd className="m-0 font-medium">{value}</dd></div>
 );
 
-export function EventsCard({ siteId, events, date, loading, error, onRetry }: { siteId: string; events: SiteEventDto[]; date: string; loading?: boolean; error?: boolean; onRetry?: () => void }) {
+export function EventsCard({ siteId, events, date, loading, error, errorTraceId, onRetry }: { errorTraceId?: string; siteId: string; events: SiteEventDto[]; date: string; loading?: boolean; error?: boolean; onRetry?: () => void }) {
   return (
     <Card className={CARD_TIGHT} headerDivider title="Sự kiện gần đây" icon={<Clock size={22} />}
       actions={<Link href={`/sites/${siteId}/monitoring/events${date ? `?date=${date}` : ''}`} className="inline-flex items-center gap-1 text-sm font-medium text-[#0c4050] hover:underline">Xem tất cả <ArrowRight size={14} aria-hidden /></Link>}>
-      {loading ? <LoadingSkeleton lines={4} /> : error ? <ErrorState message="Không tải được sự kiện." onRetry={onRetry} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <div className={DESIGN_TIMELINE}><Timeline ringDots items={eventItems(events)} /></div>}
+      {loading ? <LoadingSkeleton lines={4} /> : error ? <ErrorState message="Không tải được sự kiện." traceId={errorTraceId} onRetry={onRetry} /> : events.length === 0 ? <EmptyState title="Chưa có sự kiện" /> : <div className={DESIGN_TIMELINE}><Timeline ringDots items={eventItems(events)} /></div>}
     </Card>
   );
 }

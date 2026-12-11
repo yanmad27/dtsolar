@@ -6,6 +6,7 @@
  * - Core components take `data/loading/error/onRetry` props, wired from `query.data/isPending/error/refetch`.
  */
 import { useEffect, useRef, useState } from 'react';
+import { traceIdOf } from './errors';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MeDto } from '@dt/shared';
 import type { CustomerDetailDto, CustomerDto, CustomerInput, CustomerListResponse, CustomerStatus, CustomerType, DashboardData, RootCauseAnalysis } from '@dt/shared';
@@ -257,10 +258,10 @@ export const useMarkAlertSeen = () => {
  * `now` is null until `/auth/me` loads (`ready` = false), so consumers MUST gate on `ready` (skeleton, or disable the query).
  * Real-time orgs refetch each minute.
  */
-export function useOrgNow(): { now: Date | null; ready: boolean; error: boolean; refetch: () => void } {
+export function useOrgNow(): { now: Date | null; ready: boolean; error: boolean; traceId?: string; refetch: () => void } {
   const q = useQuery({ queryKey: ['me'], queryFn: () => api<MeDto>('/auth/me'), staleTime: 60_000, refetchInterval: 60_000 });
   const org = q.data?.orgNow ? new Date(q.data.orgNow) : null;
-  return { now: org, ready: !!org, error: q.isError && !org, refetch: () => void q.refetch() };
+  return { now: org, ready: !!org, error: q.isError && !org, traceId: traceIdOf(q.error), refetch: () => void q.refetch() };
 }
 
 /** Design-06 day view (F7): selected VN day with the previous-day comparison. `date` '' = the org's today. Keeps the previous day while the next loads. */

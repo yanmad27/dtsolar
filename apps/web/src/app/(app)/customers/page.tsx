@@ -10,8 +10,8 @@ import {
   Button, DataTable, PageHeader, ErrorState, FilterBar, Input, Menu, Select, formatMWp, formatNumber, resolvePreset, toApiRange, usePermission, useToast,
   type Column, type SortState,
 } from '@/core';
-import { HttpError } from '@/lib/api/client';
 import { useCustomers, useDeleteCustomer, useOrgNow } from '@/lib/api/hooks';
+import { toastError } from '@/lib/api/errors';
 import { CustomerDetailPanel } from '@/components/customers/CustomerDetailPanel';
 import { CustomerForm } from '@/components/customers/CustomerForm';
 import { KpiTile } from '@/components/customers/KpiTile';
@@ -22,7 +22,7 @@ const PAGE_SIZES = [10, 20, 50] as const;
 export default function CustomersPage() {
   const canWrite = usePermission(CustomerPermission.WRITE);
   const { toast } = useToast();
-  const { now, ready, error: clockError, refetch: retryClock } = useOrgNow();
+  const { now, ready, error: clockError, traceId: clockTrace, refetch: retryClock } = useOrgNow();
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<CustomerStatus | ''>('');
@@ -57,7 +57,7 @@ export default function CustomersPage() {
       setSelectedId(null);
       toast({ title: 'Đã xóa khách hàng', tone: 'success' });
     } catch (e) {
-      toast({ title: 'Không xóa được khách hàng', description: e instanceof HttpError ? e.message : 'Vui lòng thử lại.', tone: 'error' });
+      toastError(toast, e, 'Không xóa được khách hàng', 'Vui lòng thử lại.');
     }
   }
   function reset() { setSearch(''); setQ(''); setStatus(''); setType(''); setPage(1); }
@@ -92,7 +92,7 @@ export default function CustomersPage() {
           {canWrite && <Button className="h-11 !text-base" onClick={() => setForm({})}><Plus size={22} /> Thêm khách hàng</Button>}
         </FilterBar>
       </div>
-      {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} /> : (
+      {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} traceId={clockTrace} /> : (
       <div className="!mt-[30px] -mr-3 grid grid-cols-[minmax(0,1fr)_326px] items-stretch gap-3">
         <DataTable
           caption="Khách hàng"

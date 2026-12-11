@@ -4,6 +4,7 @@ import { CUSTOMER_STATUS_LABELS, CUSTOMER_STATUSES, CUSTOMER_TYPE_LABELS, CUSTOM
 import { Badge, Button, Drawer, Input, Select, Textarea, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useCreateCustomer, useUpdateCustomer } from '@/lib/api/hooks';
+import { withTraceId } from '@/lib/api/errors';
 
 type Form = Record<'code' | 'name' | 'type' | 'status' | 'contactName' | 'contactSalutation' | 'contactTitle' | 'phone' | 'email' | 'taxCode' | 'province' | 'address' | 'notes', string>;
 
@@ -59,7 +60,7 @@ export function CustomerForm({ customer, onClose, onSaved }: { customer?: Custom
       toast({ title: customer ? 'Đã cập nhật khách hàng' : 'Đã thêm khách hàng', tone: 'success' });
       onSaved(saved as CustomerDto);
     } catch (e) {
-      setServerErr(e instanceof HttpError ? (e.details?.join('; ') ?? e.message) : 'Không lưu được khách hàng. Vui lòng thử lại.');
+      setServerErr(withTraceId(e instanceof HttpError ? (e.details?.join('; ') ?? e.message) : 'Không lưu được khách hàng. Vui lòng thử lại.', e));
     }
   }
 

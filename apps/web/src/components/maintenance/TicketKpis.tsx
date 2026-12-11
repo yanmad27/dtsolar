@@ -9,13 +9,13 @@ const VISUAL = { open: { tone: 'green', icon: <ClipboardList size={22} /> }, inP
   overdue: { tone: 'red', icon: <AlertTriangle size={22} /> }, completed: { tone: 'green', icon: <Check size={22} /> } } as const satisfies Record<string, { tone: StatTone; icon: React.ReactNode }>;
 
 /** Four KPI tiles with change vs the previous window of the same length. "Quá hạn" is inverted (a decrease is green). */
-export function TicketKpis({ summary, days, thisWeek, loading, error, onRetry, compact }: {
+export function TicketKpis({ summary, days, thisWeek, loading, error, errorTraceId, onRetry, compact }: { errorTraceId?: string;
   compact?: boolean;
   summary: TicketSummary | undefined; days: number;
   /** The window is the default 7 VN days ending org-today: only then the tile is "Hoàn thành tuần này" (the range `completed` is 38 on the demo; `completedThisWeek` is a different, Monday-based figure). */
   thisWeek: boolean; loading: boolean; error?: boolean; onRetry?: () => void;
 }) {
-  if (error && !summary) return <div className="rounded-card border border-line bg-surface"><ErrorState title="Không thể tải số liệu phiếu bảo trì" onRetry={onRetry} /></div>;
+  if (error && !summary) return <div className="rounded-card border border-line bg-surface"><ErrorState title="Không thể tải số liệu phiếu bảo trì" traceId={errorTraceId} onRetry={onRetry} /></div>;
   return (
     <div className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 ${compact ? 'gap-2.5' : 'gap-4'}`}>
       {KPI_FIELDS.map((k) => {

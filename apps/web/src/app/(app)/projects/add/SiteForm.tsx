@@ -14,6 +14,7 @@ import { CustomerCombobox, type PickedCustomer } from '@/components/projects/Cus
 import { PrepChecklist } from '@/components/projects/PrepChecklist';
 import { buildDraftBody, commissioningDateError, createTokenGate, deriveChecklist, deriveProvince, DEFAULTS, parseDecimal, validateSite, type FormErrors, type FormValues } from './siteFormLogic';
 import { useConnectors, useCreateSite, useCustomers, useOrgNow, useSaveSiteDraft, useTestConnector } from '@/lib/api/hooks';
+import { withTraceId } from '@/lib/api/errors';
 
 interface Row { key: number; vendor: ConnectorVendor; model: string; serial: string; ratedKw: string }
 type ServerErrors = Partial<Record<'customerId' | 'name' | 'code' | 'devices' | 'connector' | 'form' | 'commissioningDate', string>>;
@@ -125,7 +126,7 @@ export function SiteForm() {
     else if (e.status === 409 && /Mã công trình/i.test(msg)) { setAdvanced(true); setServerErrors({ code: msg }); }
     else if (e.status === 409) setServerErrors({ name: msg });
     else if (e.status === 400 && /connector|kết nối/i.test(msg)) setServerErrors({ connector: msg });
-    else setServerErrors({ form: msg });
+    else setServerErrors({ form: withTraceId(msg, e) });
   }
 
   async function submit(ev: FormEvent<HTMLFormElement>) {

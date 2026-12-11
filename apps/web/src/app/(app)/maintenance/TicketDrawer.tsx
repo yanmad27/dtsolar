@@ -9,6 +9,7 @@ import { cardDate } from '@/components/maintenance/ticketLogic';
 import { useChangeTicketStatus, useTicket, useUpdateTicket } from '@/lib/api/hooks';
 import { HttpError } from '@/lib/api/client';
 import { allowedTransitions, stepperSteps, transitionGuard, transitionLabel, contactLine, NOTE_REQUIRED, TICKET_LOCKED_REASON, type TransitionGuard } from './ticketDrawerLogic';
+import { errorStateProps, withTraceId } from '@/lib/api/errors';
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
@@ -50,7 +51,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
       <SidePanel className="h-full" title={q.isPending ? 'Đang tải…' : 'Phiếu bảo trì'} onClose={onClose}>
         {q.isPending ? <LoadingSkeleton lines={8} />
           : notFound ? <ErrorState title="Không tìm thấy phiếu bảo trì" />
-          : <ErrorState title="Không thể tải phiếu bảo trì" message={msg(q.error, '')} onRetry={() => void q.refetch()} />}
+          : <ErrorState title="Không thể tải phiếu bảo trì" message={msg(q.error, '')} {...errorStateProps(q.error)} onRetry={() => void q.refetch()} />}
       </SidePanel>
     );
   }
@@ -63,18 +64,18 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
     setError(null);
     const checklist: TicketChecklistItem[] = next.map((n) => ({ text: n.label, done: n.checked }));
     setOptimistic(checklist);
-    update.mutate({ checklist }, { onError: (e) => setError(msg(e, 'Không thể lưu checklist')), onSettled: () => setOptimistic(null) });
+    update.mutate({ checklist }, { onError: (e) => setError(withTraceId(msg(e, 'Không thể lưu checklist'), e)), onSettled: () => setOptimistic(null) });
   };
   const saveNotes = () => {
     if (notes === null || notes === (t.notes ?? '') || notes.length > TICKET_NOTES_MAX) return;
     setError(null);
     const sent = notes;
     // Keep newer typing: only drop the draft when it is still the value that was saved.
-    update.mutate({ notes: sent.trim() === '' ? null : sent }, { onError: (e) => setError(msg(e, 'Không thể lưu ghi chú')), onSuccess: () => setNotes((cur) => (cur === sent ? null : cur)) });
+    update.mutate({ notes: sent.trim() === '' ? null : sent }, { onError: (e) => setError(withTraceId(msg(e, 'Không thể lưu ghi chú'), e)), onSuccess: () => setNotes((cur) => (cur === sent ? null : cur)) });
   };
   const run = (to: TicketStatus, note?: string) => {
     setError(null);
-    change.mutate({ status: to, ...(note ? { note } : {}) }, { onError: (e) => setError(msg(e, 'Không thể cập nhật trạng thái')), onSuccess: () => { setPrompt(null); setNoteDraft(''); } });
+    change.mutate({ status: to, ...(note ? { note } : {}) }, { onError: (e) => setError(withTraceId(msg(e, 'Không thể cập nhật trạng thái'), e)), onSuccess: () => { setPrompt(null); setNoteDraft(''); } });
   };
   const request = (to: TicketStatus) => {
     const guard = transitionGuard(t, to);
