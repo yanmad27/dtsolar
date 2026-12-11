@@ -1,2 +1,46 @@
-// Owned by H3: TanStack Query hooks for the support endpoints. Empty until then; re-exported from hooks.ts.
-export {};
+import { useEffect, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import type { CreateSupportReportRequest, SupportChatRequest, SupportChatResponse, SupportReportDto } from '@dt/shared';
+import { api } from './client';
+
+export const useSupportChat = () =>
+  useMutation({ mutationFn: (body: SupportChatRequest) => api<SupportChatResponse>('/support/chat', { method: 'POST', body: JSON.stringify(body) }) });
+
+export const useCreateSupportReport = () =>
+  useMutation({ mutationFn: (body: CreateSupportReportRequest) => api<SupportReportDto>('/support/reports', { method: 'POST', body: JSON.stringify(body) }) });
+
+export const isTerminalReport = (r: SupportReportDto) => r.status === 'created' || r.status === 'failed';
+export const POLL_FIRST_MS = 3000;
+export const POLL_MAX_DELAY_MS = 15000;
+export const POLL_TOTAL_MS = 120000;
+/** Bounded backoff: 3s, 4.5s, 6.75s … capped at 15s. */
+export const pollDelay = (attempt: number) => Math.min(POLL_FIRST_MS * 1.5 ** attempt, POLL_MAX_DELAY_MS);
+
+/** Follows a report until created/failed, or POLL_TOTAL_MS elapsed. Stops on unmount. */
+export function useSupportReportStatus(initial: SupportReportDto | null): SupportReportDto | null {
+  const [report, setReport] = useState<SupportReportDto | null>(initial);
+  useEffect(() => { setReport(initial); }, [initial]);
+  const id = report?.id;
+  const done = report ? isTerminalReport(report) : true;
+  useEffect(() => {
+    if (!id || done) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = Date.now();
+    const schedule = (attempt: number) => {
+      timer = setTimeout(async () => {
+        try {
+          const next = await api<SupportReportDto>(`/support/reports/${id}/status`);
+          if (stopped) return;
+          setReport(next);
+          if (isTerminalReport(next)) return;
+        } catch { /* transient: keep backing off */ }
+        if (stopped || Date.now() - start >= POLL_TOTAL_MS) return;
+        schedule(attempt + 1);
+      }, pollDelay(attempt));
+    };
+    schedule(0);
+    return () => { stopped = true; if (timer) clearTimeout(timer); };
+  }, [id, done]);
+  return report;
+}
