@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
+import { LogQueryService } from './log-query.service';
+import { LogsController } from './logs.controller';
+import { LogsWriterService } from './logs-writer.service';
 
-/** Owned by L1: batch writer, GET /logs, GET /logs/trace/:traceId. Empty stub from S0. */
-@Module({})
+/** Async batched persistence of structured logs + org-scoped read API. `LogQueryService` is exported for the support module. */
+@Module({ controllers: [LogsController], providers: [LogsWriterService, LogQueryService], exports: [LogQueryService] })
 export class LogsModule {}
