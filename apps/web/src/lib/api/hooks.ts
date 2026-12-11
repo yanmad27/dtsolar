@@ -432,3 +432,8 @@ export const useCreateTechnician = () => {
     gcTime: 0, // the response carries a one-time password: never keep it in the cache
   });
 };
+
+// Feature hook files (each owned by its own chunk).
+export * from './onboarding-hooks';
+export * from './support-hooks';
+export * from './logs-hooks';

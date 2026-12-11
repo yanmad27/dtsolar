@@ -47,6 +47,33 @@ export interface AppEnv {
   /** 'json' (one JSON object per line; default in production) or 'pretty'. */
   logFormat: 'json' | 'pretty';
   logLevel: 'error' | 'warn' | 'log' | 'debug' | 'verbose';
+  /** Persist structured logs to `app_logs` (LOG_PERSIST, default true). */
+  logPersist: boolean;
+  logRetentionDays: number;
+  appVersion: string;
+  support: SupportEnv;
+}
+
+/** Support chat + bug reports. Nothing here is required; secrets are never logged. */
+export interface SupportEnv {
+  /** Unset = canned chat mode. */
+  anthropicApiKey?: string;
+  model: string;
+  chatPerUserHour: number;
+  chatPerOrgHour: number;
+  chatGlobalHour: number;
+  reportsPerUserDay: number;
+  reportsPerOrgDay: number;
+  githubIssuesGlobalDay: number;
+  /** 0 = demo-org reports are stored but never pushed to GitHub. */
+  demoReportsPerOrgDay: number;
+  traceWindowMin: number;
+  /** Unset = reports stay pending until a token appears. */
+  githubToken?: string;
+  githubRepo: string;
+  githubApiUrl: string;
+  reportLabels: string[];
+  reportRetentionDays: number;
 }
 
 function parseTrustProxy(v: string | undefined): boolean | number | string {
@@ -96,6 +123,47 @@ function parseQueuePrefix(v: string | undefined, dbName: string): string {
   return prefix;
 }
 
+function parseSupportEnv(e: NodeJS.ProcessEnv): SupportEnv {
+  const str = (k: string): string | undefined => e[k]?.trim() || undefined;
+  const matching = (k: string, dflt: string, re: RegExp, what: string): string => {
+    const v = str(k) ?? dflt;
+    if (!re.test(v)) throw new Error(`${k} must be ${what}`);
+    return v;
+  };
+  const githubApiUrl = str('GITHUB_API_URL') ?? 'https://api.github.com';
+  try {
+    if (new URL(githubApiUrl).protocol !== 'https:') throw new Error('not https');
+  } catch {
+    throw new Error('GITHUB_API_URL must be an https URL');
+  }
+  const reportLabels = (str('SUPPORT_REPORT_LABELS') ?? 'bug,from-app').split(',').map((s) => s.trim()).filter(Boolean);
+  if (reportLabels.length === 0 || reportLabels.some((l) => !/^[\w .:-]{1,50}$/.test(l))) throw new Error('SUPPORT_REPORT_LABELS must be a comma-separated list of labels ([\\w .:-], max 50 chars each)');
+  return {
+    anthropicApiKey: str('ANTHROPIC_API_KEY'),
+    model: matching('SUPPORT_MODEL', 'claude-haiku-5-5', /^claude-[a-z0-9.-]{3,60}$/, 'a Claude model id such as claude-haiku-5-5'),
+    chatPerUserHour: boundedInt(e, 'SUPPORT_CHAT_PER_USER_HOUR', 30, 1, 100000),
+    chatPerOrgHour: boundedInt(e, 'SUPPORT_CHAT_PER_ORG_HOUR', 100, 1, 100000),
+    chatGlobalHour: boundedInt(e, 'SUPPORT_CHAT_GLOBAL_HOUR', 300, 1, 100000),
+    reportsPerUserDay: boundedInt(e, 'SUPPORT_REPORTS_PER_USER_DAY', 10, 1, 10000),
+    reportsPerOrgDay: boundedInt(e, 'SUPPORT_REPORTS_PER_ORG_DAY', 20, 1, 10000),
+    githubIssuesGlobalDay: boundedInt(e, 'SUPPORT_GITHUB_ISSUES_GLOBAL_DAY', 50, 1, 10000),
+    demoReportsPerOrgDay: boundedInt(e, 'SUPPORT_DEMO_REPORTS_PER_ORG_DAY', 5, 0, 1000),
+    traceWindowMin: boundedInt(e, 'SUPPORT_TRACE_WINDOW_MIN', 30, 1, 240),
+    githubToken: str('GITHUB_ISSUES_TOKEN'),
+    githubRepo: matching('GITHUB_ISSUES_REPO', 'yanmad27/dtsolar', /^[\w.-]+\/[\w.-]+$/, 'owner/repo'),
+    githubApiUrl,
+    reportLabels,
+    reportRetentionDays: boundedInt(e, 'SUPPORT_REPORT_RETENTION_DAYS', 180, 7, 3650),
+  };
+}
+
+function parseBool(e: NodeJS.ProcessEnv, key: string, dflt: boolean): boolean {
+  const t = e[key]?.trim().toLowerCase();
+  if (!t) return dflt;
+  if (t !== 'true' && t !== 'false') throw new Error(`${key} must be true or false, got "${e[key]}"`);
+  return t === 'true';
+}
+
 export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
   const need = (k: string): string => {
     const v = e[k];
@@ -134,6 +202,10 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     alertDropThresholdPercent: boundedInt(e, 'ALERT_DROP_THRESHOLD_PERCENT', DEFAULT_DROP_THRESHOLD_PERCENT, 5, 90),
     logFormat: parseLogFormat(e.LOG_FORMAT, nodeEnv),
     logLevel: parseLogLevel(e.LOG_LEVEL),
+    logPersist: parseBool(e, 'LOG_PERSIST', true),
+    logRetentionDays: boundedInt(e, 'LOG_RETENTION_DAYS', 14, 1, 365),
+    appVersion: ((v) => { if (!/^[\w.+-]{1,40}$/.test(v)) throw new Error('APP_VERSION must match [\\w.+-]{1,40}'); return v; })(e.APP_VERSION?.trim() || 'unknown'),
+    support: parseSupportEnv(e),
     dbAllowPublicKeyRetrieval: (e.DB_ALLOW_PUBLIC_KEY_RETRIEVAL ?? 'false').trim() === 'true',
     cookieSecure: (e.COOKIE_SECURE ?? String(nodeEnv === 'production')) === 'true',
   };

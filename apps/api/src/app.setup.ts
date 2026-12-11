@@ -1,5 +1,7 @@
 import { ValidationPipe, type INestApplication } from '@nestjs/common';
+import { json, type NextFunction, type Request, type Response } from 'express';
 import cookieParser from 'cookie-parser';
+import { SUPPORT_REPORT_BODY_LIMIT } from '@dt/shared';
 import { readEnv } from './config/env';
 import { AppLogger, requestContextMiddleware } from './core/logging';
 import { AppIoAdapter } from './realtime/socket-io.adapter';
@@ -12,6 +14,10 @@ export function setupApp(app: INestApplication): void {
   const logger = new AppLogger({ format: env.logFormat, level: env.logLevel });
   app.useLogger(logger);
   app.use(requestContextMiddleware(logger));
+  // Larger JSON limit for bug reports only. Registered before Nest's default parser (added on init), which then skips an already-parsed body (`req._body`).
+  // The wrapper is deliberate: Nest skips its default parsers when it finds a layer named 'jsonParser', which would leave every other route unparsed.
+  const reportsJson = json({ limit: SUPPORT_REPORT_BODY_LIMIT });
+  app.use('/api/v1/support/reports', (req: Request, res: Response, next: NextFunction) => reportsJson(req, res, next));
   app.setGlobalPrefix('api/v1');
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));

@@ -5,6 +5,8 @@ import { ChartColumn, House, Monitor, Settings, TriangleAlert, Users } from 'luc
 import { AppShell, SolarPanelIcon, ToolsIcon, type NavItem } from '@/core';
 import { useAuth } from '@/lib/api/auth';
 import { useIsDemoOrg } from '@/lib/api/hooks';
+import { OnboardingHost } from './onboarding/OnboardingHost';
+import { SupportWidget } from './support/SupportWidget';
 import { GlobalSearch } from './shell/GlobalSearch';
 import { useBellSlot } from './shell/NotificationBell';
 
@@ -28,6 +30,8 @@ export function Shell({ children }: { children: ReactNode }) {
     <AppShell nav={nav} organizationName={user?.organizationName} organizationCode={user?.organizationCode} userName={user?.fullName} bell={bell} simulated={simulated} onLogout={async () => { await logout(); router.replace('/login'); }}>
       <GlobalSearch />
       {children}
+      <OnboardingHost />
+      <SupportWidget />
     </AppShell>
   );
 }
