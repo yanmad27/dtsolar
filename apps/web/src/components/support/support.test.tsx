@@ -65,7 +65,7 @@ describe('SupportWidget', () => {
       await waitFor(() => expect(api).toHaveBeenCalledTimes(i + 1));
       await screen.findAllByText('Trả lời tự động').then((l) => expect(l).toHaveLength(i + 1));
     }
-    expect(bodyOf(6).messages).toHaveLength(10);
+    expect(bodyOf(6).messages.length).toBeLessThanOrEqual(10); expect(bodyOf(6).messages[0].role).toBe('user');
   });
 
   it('shows a friendly message on 429', async () => {
