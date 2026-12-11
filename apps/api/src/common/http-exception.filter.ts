@@ -5,7 +5,7 @@ import { ERRORS } from '../core/errors';
 import { currentContext } from '../core/request-context';
 
 const NAMES: Record<number, string> = {
-  400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 413: 'Payload Too Large', 422: 'Unprocessable Entity', 500: 'Internal Server Error',
+  400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 413: 'Payload Too Large', 415: 'Unsupported Media Type', 422: 'Unprocessable Entity', 431: 'Request Header Fields Too Large', 500: 'Internal Server Error',
 };
 
 const PARSER_TYPES = new Set(['entity.too.large', 'entity.parse.failed', 'encoding.unsupported', 'charset.unsupported', 'request.aborted', 'request.size.invalid', 'stream.encoding.set']);
@@ -27,6 +27,8 @@ function parserClientStatus(ex: unknown): number | undefined {
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly log = new Logger('Errors');
   catch(ex: unknown, host: ArgumentsHost): void {
+    // Global filters also see non-HTTP contexts (e.g. sockets); those have their own handling and no express response to write.
+    if (host.getType() !== 'http') throw ex;
     const res = host.switchToHttp().getResponse<Response>();
     let body: ErrorBody;
     if (ex instanceof HttpException) {
@@ -42,7 +44,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       const statusCode = parserClientStatus(ex) as number;
       // Fixed Vietnamese text only: never the parser message (it can name sizes/charsets) or the body.
       this.log.warn(`Body parser rejected the request (${(ex as { type?: string }).type ?? statusCode})`, { status: statusCode });
-      body = { statusCode, error: NAMES[statusCode] ?? 'Bad Request', message: PARSER_MESSAGES[statusCode] ?? BAD_BODY_MESSAGE };
+      body = { statusCode, error: NAMES[statusCode] ?? 'Error', message: PARSER_MESSAGES[statusCode] ?? BAD_BODY_MESSAGE };
     } else {
       this.log.error(ex instanceof Error ? ex.message : String(ex), ex instanceof Error ? ex.stack : undefined, { status: 500 });
       body = { statusCode: HttpStatus.INTERNAL_SERVER_ERROR, error: 'Internal Server Error', message: ERRORS.INTERNAL.message };
@@ -50,6 +52,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (ex instanceof HttpException && body.statusCode >= 500) this.log.error(body.message, ex.stack, { status: body.statusCode });
     const traceId = currentContext()?.requestId;
     if (traceId) body.traceId = traceId;
+    if (res.headersSent) {
+      this.log.warn(`Response already sent; error ${body.statusCode} not written`, { status: body.statusCode });
+      return;
+    }
     res.status(body.statusCode).json(body);
   }
 }

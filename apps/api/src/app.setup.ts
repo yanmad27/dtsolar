@@ -30,6 +30,7 @@ export function setupApp(app: INestApplication): void {
     if (req.method === 'POST' && req.path.replace(/\/+$/, '') === '/api/v1/support/reports') return reportsJson(req, res, next);
     next();
   });
+  // In addition to the APP_FILTER in CommonModule: errors raised by middleware/body parsers reach Nest's app-level error layer, which only applies filters registered here.
   app.useGlobalFilters(new AllExceptionsFilter());
   // Same options as Nest's default JSON parser (registered later, then skips the already-parsed body); exists only for the error mapping above.
   app.use(parse(json()));

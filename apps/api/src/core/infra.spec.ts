@@ -205,7 +205,7 @@ describe('tracing: queue round trip, failed-job log, exception filter', () => {
     const call = (ex: unknown) => {
       let body: Record<string, unknown> = {};
       const res = { status: () => ({ json: (b: Record<string, unknown>) => { body = b; } }) };
-      f.catch(ex, { switchToHttp: () => ({ getResponse: () => res }) } as never);
+      f.catch(ex, { getType: () => 'http', switchToHttp: () => ({ getResponse: () => res }) } as never);
       return body;
     };
     expect(runWithContext({ requestId: 'req-12345678' }, () => call(new HttpException('nope', 404)))).toMatchObject({ statusCode: 404, traceId: 'req-12345678' });
@@ -219,5 +219,14 @@ describe('tracing: queue round trip, failed-job log, exception filter', () => {
     expect(call(perr({ status: 400, expose: 'yes' }))).toMatchObject({ statusCode: 500 });
     expect(call(perr({ status: 500, expose: true }))).toMatchObject({ statusCode: 500 });
     expect(JSON.stringify(call(perr({ status: 400, expose: true })))).not.toContain('raw parser detail');
+    expect(call(perr({ status: 431, expose: true }))).toMatchObject({ statusCode: 431, error: 'Request Header Fields Too Large' });
+    expect(call(perr({ status: 415, expose: true }))).toMatchObject({ statusCode: 415, error: 'Unsupported Media Type' });
+    expect(call(perr({ status: 418, expose: true }))).toMatchObject({ statusCode: 418, error: 'Error' });
+    // non-http contexts are rethrown untouched; an already-sent response is not written again
+    const ws = new Error('ws');
+    expect(() => f.catch(ws, { getType: () => 'ws' } as never)).toThrow(ws);
+    const status = jest.fn();
+    f.catch(new Error('late'), { getType: () => 'http', switchToHttp: () => ({ getResponse: () => ({ headersSent: true, status }) }) } as never);
+    expect(status).not.toHaveBeenCalled();
   });
 });
