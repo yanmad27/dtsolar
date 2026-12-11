@@ -3,7 +3,7 @@ import { ClaudeSupportAssistant, CHAT_MAX_REPLY_CHARS } from './claude-support-a
 import { cannedReply, CANNED_DEFAULT } from './canned-support-assistant';
 import { TemplateBugSummarizer } from './template-bug-summarizer';
 import { validateBugSummary } from './bug-summary';
-import { ChatRateLimiter } from '../chat/chat-rate-limiter';
+import { ACQUIRE_LUA, ChatRateLimiter, RELEASE_LUA } from '../chat/chat-rate-limiter';
 import type { AnthropicClientFactory } from './anthropic-client.factory';
 
 const create = jest.fn();
@@ -125,9 +125,13 @@ describe('ChatRateLimiter (stub redis)', () => {
     const m = new Map<string, number>();
     const l = new ChatRateLimiter(env(u, o, g));
     const stub = {
-      incr: async (k: string) => { if (fail) throw new Error('down'); m.set(k, (m.get(k) ?? 0) + 1); return m.get(k)!; },
-      decr: async (k: string) => { m.set(k, (m.get(k) ?? 1) - 1); },
-      expire: async () => 1,
+      eval: async (script: string, _n: number, k: string, ...args: (string | number)[]) => {
+        if (fail) throw new Error('down');
+        const v = m.get(k) ?? 0;
+        if (script === RELEASE_LUA) { if (v > 0) m.set(k, v - 1); return Math.max(v - 1, 0); }
+        if (script === ACQUIRE_LUA) { if (v + 1 > Number(args[1])) return 0; m.set(k, v + 1); return 1; }
+        m.set(k, v + 1); return v + 1; // WINDOW_LUA
+      },
     };
     (l as unknown as { client: () => Promise<unknown> }).client = async () => stub;
     return l;

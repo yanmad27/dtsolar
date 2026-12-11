@@ -5,6 +5,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
+import { ChatRateLimiter } from '../src/modules/support/chat/chat-rate-limiter';
 import { AnthropicClientFactory } from '../src/modules/support/ai/anthropic-client.factory';
 import Redis from 'ioredis';
 import { redisOptions } from '../src/config/redis';
@@ -117,6 +118,16 @@ describe('POST /support/chat caps (mocked SDK, key set)', () => {
       expect(await Promise.all([a, b])).toEqual([200, 200]);
       await chat(app, t, 'd').expect(200);
     } finally { release(); await app.close(); }
+  });
+  it('limiter reconnects after the Redis connection drops', async () => {
+    const app = await boot({ ANTHROPIC_API_KEY: 'sk-test-not-real' }, true);
+    try {
+      const lim = app.get(ChatRateLimiter);
+      expect(await lim.consume('9', 'reconnect')).toBe('ok');
+      const client = await (lim as unknown as { client: () => Promise<{ disconnect: () => void; once: (e: string, f: () => void) => void }> }).client();
+      await new Promise<void>((res) => { client.once('end', res); client.disconnect(); });
+      expect(await lim.consume('9', 'reconnect')).toBe('ok'); // not 'canned' forever
+    } finally { await app.close(); }
   });
   it('SDK failure still returns 200 canned', async () => {
     sdkCreate.mockRejectedValue(new Error('down'));
