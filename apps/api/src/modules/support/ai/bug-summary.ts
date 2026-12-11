@@ -20,10 +20,21 @@ export const BUG_SUMMARY_JSON_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+/** Defuses autolinks and cross-references so rendered markdown cannot link out or ping issues: `://`, `www.`, `GH-1`, `owner/repo#1`. */
+export function neutralizeLinks(s: string): string {
+  const ZW = '\u200b';
+  return s
+    .replace(/:\/\//g, `:/${ZW}/`)
+    .replace(/\bwww\./gi, `www${ZW}.`)
+    .replace(/\bGH-(\d)/gi, `GH${ZW}-$1`)
+    .replace(/([\w.-]+\/[\w.-]+)#(\d)/g, `$1#${ZW}$2`)
+    .replace(/\]\(/g, `]${ZW}(`);
+}
+
 /** Single-line, neutralised (@mentions/#123/HTML comments), markdown-escaped and truncated. */
 export function cleanText(v: string, max: number): string {
   const one = v.replace(/\s+/g, ' ').trim();
-  const safe = neutralizeText(redactString(one, { pii: true, maxLen: max * 2 })).replace(/[<>|`]/g, (c) => `\\${c}`);
+  const safe = neutralizeLinks(neutralizeText(redactString(one, { pii: true, maxLen: max * 2 }))).replace(/[<>|`[\]]/g, (c) => `\\${c}`);
   return safe.length > max ? `${safe.slice(0, max - 1)}…` : safe;
 }
 

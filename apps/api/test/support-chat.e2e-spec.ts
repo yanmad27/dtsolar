@@ -6,16 +6,25 @@ import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import { AnthropicClientFactory } from '../src/modules/support/ai/anthropic-client.factory';
-import { bearer, loginToken } from './helpers';
+import Redis from 'ioredis';
+import { redisOptions } from '../src/config/redis';
+import { readEnv } from '../src/config/env';
+import { bearer, loginToken, purgeOwnQueueKeys } from './helpers';
 
 loadEnv();
 const KEYS = ['ANTHROPIC_API_KEY', 'SUPPORT_CHAT_PER_USER_HOUR', 'SUPPORT_CHAT_PER_ORG_HOUR', 'SUPPORT_CHAT_GLOBAL_HOUR'];
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+// Each boot gets its own QUEUE_PREFIX so limiter counters (Redis) never leak between tests; purged at the end.
+const BASE_PREFIX = process.env.QUEUE_PREFIX!;
+const prefixes: string[] = [];
 const sdkCreate = jest.fn();
 const fakeFactory = { model: 'claude-haiku-5-5', enabled: true, get: () => ({ messages: { create: sdkCreate } }) };
 
 async function boot(env: Record<string, string | undefined>, mockSdk = false): Promise<INestApplication> {
   for (const k of KEYS) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; }
+  const prefix = `${BASE_PREFIX}-c${prefixes.length}`;
+  prefixes.push(prefix);
+  process.env.QUEUE_PREFIX = prefix;
   let b = Test.createTestingModule({ imports: [AppModule] });
   if (mockSdk) b = b.overrideProvider(AnthropicClientFactory).useValue(fakeFactory);
   const app = (await b.compile()).createNestApplication();
@@ -27,7 +36,12 @@ async function boot(env: Record<string, string | undefined>, mockSdk = false): P
 const chat = (app: INestApplication, token: string, content: string) =>
   request(app.getHttpServer()).post('/api/v1/support/chat').set(bearer(token)).send({ messages: [{ role: 'user', content }] });
 const login = (app: INestApplication) => loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
-afterAll(() => { for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+afterAll(async () => {
+  const raw = new Redis(redisOptions(readEnv().redis));
+  try { for (const p of prefixes) await purgeOwnQueueKeys(raw, p); } finally { raw.disconnect(); }
+  process.env.QUEUE_PREFIX = BASE_PREFIX;
+  for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+});
 beforeEach(() => { sdkCreate.mockReset(); sdkCreate.mockResolvedValue({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Trả lời AI' }] }); });
 
 describe('POST /support/chat without ANTHROPIC_API_KEY', () => {
@@ -67,8 +81,8 @@ describe('POST /support/chat caps (mocked SDK, key set)', () => {
       expect(sdkCreate).toHaveBeenCalledTimes(30);
     } finally { await app.close(); }
   });
-  it.each([['SUPPORT_CHAT_PER_ORG_HOUR'], ['SUPPORT_CHAT_GLOBAL_HOUR']])('%s → 429 without SDK call', async (key) => {
-    const app = await boot({ ANTHROPIC_API_KEY: 'sk-test-not-real', [key]: '2' }, true);
+  it('org cap → 429 without SDK call', async () => {
+    const app = await boot({ ANTHROPIC_API_KEY: 'sk-test-not-real', SUPPORT_CHAT_PER_ORG_HOUR: '2' }, true);
     try {
       const t = await login(app);
       await chat(app, t, 'a').expect(200).expect((r) => expect(r.body.mode).toBe('ai'));
@@ -76,6 +90,33 @@ describe('POST /support/chat caps (mocked SDK, key set)', () => {
       await chat(app, t, 'c').expect(429);
       expect(sdkCreate).toHaveBeenCalledTimes(2);
     } finally { await app.close(); }
+  });
+  it('global cap → 200 canned (not 429) without SDK call', async () => {
+    const app = await boot({ ANTHROPIC_API_KEY: 'sk-test-not-real', SUPPORT_CHAT_GLOBAL_HOUR: '2' }, true);
+    try {
+      const t = await login(app);
+      await chat(app, t, 'a').expect(200);
+      await chat(app, t, 'b').expect(200);
+      const r = await chat(app, t, 'c').expect(200);
+      expect(r.body.mode).toBe('canned');
+      expect(sdkCreate).toHaveBeenCalledTimes(2);
+    } finally { await app.close(); }
+  });
+  it('3rd concurrent chat of a user → 429', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    sdkCreate.mockImplementation(async () => { await gate; return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }; });
+    const app = await boot({ ANTHROPIC_API_KEY: 'sk-test-not-real' }, true);
+    try {
+      const t = await login(app);
+      const a = chat(app, t, 'a').then((r) => r.status);
+      const b = chat(app, t, 'b').then((r) => r.status);
+      await new Promise((r) => setTimeout(r, 400));
+      await chat(app, t, 'c').expect(429);
+      release();
+      expect(await Promise.all([a, b])).toEqual([200, 200]);
+      await chat(app, t, 'd').expect(200);
+    } finally { release(); await app.close(); }
   });
   it('SDK failure still returns 200 canned', async () => {
     sdkCreate.mockRejectedValue(new Error('down'));

@@ -21,6 +21,8 @@ describe('ClaudeSupportAssistant', () => {
     expect(p.model).toBe('claude-haiku-5-5');
     expect(p.max_tokens).toBe(1024);
     expect(p.output_config).toEqual({ effort: 'low' });
+    expect(p.thinking).toEqual({ type: 'disabled' });
+    expect(create.mock.calls[0][1]).toEqual({ timeout: 10_000, maxRetries: 0 });
     expect(p).not.toHaveProperty('temperature');
     expect(p.system[0].cache_control).toEqual({ type: 'ephemeral' });
   });
@@ -33,6 +35,18 @@ describe('ClaudeSupportAssistant', () => {
   it('refusal → canned', async () => {
     create.mockResolvedValue(textRes('', 'refusal'));
     expect((await new ClaudeSupportAssistant(factory()).reply(msg('xin chào'))).mode).toBe('canned');
+  });
+  it('max_tokens → canned', async () => {
+    create.mockResolvedValue(textRes('cut off mid', 'max_tokens'));
+    expect((await new ClaudeSupportAssistant(factory()).reply(msg('xin chào'))).mode).toBe('canned');
+  });
+  it('keeps only the last 4 client assistant turns', async () => {
+    create.mockResolvedValue(textRes('ok'));
+    const messages = Array.from({ length: 10 }, (_, i) => ({ role: (i % 2 ? 'assistant' : 'user') as 'user' | 'assistant', content: `m${i}` }));
+    messages.push({ role: 'user', content: 'cuối' });
+    await new ClaudeSupportAssistant(factory()).reply({ messages: messages.slice(-10) });
+    const sent = create.mock.calls[0][0].messages as { role: string }[];
+    expect(sent.filter((m) => m.role === 'assistant').length).toBeLessThanOrEqual(4);
   });
   it('API error / timeout → canned', async () => {
     create.mockRejectedValue(Object.assign(new Error('boom'), { status: 529 }));
@@ -76,6 +90,9 @@ describe('BugSummarizer', () => {
     expect(s.title.length).toBeLessThanOrEqual(120);
     expect(s.actual.length).toBeLessThanOrEqual(300);
     expect(JSON.stringify(s)).not.toMatch(/<img|<!--|@octocat|#123/);
+    const l = await new TemplateBugSummarizer().summarize({ description: 'Xem [tại đây](https://evil.example/x) hoặc https://evil.example, www.evil.example, GH-12 và acme/repo#34 bị lỗi' });
+    const t = JSON.stringify(l);
+    expect(t).not.toMatch(/https?:\/\/|\]\(|www\.|GH-12|repo#34/);
     expect(validateBugSummary({ ...s, source: undefined })).not.toBeNull();
   });
   it('claude: validates output; payload is redacted data', async () => {
@@ -102,16 +119,36 @@ describe('BugSummarizer', () => {
   });
 });
 
-describe('ChatRateLimiter', () => {
-  const env = (u: number, o: number, g: number) => ({ support: { chatPerUserHour: u, chatPerOrgHour: o, chatGlobalHour: g } }) as never;
-  it('user, org and global caps; window slides', () => {
-    const l = new ChatRateLimiter(env(2, 3, 4));
-    l.consume('1', 'a', 0); l.consume('1', 'a', 1);
-    expect(() => l.consume('1', 'a', 2)).toThrow(/quá nhiều/);
-    l.consume('1', 'b', 3); // org now 3
-    expect(() => l.consume('1', 'c', 4)).toThrow();
-    l.consume('2', 'd', 5); // global 4
-    expect(() => l.consume('3', 'e', 6)).toThrow();
-    l.consume('3', 'e', 3_600_100); // window slid
+describe('ChatRateLimiter (stub redis)', () => {
+  const env = (u: number, o: number, g: number) => ({ queuePrefix: 'p', redis: { host: 'x', port: 1, tls: false }, support: { chatPerUserHour: u, chatPerOrgHour: o, chatGlobalHour: g } }) as never;
+  const make = (u: number, o: number, g: number, fail = false) => {
+    const m = new Map<string, number>();
+    const l = new ChatRateLimiter(env(u, o, g));
+    const stub = {
+      incr: async (k: string) => { if (fail) throw new Error('down'); m.set(k, (m.get(k) ?? 0) + 1); return m.get(k)!; },
+      decr: async (k: string) => { m.set(k, (m.get(k) ?? 1) - 1); },
+      expire: async () => 1,
+    };
+    (l as unknown as { client: () => Promise<unknown> }).client = async () => stub;
+    return l;
+  };
+  it('user and org caps → 429; global cap → canned', async () => {
+    const l = make(2, 3, 4);
+    await l.consume('1', 'a'); await l.consume('1', 'a');
+    await expect(l.consume('1', 'a')).rejects.toThrow(/quá nhiều/);
+    await l.consume('1', 'b'); // org 3
+    await expect(l.consume('1', 'c')).rejects.toThrow();
+    expect(await l.consume('2', 'd')).toBe('ok'); // global 4
+    expect(await l.consume('3', 'e')).toBe('canned');
+  });
+  it('redis down → canned (fail-open to canned, not LLM)', async () => {
+    expect(await make(2, 3, 4, true).consume('1', 'a')).toBe('canned');
+  });
+  it('in-flight guard: 3rd concurrent chat → 429, release frees a slot', async () => {
+    const l = make(9, 9, 9);
+    const r1 = await l.acquire('1', 'a'); await l.acquire('1', 'a');
+    await expect(l.acquire('1', 'a')).rejects.toThrow();
+    await r1();
+    await l.acquire('1', 'a');
   });
 });
