@@ -32,6 +32,8 @@ class MockConnector implements InverterConnector {
 }
 
 export const MOCK_CONNECTORS: InverterConnector[] = [
+  ...(['solis', 'solax', 'luxpower', 'goodwe'] as const).map((vendor) => new MockConnector(vendor, vendor, vendor,
+    'Cấu hình mô phỏng; vào Cài đặt → Kết nối inverter để dùng dữ liệu thật.', [{ key: 'plantId', label: 'Mã trạm', required: true }])),
   new MockConnector('huawei_fusionsolar', 'Huawei FusionSolar', 'Huawei (FusionSolar)',
     'Kết nối trực tiếp với nền tảng FusionSolar của Huawei để tự động thu thập dữ liệu sản lượng, hiệu suất và trạng thái thiết bị.', [
     { key: 'stationCode', label: 'Mã trạm', required: true }, { key: 'region', label: 'Khu vực máy chủ', required: false },

@@ -182,6 +182,7 @@ export const useSiteMonitoring = (siteId: string, range: MonitoringRange, date: 
     queryKey: ['monitoring', siteId, range, date],
     retry: (n, e) => !isTerminal(e) && n < 2,
     refetchInterval: (q) => {
+      if (q.state.data?.source) return 30_000;
       const key = q.queryHash;
       const r = monitoringPoll(q.state.data, q.state.error, firstEmpty.current.get(key), Date.now());
       if (r.firstEmptyAt === undefined) firstEmpty.current.delete(key);
@@ -268,6 +269,7 @@ export function useOrgNow(): { now: Date | null; ready: boolean; error: boolean;
 export const useSiteDaySummary = (siteId: string, date: string) =>
   useQuery({
     queryKey: ['monitoring', siteId, 'summary', date],
+    refetchInterval: (q) => q.state.data?.source ? 30_000 : false,
     placeholderData: keepPreviousData,
     retry: (n, e) => !isTerminal(e) && n < 2,
     queryFn: () => api<SiteDaySummaryDto>(`/sites/${siteId}/monitoring/summary${date ? `?date=${date}` : ''}`),
@@ -277,6 +279,7 @@ export const useSiteDetail = (siteId: string) =>
 export const useSiteDevices = (siteId: string, page: number, pageSize: number) =>
   useQuery({
     queryKey: ['monitoring', siteId, 'devices', page, pageSize],
+    refetchInterval: 30_000,
     placeholderData: keepPreviousData,
     retry: (n, e) => !isTerminal(e) && n < 2,
     queryFn: () => api<ListResponse<SiteDeviceDto>>(`/sites/${siteId}/monitoring/devices?page=${page}&pageSize=${pageSize}`),

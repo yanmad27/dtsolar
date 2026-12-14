@@ -10,6 +10,7 @@ import { DayKpis, DevicesCard, deviceColumnsFor, EventsCard, eventItems, energyD
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(cleanup);
 const d = {
+  simulated: true,
   capacityKwp: { value: 86240, authored: true },
   power: { value: 61200, previous: 58400, delta: 2800, deltaPct: 4.8, authored: true },
   energy: { value: 405800, previous: 382109, delta: 23691, deltaPct: 6.2, authored: true, deltaLabel: 'so với hôm qua' },

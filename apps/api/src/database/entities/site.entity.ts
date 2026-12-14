@@ -11,6 +11,7 @@ import { TenantEntity } from '../../core/tenant.entity';
 @Index('idx_sites_org_province', ['organizationId', 'province'])
 @Index('idx_sites_org_name', ['organizationId', 'name'])
 export class Site extends TenantEntity {
+  @Column({ type: 'varchar', length: 12, default: 'simulated' }) telemetrySource: 'simulated' | 'vendor';
   @Column({ type: 'bigint', unsigned: true }) customerId: string;
   @Column({ type: 'varchar', length: 200 }) name: string;
   @Column({ type: 'varchar', length: 100 }) slug: string;

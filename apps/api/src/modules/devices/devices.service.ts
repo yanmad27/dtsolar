@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { DeviceDto } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
+import { appError } from '../../core/errors';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Device } from '../../database/entities/device.entity';
 import { Site } from '../../database/entities/site.entity';
@@ -39,6 +40,7 @@ export class DevicesService extends TenantCrudService<Device> {
     try {
       return await this.repo.manager.transaction(async (m) => {
         const site = await lockOwned(m, Site, siteId, u.organizationId, 'Không tìm thấy công trình');
+        if (site.telemetrySource === 'vendor') throw appError('CONFLICT', 'Thiết bị được quản lý bởi kết nối dữ liệu thật');
         const { ratedKw, ...rest } = dto;
         const row = await m.save(m.create(Device, {
           ...rest, siteId: site.id, ratedKw: ratedKw == null ? null : String(ratedKw),
@@ -61,10 +63,26 @@ export class DevicesService extends TenantCrudService<Device> {
     if (vendor) patch.vendor = vendor;
     if (status) patch.status = status;
     if (serial) patch.serial = serial;
-    return toDeviceDto(await this.updateOwned(u, id, patch));
+    const current = await this.findOwned(u, id);
+    try {
+      return await this.repo.manager.transaction(async (m) => {
+        const site = await lockOwned(m, Site, current.siteId, u.organizationId, 'Không tìm thấy công trình');
+        if (site.telemetrySource === 'vendor') throw appError('CONFLICT', 'Thiết bị được quản lý bởi kết nối dữ liệu thật');
+        const row = await lockOwned(m, Device, id, u.organizationId, this.notFoundMessage);
+        Object.assign(row, patch, { updatedBy: u.userId });
+        return toDeviceDto(await m.save(row));
+      });
+    } catch (e) { throw this.mapDup(e); }
   }
 
   async remove(u: AuthUser, id: string): Promise<void> {
-    await this.softDeleteOwned(u, id);
+    const current = await this.findOwned(u, id);
+    await this.repo.manager.transaction(async (m) => {
+      const site = await lockOwned(m, Site, current.siteId, u.organizationId, 'Không tìm thấy công trình');
+      if (site.telemetrySource === 'vendor') throw appError('CONFLICT', 'Thiết bị được quản lý bởi kết nối dữ liệu thật');
+      await lockOwned(m, Device, id, u.organizationId, this.notFoundMessage);
+      await m.update(Device, { id, organizationId: u.organizationId }, { updatedBy: u.userId });
+      await m.softDelete(Device, { id, organizationId: u.organizationId });
+    });
   }
 }

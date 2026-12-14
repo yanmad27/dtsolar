@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { VendorMonitoringService } from '../integrations/vendor-monitoring.service';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type {
@@ -57,7 +58,7 @@ export class MonitoringService extends TenantCrudService<Site> {
   protected readonly notFoundMessage = 'Không tìm thấy công trình';
   protected readonly alias = 's';
   private readonly log = new Logger(MonitoringService.name);
-  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly clock: Clock, private readonly demo: DemoSummariesService) { super(repo); }
+  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly clock: Clock, private readonly demo: DemoSummariesService, @Optional() private readonly vendor?: VendorMonitoringService) { super(repo); }
 
   private q<T = Record<string, unknown>>(sql: string, params: unknown[]): Promise<T[]> { return this.repo.manager.query(sql, params) as Promise<T[]>; }
 
@@ -66,6 +67,7 @@ export class MonitoringService extends TenantCrudService<Site> {
     const site = await this.monitoredSite(u, siteId);
     const today = localDateOf(now);
     const period = resolvePeriod(range, date, today);
+    if (site.telemetrySource === 'vendor') return this.vendor!.get(u.organizationId, site, period);
     const org = u.organizationId;
     const cap = Number(site.capacityKwp);
     const ctx = { org, siteId: site.id, cap, now, today };
@@ -280,6 +282,7 @@ export class MonitoringService extends TenantCrudService<Site> {
     const cap = Number(site.capacityKwp);
     const ctx = { org, siteId: site.id, cap, now, today };
     const period: Period = { range: 'day', key: day, from: day, to: day };
+    if (site.telemetrySource === 'vendor') return this.vendor!.summary(org, site, day);
     const [parts, ref] = [await this.dayParts(ctx, period), this.referenceTime(period, today, now)];
     const [weather, inverters] = await Promise.all([ref ? this.weatherAt(ctx, ref) : null, this.invertersAt(ctx, period, ref)]);
     const temps = inverters.map((i) => i.temperatureC).filter((t): t is number => t !== null);
@@ -297,7 +300,7 @@ export class MonitoringService extends TenantCrudService<Site> {
         deltaPct: k.currentPowerKw !== null && parts.prev.powerKw !== null ? roundOrNull(changePercent(k.currentPowerKw, parts.prev.powerKw), 1) : null, authored: false };
     const energy = aKpi
       ? { value: kw(aKpi.energyMwh), previous: round(kw(aKpi.energyMwh) / (1 + aKpi.energyDeltaPct / 100), 0), delta: round(kw(aKpi.energyMwh) - kw(aKpi.energyMwh) / (1 + aKpi.energyDeltaPct / 100), 0), deltaPct: aKpi.energyDeltaPct, authored: true, deltaLabel: aKpi.energyDeltaLabel }
-      : { value: k.energyKwh, previous: round(parts.prev.energyKwh, 2), delta: round(k.energyKwh - parts.prev.energyKwh, 2), deltaPct: k.energyChangePercent, authored: false, deltaLabel: 'so với hôm qua' };
+      : { value: k.energyKwh, previous: round(parts.prev.energyKwh, 2), delta: round((k.energyKwh ?? 0) - parts.prev.energyKwh, 2), deltaPct: k.energyChangePercent, authored: false, deltaLabel: 'so với hôm qua' };
     const domainCurve: DayCurvePoint[] = parts.points.map((p) => ({ at: p.at, label: p.label, powerKw: p.powerKw ?? 0, prPercent: p.prPercent }));
     const curve = aCurve
       ? {
@@ -332,6 +335,7 @@ export class MonitoringService extends TenantCrudService<Site> {
     const { page, pageSize } = resolvePage(q);
     const org = u.organizationId;
     const ctx = { org, siteId: site.id, cap: Number(site.capacityKwp), now, today };
+    if (site.telemetrySource === 'vendor') return envelope([], 0, page, pageSize, { from: w.from.toISOString(), to: w.to.toISOString(), authored: false, simulated: false });
     const summary: SiteEventsSummary = { from: w.from.toISOString(), to: w.to.toISOString(), authored: false, simulated: true };
     let all: SiteEventDto[] = [];
     const authored = w.days === 1
@@ -356,6 +360,7 @@ export class MonitoringService extends TenantCrudService<Site> {
   async devices(u: AuthUser, siteId: string, q: PageQuery): Promise<ListResponse<SiteDeviceDto>> {
     const now = await this.clock.now(u.organizationId);
     const site = await this.monitoredSite(u, siteId);
+    if (site.telemetrySource === 'vendor') return this.vendor!.devices(u.organizationId, siteId, q);
     const { page, pageSize } = resolvePage(q);
     const org = u.organizationId;
     const where = "`organization_id` = ? AND `site_id` = ? AND `type` = 'inverter' AND `deleted_at` IS NULL";

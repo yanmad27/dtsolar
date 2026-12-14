@@ -18,7 +18,7 @@ export function ProductionCard({ data, simulated, label }: { data: DashboardData
   const noData = data.telemetry ? !data.telemetry.hasData : rows.length === 0;
   const delta = data.totalEnergyDeltaPct ?? null;
   const maxE = Math.max(0, ...rows.map((r) => r.energyMwh));
-  const minPr = Math.min(100, ...rows.flatMap((r) => (r.date === data.today && !data.authored?.production ? [] : [r.prPercent])));
+  const minPr = Math.min(100, ...rows.flatMap((r) => (r.prPercent === null || (r.date === data.today && !data.authored?.production) ? [] : [r.prPercent])));
   const header = (
     <div className="text-right text-sm">
       <p>Tổng sản lượng: <b>{formatNumber(data.totalEnergyMwh, 1)} MWh</b></p>

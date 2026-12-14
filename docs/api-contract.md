@@ -203,3 +203,8 @@ Tracing headers: every response carries `X-Request-Id` (= the `traceId` in error
 - `GET /api/v1/support/reports?cursor=&limit=` (`support_reports:read`) → `{items: SupportReportDto[], nextCursor}`, org-wide.
 
 Known limits: chat answers are canned until `LLM_BASE_URL` and `LLM_API_KEY` are set; reports stay `pending` (`Chờ cấu hình GitHub`) until `GITHUB_ISSUES_TOKEN` is set; `SUPPORT_REPORT_RETENTION_DAYS` is not enforced yet. See `docs/STATUS.md` and `docs/deploy.md`.
+
+
+## Vendor integrations (#248, draft implementation)
+
+See [integration contract and pilot runbook](integrations/implementation.md) for `/integrations` endpoints, native Deye/Solis setup and authenticated normalized bridge imports. Other requested brands currently have bridge ingestion only, not native cloud adapters. `SiteDto.telemetrySource` distinguishes simulated/vendor data. Vendor sites use isolated snapshots for monitoring, disable simulation and simulator-only detection, and never expose credentials through site/connection DTOs. Monitoring simulated flags now support false and missing energy/PR fields can be null. No DB or live-vendor verification has been performed in this implementation pass.

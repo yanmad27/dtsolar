@@ -30,14 +30,14 @@ export function PeriodView({ siteId, range, date, demo }: { siteId: string; rang
   }
   const d = q.data;
   const k = d.kpis;
-  const sim = demo ? undefined : <Badge tone="warning">mô phỏng</Badge>;
+  const sim = demo || !d.simulated ? undefined : <Badge tone="warning">mô phỏng</Badge>;
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-4 gap-4">
-        <StatCard label="Công suất đỉnh" value={fmt(k.peakPowerKw, 'kW')} icon={<Zap size={18} />} simulated={!demo} />
-        <StatCard label={`Sản lượng ${RANGE_LABELS[range].toLowerCase()}`} value={fmtEnergy(k.energyKwh)} delta={k.energyChangePercent ?? undefined} icon={<BarChart3 size={18} />} simulated={!demo} />
-        <StatCard label="PR" value={fmt(k.prPercent, '%')} deltaAbs={k.prChangePoints ?? undefined} deltaLabel="điểm %" icon={<Gauge size={18} />} simulated={!demo} />
-        <StatCard label="Nhiệt độ inverter" value={fmt(k.inverterTempC, '°C')} icon={<Thermometer size={18} />} simulated={!demo} />
+        <StatCard label="Công suất đỉnh" value={fmt(k.peakPowerKw, 'kW')} icon={<Zap size={18} />} simulated={!demo && d.simulated} />
+        <StatCard label={`Sản lượng ${RANGE_LABELS[range].toLowerCase()}`} value={fmtEnergy(k.energyKwh)} delta={k.energyChangePercent ?? undefined} icon={<BarChart3 size={18} />} simulated={!demo && d.simulated} />
+        <StatCard label="PR" value={fmt(k.prPercent, '%')} deltaAbs={k.prChangePoints ?? undefined} deltaLabel="điểm %" icon={<Gauge size={18} />} simulated={!demo && d.simulated} />
+        <StatCard label="Nhiệt độ inverter" value={fmt(k.inverterTempC, '°C')} icon={<Thermometer size={18} />} simulated={!demo && d.simulated} />
       </div>
       <div className="grid grid-cols-3 gap-4">
         <div className="col-span-2">

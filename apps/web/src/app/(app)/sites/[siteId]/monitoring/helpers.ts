@@ -56,7 +56,7 @@ export function normalizeUrlDate(raw: string | null | undefined, range: Monitori
   return `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-export type ChartRow = { label: string; powerKw: number | null; irradianceWm2: number | null; energyKwh: number };
+export type ChartRow = { label: string; powerKw: number | null; irradianceWm2: number | null; energyKwh: number | null };
 export const toChartRows = (points: MonitoringPoint[]): ChartRow[] =>
   points.map((p) => ({ label: p.label, powerKw: p.powerKw, irradianceWm2: p.irradianceWm2, energyKwh: p.energyKwh }));
 

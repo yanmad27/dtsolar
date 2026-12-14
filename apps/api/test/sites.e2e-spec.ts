@@ -300,9 +300,9 @@ describe('devices', () => {
 });
 
 describe('connectors', () => {
-  it('lists four mocked vendors and tests connections deterministically', async () => {
+  it('lists eight catalog vendors and tests simulated connections deterministically', async () => {
     const list = (await http.get('/api/v1/connectors').set(bearer(owner)).expect(200)).body;
-    expect(list.map((c: { vendor: string }) => c.vendor).sort()).toEqual(['deye', 'growatt', 'huawei_fusionsolar', 'sungrow']);
+    expect(list.map((c: { vendor: string }) => c.vendor).sort()).toEqual(['deye', 'goodwe', 'growatt', 'huawei_fusionsolar', 'luxpower', 'solax', 'solis', 'sungrow']);
     expect(list[0].capabilities).toEqual({ testConnection: true, fetchTelemetry: false });
     const t = (cfg: Record<string, unknown>, vendor = 'huawei_fusionsolar') => http.post('/api/v1/connectors/test').set(bearer(owner)).send({ vendor, config: cfg });
     const a = (await t({ stationCode: 'NE=1' }).expect(200)).body;

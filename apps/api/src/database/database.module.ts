@@ -24,8 +24,10 @@ import { TelemetrySample } from './entities/telemetry-sample.entity';
 import { TicketEvent } from './entities/ticket-event.entity';
 import { Ticket } from './entities/ticket.entity';
 import { User } from './entities/user.entity';
+import { VendorConnection } from './entities/vendor-connection.entity';
+import { VendorReading } from './entities/vendor-reading.entity';
 
-const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation, Alert, AlertAnalysis, AlertSeenState, DemoScreenSummary, Ticket, TicketEvent, AppLog, OnboardingProgress, SupportReport];
+const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation, Alert, AlertAnalysis, AlertSeenState, DemoScreenSummary, Ticket, TicketEvent, AppLog, OnboardingProgress, SupportReport, VendorConnection, VendorReading];
 
 @Global()
 @Module({

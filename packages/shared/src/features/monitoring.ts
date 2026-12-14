@@ -1,7 +1,7 @@
 import { definePermissions } from '../core/permissions';
 import type { ConnectorVendor } from './sites';
 
-/** Telemetry + site monitoring contract (docs/api-contract.md "Telemetry & monitoring"). All data is simulated ("mô phỏng"). */
+/** Telemetry + site monitoring contract (docs/api-contract.md "Telemetry & monitoring"). Simulation and isolated vendor snapshots share the monitoring DTO. */
 export const MonitoringPermission = definePermissions(
   { READ: 'monitoring:read', SIMULATE: 'monitoring:simulate' },
   { MANAGER: ['monitoring:read', 'monitoring:simulate'], TECHNICIAN: ['monitoring:read'], VIEWER: ['monitoring:read'] },
@@ -23,7 +23,7 @@ export interface MonitoringKpis {
   /** Highest summed inverter output in the period (kW). */
   peakPowerKw: number | null;
   /** Energy of the selected period (kWh): sum of INTERVAL energy of inverters only. */
-  energyKwh: number;
+  energyKwh: number | null;
   /** Change of `energyKwh` vs the previous equal-length period / same elapsed time (%); null when the base is 0. */
   energyChangePercent: number | null;
   /** Performance ratio (%) = E / (kWp × irradiation kWh/m²); null when irradiation or capacity is 0. */
@@ -40,7 +40,7 @@ export interface MonitoringPoint {
   /** Local (UTC+7) label: `HH:mm` (day), `dd/MM` (month), `MM/yyyy` (year). */
   label: string;
   powerKw: number | null;
-  energyKwh: number;
+  energyKwh: number | null;
   irradianceWm2: number | null;
   /** Instantaneous PR (day view) or period PR (month/year); null when irradiation is 0. */
   prPercent: number | null;
@@ -83,8 +83,10 @@ export interface MonitoringInverter {
   energyKwh: number | null;
 }
 
+export interface MonitoringSource { kind: 'vendor' | 'bridge'; lastSampleAt: string | null; stale: boolean }
 export interface SiteMonitoringDto {
-  simulated: true;
+  source?: MonitoringSource;
+  simulated: boolean;
   timezone: typeof MONITORING_TIMEZONE;
   range: MonitoringRange;
   /** Normalized key: `yyyy-MM-dd` (day), `yyyy-MM` (month), `yyyy` (year). */
@@ -141,7 +143,7 @@ export interface SiteEventDto {
   /** true when served from the authored demo summary (R2) instead of derived from domain data. */
   authored: boolean;
 }
-export interface SiteEventsSummary { from: string; to: string; authored: boolean; simulated: true }
+export interface SiteEventsSummary { from: string; to: string; authored: boolean; simulated: boolean }
 
 export const DEVICE_HEALTHS = ['healthy', 'minor_warning', 'offline'] as const;
 export type DeviceHealth = (typeof DEVICE_HEALTHS)[number];
@@ -187,7 +189,8 @@ export interface SiteDayWeatherDto {
   authored: boolean;
 }
 export interface SiteDaySummaryDto {
-  simulated: true;
+  source?: MonitoringSource;
+  simulated: boolean;
   timezone: typeof MONITORING_TIMEZONE;
   /** Selected VN day `yyyy-MM-dd` and the previous VN day. */
   date: string;

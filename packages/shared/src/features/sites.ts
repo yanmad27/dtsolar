@@ -41,10 +41,11 @@ export const SITE_CONNECTION_STATUS_LABELS: Record<SiteConnectionStatus, string>
 
 export const SITE_NOTES_MAX = 500;
 
-export const CONNECTOR_VENDORS = ['huawei_fusionsolar', 'growatt', 'deye', 'sungrow'] as const;
+export const CONNECTOR_VENDORS = ['huawei_fusionsolar', 'growatt', 'deye', 'sungrow', 'solis', 'solax', 'luxpower', 'goodwe'] as const;
 export type ConnectorVendor = (typeof CONNECTOR_VENDORS)[number];
 export const CONNECTOR_VENDOR_LABELS: Record<ConnectorVendor, string> = {
   huawei_fusionsolar: 'Huawei FusionSolar', growatt: 'Growatt', deye: 'Deye', sungrow: 'Sungrow iSolarCloud',
+  solis: 'SolisCloud', solax: 'SolaX Cloud', luxpower: 'LuxPower', goodwe: 'GoodWe SEMS',
 };
 
 export const DEVICE_TYPES = ['inverter', 'meter', 'datalogger'] as const;
@@ -81,6 +82,7 @@ export interface DeviceInput {
 }
 
 export interface SiteDto {
+  telemetrySource?: 'simulated' | 'vendor';
   id: string;
   customerId: string;
   customerName: string | null;

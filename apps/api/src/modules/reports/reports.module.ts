@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { IntegrationsDataModule } from '../integrations/integrations.module';
 import { CustomersModule } from '../customers/customers.module';
 import { TelemetryModule } from '../telemetry/telemetry.module';
 import { SitesModule } from '../sites/sites.module';
@@ -8,5 +9,5 @@ import { DemoSummariesModule } from '../demo-summaries/demo-summaries.module';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
 
-@Module({ imports: [AlertsModule, TicketsModule, CustomersModule, SitesModule, TelemetryModule, DemoSummariesModule], controllers: [DashboardController], providers: [DashboardService] })
+@Module({ imports: [IntegrationsDataModule, AlertsModule, TicketsModule, CustomersModule, SitesModule, TelemetryModule, DemoSummariesModule], controllers: [DashboardController], providers: [DashboardService] })
 export class ReportsModule {}

@@ -47,6 +47,7 @@ export class AlertDetectionService {
   async detectSite(actor: DetectActor, siteId: string): Promise<DetectResult> {
     const org = actor.organizationId;
     const site = await assertOwned(this.ds.manager, Site, siteId, org, 'Không tìm thấy công trình');
+    if (site.telemetrySource === 'vendor') throw appError('CONFLICT', 'Phát hiện sụt giảm cần dữ liệu khoảng đo chuẩn hóa; chưa áp dụng cho snapshot từ hãng');
     if (site.status === 'ban_nhap') throw appError('CONFLICT', 'Công trình đang là bản nháp, chưa thể phát hiện cảnh báo');
     const key = `${org}:${siteId}`;
     const running = this.inflight.get(key);

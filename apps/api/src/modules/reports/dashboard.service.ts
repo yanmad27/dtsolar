@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { VendorMonitoringService } from '../integrations/vendor-monitoring.service';
+import { Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { DashboardData } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
@@ -27,7 +28,7 @@ const pctLabel = (n: number, d: number): string => (d > 0 ? ((n / d) * 100).toFi
  */
 @Injectable()
 export class DashboardService {
-  constructor(private readonly alerts: AlertsService, private readonly tickets: TicketsService, private readonly ds: DataSource, private readonly clock: Clock, private readonly demo: DemoSummariesService) {}
+  constructor(private readonly alerts: AlertsService, private readonly tickets: TicketsService, private readonly ds: DataSource, private readonly clock: Clock, private readonly demo: DemoSummariesService, @Optional() private readonly vendor?: VendorMonitoringService) {}
 
   private window(w: { from?: string; to?: string }, now: Date): { from: Date; to: Date } {
     if (!!w.from !== !!w.to) throw appError('VALIDATION', 'Cần cung cấp cả ngày bắt đầu và ngày kết thúc');
@@ -98,7 +99,7 @@ export class DashboardService {
       telemetry: { hasData, lastSampleAt: tel.telemetry.lastSampleAt },
       range: { from: from.toISOString(), to: to.toISOString(), previousFrom: prevFrom.toISOString() },
       previous: { kpis: previousKpis, totalEnergyMwh: totalEnergyPrevMwh, prAvgPercent: tel.prevPr },
-      authored, simulated: hasData || al.recentAlerts.length > 0, recentAlerts: al.recentAlerts, aiSuggestion,
+      authored, simulated: authored.production || tel.simulated || al.recentAlerts.some((a) => a.simulated), recentAlerts: al.recentAlerts, aiSuggestion,
       tickets: { open: tk.open, inProgress: tk.inProgress, overdue: tk.overdue, completedThisWeek: tk.completedThisWeek },
     };
   }
@@ -129,7 +130,7 @@ export class DashboardService {
 
   /** VN-day production of `[from..last]` (days after org now excluded by the caller) and the previous window's total. PR = Σ energy / Σ(kWp × irradiation) (energy-weighted, NaN-safe). */
   private async production(org: string, from: string, last: string, prevFrom: string, prevLast: string) {
-    const live = "JOIN `sites` s ON s.`id` = d.`site_id` AND s.`organization_id` = ? AND s.`deleted_at` IS NULL AND s.`status` <> 'ban_nhap'";
+    const live = "JOIN `sites` s ON s.`id` = d.`site_id` AND s.`organization_id` = ? AND s.`deleted_at` IS NULL AND s.`status` <> 'ban_nhap' AND s.`telemetry_source` = 'simulated'";
     const rows: DayRow[] = from > last ? [] : await this.ds.query(
       `SELECT DATE_FORMAT(d.\`day\`, '%Y-%m-%d') AS day, SUM(d.\`energy_kwh\`) AS e, SUM(s.\`capacity_kwp\` * d.\`irradiation_kwh_m2\`) AS ref FROM \`telemetry_daily\` d ${live} WHERE d.\`organization_id\` = ? AND d.\`day\` BETWEEN ? AND ? GROUP BY d.\`day\` ORDER BY d.\`day\``,
       [org, org, from, last],
@@ -138,17 +139,28 @@ export class DashboardService {
     const sums = async (a: string, b: string) => (await this.ds.query(
       `SELECT SUM(d.\`energy_kwh\`) AS e, SUM(s.\`capacity_kwp\` * d.\`irradiation_kwh_m2\`) AS ref, COUNT(DISTINCT d.\`day\`) AS days FROM \`telemetry_daily\` d ${live} WHERE d.\`organization_id\` = ? AND d.\`day\` BETWEEN ? AND ?`, [org, org, a, b]))[0] as { e: string | null; ref: string | null; days: string };
     const [curSum, prevSum] = await Promise.all([from > last ? Promise.resolve({ e: null, ref: null, days: '0' }) : sums(from, last), sums(prevFrom, prevLast)]);
-    const production = rows.flatMap((r) => { const p = pr(Number(r.e), Number(r.ref)); return p === null ? [] : [{ date: r.day, energyMwh: round(Number(r.e) / 1000, 2), prPercent: round(p, 1) }]; });
-    const eSum = Number(curSum.e ?? 0);
-    const prevPr = pr(Number(prevSum.e ?? 0), Number(prevSum.ref ?? 0));
-    const last_ = (await this.ds.query('SELECT MAX(`recorded_at`) AS t FROM `telemetry_samples` WHERE `organization_id` = ?', [org]))[0]?.t as Date | null | undefined;
+    const [vendorDays, previousVendorDays] = this.vendor ? await Promise.all([
+      from > last ? Promise.resolve([]) : this.vendor.daily(org, from, last), this.vendor.daily(org, prevFrom, prevLast),
+    ]) : [[], []];
+    const combined = new Map(rows.map((r) => [r.day, { e: Number(r.e), pr: pr(Number(r.e), Number(r.ref)) }]));
+    for (const r of vendorDays) {
+      if (r.energy === null) continue;
+      combined.set(r.day, { e: (combined.get(r.day)?.e ?? 0) + r.energy, pr: null });
+    }
+    const production = [...combined].sort(([a], [b]) => a.localeCompare(b)).map(([date, r]) => ({ date, energyMwh: round(r.e / 1000, 2), prPercent: r.pr === null ? null : round(r.pr, 1) }));
+    const eSum = [...combined.values()].reduce((sum, r) => sum + r.e, 0);
+    const prevKnown = previousVendorDays.filter((r) => r.energy !== null);
+    const prevEnergy = Number(prevSum.e ?? 0) + prevKnown.reduce((a, b) => a + b.energy!, 0);
+    const vendorLatest = this.vendor ? (await this.ds.query("SELECT MAX(r.recorded_at) AS t FROM vendor_readings r JOIN sites s ON s.id = r.site_id AND s.organization_id = r.organization_id AND s.deleted_at IS NULL AND s.telemetry_source = 'vendor' WHERE r.organization_id = ?", [org]))[0]?.t as Date | null : null;
+    const simulatedLatest = (await this.ds.query("SELECT MAX(t.recorded_at) AS t FROM telemetry_samples t JOIN sites s ON s.id = t.site_id AND s.organization_id = t.organization_id AND s.deleted_at IS NULL AND s.telemetry_source = 'simulated' WHERE t.organization_id = ?", [org]))[0]?.t as Date | null;
+    const latest = [vendorLatest, simulatedLatest].filter((v): v is Date => !!v).map((v) => new Date(v).toISOString()).sort().pop() ?? null;
     return {
-      production,
-      totalEnergyMwh: production.length ? round(eSum / 1000, 2) : 0,
-      prAvgPercent: production.length && pr(eSum, Number(curSum.ref ?? 0)) !== null ? round(pr(eSum, Number(curSum.ref ?? 0)) as number, 1) : null,
-      totalEnergyPrevMwh: Number(prevSum.days) > 0 ? round(Number(prevSum.e ?? 0) / 1000, 2) : null,
-      prevPr: Number(prevSum.days) > 0 && prevPr !== null ? round(prevPr, 1) : null,
-      telemetry: { hasData: production.length > 0, lastSampleAt: last_ ? new Date(last_).toISOString() : null },
+      production, totalEnergyMwh: round(eSum / 1000, 2),
+      prAvgPercent: vendorDays.length ? null : pr(Number(curSum.e ?? 0), Number(curSum.ref ?? 0)),
+      totalEnergyPrevMwh: Number(prevSum.days) || prevKnown.length ? round(prevEnergy / 1000, 2) : null,
+      prevPr: previousVendorDays.length ? null : pr(Number(prevSum.e ?? 0), Number(prevSum.ref ?? 0)),
+      telemetry: { hasData: production.length > 0, lastSampleAt: latest },
+      simulated: rows.length > 0,
     };
   }
 }
