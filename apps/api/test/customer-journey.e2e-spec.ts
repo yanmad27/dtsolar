@@ -331,6 +331,27 @@ describe('journey', () => {
     for (const k of ['site_created', 'stage_changed', 'commissioned', 'activity', 'alert', 'ticket']) expect(kinds).toContain(k);
     expect(j.events.filter((e: { kind: string }) => e.kind === 'alert').length).toBeLessThanOrEqual(20);
   });
+  it('flags draft sites and marks events of simulator sites as simulated (vendor sites are not)', async () => {
+    const [cu] = (await ds.query("SELECT c.id FROM customers c JOIN organizations o ON o.id = c.organization_id WHERE o.code = 'DTSOLAR' AND c.code = 'KH-0009'")) as { id: string }[];
+    const j = (await api().get(`/api/v1/customers/${cu.id}/journey`).set(bearer(dt)).expect(200)).body;
+    for (const s of j.sites) expect(s).toMatchObject({ isDraft: false, telemetrySource: 'simulated' });
+    const derived = j.events.filter((e: { kind: string }) => ['alert', 'ticket', 'site_created', 'commissioned'].includes(e.kind));
+    expect(derived.length).toBeGreaterThan(0);
+    for (const e of derived) expect(e.simulated).toBe(true);
+    for (const e of j.events.filter((x: { kind: string }) => x.kind === 'activity')) expect(e.simulated).toBeUndefined();
+
+    const c = await mkCustomer(owner, 'Journey draft');
+    const draft = (await api().post('/api/v1/sites').set(bearer(owner)).send({ customerId: c, name: `Draft ${uniq}`, status: 'ban_nhap' }).expect(201)).body as { id: string };
+    const live = await mkSite(owner, c, 'Vendor');
+    await ds.query("UPDATE sites SET telemetry_source = 'vendor' WHERE id = ?", [live.id]);
+    const k = (await api().get(`/api/v1/customers/${c}/journey`).set(bearer(owner)).expect(200)).body;
+    const byId = (id: string) => k.sites.find((x: { id: string }) => x.id === id);
+    expect(byId(draft.id)).toMatchObject({ isDraft: true, telemetrySource: 'simulated' });
+    expect(byId(live.id)).toMatchObject({ isDraft: false, telemetrySource: 'vendor' });
+    const created = (id: string) => k.events.find((e: { key: string }) => e.key === `site_created:${id}`);
+    expect(created(draft.id).simulated).toBe(true);
+    expect(created(live.id).simulated).toBeUndefined();
+  });
 });
 
 describe('journey permissions and bounds', () => {

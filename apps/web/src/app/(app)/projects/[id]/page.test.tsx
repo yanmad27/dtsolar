@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@/core';
 
 const api = vi.fn();
-let perms = ['alerts:read', 'tickets:read', 'files:read'];
+let perms = ['alerts:read', 'tickets:read', 'files:read', 'sites:stage_write'];
 vi.mock('@/lib/api/client', async (orig) => ({ ...(await orig<typeof import('@/lib/api/client')>()), api: (...a: unknown[]) => api(...a) }));
 let paramId = '7';
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: paramId }), useRouter: () => ({ push: vi.fn() }) }));
@@ -15,6 +15,7 @@ const site = {
   id: '7', name: 'NM ĐMT Long An 1', code: 'LA1', capacityKwp: 5200, lifecycleStage: 'bao_tri', status: 'giam_hieu_suat', isDraft: false,
   connectorVendor: 'sungrow', vendors: ['sungrow'], connectionStatus: 'da_ket_noi', commissioningDate: '2024-03-05', address: null, province: 'Long An',
   telemetrySource: 'simulated', customer: { id: '9', code: 'KH-0009', name: 'Công ty Long An', province: 'Long An' },
+  stageDates: { tu_van: null, khao_sat: null, bao_gia: null, lap_dat: null, van_hanh: { enteredAt: '2024-03-05T00:00:00.000Z', estimated: false }, bao_tri: { enteredAt: '2025-01-10T00:00:00.000Z', estimated: true } },
   devices: [{ id: '1', type: 'inverter', vendor: 'sungrow', model: 'SG110', serial: 'INV-02-XYZ', ratedKw: 110 }],
 };
 const alert = { id: '55', title: 'Sản lượng giảm', severity: 'cao', detectedAt: '2025-01-10T03:00:00.000Z', simulated: true };
@@ -30,7 +31,7 @@ beforeEach(() => {
     return {};
   });
 });
-afterEach(() => { cleanup(); api.mockReset(); paramId = '7'; perms = ['alerts:read', 'tickets:read', 'files:read']; });
+afterEach(() => { cleanup(); api.mockReset(); paramId = '7'; perms = ['alerts:read', 'tickets:read', 'files:read', 'sites:stage_write']; });
 
 async function page() {
   const { default: P } = await import('./page');
@@ -54,6 +55,19 @@ describe('project hub', () => {
     const t = api.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/tickets?'));
     expect(t.some((u) => u.includes('siteId=7') && u.includes('order=asc') && /pageSize=1(&|$)/.test(u))).toBe(true);
     expect(t.some((u) => u.includes('siteId=7') && u.includes('order=desc') && u.includes('pageSize=8'))).toBe(true);
+  });
+  it('stepper shows stage dates (estimated marked) and the stage action is permission-gated', async () => {
+    await page();
+    await screen.findByRole('heading', { name: 'NM ĐMT Long An 1' });
+    expect(screen.getAllByText('05/03/2024').length).toBeGreaterThan(0);
+    expect(screen.getByText('~10/01/2025')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Chuyển giai đoạn' })).toBeTruthy();
+  });
+  it('hides the stage action without sites:stage_write', async () => {
+    perms = ['files:read'];
+    await page();
+    await screen.findByRole('heading', { name: 'NM ĐMT Long An 1' });
+    expect(screen.queryByRole('button', { name: 'Chuyển giai đoạn' })).toBeNull();
   });
   it('without alerts/tickets permission no alerts or tickets requests are made', async () => {
     perms = ['files:read'];

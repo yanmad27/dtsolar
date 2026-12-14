@@ -9,6 +9,7 @@ const api = vi.fn();
 vi.mock('@/lib/api/client', async (orig) => ({ ...(await orig<typeof import('@/lib/api/client')>()), api: (...a: unknown[]) => api(...a) }));
 let paramId = '42';
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: paramId }), useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/lib/api/auth', async (orig) => ({ ...(await orig<typeof import('@/lib/api/auth')>()), useAuth: () => ({ user: { id: '1', permissions: [] } }) }));
 vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), usePermission: () => true }));
 
 const kpi = (current: number, previous: number, deltaPct: number | null) => ({ current, previous, delta: current - previous, deltaPct });
@@ -33,6 +34,7 @@ beforeEach(() => {
     if (url.startsWith('/customers?')) return list();
     if (url === '/customers' && init?.method === 'POST') return cust(99, { name: 'Mới' });
     if (url === '/customers/42') return { ...cust(42), sites: { total: 1, capacityMwp: 0.5, items: [{ id: '7', name: 'NM A', capacityKwp: 500, connectorVendor: 'growatt', status: 'dang_hoat_dong', lifecycleStage: 'bao_tri' }] } };
+    if (url.endsWith('/journey')) return { customerId: '42', sites: [], events: [], truncated: false };
     if (url === '/customers/404') throw new (await import('@/lib/api/client')).HttpError(404, 'Không tìm thấy');
     return {};
   });
