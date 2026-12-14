@@ -14,7 +14,7 @@ const ICONS: Record<TicketStatus, ReactNode> = {
 export const BOARD_PAGE_SIZE = 8;
 
 export interface MaintenanceBoardProps {
-  filters: { from: string; to: string; q?: string } | null;
+  filters: { from: string; to: string; q?: string; siteId?: string } | null;
   summary: TicketSummary | undefined;
   today: string | null;
   /** Selected card (D6b-2 drawer / `?ticket=`). */

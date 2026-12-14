@@ -95,14 +95,14 @@ export default function ProjectHubPage() {
       </Card>
 
       <Can permission={PermissionCode.ALERTS_READ}>
-        <Card title="Cảnh báo" actions={<Link href="/alerts-analysis" className={link}>Tất cả cảnh báo</Link>}>
+        <Card title="Cảnh báo" actions={<Link href={`/alerts-analysis?siteId=${siteId}`} className={link}>Tất cả cảnh báo</Link>}>
           {alerts.isPending ? <LoadingSkeleton lines={3} /> : alerts.error ? <ErrorState message="Không tải được cảnh báo." {...errorStateProps(alerts.error)} onRetry={() => void alerts.refetch()} />
             : <DataTable caption="Cảnh báo của công trình" columns={alertColumns} rows={alerts.data?.items ?? []} rowKey={(a) => a.id} emptyTitle="Chưa có cảnh báo." />}
         </Card>
       </Can>
 
       <Can permission={PermissionCode.TICKETS_READ}>
-        <Card title="Phiếu bảo trì" actions={<Link href="/maintenance" className={link}>Tất cả phiếu</Link>}>
+        <Card title="Phiếu bảo trì" actions={<Link href={`/maintenance?siteId=${siteId}`} className={link}>Tất cả phiếu</Link>}>
           {tickets.isPending ? <LoadingSkeleton lines={3} /> : tickets.error ? <ErrorState message="Không tải được phiếu bảo trì." {...errorStateProps(tickets.error)} onRetry={() => void tickets.refetch()} />
             : <DataTable caption="Phiếu bảo trì của công trình" columns={ticketColumns} rows={latestTickets} rowKey={(t) => t.id} emptyTitle="Chưa có phiếu bảo trì." />}
         </Card>

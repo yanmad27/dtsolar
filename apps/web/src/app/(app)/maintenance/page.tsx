@@ -15,6 +15,7 @@ import { TicketKpis } from '@/components/maintenance/TicketKpis';
 import { rangeDays, readView, writeView, type MaintenanceView } from '@/components/maintenance/ticketLogic';
 import { useOrgNow, useTicketSummary } from '@/lib/api/hooks';
 import { traceIdOf } from '@/lib/api/errors';
+import { SiteFilterChip, siteIdParam } from '@/components/SiteFilterChip';
 
 const SEARCH_PLACEHOLDER = 'Tìm kiếm phiếu bảo trì (mã phiếu, tên công trình, người phụ trách, vấn đề...)';
 const VIEWS = [
@@ -56,14 +57,16 @@ function Maintenance() {
   // Navigation to another `?ticket=` (or back/forward) re-selects; later card clicks still win until the URL changes again.
   useEffect(() => setSelectedId(ticketParam), [ticketParam]);
   const today = now ? vnDateOf(now) : null;
+  const siteId = siteIdParam(params.get('siteId')); // `?siteId=` (project hub): only that site's tickets until cleared
+  const hrefWith = (extra: Record<string, string>) => { const qs = new URLSearchParams(extra); if (siteId) qs.set('siteId', siteId); const s = qs.toString(); return s ? `/maintenance?${s}` : '/maintenance'; };
 
-  const filters = range ? { ...toApiRange(range), q } : null;
-  const summary = useTicketSummary(filters && { from: filters.from, to: filters.to });
+  const filters = range ? { ...toApiRange(range), q, siteId: siteId || undefined } : null;
+  const summary = useTicketSummary(filters && { from: filters.from, to: filters.to, siteId: filters.siteId });
   const changeView = (v: MaintenanceView) => { setView(v); writeView(v); };
 
   if (clockError) return <div className="rounded-card border border-line bg-surface"><ErrorState title="Không thể tải thời gian của tổ chức" traceId={clockTrace} onRetry={refetchClock} /></div>;
   // Closing also drops `?ticket=` so a reload does not reopen it and the same link can select it again.
-  const closeDrawer = () => { setSelectedId(null); if (ticketParam) router.replace('/maintenance'); };
+  const closeDrawer = () => { setSelectedId(null); if (ticketParam) router.replace(hrefWith({})); };
 
   return (
     <div className="space-y-3">
@@ -74,6 +77,7 @@ function Maintenance() {
           <Can permission={PermissionCode.TICKETS_WRITE}>{canManageTickets(user) && <Button onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Tạo phiếu bảo trì</Button>}</Can>
         </>
       )} />
+      {siteId && <SiteFilterChip siteId={siteId} onClear={() => router.replace(ticketParam ? `/maintenance?ticket=${encodeURIComponent(ticketParam)}` : '/maintenance')} />}
       <div className={`flex items-start gap-3 ${selectedId ? '-mr-6' : ''}`}>
         <div className="min-w-0 flex-1 space-y-5">
           <TicketKpis summary={summary.data} days={range ? rangeDays(range) : 7} thisWeek={!!range && !!today && range.preset === '7d' && range.to === today}

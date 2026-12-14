@@ -14,6 +14,7 @@ import { AnalysisBody, AnalysisPanel } from '@/components/alerts/AnalysisPanel';
 import { useAlert, useAlertAnalyses, useAlerts, useCreateTicketFromAlert, useDetectSite, useIsDemoOrg, useMarkAlertSeen, useOrgNow, useRunAlertAnalysis, useSites } from '@/lib/api/hooks';
 import { AlertTypeCell } from './AlertTypeCell';
 import { errorStateProps, toastError, traceIdOf } from '@/lib/api/errors';
+import { SiteFilterChip, siteIdParam } from '@/components/SiteFilterChip';
 import {
   analysisFailure, detectNotice, formatDateTime, initialFilters, isUnchangedRun, maintenanceHref, pickSelected, rangeParams, type AnalysisFailure,
 } from './alertsLogic';
@@ -38,7 +39,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
   const { toast } = useToast();
   const demo = useIsDemoOrg();
 
-  const [f, setF] = useState(() => initialFilters(now));
+  const [f, setF] = useState(() => ({ ...initialFilters(now), siteId: siteIdParam(params.get('siteId')) })); // `?siteId=` (project hub) pre-selects the site
   const [order, setOrder] = useState<'asc' | 'desc'>('desc');
   const [pageSize, setPageSize] = useState<number>(TABLE_PAGE_SIZES.alerts.default);
   const [version, setVersion] = useState<{ alertId: string; id: string } | null>(null);
@@ -90,8 +91,10 @@ function AlertsAnalysis({ now }: { now: Date }) {
   const total = list.data?.total ?? 0;
   const active = failure && selected && failure.alertId === selected.id ? failure : null;
   const updated = list.data?.lastDetectionAt;
+  const clearSite = () => { patch({ siteId: '' }); router.replace(alertId ? `/alerts-analysis?alert=${encodeURIComponent(alertId)}` : '/alerts-analysis'); };
   const filters = (
     <>
+      {f.siteId && <div className="mb-3"><SiteFilterChip siteId={f.siteId} name={sites.data?.items.find((s) => s.id === f.siteId)?.name} onClear={clearSite} /></div>}
       <FilterBar
         onReset={reset}
         rows={[
