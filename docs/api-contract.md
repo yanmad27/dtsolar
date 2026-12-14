@@ -214,7 +214,7 @@ Tracing headers: every response carries `X-Request-Id` (= the `traceId` in error
 - `GET /api/v1/support/reports/:id` → `SupportReportDetailDto` (adds `summary`, `serverTrace`, `clientEvents`, `reporter`). Own report, or any report of the org for `support_reports:read` (OWNER, MANAGER). Cross-tenant → 404.
 - `GET /api/v1/support/reports?cursor=&limit=` (`support_reports:read`) → `{items: SupportReportDto[], nextCursor}`, org-wide.
 
-Known limits: chat answers are canned until `LLM_BASE_URL` and `LLM_API_KEY` are set; reports stay `pending` (`Chờ cấu hình GitHub`) until `GITHUB_ISSUES_TOKEN` is set; `SUPPORT_REPORT_RETENTION_DAYS` is not enforced yet. See `docs/STATUS.md` and `docs/deploy.md`.
+Known limits: chat answers are canned until `LLM_BASE_URL` and `LLM_API_KEY` are set; reports stay `pending` (`Chờ cấu hình GitHub`) until GitHub is configured, either as a GitHub App (all four `GITHUB_APP_*` values; issues are then authored by `dtsolar-support[bot]`, and partial/invalid App config is ignored with a startup warning) or with `GITHUB_ISSUES_TOKEN` (fallback); switching PAT → App changes the credential fingerprint, so failed rows with a stored fingerprint are retried once and a lost-response issue created by the PAT may be duplicated once; `SUPPORT_REPORT_RETENTION_DAYS` is not enforced yet. See `docs/STATUS.md` and `docs/deploy.md`.
 
 
 ## Vendor integrations (#248, initial implementation deployed in #249)

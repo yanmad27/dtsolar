@@ -82,7 +82,7 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 ## 7. Known limits
 - `/reports` is a placeholder ("Trang này đang được phát triển.").
 - **Support chat / bug summary** use an OpenAI-compatible endpoint (`LLM_BASE_URL`, `LLM_API_KEY`, model `SUPPORT_MODEL`, default `gpt-6-luna`; plain `fetch`, `modules/support/ai/llm-client.ts`). Canned/template answers until both are set. Verified locally against the relay (#241); not yet verified on the deployed instance.
-- **Bug reports** stay `pending` ("Chờ cấu hình GitHub") until `GITHUB_ISSUES_TOKEN` is set; the sweeper then creates them within about 5 minutes. Real GitHub issue creation is not yet verified live.
+- **Bug reports** stay `pending` ("Chờ cấu hình GitHub") until GitHub is configured: GitHub App mode (`GITHUB_APP_*`, issues authored by `dtsolar-support[bot]`, preferred) or the `GITHUB_ISSUES_TOKEN` fallback (the PAT can be removed and revoked once App mode is confirmed in production); the sweeper then creates them within about 5 minutes. Real GitHub issue creation is not yet verified live.
 - **Support worker is single-instance** (the `support` queue's ≥1 s GitHub spacing and re-enqueue safety rely on one consumer; see `docs/deploy.md`).
 - Support reports: after `SUPPORT_REPORT_RETENTION_DAYS` the daily purge clears finished reports' data (metadata and GitHub link kept). There is no delete endpoint; reports already created on GitHub stay public there.
 - Log trace: `app_logs` is purged daily after `LOG_RETENTION_DAYS`; there is no repo script for trace lookup, use the API (`docs/deploy.md`, "Tracing a problem").
