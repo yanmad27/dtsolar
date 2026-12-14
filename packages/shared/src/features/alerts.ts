@@ -203,7 +203,8 @@ export interface AlertDto {
   seenAt: string | null;
   latestAnalysisId: string | null;
   latestAnalysisVersion: number | null;
-  simulated: true;
+  /** `false` for alerts of a real vendor site (`telemetrySource === 'vendor'`), `true` for simulator sites. */
+  simulated: boolean;
   createdAt: string;
   updatedAt: string;
 }

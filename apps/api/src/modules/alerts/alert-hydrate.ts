@@ -8,7 +8,7 @@ import { deviceCodeOf, toAlertDto } from './alert-mapper';
 /** Names + latest analysis for alerts (org-scoped lookups, no joins). Shared by list/detail/dashboard AND the detect response. */
 export async function hydrateAlerts(ds: DataSource, org: string, rows: Alert[]): Promise<AlertDto[]> {
   if (!rows.length) return [];
-  const sites = await ds.getRepository(Site).find({ where: rows.map((r) => ({ id: r.siteId, organizationId: org })), select: { id: true, name: true, slug: true }, withDeleted: true });
+  const sites = await ds.getRepository(Site).find({ where: rows.map((r) => ({ id: r.siteId, organizationId: org })), select: { id: true, name: true, slug: true, telemetrySource: true }, withDeleted: true });
   const deviceRows = rows.filter((r) => r.deviceId !== null);
   const devices = !deviceRows.length ? [] : await ds.getRepository(Device).find({ where: deviceRows.map((r) => ({ id: r.deviceId as string, organizationId: org })), select: { id: true, serial: true }, withDeleted: true });
   const latest = await ds.query(
@@ -19,6 +19,6 @@ export async function hydrateAlerts(ds: DataSource, org: string, rows: Alert[]):
     const s = sites.find((x) => x.id === r.siteId);
     const d = devices.find((x) => x.id === r.deviceId);
     const l = latest.find((x) => String(x.a) === r.id);
-    return toAlertDto(r, { siteName: s?.name ?? null, siteSlug: s?.slug ?? null, deviceCode: d ? deviceCodeOf(d.serial) : null, latestAnalysisId: l ? String(l.id) : null, latestAnalysisVersion: l ? Number(l.v) : null });
+    return toAlertDto(r, { simulated: s?.telemetrySource !== 'vendor', siteName: s?.name ?? null, siteSlug: s?.slug ?? null, deviceCode: d ? deviceCodeOf(d.serial) : null, latestAnalysisId: l ? String(l.id) : null, latestAnalysisVersion: l ? Number(l.v) : null });
   });
 }

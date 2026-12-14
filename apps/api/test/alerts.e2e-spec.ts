@@ -249,6 +249,12 @@ describe('alerts API', () => {
     expect(list.summary.open).toBeGreaterThanOrEqual(3);
     const mine = list.items.find((a: AlertDto) => a.id === alertA.id);
     expect(mine).toMatchObject({ siteName: expect.any(String), deviceCode: expect.any(String), simulated: true });
+    // `simulated` follows the site's data source: a vendor site's alert is real data, a simulator site's is marked.
+    await ds.query("UPDATE sites SET telemetry_source = 'vendor' WHERE id = ?", [siteA.id]);
+    try {
+      const vendor = (await http.get(`/api/v1/alerts?siteId=${siteA.id}`).set(bearer(A.token)).expect(200)).body.items.find((a: AlertDto) => a.id === alertA.id);
+      expect(vendor.simulated).toBe(false);
+    } finally { await ds.query("UPDATE sites SET telemetry_source = 'simulated' WHERE id = ?", [siteA.id]); }
     const bySite = (await http.get(`/api/v1/alerts?siteId=${siteA.id}`).set(bearer(A.token)).expect(200)).body;
     expect(bySite.items.map((a: AlertDto) => a.id)).toEqual([alertA.id]);
     expect((await http.get('/api/v1/alerts?severity=cao').set(bearer(A.token)).expect(200)).body.items.every((a: AlertDto) => a.severity === 'cao')).toBe(true);
