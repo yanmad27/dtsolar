@@ -5,10 +5,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@/core';
 
 const api = vi.fn();
+let perms = ['alerts:read', 'tickets:read', 'files:read'];
 vi.mock('@/lib/api/client', async (orig) => ({ ...(await orig<typeof import('@/lib/api/client')>()), api: (...a: unknown[]) => api(...a) }));
 let paramId = '7';
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: paramId }), useRouter: () => ({ push: vi.fn() }) }));
-vi.mock('@/lib/api/auth', async (orig) => ({ ...(await orig<typeof import('@/lib/api/auth')>()), useAuth: () => ({ user: { permissions: ['alerts:read', 'tickets:read', 'files:read'] } }) }));
+vi.mock('@/lib/api/auth', async (orig) => ({ ...(await orig<typeof import('@/lib/api/auth')>()), useAuth: () => ({ user: { permissions: perms } }) }));
 
 const site = {
   id: '7', name: 'NM ĐMT Long An 1', code: 'LA1', capacityKwp: 5200, lifecycleStage: 'bao_tri', status: 'giam_hieu_suat', isDraft: false,
@@ -29,7 +30,7 @@ beforeEach(() => {
     return {};
   });
 });
-afterEach(() => { cleanup(); api.mockReset(); paramId = '7'; });
+afterEach(() => { cleanup(); api.mockReset(); paramId = '7'; perms = ['alerts:read', 'tickets:read', 'files:read']; });
 
 async function page() {
   const { default: P } = await import('./page');
@@ -50,7 +51,15 @@ describe('project hub', () => {
     expect(screen.getByText('INV-02-XYZ')).toBeTruthy();
     expect(screen.getByText('Đang xử lý')).toBeTruthy();
     expect(document.querySelector('li[aria-current="step"]')?.textContent).toMatch(/Bảo trì/);
-    expect(api.mock.calls.map((c) => String(c[0])).some((u) => u.startsWith('/tickets?') && u.includes('siteId=7'))).toBe(true);
+    const t = api.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/tickets?'));
+    expect(t.some((u) => u.includes('siteId=7') && u.includes('order=asc') && /pageSize=1(&|$)/.test(u))).toBe(true);
+    expect(t.some((u) => u.includes('siteId=7') && u.includes('order=desc') && u.includes('pageSize=8'))).toBe(true);
+  });
+  it('without alerts/tickets permission no alerts or tickets requests are made', async () => {
+    perms = ['files:read'];
+    await page();
+    await screen.findByRole('heading', { name: 'NM ĐMT Long An 1' });
+    expect(api.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/alerts') || u.startsWith('/tickets'))).toEqual([]);
   });
   it('404 -> not-found state', async () => {
     paramId = '404';

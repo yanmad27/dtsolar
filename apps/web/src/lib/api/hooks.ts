@@ -215,8 +215,8 @@ export function alertQuery(f: AlertFilters): string {
   for (const k of ['siteId', 'type', 'severity', 'status', 'from', 'to', 'sort', 'order'] as const) if (f[k]) qs.set(k, f[k]);
   return qs.toString();
 }
-export const useAlerts = (f: AlertFilters) =>
-  useQuery({ queryKey: ['alerts', f], placeholderData: keepPreviousData, queryFn: () => api<AlertListResponse>(`/alerts?${alertQuery(f)}`) });
+export const useAlerts = (f: AlertFilters, enabled = true) =>
+  useQuery({ queryKey: ['alerts', f], enabled, placeholderData: keepPreviousData, queryFn: () => api<AlertListResponse>(`/alerts?${alertQuery(f)}`) });
 /** Single alert by decimal id (deep link `?alert=`); 404/403 are terminal (no retry). */
 export const useAlert = (id: string) =>
   useQuery({ queryKey: ['alert', id], enabled: id !== '', retry: (n, e) => !isTerminal(e) && n < 2, queryFn: () => api<AlertDto>(`/alerts/${id}`) });

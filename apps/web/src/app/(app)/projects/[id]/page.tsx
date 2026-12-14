@@ -6,7 +6,7 @@ import {
   PermissionCode, CONNECTOR_VENDOR_LABELS, SITE_STATUS_LABELS,
   type AlertDto, type SiteStatus, type TicketDto,
 } from '@dt/shared';
-import { AttachmentList, Badge, Can, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, PageHeader, Stepper, StatusBadge, formatDate, formatMWp, formatNumber, type Column } from '@/core';
+import { AttachmentList, Badge, Can, usePermission, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, PageHeader, Stepper, StatusBadge, formatDate, formatMWp, formatNumber, type Column } from '@/core';
 import { TraceIdLine } from '@/core/feedback/TraceId';
 import { VendorBadges } from '@/components/monitoring/VendorBadges';
 import { HttpError } from '@/lib/api/client';
@@ -37,9 +37,12 @@ export default function ProjectHubPage() {
   const { id } = useParams<{ id: string }>();
   const siteId = id ?? '';
   const site = useSiteDetail(siteId);
-  const alerts = useAlerts({ siteId, page: 1, pageSize: 5, sort: 'detectedAt', order: 'desc' });
-  // Ascending + no range: the first row is the earliest ticket (stepper "Bảo trì" date); the card shows the latest few.
-  const tickets = useTicketList({ siteId, sort: 'createdAt', order: 'asc', pageSize: 50 });
+  const canAlerts = usePermission(PermissionCode.ALERTS_READ);
+  const canTickets = usePermission(PermissionCode.TICKETS_READ);
+  const alerts = useAlerts({ siteId, page: 1, pageSize: 5, sort: 'detectedAt', order: 'desc' }, canAlerts);
+  // No range = every ticket. Earliest one feeds the stepper "Bảo trì" date; the card shows the 8 latest. Both off without tickets:read.
+  const firstTicket = useTicketList(canTickets ? { siteId, sort: 'createdAt', order: 'asc', pageSize: 1 } : null);
+  const tickets = useTicketList(canTickets ? { siteId, sort: 'createdAt', order: 'desc', pageSize: 8 } : null);
   const back = <Link href="/projects" className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline"><ArrowLeft size={16} /> Danh sách công trình</Link>;
 
   if (site.isPending) return <div className="space-y-4">{back}<LoadingSkeleton lines={6} /></div>;
@@ -49,9 +52,8 @@ export default function ProjectHubPage() {
   if (site.error || !site.data) return <div className="space-y-4">{back}<ErrorState message="Không tải được thông tin công trình." {...errorStateProps(site.error)} onRetry={() => void site.refetch()} /></div>;
 
   const s = site.data;
-  const ticketItems = tickets.data?.items ?? [];
-  const { steps, note } = deriveLifecycleSteps(s, ticketItems[0]?.createdAt);
-  const latestTickets = [...ticketItems].reverse().slice(0, 8);
+  const latestTickets = tickets.data?.items ?? [];
+  const { steps, note } = deriveLifecycleSteps(s, firstTicket.data?.items[0]?.createdAt);
   const inverters = s.devices.filter((d) => d.type === 'inverter');
   const simulated = s.telemetrySource !== 'vendor';
 
