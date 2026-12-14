@@ -24,7 +24,8 @@ export function visibleEvents(events: JourneyEventDto[], siteId: string | '', ne
 
 /** `yyyy-MM-dd` (VN day) → ISO instant at the start of that day for the API (`enteredAt` / `occurredAt`). */
 export const dayToIso = (day: string): string => vnDayStart(day).toISOString();
-export const todayOf = (now: Date | null): string => (now ? vnDateOf(now) : '');
+/** Today (Vietnam day) from the real clock. Records the user makes now (activities, stage changes) default to the real date, NOT the org demo clock (`useOrgNow`, frozen at `demo_now` for demo orgs). */
+export const realToday = (): string => vnDateOf(new Date());
 
 /** Latest recorded (non-estimated) stage entry: its instant and VN day. The API rejects earlier dates; the same day (tie) is allowed. */
 export function latestStageEntry(dates?: SiteStageDates | null): { iso: string; day: string } | null {

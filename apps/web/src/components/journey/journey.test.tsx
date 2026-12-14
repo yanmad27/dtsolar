@@ -29,6 +29,7 @@ const baseJourney = () => ({
 });
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-14T05:00:00.000Z')); // real "today" (org demo clock stays 20/01/2025)
   journey = baseJourney();
   api.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/customers/9/journey') return journey;
@@ -40,7 +41,7 @@ beforeEach(() => {
     return {};
   });
 });
-afterEach(() => { cleanup(); api.mockReset(); uploadFile.mockClear(); downloadFile.mockClear(); vi.restoreAllMocks(); perms = ['customers:read', 'customers:activity_write', 'sites:stage_write', 'files:read', 'files:write']; });
+afterEach(() => { vi.useRealTimers(); cleanup(); api.mockReset(); uploadFile.mockClear(); downloadFile.mockClear(); vi.restoreAllMocks(); perms = ['customers:read', 'customers:activity_write', 'sites:stage_write', 'files:read', 'files:write']; });
 
 async function section() {
   const { JourneySection } = await import('./JourneySection');
@@ -87,18 +88,18 @@ describe('customer journey', () => {
     await section();
     expect(screen.getAllByRole('button', { name: 'Sửa hoạt động' })).toHaveLength(1);
   });
-  it('activity dialog defaults the date to the org clock and posts the activity + invalidates the journey', async () => {
+  it('activity dialog defaults the date to the REAL today (not the demo clock) and posts the activity + invalidates the journey', async () => {
     const spy = await section();
     fireEvent.click(screen.getByRole('button', { name: /Thêm hoạt động/ }));
     const date = (await screen.findByLabelText(/^Ngày/)) as HTMLInputElement;
-    await waitFor(() => expect(date.value).toBe('20/01/2025'));
+    await waitFor(() => expect(date.value).toBe('14/12/2026'));
     fireEvent.change(screen.getByLabelText(/Loại hoạt động/), { target: { value: 'gap_mat' } });
     fireEvent.change(screen.getByLabelText('Ghi chú'), { target: { value: ' Họp tại site ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu hoạt động' }));
     await waitFor(() => expect(calls('POST')).toHaveLength(1));
     const [url, init] = calls('POST')[0];
     expect(url).toBe('/customers/9/activities');
-    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ type: 'gap_mat', occurredAt: '2025-01-19T17:00:00.000Z', siteId: null, note: 'Họp tại site' });
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ type: 'gap_mat', occurredAt: '2026-12-13T17:00:00.000Z', siteId: null, note: 'Họp tại site' });
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['journey'] }));
   });
   it('stage dialog posts the transition and invalidates site + journey queries', async () => {
@@ -109,7 +110,7 @@ describe('customer journey', () => {
     await waitFor(() => expect(calls('POST')).toHaveLength(1));
     const [url, init] = calls('POST')[0];
     expect(url).toBe('/sites/7/stage-transitions');
-    expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({ toStage: 'bao_tri', enteredAt: '2025-01-19T17:00:00.000Z', note: null });
+    expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({ toStage: 'bao_tri', enteredAt: '2026-12-13T17:00:00.000Z', note: null });
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['sites'] }));
     expect(spy).toHaveBeenCalledWith({ queryKey: ['journey'] });
   });
