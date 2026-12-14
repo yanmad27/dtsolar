@@ -28,7 +28,10 @@ export const isActiveRoute = (pathname: string, item: Pick<NavItem, 'to' | 'matc
 export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TAGLINE_LINES }: SidebarProps) {
   const pathname = usePathname();
   return (
-    <aside className="sticky top-0 h-screen flex w-64 shrink-0 flex-col overflow-hidden bg-sidebar text-white lg:w-[258px]">
+    // The aside is a width-reserving, page-height navy column; the panel inside is `fixed` to the viewport, so it stays pinned and full height
+    // regardless of the page height or any ancestor (unlike `sticky`, which releases once the containing flex row ends or is shorter than the document).
+    <aside className="w-64 shrink-0 bg-sidebar lg:w-[258px]">
+      <div className="fixed inset-y-0 left-0 flex w-64 flex-col overflow-hidden bg-sidebar text-white lg:w-[258px]">
       <div className="flex h-[78px] items-center gap-[9px] border-b border-sidebar-line pl-6 pr-5">
         <img src="/dt-logo.svg" alt="" width={46} height={32} className="translate-y-px" />
         <span className="whitespace-nowrap text-[25px] font-extrabold tracking-tight">{brand}</span>
@@ -51,6 +54,7 @@ export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TA
         <p className="absolute inset-x-0 top-[179px] px-[26px] text-[17.5px] italic leading-[24px] text-white" data-testid="sidebar-tagline">
           {taglineLines.map((l) => <span key={l} className="block">{l}</span>)}
         </p>
+      </div>
       </div>
     </aside>
   );
