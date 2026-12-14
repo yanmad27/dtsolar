@@ -2,7 +2,7 @@
 
 Nền tảng quản lý khách hàng, công trình điện mặt trời, giám sát vận hành và bảo trì. Giao diện tiếng Việt, dữ liệu tách theo tổ chức, phân quyền OWNER / MANAGER / TECHNICIAN / VIEWER.
 
-**Demo:** [dtsolar.rsrm.dev](https://dtsolar.rsrm.dev) · **Kết nối inverter:** [Cài đặt](https://dtsolar.rsrm.dev/settings)
+**Demo:** [energy-ai.dtsolar.vn](https://energy-ai.dtsolar.vn) (the old dtsolar.rsrm.dev redirects here) · **Kết nối inverter:** [Cài đặt](https://energy-ai.dtsolar.vn/settings)
 
 Tài khoản demo công khai: mã doanh nghiệp `DTSOLAR`, email `admin@dtsolar.vn`, mật khẩu `demo123`. Demo dùng dữ liệu mô phỏng; để lưu kết nối và credential thật, dùng tổ chức riêng.
 
