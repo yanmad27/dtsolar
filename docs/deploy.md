@@ -93,15 +93,17 @@ Production keeps its original physical DB name, DB user, queue prefix and compos
   - `energy-ai.dtsolar.vn` (canonical)
   - `dtsolar.rsrm.dev`, `helio-hub.rsrm.dev` (legacy; pages answer 301 to the canonical host, `/api` and `/socket.io` keep working)
 - **DNS:** `energy-ai.dtsolar.vn` is an A record to the Dokploy host, managed outside this repo. The `rsrm.dev` hosts are Cloudflare-proxied.
+- **Front layer (live finding, 2026-12-14):** the Dokploy host (183.182.102.157) has a layer outside Dokploy (answers `Server: nginx/1.27.5`) that only passes known hostnames on :80/:443 and resets unknown SNI/Host. A new or changed domain must first be allowed there by the host operator (port 80 including `/.well-known/acme-challenge/`, and 443 SNI passthrough to Traefik, or TLS terminated at the front) before Let's Encrypt (HTTP-01 via Traefik) can issue. That config lives outside this repo and outside Dokploy. Until `energy-ai.dtsolar.vn` is allowed, the cutover is pending and the env keeps the old canonical.
 - **Env** (compose → Environment tab):
   - `CANONICAL_ORIGIN=https://energy-ai.dtsolar.vn`
   - `REDIRECT_FROM_HOSTS=dtsolar.rsrm.dev,helio-hub.rsrm.dev`
   - `CORS_ORIGIN=https://energy-ai.dtsolar.vn,https://dtsolar.rsrm.dev,https://helio-hub.rsrm.dev`
   - Secrets, set only in Dokploy (names only here): `JWT_SECRET`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`, `GITHUB_ISSUES_TOKEN`, `LLM_API_KEY`, `INTEGRATIONS_ENCRYPTION_KEY`, and the other secret keys listed under Environment above.
-- Env and domain changes take effect only after **Redeploy** (UI button, or API `compose.redeploy`).
+- Env and domain changes take effect only after **Redeploy** (UI button, or API `compose.redeploy`). If the first clone failed, `compose.redeploy` fails with "Compose file not found": use `compose.deploy` instead.
+- Legacy hosts must stay in `CORS_ORIGIN` while their `/api` and `/socket.io` are used. Retire a host from `REDIRECT_FROM_HOSTS`, `CORS_ORIGIN` and Dokploy Domains together.
 
 ### Dokploy API / MCP from a developer machine
-Create a gitignored `.env.dokploy.local` (covered by the `.gitignore` rule `.env*`) with placeholders replaced locally; generate the key in Dokploy → Settings → Profile (API keys). Never commit a real key.
+Default: a repo-local gitignored `.env.dokploy.local` (covered by the `.gitignore` rule `.env*`); an out-of-repo file such as `~/.config/dtsolar-deploy/dokploy.env` is equally valid. Replace the placeholders locally; generate the key in Dokploy → Settings → Profile (API keys). Never commit a real key.
 ```
 DOKPLOY_URL=https://apps.rsrm.dev
 DOKPLOY_API_KEY=<your key>
@@ -122,7 +124,8 @@ MCP server (`@dokploy/mcp`): put this in a gitignored local file or a user-scope
 When editing env through the API, follow the read-modify-write rule above.
 
 ### Redeploy and verification checklist
-1. Redeploy (UI or `compose.redeploy`); wait for the deployment status `done`.
+0. The host is allowed in the front layer (see above); without it certificates cannot issue.
+1. Redeploy (UI, `compose.redeploy`, or `compose.deploy` after a failed first clone); wait for the deployment status `done`.
 2. Health: `curl -s https://energy-ai.dtsolar.vn/api/v1/health` → DB, Redis, realtime OK.
 3. Login on the canonical host works (demo org, then a new session refreshes).
 4. socket.io: `curl -s "https://energy-ai.dtsolar.vn/socket.io/?EIO=4&transport=polling"` returns an `0{...}` handshake; live ticket moves still update in the UI.
@@ -155,7 +158,7 @@ The public demo is consumable (for example, completing a ticket linked to a seed
 **Scope (what it touches).** Only rows whose `organization_id` belongs to an `is_demo = 1` org, across every table that has an `organization_id` column (discovered from the live schema, so new tables are included), deleted in foreign-key order in one transaction; then those orgs' own files under `STORAGE_ROOT` (only paths of their `files` rows, never through symlinks or `..`); then the normal seed. Only one reset runs at a time (a MySQL named lock `dtsolar_demo_reset` around the whole run; a second run waits, then skips or resumes). It locks only the demo `organizations` rows and the demo-owned rows of tables other tables reference, so other tenants can keep signing up during a reset. It refuses before deleting anything (migrate fails, token not consumed) when no `is_demo = 1` org exists, when a non-demo row references a demo row through a foreign key, when a table without `organization_id` cascades or nulls from a tenant table, or when `SEED_DEMO=false` is set for a new reset. Non-demo tenants (real company signups), their files, global tables and the `organizations` rows are never touched; nothing is dropped or truncated. Local run: `DEMO_RESET_TOKEN=$(openssl rand -hex 16) npm run demo:reset -w @dt/api`.
 
 ## TRUST_PROXY and Cloudflare
-The real path is Cloudflare → Traefik → web (Next rewrite proxy) → api, i.e. up to 3 trusted hops, so `TRUST_PROXY=3` would give the real client IP **only if Cloudflare is the only way in** (otherwise a client can spoof `X-Forwarded-For`). The value stays env-driven; the compose default `2` is conservative. Phase 2 sets the final value after reading the actual `X-Forwarded-For` chain on the live site and checking whether the origin is reachable bypassing Cloudflare; if not provable it keeps `2` and records that. The effect is only the per-IP auth throttle key.
+The real path is Cloudflare → Traefik → web (Next rewrite proxy) → api, i.e. up to 3 trusted hops, so `TRUST_PROXY=3` would give the real client IP **only if Cloudflare is the only way in** (otherwise a client can spoof `X-Forwarded-For`). The value stays env-driven; the compose default `2` is conservative. Phase 2 sets the final value after reading the actual `X-Forwarded-For` chain on the live site and checking whether the origin is reachable bypassing Cloudflare; if not provable it keeps `2` and records that. The effect is only the per-IP auth throttle key. Note the front nginx hop on the Dokploy host adds to this chain; the live `X-Forwarded-For` chain through it is unverified (no `TRUST_PROXY` change made).
 
 ## Redeploys
 Auto-deploy from the `main` branch (Dokploy webhook/GitHub). Images are rebuilt from the repo; data lives in the named volumes and survives redeploys.
