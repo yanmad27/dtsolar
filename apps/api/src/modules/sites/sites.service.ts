@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { SITE_PUBLISH_REQUIRED, type ConnectorVendor, type SiteDetailDto, type SiteDto, type SiteListResponse, type SiteStatus, type SiteSummary } from '@dt/shared';
+import { SITE_PUBLISH_REQUIRED, SiteStagePermission, type ConnectorVendor, type SiteDetailDto, type SiteDto, type SiteListResponse, type SiteStatus, type SiteSummary } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError, isDupKey } from '../../core/errors';
 import { envelope, likeContains } from '../../core/pagination';
@@ -15,6 +15,7 @@ import { ensureSimulation } from '../telemetry/telemetry.generator';
 import { Clock } from '../../core/clock';
 import { TelemetryQueue } from '../telemetry/telemetry.queue';
 import { DevicesService, toDeviceDto } from '../devices/devices.service';
+import { StageHistoryService, buildStageDates } from './stage-history.service';
 import type { CreateSiteDto, ListSitesQuery, UpdateSiteDto } from './sites.dto';
 
 const NO_CUSTOMER = 'Không tìm thấy khách hàng';
@@ -43,7 +44,7 @@ export class SitesService extends TenantCrudService<Site> {
   protected readonly alias = 's';
   private readonly log = new Logger(SitesService.name);
 
-  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly devices: DevicesService, private readonly connectors: ConnectorRegistry, private readonly telemetry: TelemetryQueue, private readonly clock: Clock) { super(repo); }
+  constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly devices: DevicesService, private readonly connectors: ConnectorRegistry, private readonly telemetry: TelemetryQueue, private readonly clock: Clock, private readonly stages: StageHistoryService) { super(repo); }
 
   async list(u: AuthUser, q: ListSitesQuery): Promise<SiteListResponse> {
     const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
@@ -84,7 +85,9 @@ export class SitesService extends TenantCrudService<Site> {
     const site = await this.findOwned(u, id);
     const customer = await this.assertOwned(Customer, site.customerId, u, NO_CUSTOMER);
     const devices = await this.devices.devicesOfSites(u, [site.id]);
+    const history = (await this.stages.rowsOf(this.repo.manager, u.organizationId, [site.id])).get(site.id) ?? [];
     return {
+      stageDates: buildStageDates(site, history),
       ...toSiteDto(site, customer.name, devices.length, [...new Set(devices.map((d) => d.vendor))].sort()),
       customer: { id: customer.id, code: customer.code, name: customer.name, type: customer.type, status: customer.status, province: customer.province },
       devices: devices.map(toDeviceDto),
@@ -113,6 +116,7 @@ export class SitesService extends TenantCrudService<Site> {
             connectorVendor: dto.connectorVendor ?? null, connectorConfig: dto.connectorConfig ?? null,
             systemType: dto.systemType ?? null, inverterCount: dto.inverterCount ?? null, connectionStatus: dto.connectionStatus ?? 'chua_ket_noi', notes: dto.notes ?? null,
           }));
+          await this.stages.record(m, u, site.id, null, site.lifecycleStage, await this.clock.now(u.organizationId, m), null);
           for (const d of dto.devices ?? []) {
             await m.save(m.create(Device, {
               ...audit, siteId: site.id, type: d.type, vendor: d.vendor, model: d.model ?? null, serial: d.serial,
@@ -157,9 +161,13 @@ export class SitesService extends TenantCrudService<Site> {
         if (longitude !== undefined) patch.longitude = longitude === null ? null : String(longitude);
         if (status && row.status === 'ban_nhap' && status !== 'ban_nhap') throw appError('VALIDATION', 'Dùng thao tác xuất bản để đưa bản nháp vào vận hành');
         if (status === 'ban_nhap' && row.status !== 'ban_nhap') throw appError('VALIDATION', 'Công trình đã xuất bản không thể chuyển về bản nháp');
+        const prevStage = row.lifecycleStage;
+        // Changing the stage through PATCH needs the same permission as POST /stage-transitions.
+        if (lifecycleStage && lifecycleStage !== prevStage && !u.permissions.includes(SiteStagePermission.WRITE)) throw appError('FORBIDDEN');
         Object.assign(row, patch, { updatedBy: u.userId });
         this.connectors.assertConfig(row.connectorVendor, row.connectorConfig); // effective vendor + config
         await m.save(row);
+        if (row.lifecycleStage !== prevStage) await this.stages.record(m, u, row.id, prevStage, row.lifecycleStage, await this.stages.nextEnteredAt(m, u, row.id, null), null); // PATCH keeps the history complete
       });
     } catch (e) { throw this.mapDup(e); }
     return this.get(u, id);

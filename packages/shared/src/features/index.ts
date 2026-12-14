@@ -14,3 +14,4 @@ export * from './onboarding';
 export * from './logs';
 export * from './support';
 export * from './integrations';
+export * from './customer-journey';
