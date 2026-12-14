@@ -1,6 +1,6 @@
 # Kết nối inverter: triển khai và pilot
 
-Tracking: #248. Bản code đầu tiên, chưa chạy migration, chưa kiểm thử DB/browser/API hãng. Đọc cùng [nghiên cứu nguồn chính thức](inverter-api-research.md).
+Tracking: #248. PR #249 đã merge (`1eff367`) và deploy lên demo ngày 14/12/2026. CI đã qua migration, API/web tests và build; smoke test trình duyệt demo/health đã qua. Chưa kiểm thử credential hoặc thiết bị hãng. Đọc cùng [nghiên cứu nguồn chính thức](inverter-api-research.md).
 
 ## Phạm vi đã viết
 
@@ -20,7 +20,7 @@ Bridge là API nhận dữ liệu đã chuẩn hóa, **không phải adapter g�
 ## Chuẩn bị khi đến giai đoạn test
 
 1. Dùng môi trường pilot có MySQL 8, Redis và tổ chức riêng; demo org không nhận dữ liệu thật.
-2. Chạy `npm run db:migrate` để áp dụng `VendorIntegrations1797500000000`; chưa chạy lệnh này ở lượt triển khai code.
+2. Chạy `npm run db:migrate` để áp dụng `VendorIntegrations1797500000000`; deployment demo đã áp dụng migration này.
 3. Với native, đặt `INTEGRATIONS_ENCRYPTION_KEY` là 64 ký tự hex ngẫu nhiên, cùng giá trị trên API và worker. Có thể tạo bằng `openssl rand -hex 32`. Không dùng JWT secret làm khóa. Sao lưu khóa qua kênh quản lý secret; mất/đổi khóa yêu cầu nhập lại credential. Biến đã được chuyển tiếp qua shared env trong compose Dokploy; không có thay đổi deployment đang chạy.
 4. Khởi động API, worker và web; vào **Cài đặt → Kết nối inverter**. OWNER/MANAGER có `sites:write` tạo/sửa; người có `sites:read` xem trạng thái. Có thể chọn công trình đã xuất bản.
 5. Chọn hãng, mode, external plant ID; nhập config và credential được cấp. Secret được mã hóa AES-256-GCM ở DB, AAD gắn org/site; API chỉ trả cờ hasCredentials. Không log response lỗi từ hãng hoặc gửi credential vào connectorConfig công khai.
@@ -101,6 +101,6 @@ Tạo connection mode `bridge`, config `{}`, credentials `{}`; không cần encr
 - `POST /integrations/:id/sync`: 202 `{jobId}`; chỉ native enabled, job ID gộp trong cửa sổ 5 phút. Trạng thái kết quả đọc qua GET list.
 - `POST /integrations/:id/readings`: `{readings}` → `{accepted,lastSampleAt}`.
 
-## Kiểm chứng còn để sau theo yêu cầu
+## Kiểm chứng và phần còn lại
 
-Đã chạy typecheck/lint/build ở lượt viết code. Chưa chạy unit/e2e, DB migration, browser flow hoặc API hãng. Trước pilot: test migration trên DB copy, RBAC/tenant isolation, crypto/credential redaction, SQL JSON/null/window functions, duplicate/out-of-order readings, race với simulator, pause/resume, 429/lease, counter reset, chữ ký Solis và Deye measurement keys/timezone. Sau đó đối chiếu plant → device → latest và tổng ngày với portal trên mỗi hãng có quyền được cấp. Không đóng #248 như đã tích hợp native đủ 7 hãng.
+Typecheck/lint/build, CI unit/e2e, migration MySQL và smoke test giao diện demo đã qua trước/sau merge. Chưa gọi API hãng có xác thực hoặc thử thiết bị thật. Các kiểm tra riêng cho integration vẫn cần bổ sung trước pilot: test migration trên DB copy, RBAC/tenant isolation, crypto/credential redaction, SQL JSON/null/window functions, duplicate/out-of-order readings, race với simulator, pause/resume, 429/lease, counter reset, chữ ký Solis và Deye measurement keys/timezone. Sau đó đối chiếu plant → device → latest và tổng ngày với portal trên mỗi hãng có quyền được cấp. Không đóng #248 như đã tích hợp native đủ 7 hãng.

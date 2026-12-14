@@ -1,6 +1,18 @@
 # Status — MVP delivery handoff
 
-Updated: 2026-12-10. Audience: someone new who must run, demo, redeploy and own the product.
+Updated: 2026-12-14. Audience: someone new who must run, demo, redeploy and own the product.
+
+## Current handoff (2026-12-14)
+
+Start with the root [README](../README.md). Earlier sections below are the historical MVP handoff; this section records subsequent changes.
+
+- PR #245 added the configurable OpenAI-compatible support chat / bug-summary provider; root-cause analysis remains rule-based.
+- [PR #249](https://github.com/yanmad27/dtsolar/pull/249) merged as `1eff367` and deployed to https://dtsolar.rsrm.dev on 14/12/2026. CI (including migrations and API/web tests) passed. Browser verification: demo login → Settings → all seven requested brands plus Growatt; correct native/bridge modes, public-demo save disabled, no page errors/HTTP 5xx; health DB/Redis/realtime OK.
+- Settings now manages vendor connections. Deye/Solis have initial native latest-snapshot adapters; Huawei/Sungrow/SolaX/LuxPower/GoodWe and existing Growatt have normalized authenticated bridge ingestion only. Per-brand bridge processes and those native adapters are not implemented. Vendor credential/hardware tests remain pending.
+- Live readings are isolated from simulator data; vendor sites block simulation and simulator-only drop detection. Missing metrics stay unknown; native historical backfill and alarm ingestion remain open in [#248](https://github.com/yanmad27/dtsolar/issues/248).
+- Production encryption key is configured and privately backed up. Keep it stable; no credential/key values belong in this repo. See [integration runbook](integrations/implementation.md).
+- Release Please is not configured; no tags or GitHub Releases as of this handoff. Merging main auto-deploys independently of release/version automation.
+- Screenshot: [integration settings on demo](design/proof/integrations-settings.png). Deployment/CI evidence: [issue comment](https://github.com/yanmad27/dtsolar/issues/248#issuecomment-7688266042).
 
 ## 1. Delivery summary (2026-12-10)
 The MVP is functional. The full demo flow and every visible control work end to end, locally and on production (section 6). App SHA: 1d97863 (main after PR #199; see `git log`). Pixel parity with the designs is not a goal: the remaining pixel differences are accepted and recorded in issue #133.
@@ -97,8 +109,8 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 - Production leftovers from verification: non-demo test orgs `KTTK` and `KTCUOI` exist (no org-delete API); a completed test ticket `BT-250120-0079` and extra analysis versions on the seeded alert remain until the next demo reset.
 
 ## 9. Next work
-- Real FusionSolar (and other vendor) connectors replacing the simulation.
-- A real LLM behind `RootCauseAnalyzer` (Python service later).
+- Pilot native Deye/Solis; implement the remaining native vendor adapters after receiving granted API references (#248).
+- A real LLM behind `RootCauseAnalyzer` (Python service later; support chat already has a separate configurable provider).
 - `/reports` (impact metrics, D7 / #11).
 - Backups for the Dokploy volumes.
 - Restrict the origin to Cloudflare; rate-limit on the real client IP.
