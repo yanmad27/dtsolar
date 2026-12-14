@@ -24,7 +24,7 @@ const PUBLISH_LABELS: Record<(typeof SITE_PUBLISH_REQUIRED)[number], string> = {
 const num = (v: string | null): number | null => (v === null ? null : Number(v));
 
 export const toSiteDto = (s: Site, customerName: string | null, deviceCount: number, vendors: ConnectorVendor[] = s.connectorVendor ? [s.connectorVendor] : []): SiteDto => ({
-  id: s.id, customerId: s.customerId, customerName, name: s.name, slug: s.slug, code: s.code, address: s.address, province: s.province,
+  telemetrySource: s.telemetrySource, id: s.id, customerId: s.customerId, customerName, name: s.name, slug: s.slug, code: s.code, address: s.address, province: s.province,
   latitude: num(s.latitude), longitude: num(s.longitude), capacityKwp: Number(s.capacityKwp),
   commissioningDate: s.commissioningDate, lifecycleStage: s.lifecycleStage, status: s.status,
   connectorVendor: s.connectorVendor, vendors: vendors.length ? vendors : s.connectorVendor ? [s.connectorVendor] : [], connectorConfig: s.connectorConfig, deviceCount,
@@ -144,6 +144,7 @@ export class SitesService extends TenantCrudService<Site> {
     try {
       await this.repo.manager.transaction(async (m) => {
         const row = await lockOwned(m, Site, id, u.organizationId, this.notFoundMessage);
+        if (row.telemetrySource === 'vendor' && (dto.connectorVendor !== undefined || dto.connectorConfig !== undefined || dto.connectionStatus !== undefined)) throw appError('CONFLICT', 'Cập nhật kết nối dữ liệu thật trong Cài đặt → Kết nối inverter');
         if (customerId) await lockOwned(m, Customer, customerId, u.organizationId, NO_CUSTOMER); // reassign: same parent lock as create/delete
         const patch: Partial<Site> = Object.fromEntries(Object.entries(optional).filter(([, v]) => v !== undefined)) as Partial<Site>; // DTO fields default to undefined: never overwrite loaded values
         if (customerId) patch.customerId = customerId;

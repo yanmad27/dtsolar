@@ -37,6 +37,7 @@ export class TelemetryService extends TenantCrudService<Site> {
    */
   async simulate(u: AuthUser, siteId: string, body: { profile?: SimulationProfile; anchorDate?: string }): Promise<SimulateTelemetryResult> {
     const owned = await this.findOwned(u, siteId); // 404 for missing / other tenant / malformed id
+    if (owned.telemetrySource === 'vendor') throw appError('CONFLICT', 'Công trình dùng dữ liệu thật, không thể tạo dữ liệu mô phỏng');
     if (owned.status === 'ban_nhap') throw appError('CONFLICT', DRAFT_MSG);
     const orgNow = orgClock(this.clock, u.organizationId); // demo_now looked up once for this request
     const now = await orgNow();
@@ -46,6 +47,7 @@ export class TelemetryService extends TenantCrudService<Site> {
     }
     const prepared = await this.ds.transaction(async (m) => {
       const locked = await lockOwned(m, Site, siteId, u.organizationId, this.notFoundMessage); // serialize with generation, site update/delete
+      if (locked.telemetrySource === 'vendor') throw appError('CONFLICT', 'Công trình dùng dữ liệu thật, không thể tạo dữ liệu mô phỏng');
       if (locked.status === 'ban_nhap') throw appError('CONFLICT', DRAFT_MSG);
       const old = await ensureSimulation(m, u.organizationId, siteId, now); // missing row (site older than D4a): default output_drop
       const wall = new Date(); // cooldown uses real time, not the business clock

@@ -68,6 +68,7 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
 
   const d = summary.data;
   const picked = date || d.today;
+  const realConnection = d.source ? (d.source.stale ? 'mat_ket_noi' : 'da_ket_noi') : null;
   return (
     <div className="space-y-5">
       <PageHeader
@@ -82,8 +83,11 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
         )}
       />
       <div className="-mt-[5px]">
-        <SiteHeaderCard site={d.site} capacityKwp={d.capacityKwp.value} vendors={detail.data?.vendors} connection={detail.data?.connectionStatus} />
+        <SiteHeaderCard site={d.site} capacityKwp={d.capacityKwp.value} vendors={detail.data?.vendors} connection={realConnection ?? detail.data?.connectionStatus} />
       </div>
+      {d.source && <p role="status" className="rounded-lg border border-line bg-white p-3 text-sm">
+        Nguồn: {d.source.kind === 'bridge' ? 'Bridge dữ liệu thật' : 'API hãng'} · Cập nhật: {d.source.lastSampleAt ? new Date(d.source.lastSampleAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : 'Chưa có dữ liệu'}{d.source.stale ? ' · Dữ liệu chưa có hoặc đã cũ' : ''}. Chỉ số chưa được hãng cung cấp hiển thị “—”. Sản lượng là bộ đếm ngày gần nhất đã nhận, có thể chưa đủ ngày.
+      </p>}
       {range === 'day' ? (
         <>
           <DayKpis d={d} demo={demo} />

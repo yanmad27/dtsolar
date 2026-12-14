@@ -1,0 +1,106 @@
+# Kết nối inverter: triển khai và pilot
+
+Tracking: #248. Bản code đầu tiên, chưa chạy migration, chưa kiểm thử DB/browser/API hãng. Đọc cùng [nghiên cứu nguồn chính thức](inverter-api-research.md).
+
+## Phạm vi đã viết
+
+| Hãng | API cloud trực tiếp | Nhận dữ liệu chuẩn hóa từ bridge |
+|---|---|---|
+| Deye | Có code: account token → station/device → device/latest | Có |
+| Solis | Có code: HMAC global, stationDetail + inverterList, cursor | Có |
+| Huawei | Chưa có adapter Northbound | Có |
+| Sungrow | Chưa có adapter iSolarCloud | Có |
+| SolaX | Chưa có adapter Developer Portal | Có |
+| LuxPower | Chưa có adapter cloud/local gateway | Có |
+| GoodWe | Chưa có adapter SEMS/real-time | Có |
+| Growatt (vendor cũ) | Chưa có adapter cloud | Có |
+
+Bridge là API nhận dữ liệu đã chuẩn hóa, **không phải adapter gọi cloud tự động**. Cần một tiến trình phía đối tác/operator đọc nguồn được cấp quyền và gửi dữ liệu vào API này. Chưa có tiến trình bridge của từng hãng trong repository. Các native adapter cần API reference được cấp + fixture/pilot rồi mới mở tiếp; không dùng endpoint đoán hoặc scrape portal.
+
+## Chuẩn bị khi đến giai đoạn test
+
+1. Dùng môi trường pilot có MySQL 8, Redis và tổ chức riêng; demo org không nhận dữ liệu thật.
+2. Chạy `npm run db:migrate` để áp dụng `VendorIntegrations1797500000000`; chưa chạy lệnh này ở lượt triển khai code.
+3. Với native, đặt `INTEGRATIONS_ENCRYPTION_KEY` là 64 ký tự hex ngẫu nhiên, cùng giá trị trên API và worker. Có thể tạo bằng `openssl rand -hex 32`. Không dùng JWT secret làm khóa. Sao lưu khóa qua kênh quản lý secret; mất/đổi khóa yêu cầu nhập lại credential. Biến đã được chuyển tiếp qua shared env trong compose Dokploy; không có thay đổi deployment đang chạy.
+4. Khởi động API, worker và web; vào **Cài đặt → Kết nối inverter**. OWNER/MANAGER có `sites:write` tạo/sửa; người có `sites:read` xem trạng thái. Có thể chọn công trình đã xuất bản.
+5. Chọn hãng, mode, external plant ID; nhập config và credential được cấp. Secret được mã hóa AES-256-GCM ở DB, AAD gắn org/site; API chỉ trả cờ hasCredentials. Không log response lỗi từ hãng hoặc gửi credential vào connectorConfig công khai.
+6. Bấm **Đồng bộ ngay** (202 đưa vào queue), xem trạng thái sau khoảng 10 giây; worker tự chọn kết nối native đủ điều kiện mỗi phút, khoảng cách hai lần thử ít nhất 5 phút.
+
+Khi tạo kết nối, site chuyển `telemetry_source=vendor`. Dữ liệu mô phỏng cũ được giữ nhưng không đưa vào live monitoring/dashboard. Simulator kiểm tra source dưới site lock từng chunk; thao tác mô phỏng và detector sụt giảm kiểu simulator bị chặn với site thật. Tạm dừng kết nối **không** bật lại simulator. Không có delete connection/source reset để tránh vô tình trộn lịch sử.
+
+Chỉ có một connection/site. Không đổi plant hoặc region sau khi đã có reading; hãy dùng công trình riêng cho một trạm khác. Config mapping và credential có thể cập nhật khi không có lease đồng bộ. Thiết bị live được discovery/import tạo và quản lý; API sửa/xóa thiết bị thủ công bị chặn. Serial đã thuộc site/hãng khác hoặc soft-deleted gây conflict, không âm thầm tái sử dụng.
+
+## Deye native
+
+- Chỉ host cố định `eu1-developer.deyecloud.com` hoặc `us1-developer.deyecloud.com`; config region là `eu|us`. Chưa hỗ trợ India/custom host.
+- Credential: appId, appSecret, email, password; companyId nếu dùng ngữ cảnh doanh nghiệp. Password được SHA-256 khi gửi theo sample hãng, token dùng trong một lượt đồng bộ, không lưu vào DTO/log.
+- Config: powerKey bắt buộc; dayEnergyKey, totalEnergyKey, temperatureKey tùy chọn. Lấy tên key chính xác từ measurement points/API reference của model; không dùng tên suy đoán. Power cần đơn vị W/kW/MW; energy cần Wh/kWh/MWh. Thiếu key/đơn vị năng lượng → null; thiếu công suất ở thiết bị online → báo lỗi cấu hình.
+- Gọi station/detail trước; nếu dùng dayEnergyKey, regionTimezone phải là Asia/Ho_Chi_Minh hoặc Asia/Bangkok. Chưa có adapter timezone tùy ý. Chỉ discovery INVERTER/MICRO_INVERTER, tối đa 20 trang × 100; latest tối đa 10 SN/request.
+- Chưa có cơ chế chia chunk/checkpoint cho trạm lớn; lượt vượt ngân sách thời gian sẽ báo lỗi và không ingest dở dang.
+
+## Solis native
+
+- Dùng API global HMAC tại `https://www.soliscloud.com:13333`, credential keyId/keySecret. Chưa có OAuth, CN hoặc forwarding.
+- Ký byte body thực gửi với MD5/Base64 + HMAC-SHA1 theo công thức tài liệu; cần kiểm chứng chữ ký ở pilot vì sample tài liệu có khác biệt khoảng trắng.
+- Kiểm tra stationDetail đúng trạm và timezone Asia/Ho_Chi_Minh/Asia/Bangkok trước khi dùng bộ đếm ngày. Discovery bằng inverterList với stationId; cursor từ ID cuối + 1, không dùng total=0 để dừng.
+- Chuẩn hóa pac/pacStr, etoday/etodayStr, etotal/etotalStr; đơn vị không rõ không tự coi là kW/kWh. Chưa gọi inverterDetail để bổ sung nhiệt độ/điện áp/hybrid; các field đó là null.
+- ID API dạng number vượt Number.MAX_SAFE_INTEGER bị từ chối, không làm tròn ngầm. Cần kiểm chứng kiểu/đơn vị/timestamp/status thực tế trên account được cấp.
+
+## Bridge API
+
+Tạo connection mode `bridge`, config `{}`, credentials `{}`; không cần encryption key vì không lưu credential hãng. Bridge dùng tài khoản riêng trong cùng organization có quyền `sites:write` và `monitoring:read`. Dùng login/refresh API hiện có; chưa có service-account/API key mới.
+
+`POST /api/v1/integrations/:id/readings`, Bearer access token, body ví dụ (timestamp thay bằng thời điểm dữ liệu thật):
+
+```json
+{
+  "readings": [{
+    "serial": "REAL-INVERTER-SN",
+    "model": "MODEL",
+    "recordedAt": "2026-12-14T03:00:00Z",
+    "status": "online",
+    "powerKw": 12.5,
+    "energyTodayKwh": 38.2,
+    "energyTotalKwh": 12345.6,
+    "voltageV": 230.1,
+    "currentA": 18.2,
+    "temperatureC": 43,
+    "batterySocPercent": null,
+    "batteryPowerKw": null,
+    "gridPowerKw": null,
+    "loadPowerKw": null
+  }]
+}
+```
+
+- 1–500 reading/request; chỉ inverter, không import meter như inverter để tránh cộng đúp. Native nội bộ tối đa 2.000 reading/lượt.
+- recordedAt phải có timezone, trong 400 ngày gần đây, tối đa hiện tại +5 phút; timestamp nguồn được lưu tới giây, không thay bằng thời gian fetch. Bộ đếm energyTodayKwh phải thuộc ngày Việt Nam của recordedAt; bridge chịu trách nhiệm chuyển đổi đúng nguồn. Không lấy bộ đếm ngày của timezone khác rồi chỉ đổi timestamp.
+- powerKw/energyTodayKwh/energyTotalKwh/voltageV/currentA/loadPowerKw không âm. temperatureC từ -100 đến 300, SOC 0–100. Battery/grid power signed được lưu nguyên; bridge phải thống nhất quy ước chiều với nguồn (chưa dùng để cân bằng năng lượng/UI).
+- Không có field → lưu null, không tự tích phân công suất hoặc lấy delta lifetime counter. Bản ghi trùng connection/device/timestamp upsert cả snapshot; gửi đủ metric biết được vì field bỏ qua sẽ thành null. Một request ingest là một transaction.
+- Chỉ nhập vào connection bridge đang enabled; native connection từ chối import. Cross-tenant ID không đọc/ghi được (404). JSON/body và giới hạn DTO vẫn áp dụng.
+
+## Monitoring và giới hạn hiện tại
+
+- Live readings có bảng riêng; không ghi vào telemetry_samples/telemetry_daily của simulator.
+- Ngày: đường công suất lấy snapshot mới nhất mỗi thiết bị trong bucket 5 phút, chỉ cộng khi đủ các thiết bị đã biết. Bucket thiếu/null được giữ là unknown ở API; day curve hiện bỏ các điểm unknown nên có thể nối qua khoảng thiếu, cần xem thời gian cập nhật.
+- Năng lượng ngày: lấy energyTodayKwh của snapshot cuối từng inverter, sau đó cộng; không cộng các snapshot tích lũy. Nếu thiếu năng lượng của thiết bị đã biết, trả null. Ngày thiếu hoàn toàn không được dựng dữ liệu bù. Thêm thiết bị mới có thể khiến các ngày cũ chưa có thiết bị đó trở thành unknown theo quy tắc bảo thủ này.
+- Tháng/năm cộng các ngày đã ghi nhận, **không đảm bảo đã đủ mọi ngày**. Dashboard hợp nhất sản lượng thật đã biết với simulated sites còn lại; nguồn mixed vẫn có cờ simulated. Chưa có chỉ số completeness ở dashboard, không dùng tổng này để quyết toán điện.
+- Latest quá 20 phút được đánh dấu stale; worker cập nhật site status mỗi phút. Site/day source chứa lastSampleAt/stale; metric thời tiết/PR không được mô phỏng cho site thật. Không có irradiance thì PR là null.
+- Lưu hybrid metrics nhưng chưa có UI hybrid. Month/year chưa tổng hợp per-inverter energy. Chưa có alarm ingestion, historical cloud backfill, vendor-specific fault mapping hoặc interval-based detector cho live sources. Có thể gửi snapshot lịch sử hợp lệ qua bridge.
+- Native poll: một worker concurrency=1; request cách nhau khoảng 1,1 giây; timeout mỗi request 20 giây, ngân sách lượt khoảng 85 giây trước request kế tiếp, lease DB 120 giây chống hai lượt cùng connection. HTTP 429 Retry-After dạng số được tôn trọng tới 1 ngày; lỗi khác đợi poll tối thiểu 5 phút, không retry dồn. Không chạy nhiều worker integration cùng app credential khi chưa có limiter phân tán theo app.
+- Chưa có retention/purge cho vendor_readings, chưa có chia lô cho hệ lớn. List UI tối đa 200 connection. API không có quyền remote control.
+
+## API bổ sung
+
+- `GET /integrations/brands`: khả năng native, hướng dẫn, tên trường cấu hình; không chứa secret.
+- `GET /integrations`: metadata trạng thái, last attempt/success/sample và stale; không trả credential.
+- `POST /integrations`: `{siteId,vendor,mode,externalPlantId,config,credentials}` → `{id}`.
+- `PATCH /integrations/:id`: `{enabled}`.
+- `PATCH /integrations/:id/config`: `{externalPlantId,config}`.
+- `PATCH /integrations/:id/credentials`: `{credentials}` thay toàn bộ credential của native.
+- `POST /integrations/:id/sync`: 202 `{jobId}`; chỉ native enabled, job ID gộp trong cửa sổ 5 phút. Trạng thái kết quả đọc qua GET list.
+- `POST /integrations/:id/readings`: `{readings}` → `{accepted,lastSampleAt}`.
+
+## Kiểm chứng còn để sau theo yêu cầu
+
+Đã chạy typecheck/lint/build ở lượt viết code. Chưa chạy unit/e2e, DB migration, browser flow hoặc API hãng. Trước pilot: test migration trên DB copy, RBAC/tenant isolation, crypto/credential redaction, SQL JSON/null/window functions, duplicate/out-of-order readings, race với simulator, pause/resume, 429/lease, counter reset, chữ ký Solis và Deye measurement keys/timezone. Sau đó đối chiếu plant → device → latest và tổng ngày với portal trên mỗi hãng có quyền được cấp. Không đóng #248 như đã tích hợp native đủ 7 hãng.

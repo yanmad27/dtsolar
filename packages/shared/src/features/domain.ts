@@ -38,7 +38,7 @@ export interface SeedData {
 export interface DashboardData {
   today: string;
   kpis: { customers: number; plants: number; capacityMwp: number; openIncidents: number };
-  production: { date: string; energyMwh: number; prPercent: number }[];
+  production: { date: string; energyMwh: number; prPercent: number | null }[];
   totalEnergyMwh: number;
   plantStatus: { hoat_dong: number; giam_hieu_suat: number; su_co: number };
   simulated: boolean;

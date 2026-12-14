@@ -56,7 +56,7 @@ function BarsGlyph() {
 }
 
 export function DayKpis({ d, demo }: { d: SiteDaySummaryDto; demo: boolean }) {
-  const sim = !demo;
+  const sim = !demo && d.simulated;
   const small = powerUnitOf(d.capacityKwp.value) === 'kW';
   return (
     <div className="grid grid-cols-2 gap-5 min-[1400px]:grid-cols-4">
@@ -83,7 +83,7 @@ export function DayCurveCard({ d, demo }: { d: SiteDaySummaryDto; demo: boolean 
   return (
     <Card className={CARD_TIGHT}
       title={<>Đường cong sản lượng trong ngày <Info size={16} className="text-muted" aria-label="Công suất theo giờ của công trình" /></>}
-      icon={<BarChart3 size={20} />} badge={demo ? undefined : <Badge tone="warning">mô phỏng</Badge>}
+      icon={<BarChart3 size={20} />} badge={demo || !d.simulated ? undefined : <Badge tone="warning">mô phỏng</Badge>}
       actions={(
         <div className="text-right text-sm">
           <div>Tổng: <b className="text-base">{fmtEnergyU(c.totalKwh, unit === 'kW')}</b></div>
@@ -115,7 +115,7 @@ function WeatherArt() {
 
 export function WeatherCard({ w, demo }: { w: SiteDaySummaryDto['weather']; demo: boolean }) {
   return (
-    <Card title="Thời tiết tại công trình" icon={<CloudSun size={22} />} badge={demo ? undefined : <Badge tone="warning">mô phỏng</Badge>}>
+    <Card title="Thời tiết tại công trình" icon={<CloudSun size={22} />} badge={demo || !w?.simulated ? undefined : <Badge tone="warning">mô phỏng</Badge>}>
       {!w ? <EmptyState title="Chưa có dữ liệu thời tiết" /> : (
         <div className="flex items-center gap-4">
           <div className="flex shrink-0 items-center gap-2">

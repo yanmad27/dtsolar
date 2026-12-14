@@ -1,4 +1,5 @@
 'use client';
+import { IntegrationSettings } from '@/components/integrations/IntegrationSettings';
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { MonitoringPermission } from '@dt/shared';
@@ -11,7 +12,7 @@ function DemoTools() {
   const { toast } = useToast();
   // All pages are loaded, so every site is selectable; the box narrows the list client-side.
   const [search, setSearch] = useState('');
-  const all = useAllSites().data ?? [];
+  const all = (useAllSites().data ?? []).filter((s) => s.telemetrySource !== 'vendor');
   const term = search.trim().toLowerCase();
   const found = term ? all.filter((s) => s.name.toLowerCase().includes(term)) : all;
   const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
@@ -39,6 +40,7 @@ export default function SettingsPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Cài đặt" />
+      <IntegrationSettings />
       <Can permission={MonitoringPermission.SIMULATE}><DemoTools /></Can>
     </div>
   );

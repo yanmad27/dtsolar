@@ -52,6 +52,8 @@ export interface AppEnv {
   logRetentionDays: number;
   appVersion: string;
   support: SupportEnv;
+  /** AES-256-GCM key (64 hex chars), required for native integrations only. */
+  integrationsKey?: string;
 }
 
 /** Support chat + bug reports. Nothing here is required; secrets are never logged. */
@@ -179,6 +181,8 @@ function parseBool(e: NodeJS.ProcessEnv, key: string, dflt: boolean): boolean {
 }
 
 export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
+  const integrationsKey = e.INTEGRATIONS_ENCRYPTION_KEY?.trim() || undefined;
+  if (integrationsKey && !/^[a-f0-9]{64}$/i.test(integrationsKey)) throw new Error('INTEGRATIONS_ENCRYPTION_KEY must be 64 hex characters');
   const need = (k: string): string => {
     const v = e[k];
     if (!v) throw new Error(`Missing env ${k} (copy .env.example to .env)`);
@@ -220,6 +224,7 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     logRetentionDays: boundedInt(e, 'LOG_RETENTION_DAYS', 14, 1, 365),
     appVersion: ((v) => { if (!/^[\w.+-]{1,40}$/.test(v)) throw new Error('APP_VERSION must match [\\w.+-]{1,40}'); return v; })(e.APP_VERSION?.trim() || 'unknown'),
     support: parseSupportEnv(e),
+    integrationsKey,
     dbAllowPublicKeyRetrieval: (e.DB_ALLOW_PUBLIC_KEY_RETRIEVAL ?? 'false').trim() === 'true',
     cookieSecure: (e.COOKIE_SECURE ?? String(nodeEnv === 'production')) === 'true',
   };

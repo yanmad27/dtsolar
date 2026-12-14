@@ -13,3 +13,4 @@ export * from './notifications';
 export * from './onboarding';
 export * from './logs';
 export * from './support';
+export * from './integrations';
