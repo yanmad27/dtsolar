@@ -42,6 +42,10 @@ None of these is required: with nothing set the app runs, chat answers from cann
 | `GITHUB_ISSUES_TOKEN` | unset | Secret. Fine-grained personal access token, **one repository (`yanmad27/dtsolar`), Issues: read and write**, nothing else. Unset = reports stay `pending` and are created once a token appears. |
 | `GITHUB_ISSUES_REPO` | `yanmad27/dtsolar` | `owner/repo`. |
 | `GITHUB_API_URL` | `https://api.github.com` | https only (tests point it at a fake server). |
+| `GITHUB_APP_ID` | unset | GitHub App id. Consumed by code added separately; compose passes it to api and worker. |
+| `GITHUB_APP_CLIENT_ID` | unset | GitHub App client id. Same as above. |
+| `GITHUB_APP_INSTALLATION_ID` | unset | GitHub App installation id. Same as above. |
+| `GITHUB_APP_PRIVATE_KEY_BASE64` | unset | Secret. Base64-encoded GitHub App private key. Same as above. |
 | `SUPPORT_REPORT_LABELS` | `bug,from-app` | Comma-separated labels. |
 | `SUPPORT_REPORT_RETENTION_DAYS` | 180 | Days before the worker clears a finished (`created`/`failed`) report's description, client events, server trace and summary (7-3650). The daily `logs.purge` job does it; id, status, GitHub link and timestamps stay. See the privacy note. |
 | `LOG_PERSIST` | `true` | `false` stops writing `app_logs`. |
@@ -100,7 +104,7 @@ Production keeps its original physical DB name, DB user, queue prefix and compos
   - `CANONICAL_ORIGIN=https://energy-ai.dtsolar.vn`
   - `REDIRECT_FROM_HOSTS=dtsolar.rsrm.dev,helio-hub.rsrm.dev`
   - `CORS_ORIGIN=https://energy-ai.dtsolar.vn,https://dtsolar.rsrm.dev,https://helio-hub.rsrm.dev`
-  - Secrets, set only in Dokploy (names only here): `JWT_SECRET`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`, `GITHUB_ISSUES_TOKEN`, `LLM_API_KEY`, `INTEGRATIONS_ENCRYPTION_KEY`, and the other secret keys listed under Environment above.
+  - Secrets, set only in Dokploy (names only here): `JWT_SECRET`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`, `GITHUB_ISSUES_TOKEN`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `LLM_API_KEY`, `INTEGRATIONS_ENCRYPTION_KEY`, and the other secret keys listed under Environment above.
 - Env and domain changes take effect only after **Redeploy** (UI button, or API `compose.redeploy`). If the first clone failed, `compose.redeploy` fails with "Compose file not found": use `compose.deploy` instead.
 - Legacy hosts must stay in `CORS_ORIGIN` while their `/api` and `/socket.io` are used. Retire a host from `REDIRECT_FROM_HOSTS`, `CORS_ORIGIN` and Dokploy Domains together.
 
