@@ -84,7 +84,7 @@ export class TicketsService extends TenantCrudService<Ticket> {
     const ids = idRows.map((r) => String(r.id));
     const found = ids.length ? await this.repo.find({ where: { organizationId: u.organizationId, id: In(ids) } }) : [];
     const rows = ids.map((id) => found.find((t) => t.id === id)).filter((t): t is Ticket => !!t);
-    return envelope(await this.toDtos(u.organizationId, rows), total, page, pageSize, await this.summary(u, range));
+    return envelope(await this.toDtos(u.organizationId, rows), total, page, pageSize, await this.summary(u, range, q.siteId));
   }
 
   /** `from`/`to`: `yyyy-MM-dd` = that VN midnight, or an ISO instant. Both or neither; no range = the 7 VN days ending today (KPIs only). */
@@ -109,31 +109,33 @@ export class TicketsService extends TenantCrudService<Ticket> {
   }
 
   /**
-   * KPIs of the whole organization for the window `[from, to)` and the window of the same length before it.
+   * KPIs of the whole organization (or of one `siteId` of it) for the window `[from, to)` and the window of the same length before it.
    * open / in progress / overdue are SNAPSHOTS at T = min(window end, org now) rebuilt from `ticket_events`: status at T = `to_status` of the
    * latest event with `created_at <= T`; a ticket with none yet and `created_at <= T` is `moi_tao`; the due date is the stored one; overdue =
    * not completed and due strictly before the VN date of T. Completed is a flow: `completed_at` inside `[from, to)`.
    */
-  async summary(u: Pick<AuthUser, 'organizationId'>, range?: Range): Promise<TicketSummary> {
+  async summary(u: Pick<AuthUser, 'organizationId'>, range?: Range, siteId?: string): Promise<TicketSummary> {
     const org = u.organizationId;
     const now = await this.clock.now(org);
     const today = localDateOf(now);
     const r = range ?? (await this.parseRange(org));
     const len = r.to.getTime() - r.from.getTime();
     const previousFrom = new Date(r.from.getTime() - len);
-    const [current, previous] = await Promise.all([this.kpis(org, r.from, r.to, now), this.kpis(org, previousFrom, r.from, now)]);
+    const [current, previous] = await Promise.all([this.kpis(org, r.from, r.to, now, siteId), this.kpis(org, previousFrom, r.from, now, siteId)]);
     const byStatus: Record<TicketStatus, number> = { moi_tao: 0, dang_xu_ly: 0, cho_khach_xac_nhan: 0, hoan_thanh: 0 };
     const rows = await this.queryOwned(u, (qb) => {
       qb.select('t.status', 'status').addSelect('COUNT(*)', 'n').groupBy('t.status');
-      if (r.explicit) qb.where(BOARD_RANGE, { from: r.from, to: r.to });
+      if (siteId) qb.andWhere('t.site_id = :summarySite', { summarySite: siteId });
+      if (r.explicit) qb.andWhere(BOARD_RANGE, { from: r.from, to: r.to });
     }).getRawMany<{ status: TicketStatus; n: string }>();
     for (const x of rows) byStatus[x.status] = Number(x.n);
     const weekStart = localDayStart(addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7)));
-    const [{ n: week }] = await this.ds.query("SELECT COUNT(*) n FROM tickets WHERE organization_id = ? AND deleted_at IS NULL AND status = 'hoan_thanh' AND completed_at >= ?", [org, weekStart]);
+    const [{ n: week }] = await this.ds.query(`SELECT COUNT(*) n FROM tickets WHERE organization_id = ? AND deleted_at IS NULL AND status = 'hoan_thanh' AND completed_at >= ?${siteId ? ' AND site_id = ?' : ''}`, siteId ? [org, weekStart, siteId] : [org, weekStart]);
     return { ...current, previous, range: { from: r.from.toISOString(), to: r.to.toISOString(), previousFrom: previousFrom.toISOString() }, completedThisWeek: Number(week), byStatus };
   }
 
-  private async kpis(org: string, from: Date, to: Date, now: Date): Promise<TicketKpis> {
+  private async kpis(org: string, from: Date, to: Date, now: Date, siteId?: string): Promise<TicketKpis> {
+    const siteSql = siteId ? ' AND t.site_id = ?' : '';
     const at = to.getTime() < now.getTime() ? to : now; // snapshot instant T = min(window end, org now); events AT T are included
     const day = localDateOf(at); // "today" at T (VN date of T itself)
     const [snap] = await this.ds.query(
@@ -142,10 +144,10 @@ export class TicketsService extends TenantCrudService<Ticket> {
          FROM (SELECT t.due_date,
                       COALESCE((SELECT e.to_status FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.to_status IS NOT NULL AND e.created_at <= ?
                                  ORDER BY e.created_at DESC, e.id DESC LIMIT 1), CASE WHEN t.created_at <= ? THEN 'moi_tao' END) AS st
-                 FROM tickets t WHERE t.organization_id = ? AND t.deleted_at IS NULL) s`,
-      [day, at, at, org],
+                 FROM tickets t WHERE t.organization_id = ? AND t.deleted_at IS NULL${siteSql}) s`,
+      siteId ? [day, at, at, org, siteId] : [day, at, at, org],
     );
-    const [{ n }] = await this.ds.query("SELECT COUNT(*) n FROM tickets WHERE organization_id = ? AND deleted_at IS NULL AND status = 'hoan_thanh' AND completed_at >= ? AND completed_at < ?", [org, from, to]);
+    const [{ n }] = await this.ds.query(`SELECT COUNT(*) n FROM tickets t WHERE t.organization_id = ? AND t.deleted_at IS NULL AND t.status = 'hoan_thanh' AND t.completed_at >= ? AND t.completed_at < ?${siteSql}`, siteId ? [org, from, to, siteId] : [org, from, to]);
     return { open: Number(snap.open), inProgress: Number(snap.in_progress), overdue: Number(snap.overdue), completed: Number(n) };
   }
 

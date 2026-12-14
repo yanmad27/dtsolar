@@ -62,7 +62,10 @@ function AlertsAnalysis({ now }: { now: Date }) {
   const seen = useMarkAlertSeen();
   const createTicket = useCreateTicketFromAlert();
 
-  const select = (id: string) => router.replace(`/alerts-analysis?alert=${encodeURIComponent(id)}`);
+  // The URL carries both `alert` and `siteId` so a reload or shared link keeps the selection and the site filter.
+  const urlFor = (alert: string, site: string) => { const qs = new URLSearchParams(); if (alert) qs.set('alert', alert); if (site) qs.set('siteId', site); const q = qs.toString(); return q ? `/alerts-analysis?${q}` : '/alerts-analysis'; };
+  const select = (id: string) => router.replace(urlFor(id, f.siteId));
+  const changeSite = (site: string) => { patch({ siteId: site }); router.replace(urlFor(alertId, site)); };
   const patch = (p: Partial<typeof f>) => setF((c) => ({ ...c, page: 1, ...p }));
   const reset = () => setF(initialFilters(now));
 
@@ -91,7 +94,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
   const total = list.data?.total ?? 0;
   const active = failure && selected && failure.alertId === selected.id ? failure : null;
   const updated = list.data?.lastDetectionAt;
-  const clearSite = () => { patch({ siteId: '' }); router.replace(alertId ? `/alerts-analysis?alert=${encodeURIComponent(alertId)}` : '/alerts-analysis'); };
+  const clearSite = () => changeSite('');
   const filters = (
     <>
       {f.siteId && <div className="mb-3"><SiteFilterChip siteId={f.siteId} name={sites.data?.items.find((s) => s.id === f.siteId)?.name} onClear={clearSite} /></div>}
@@ -99,7 +102,7 @@ function AlertsAnalysis({ now }: { now: Date }) {
         onReset={reset}
         rows={[
           <>
-            <div className="w-44"><Select id="f-site" label="Công trình" placeholder="Tất cả công trình" value={f.siteId} onChange={(e) => patch({ siteId: e.target.value })} options={(sites.data?.items ?? []).map((s) => ({ value: s.id, label: s.name }))} /></div>
+            <div className="w-44"><Select id="f-site" label="Công trình" placeholder="Tất cả công trình" value={f.siteId} onChange={(e) => changeSite(e.target.value)} options={(sites.data?.items ?? []).map((s) => ({ value: s.id, label: s.name }))} /></div>
             <div className="w-44"><Select id="f-type" label="Loại cảnh báo" placeholder="Tất cả loại" value={f.type} onChange={(e) => patch({ type: e.target.value })} options={opts(ALERT_TYPES, ALERT_TYPE_LABELS)} /></div>
             <div className="w-36"><Select id="f-sev" label="Mức độ" placeholder="Tất cả" value={f.severity} onChange={(e) => patch({ severity: e.target.value })} options={opts(ALERT_SEVERITIES, ALERT_SEVERITY_LABELS)} /></div>
           </>,

@@ -244,6 +244,24 @@ describe('references are verified to the caller org', () => {
   it('siteId of another org -> 404', async () => {
     await post(A.token, '/tickets', { siteId: B.site.id, title: 'x' }).expect(404);
   });
+  it('GET /tickets?siteId= scopes the summary (KPIs, byStatus, completedThisWeek) to that site, org-scoped', async () => {
+    const t = await signup();
+    const other = (await http.post('/api/v1/sites').set(bearer(t.token)).send({ customerId: t.customer, name: 'Công trình khác', capacityKwp: 10, connectorVendor: 'huawei_fusionsolar' }).expect(201)).body;
+    const t1 = await mkTicket(t);
+    await mkTicket(t, { siteId: other.id });
+    await mkTicket(t, { siteId: other.id, title: 'Phiếu thứ hai' });
+    await setStatus(t1.id, 'hoan_thanh'); await ds.query('UPDATE tickets SET completed_at = NOW() WHERE id = ?', [t1.id]);
+    const sum = async (qs: string) => (await http.get(`/api/v1/tickets?pageSize=1${qs}`).set(bearer(t.token)).expect(200)).body.summary;
+    const all = await sum('');
+    expect(Object.values(all.byStatus).reduce((a: number, b) => a + (b as number), 0)).toBe(3);
+    const mine = await sum(`&siteId=${t.site.id}`);
+    expect(mine.byStatus).toMatchObject({ hoan_thanh: 1, moi_tao: 0 });
+    expect(mine.completedThisWeek).toBe(1);
+    const theirs = await sum(`&siteId=${other.id}`);
+    expect(theirs.byStatus).toMatchObject({ moi_tao: 2, hoan_thanh: 0 });
+    expect(theirs.completedThisWeek).toBe(0);
+    expect(theirs.open).toBe(2);
+  });
   it('a DRAFT site -> 409: no ticket row, no event, summary unchanged; fine after publish', async () => {
     const t = await signup();
     const sites = http;

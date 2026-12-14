@@ -222,6 +222,17 @@ describe('alerts-analysis page', () => {
       expect(lastFilters).toHaveBeenLastCalledWith(expect.objectContaining({ siteId: '' }));
       expect(replace).toHaveBeenLastCalledWith('/alerts-analysis');
     });
+    it('selecting an alert keeps ?siteId= in the URL; clearing the site keeps the alert but drops siteId', async () => {
+      alerts = [mkAlert('7'), mkAlert('8')]; search = 'siteId=4';
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      fireEvent.click(screen.getAllByRole('row')[2]);
+      expect(replace).toHaveBeenLastCalledWith(expect.stringMatching(/^\/alerts-analysis\?alert=\d+&siteId=4$/));
+      search = 'alert=7&siteId=4';
+      cleanup(); render(<Page />);
+      fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc công trình' }));
+      expect(replace).toHaveBeenLastCalledWith('/alerts-analysis?alert=7');
+    });
     it('does not fire a second detect while one is pending', async () => {
       alerts = []; detectPending = true;
       const { default: Page } = await import('./page');
