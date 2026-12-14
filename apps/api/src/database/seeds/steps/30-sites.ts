@@ -17,6 +17,8 @@ const step: SeedStep = {
     const cust = new Map(((await ds.query('SELECT id, code FROM `customers` WHERE `organization_id` = ? AND `deleted_at` IS NULL', [organizationId])) as { id: string; code: string }[]).map((c) => [c.code, c.id]));
     const have = new Map(((await ds.query('SELECT * FROM `sites` WHERE `organization_id` = ?', [organizationId])) as Record<string, unknown>[]).map((s) => [s.slug as string, s]));
     const COLS = ['customer_id', 'name', 'slug', 'code', 'address', 'province', 'latitude', 'longitude', 'capacity_kwp', 'commissioning_date', 'lifecycle_stage', 'status', 'connector_vendor', 'connector_config', 'system_type', 'inverter_count', 'connection_status', 'created_at', 'updated_at'];
+    // A site with any non-demo stage-history row has had its stage changed by a user: the seed must not revert `lifecycle_stage` (history and stage would disagree).
+    const userStaged = new Set(((await ds.query("SELECT DISTINCT `site_id` AS id FROM `site_stage_history` WHERE `organization_id` = ? AND `source` <> 'demo'", [organizationId])) as { id: string }[]).map((r) => String(r.id)));
     const toInsert: unknown[][] = [];
     for (const s of sites) {
       const customerId = cust.get(s.customerCode);
@@ -34,6 +36,7 @@ const step: SeedStep = {
       // connector_config is only converged together with the vendor (user-set station ids stay otherwise).
       const diff = COLS.filter((k) => k !== 'updated_at' && k !== 'connector_config' && norm(k, cur[k]) !== norm(k, want[k]));
       if (cur.connector_vendor !== s.vendor) diff.push('connector_config');
+      if (userStaged.has(String(cur.id))) { const i = diff.indexOf('lifecycle_stage'); if (i >= 0) diff.splice(i, 1); }
       if (!diff.length) continue;
       const set = [...diff, 'updated_at'];
       await ds.query(`UPDATE \`sites\` SET ${set.map((k) => `\`${k}\` = ?`).join(', ')} WHERE \`id\` = ?`, [...set.map((k) => want[k]), cur.id]);

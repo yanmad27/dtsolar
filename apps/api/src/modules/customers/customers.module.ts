@@ -19,7 +19,8 @@ export class CustomersModule implements OnModuleInit {
   constructor(private readonly links: FileLinkRegistry) {}
   onModuleInit() {
     // Attachments of an activity: the activity must exist in the caller's org (assertLinkable) AND the caller needs customers:read.
-    // Upload/unlink additionally need files:write and are only granted to roles that also hold customers:activity_write (MANAGER, TECHNICIAN, OWNER).
+    // canAccess cannot tell read from write, so upload/unlink need files:write + customers:read. For the BUILT-IN roles that pair is held only by
+    // OWNER, MANAGER and TECHNICIAN, i.e. the roles that also hold customers:activity_write; a custom role with files:write + customers:read can attach.
     this.links.register(CUSTOMER_ACTIVITY_FILE_ENTITY, CustomerActivity, { canAccess: (u) => u.permissions.includes(CustomerPermission.READ) });
   }
 }

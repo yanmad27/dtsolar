@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
-import { PermissionCode, SITE_LIFECYCLE_LABELS, type CustomerJourneyDto, type JourneyEventDto, type JourneyEventKind } from '@dt/shared';
+import { PermissionCode, SitePermission, SITE_LIFECYCLE_LABELS, type CustomerJourneyDto, type JourneyEventDto, type JourneyEventKind } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError } from '../../core/errors';
 import { isDecimalId } from '../../core/validators';
@@ -14,7 +14,7 @@ import { buildStageDates, byEntered, loadActors } from '../sites/stage-history.s
 import { activityTitle } from './activities.service';
 
 /** Per-source bounds: newest N of each are kept (older ones set `truncated`). */
-export const JOURNEY_LIMITS = { alerts: 20, tickets: 20, activities: 100, stages: 200 } as const;
+export const JOURNEY_LIMITS = { alerts: 20, tickets: 20, activities: 100, stages: 200, historyRows: 2000 } as const;
 // Same-instant tiebreak between kinds (then by numeric id): lifecycle facts before what happened after them.
 const KIND_RANK: Record<JourneyEventKind, number> = { site_created: 0, stage_changed: 1, commissioned: 2, activity: 3, alert: 4, ticket: 5 };
 
@@ -26,17 +26,16 @@ export class JourneyService {
     const m = this.ds.manager;
     const org = u.organizationId;
     if (!isDecimalId(customerId) || !(await m.getRepository(Customer).exists({ where: { id: customerId, organizationId: org } }))) throw appError('NOT_FOUND', 'Không tìm thấy khách hàng');
-    const sites = (await m.getRepository(Site).find({ where: { organizationId: org, customerId } })).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || Number(BigInt(a.id) - BigInt(b.id)));
+    // Site-derived data (sites, stage history, alerts, tickets) is shown only to callers who may read sites.
+    const sites = !u.permissions.includes(SitePermission.READ) ? [] : (await m.getRepository(Site).find({ where: { organizationId: org, customerId } })).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || Number(BigInt(a.id) - BigInt(b.id)));
     const siteIds = sites.map((s) => s.id);
     const siteName = new Map(sites.map((s) => [s.id, s.name]));
     let truncated = false;
 
-    const hist = siteIds.length
-      ? await m.getRepository(SiteStageHistory).find({ where: { organizationId: org, siteId: In(siteIds) }, order: { enteredAt: 'DESC', id: 'DESC' }, take: JOURNEY_LIMITS.stages + 1 })
-      : [];
-    if (hist.length > JOURNEY_LIMITS.stages) { truncated = true; hist.length = JOURNEY_LIMITS.stages; }
-    // stage dates must come from the full history of each site, not the bounded slice
-    const allHist = siteIds.length ? await m.getRepository(SiteStageHistory).find({ where: { organizationId: org, siteId: In(siteIds) } }) : [];
+    // ONE history query (newest first, hard cap): feeds both the bounded event list and the per-stage dates.
+    const allHist = siteIds.length ? await m.getRepository(SiteStageHistory).find({ where: { organizationId: org, siteId: In(siteIds) }, order: { enteredAt: 'DESC', id: 'DESC' }, take: JOURNEY_LIMITS.historyRows }) : [];
+    const hist = allHist.slice(0, JOURNEY_LIMITS.stages);
+    if (allHist.length > JOURNEY_LIMITS.stages) truncated = true;
     const histBySite = new Map<string, SiteStageHistory[]>(siteIds.map((i) => [i, []]));
     for (const h of allHist) histBySite.get(h.siteId)?.push(h);
 

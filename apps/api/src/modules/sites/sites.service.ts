@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { SITE_PUBLISH_REQUIRED, type ConnectorVendor, type SiteDetailDto, type SiteDto, type SiteListResponse, type SiteStatus, type SiteSummary } from '@dt/shared';
+import { SITE_PUBLISH_REQUIRED, SiteStagePermission, type ConnectorVendor, type SiteDetailDto, type SiteDto, type SiteListResponse, type SiteStatus, type SiteSummary } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError, isDupKey } from '../../core/errors';
 import { envelope, likeContains } from '../../core/pagination';
@@ -162,10 +162,12 @@ export class SitesService extends TenantCrudService<Site> {
         if (status && row.status === 'ban_nhap' && status !== 'ban_nhap') throw appError('VALIDATION', 'Dùng thao tác xuất bản để đưa bản nháp vào vận hành');
         if (status === 'ban_nhap' && row.status !== 'ban_nhap') throw appError('VALIDATION', 'Công trình đã xuất bản không thể chuyển về bản nháp');
         const prevStage = row.lifecycleStage;
+        // Changing the stage through PATCH needs the same permission as POST /stage-transitions.
+        if (lifecycleStage && lifecycleStage !== prevStage && !u.permissions.includes(SiteStagePermission.WRITE)) throw appError('FORBIDDEN');
         Object.assign(row, patch, { updatedBy: u.userId });
         this.connectors.assertConfig(row.connectorVendor, row.connectorConfig); // effective vendor + config
         await m.save(row);
-        if (row.lifecycleStage !== prevStage) await this.stages.record(m, u, row.id, prevStage, row.lifecycleStage, await this.clock.now(u.organizationId, m), null); // PATCH keeps the history complete
+        if (row.lifecycleStage !== prevStage) await this.stages.record(m, u, row.id, prevStage, row.lifecycleStage, await this.stages.nextEnteredAt(m, u, row.id, null), null); // PATCH keeps the history complete
       });
     } catch (e) { throw this.mapDup(e); }
     return this.get(u, id);

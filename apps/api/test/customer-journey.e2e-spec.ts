@@ -25,6 +25,7 @@ let ds: DataSource;
 // All fixtures live in two throwaway orgs (never in the seeded demo orgs: other specs count their sites). `dt` = the seeded DTSOLAR owner, read/seed checks only.
 let owner: string, manager: string, tech: string, viewer: string, other: string, dt: string;
 const orgIds: string[] = [];
+let custom: (perms: string[]) => Promise<string>; // token of the OWNER user of org A with an arbitrary permission list
 const NAMES = { OWNER: 'Chủ Một', MANAGER: 'Quản Lý Hai', TECHNICIAN: 'Kỹ Thuật Ba', VIEWER: 'Người Xem Bốn' } as const;
 const api = () => request(app.getHttpServer());
 const uniq = Math.random().toString(36).slice(2, 7);
@@ -57,6 +58,8 @@ beforeAll(async () => {
     return out;
   };
   const a = await mkOrg('A');
+  const ownerRow = (await ds.query('SELECT id, organization_id AS org FROM users WHERE organization_id = ? AND email LIKE ?', [orgIds[0], 'owner@%'])) as { id: string; org: string }[];
+  custom = (perms) => jwt.signAsync({ sub: ownerRow[0].id, org: ownerRow[0].org, orgCode: 'JYA', role: 'VIEWER', perms });
   ({ OWNER: owner, MANAGER: manager, TECHNICIAN: tech, VIEWER: viewer } = a);
   other = (await mkOrg('B')).OWNER;
   dt = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
@@ -127,16 +130,18 @@ describe('stage transitions', () => {
   });
 
   it('happy path: updates the site, records actor + history in order, feeds stageDates', async () => {
-    const t1 = await api().post(`/api/v1/sites/${siteId}/stage-transitions`).set(bearer(manager)).send({ toStage: 'bao_gia', enteredAt: '2030-02-05T03:00:00.000Z', note: 'Khách chốt phương án' }).expect(201);
+    const t1 = await api().post(`/api/v1/sites/${siteId}/stage-transitions`).set(bearer(manager)).send({ toStage: 'bao_gia', enteredAt: '2030-02-03T03:00:00.000Z', note: 'Khách chốt phương án' }).expect(201);
     expect(t1.body).toMatchObject({ fromStage: 'tu_van', toStage: 'bao_gia', source: 'manual', note: 'Khách chốt phương án', actor: { fullName: NAMES.MANAGER } });
-    // backdated entry: inserted later, ordered by entered_at
+    // a date earlier than the latest history entry is refused; a tie is allowed
+    const early = await api().post(`/api/v1/sites/${siteId}/stage-transitions`).set(bearer(owner)).send({ toStage: 'lap_dat', enteredAt: '2030-02-02T03:00:00.000Z' }).expect(400);
+    expect(early.body.message).toMatch(/sớm hơn/);
     await api().post(`/api/v1/sites/${siteId}/stage-transitions`).set(bearer(owner)).send({ toStage: 'lap_dat', enteredAt: '2030-02-03T03:00:00.000Z' }).expect(201);
     const h = (await api().get(`/api/v1/sites/${siteId}/stage-history`).set(bearer(viewer)).expect(200)).body as { toStage: string; fromStage: string | null }[];
-    expect(h.map((x) => x.toStage)).toEqual(['tu_van', 'lap_dat', 'bao_gia']);
+    expect(h.map((x) => x.toStage)).toEqual(['tu_van', 'bao_gia', 'lap_dat']); // tie ordered by id
     expect(h[0].fromStage).toBeNull();
     const site = (await api().get(`/api/v1/sites/${siteId}`).set(bearer(viewer)).expect(200)).body;
     expect(site.lifecycleStage).toBe('lap_dat');
-    expect(site.stageDates.bao_gia).toEqual({ enteredAt: '2030-02-05T03:00:00.000Z', estimated: false });
+    expect(site.stageDates.bao_gia).toEqual({ enteredAt: '2030-02-03T03:00:00.000Z', estimated: false });
     expect(site.stageDates.khao_sat).toBeNull();
     expect(site.stageDates.van_hanh).toBeNull();
   });
@@ -163,6 +168,16 @@ describe('stage transitions', () => {
     for (let i = 1; i < rows.length; i++) expect(rows[i].from_stage).toBe(rows[i - 1].to_stage);
     const [s] = (await ds.query('SELECT lifecycle_stage FROM sites WHERE id = ?', [id])) as { lifecycle_stage: string }[];
     expect(s.lifecycle_stage).toBe(rows[3].to_stage);
+  });
+
+  it('PATCH changing lifecycleStage needs sites:stage_write; other PATCHes and same-stage PATCHes do not', async () => {
+    const id = (await mkSite(owner, customerId, 'Patch perm', { lifecycleStage: 'tu_van' })).id;
+    const writer = await custom(['sites:read', 'sites:write', 'customers:read']);
+    await api().patch(`/api/v1/sites/${id}`).set(bearer(writer)).send({ lifecycleStage: 'khao_sat' }).expect(403);
+    expect((await api().get(`/api/v1/sites/${id}`).set(bearer(owner))).body.lifecycleStage).toBe('tu_van');
+    await api().patch(`/api/v1/sites/${id}`).set(bearer(writer)).send({ lifecycleStage: 'tu_van', notes: 'ok' }).expect(200);
+    await api().patch(`/api/v1/sites/${id}`).set(bearer(writer)).send({ notes: 'ok2' }).expect(200);
+    await api().patch(`/api/v1/sites/${id}`).set(bearer(manager)).send({ lifecycleStage: 'khao_sat' }).expect(200);
   });
 
   it('PATCH of lifecycleStage also lands in the history', async () => {
@@ -289,7 +304,7 @@ describe('journey', () => {
   it('merges site, stage, activity events chronologically and deterministically', async () => {
     const c = await mkCustomer(owner, 'Journey order');
     const s = await mkSite(owner, c, 'Ordered', { lifecycleStage: 'tu_van', commissioningDate: '2025-02-01' });
-    const T = (d: string) => `2025-01-${d}T03:00:00.000Z`;
+    const T = (d: string) => `2030-01-${d}T03:00:00.000Z`;
     await api().post(`/api/v1/sites/${s.id}/stage-transitions`).set(bearer(owner)).send({ toStage: 'khao_sat', enteredAt: T('10') }).expect(201);
     await api().post(`/api/v1/customers/${c}/activities`).set(bearer(owner)).send({ type: 'gap_mat', occurredAt: T('10') }).expect(201); // same instant as the stage change
     await api().post(`/api/v1/customers/${c}/activities`).set(bearer(owner)).send({ type: 'goi_dien', occurredAt: T('05'), siteId: s.id }).expect(201);
@@ -318,6 +333,38 @@ describe('journey', () => {
   });
 });
 
+describe('journey permissions and bounds', () => {
+  it('omits alerts/tickets without alerts:read/tickets:read and everything site-derived without sites:read', async () => {
+    const c = await mkCustomer(owner, 'Journey perms');
+    const site = await mkSite(owner, c, 'Perm site');
+    await ds.query("INSERT INTO tickets (organization_id, code, site_id, title) SELECT organization_id, CONCAT('BT-T', id), id, 'T' FROM sites WHERE id = ?", [site.id]);
+    await ds.query("INSERT INTO alerts (organization_id, site_id, type, severity, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, threshold_pct, expected_slots, current_slots, baseline_days, fixture_key) SELECT organization_id, id, 'output_drop', 'cao', 'A', 'd', '2030-01-01', NOW(3), NOW(3), NOW(3), 1, 1, 1, 1, 1, 1, 7, CONCAT('jy-', id) FROM sites WHERE id = ?", [site.id]);
+    await api().post(`/api/v1/customers/${c}/activities`).set(bearer(owner)).send({ type: 'ghi_chu' }).expect(201);
+    const kinds = async (perms: string[]) => {
+      const j = (await api().get(`/api/v1/customers/${c}/journey`).set(bearer(await custom(perms))).expect(200)).body;
+      return { sites: j.sites.length, kinds: new Set(j.events.map((e: { kind: string }) => e.kind)) };
+    };
+    const full = await kinds(['customers:read', 'sites:read', 'alerts:read', 'tickets:read']);
+    expect(full.sites).toBe(1); expect(full.kinds).toContain('ticket'); expect(full.kinds).toContain('alert');
+    const noAT = await kinds(['customers:read', 'sites:read']);
+    expect(noAT.sites).toBe(1); expect(noAT.kinds).toContain('stage_changed');
+    expect(noAT.kinds).not.toContain('ticket'); expect(noAT.kinds).not.toContain('alert');
+    const noSites = await kinds(['customers:read', 'alerts:read', 'tickets:read']);
+    expect(noSites.sites).toBe(0);
+    expect([...noSites.kinds]).toEqual(['activity']);
+  });
+
+  it('sets truncated=true when a source exceeds its bound', async () => {
+    const c = await mkCustomer(owner, 'Journey truncated');
+    const [row] = (await ds.query('SELECT organization_id AS org FROM customers WHERE id = ?', [c])) as { org: string }[];
+    const vals = Array.from({ length: 101 }, (_, i) => `(${row.org}, ${c}, 'ghi_chu', '2030-03-01 00:00:${String(i % 60).padStart(2, '0')}.${String(i).padStart(3, '0')}', 'manual')`).join(',');
+    await ds.query(`INSERT INTO customer_activities (organization_id, customer_id, type, occurred_at, source) VALUES ${vals}`);
+    const j = (await api().get(`/api/v1/customers/${c}/journey`).set(bearer(viewer)).expect(200)).body;
+    expect(j.truncated).toBe(true);
+    expect(j.events.filter((e: { kind: string }) => e.kind === 'activity')).toHaveLength(100);
+  });
+});
+
 describe('KH-0009 demo history', () => {
   it('is present, marked demo, and re-seeding neither duplicates nor drops manual rows', async () => {
     const [cu] = (await ds.query("SELECT c.id, c.organization_id AS org FROM customers c JOIN organizations o ON o.id = c.organization_id WHERE o.code = 'DTSOLAR' AND c.code = 'KH-0009'")) as { id: string; org: string }[];
@@ -339,5 +386,26 @@ describe('KH-0009 demo history', () => {
     expect(list.find((a) => a.id === manual)?.source).toBe('manual');
     const [{ n }] = (await ds.query('SELECT COUNT(*) n FROM customer_activities WHERE customer_id = ? AND deleted_at IS NULL AND source = "manual" AND id = ?', [cu.id, manual])) as { n: string }[];
     expect(Number(n)).toBe(1);
+  });
+
+  it('a manual stage change survives a re-seed: site stage and history still agree', async () => {
+    const [site] = (await ds.query("SELECT s.id, s.organization_id AS org FROM sites s JOIN organizations o ON o.id = s.organization_id WHERE o.code = 'DTSOLAR' AND s.slug = 'long-an-1'")) as { id: string; org: string }[];
+    let manualId: string | undefined;
+    try {
+      const t = await api().post(`/api/v1/sites/${site.id}/stage-transitions`).set(bearer(dt)).send({ toStage: 'van_hanh', enteredAt: '2030-01-01T00:00:00.000Z', note: 'manual after seed' }).expect(201);
+      manualId = t.body.id;
+      await runSeed(ds); await runSeed(ds);
+      const [cur] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = ?', [site.id])) as { s: string }[];
+      expect(cur.s).toBe('van_hanh'); // step 30 must not revert it
+      const hist = (await api().get(`/api/v1/sites/${site.id}/stage-history`).set(bearer(dt)).expect(200)).body as { id: string; toStage: string; source: string }[];
+      expect(hist[hist.length - 1]).toMatchObject({ id: manualId, toStage: 'van_hanh', source: 'manual' });
+      expect(hist.filter((h) => h.source === 'demo')).toHaveLength(6);
+    } finally {
+      if (manualId) await ds.query('DELETE FROM site_stage_history WHERE id = ?', [manualId]);
+      await ds.query("UPDATE sites SET lifecycle_stage = 'bao_tri' WHERE id = ?", [site.id]);
+    }
+    await runSeed(ds); // back to the fixture: no non-demo history left, stage stays bao_tri
+    const [back] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = ?', [site.id])) as { s: string }[];
+    expect(back.s).toBe('bao_tri');
   });
 });

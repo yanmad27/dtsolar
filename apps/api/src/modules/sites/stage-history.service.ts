@@ -51,6 +51,21 @@ export class StageHistoryService {
     return m.save(m.create(SiteStageHistory, { organizationId: u.organizationId, createdBy: u.userId, updatedBy: u.userId, siteId, fromStage: from, toStage: to, enteredAt, note, source }));
   }
 
+  /**
+   * Entry time of the next stage change of a site (call under the site row lock). Explicit `enteredAt` must be >= the site's latest history
+   * entry (ties allowed, future allowed) so stage order and date order never disagree (400). Without one: org now, but never before the latest entry.
+   */
+  async nextEnteredAt(m: EntityManager, u: Pick<AuthUser, 'organizationId'>, siteId: string, explicit: Date | null): Promise<Date> {
+    const [row] = (await m.query('SELECT MAX(`entered_at`) AS latest FROM `site_stage_history` WHERE `organization_id` = ? AND `site_id` = ? AND `deleted_at` IS NULL', [u.organizationId, siteId])) as { latest: Date | null }[];
+    const latest = row?.latest ? new Date(row.latest) : null;
+    if (explicit) {
+      if (latest && explicit.getTime() < latest.getTime()) throw appError('VALIDATION', `Thời điểm chuyển giai đoạn không được sớm hơn lần chuyển gần nhất (${latest.toISOString()})`);
+      return explicit;
+    }
+    const now = await this.clock.now(u.organizationId, m);
+    return latest && latest.getTime() > now.getTime() ? latest : now;
+  }
+
   /** Updates `sites.lifecycle_stage` and inserts the history row in ONE transaction, under the site row lock (`from` is the real previous stage). */
   async transition(u: AuthUser, siteId: string, input: SiteStageTransitionInput): Promise<SiteStageHistoryDto> {
     const at = input.enteredAt ? new Date(input.enteredAt) : null;
@@ -59,7 +74,7 @@ export class StageHistoryService {
       const site = await lockOwned(m, Site, siteId, u.organizationId, NO_SITE);
       if (site.lifecycleStage === input.toStage) throw appError('CONFLICT', 'Công trình đã ở giai đoạn này');
       const from = site.lifecycleStage;
-      const entered = at ?? (await this.clock.now(u.organizationId, m));
+      const entered = await this.nextEnteredAt(m, u, site.id, at);
       const hist = await this.record(m, u, site.id, from, input.toStage, entered, input.note ?? null);
       await m.update(Site, { id: site.id, organizationId: u.organizationId }, { lifecycleStage: input.toStage, updatedBy: u.userId });
       return hist;
