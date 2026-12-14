@@ -28,7 +28,9 @@ export const isActiveRoute = (pathname: string, item: Pick<NavItem, 'to' | 'matc
 export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TAGLINE_LINES }: SidebarProps) {
   const pathname = usePathname();
   return (
-    <aside className="sticky top-0 h-screen flex w-64 shrink-0 flex-col overflow-hidden bg-sidebar text-white lg:w-[258px]">
+    // The aside is the full-page-height navy column (it stretches with the page row, so the colour also fills full-page captures and overscroll); the inner panel is the sticky viewport-height content.
+    <aside className="w-64 shrink-0 bg-sidebar text-white lg:w-[258px]">
+      <div className="sticky top-0 flex h-screen flex-col overflow-hidden">
       <div className="flex h-[78px] items-center gap-[9px] border-b border-sidebar-line pl-6 pr-5">
         <img src="/dt-logo.svg" alt="" width={46} height={32} className="translate-y-px" />
         <span className="whitespace-nowrap text-[25px] font-extrabold tracking-tight">{brand}</span>
@@ -51,6 +53,7 @@ export function Sidebar({ nav, brand = 'DT ENERGY AI', taglineLines = DEFAULT_TA
         <p className="absolute inset-x-0 top-[179px] px-[26px] text-[17.5px] italic leading-[24px] text-white" data-testid="sidebar-tagline">
           {taglineLines.map((l) => <span key={l} className="block">{l}</span>)}
         </p>
+      </div>
       </div>
     </aside>
   );
