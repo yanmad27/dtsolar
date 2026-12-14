@@ -17,7 +17,7 @@ export const coverageOf = (a: Pick<Alert, 'expectedSlots' | 'currentSlots' | 'ba
   currentPct: a.expectedSlots > 0 ? round((a.currentSlots / a.expectedSlots) * 100, 1) : 0,
 });
 
-export interface AlertExtras { siteName: string | null; siteSlug: string | null; deviceCode: string | null; latestAnalysisId: string | null; latestAnalysisVersion: number | null }
+export interface AlertExtras { /** Follows the site data source: false only for `telemetrySource === 'vendor'`. */ simulated: boolean; siteName: string | null; siteSlug: string | null; deviceCode: string | null; latestAnalysisId: string | null; latestAnalysisVersion: number | null }
 
 export function toAlertDto(a: Alert, x: AlertExtras): AlertDto {
   const drop = Number(a.dropPct);
@@ -30,7 +30,7 @@ export function toAlertDto(a: Alert, x: AlertExtras): AlertDto {
     dropPercent: drop, changePercent: -drop, baselineValue: Number(a.baselineValue), currentValue: Number(a.currentValue), unit: a.unit,
     thresholdPercent: Number(a.thresholdPct), coverage: coverageOf(a), fixtureKey: a.fixtureKey,
     seenAt: a.seenAt ? a.seenAt.toISOString() : null, latestAnalysisId: x.latestAnalysisId, latestAnalysisVersion: x.latestAnalysisVersion,
-    simulated: true, createdAt: a.createdAt.toISOString(), updatedAt: a.updatedAt.toISOString(),
+    simulated: x.simulated, createdAt: a.createdAt.toISOString(), updatedAt: a.updatedAt.toISOString(),
   };
 }
 

@@ -274,8 +274,8 @@ export const useSiteDaySummary = (siteId: string, date: string) =>
     retry: (n, e) => !isTerminal(e) && n < 2,
     queryFn: () => api<SiteDaySummaryDto>(`/sites/${siteId}/monitoring/summary${date ? `?date=${date}` : ''}`),
   });
-export const useSiteDetail = (siteId: string) =>
-  useQuery({ queryKey: ['sites', 'detail', siteId], retry: (n, e) => !isTerminal(e) && n < 2, queryFn: () => api<SiteDetailDto>(`/sites/${siteId}`) });
+export const useSiteDetail = (siteId: string, enabled = true) =>
+  useQuery({ queryKey: ['sites', 'detail', siteId], enabled: enabled && !!siteId, retry: (n, e) => !isTerminal(e) && n < 2, queryFn: () => api<SiteDetailDto>(`/sites/${siteId}`) });
 export const useSiteDevices = (siteId: string, page: number, pageSize: number) =>
   useQuery({
     queryKey: ['monitoring', siteId, 'devices', page, pageSize],
@@ -343,7 +343,7 @@ export function ticketQuery(f: TicketFilters): string {
   return qs.toString();
 }
 /** KPI snapshots + `byStatus` counts for the range (a one-row list: the summary does not depend on `q`/paging). */
-export const useTicketSummary = (f: { from: string; to: string } | null) =>
+export const useTicketSummary = (f: { from: string; to: string; siteId?: string } | null) =>
   useQuery({
     queryKey: ['ticket-summary', f], enabled: !!f, placeholderData: keepPreviousData,
     queryFn: () => api<TicketListResponse>(`/tickets?${ticketQuery({ ...f!, pageSize: 1 })}`).then((r) => r.summary!),

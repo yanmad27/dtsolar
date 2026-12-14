@@ -37,7 +37,7 @@ const twoSites = { data: { items: [{ id: '3', name: 'Site 3' }, { id: '4', name:
 let sitesState: { data: { items: { id: string; name: string }[] } | undefined; isPending: boolean; isError: boolean; refetch: () => void } = twoSites;
 const mut = () => ({ mutate: vi.fn(), isPending: false });
 vi.mock('@/lib/api/hooks', () => ({
-  useSites: () => sitesState,
+  useSites: () => sitesState, useSiteDetail: () => q(undefined),
   useAlerts: (f: unknown) => { lastFilters(f); return { ...q({ items: alerts, total: alerts.length, lastDetectionAt: '2025-01-20T03:30:00Z' }), isFetching: false }; },
   useAlert: () => q(undefined),
   useAlertAnalyses: (id: string) => ({ ...q({ items: id ? [mkAnalysis(id)] : [], total: 1 }), isSuccess: true }),
@@ -212,6 +212,26 @@ describe('alerts-analysis page', () => {
       fireEvent.change(screen.getByLabelText('Công trình'), { target: { value: '4' } });
       fireEvent.click(screen.getByRole('button', { name: 'Chạy phát hiện' }));
       expect(detectMutate).toHaveBeenCalledWith('4', expect.any(Object));
+    });
+    it('?siteId= pre-filters to that site and the chip clears it', async () => {
+      alerts = []; search = 'siteId=4';
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      expect(lastFilters).toHaveBeenLastCalledWith(expect.objectContaining({ siteId: '4' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc công trình' }));
+      expect(lastFilters).toHaveBeenLastCalledWith(expect.objectContaining({ siteId: '' }));
+      expect(replace).toHaveBeenLastCalledWith('/alerts-analysis');
+    });
+    it('selecting an alert keeps ?siteId= in the URL; clearing the site keeps the alert but drops siteId', async () => {
+      alerts = [mkAlert('7'), mkAlert('8')]; search = 'siteId=4';
+      const { default: Page } = await import('./page');
+      render(<Page />);
+      fireEvent.click(screen.getAllByRole('row')[2]);
+      expect(replace).toHaveBeenLastCalledWith(expect.stringMatching(/^\/alerts-analysis\?alert=\d+&siteId=4$/));
+      search = 'alert=7&siteId=4';
+      cleanup(); render(<Page />);
+      fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc công trình' }));
+      expect(replace).toHaveBeenLastCalledWith('/alerts-analysis?alert=7');
     });
     it('does not fire a second detect while one is pending', async () => {
       alerts = []; detectPending = true;

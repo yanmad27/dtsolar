@@ -7,8 +7,8 @@ import {
 } from '@dt/shared';
 import { AttachmentList, Button, DatePicker, Modal, Select, Textarea, formatBytes, uploadFile, validateFile, useToast, vnDateOf } from '@/core';
 import { HttpError } from '@/lib/api/client';
-import { useCreateActivity, useOrgNow, useUpdateActivity } from '@/lib/api/hooks';
-import { dayToIso, todayOf } from './journeyLogic';
+import { useCreateActivity, useUpdateActivity } from '@/lib/api/hooks';
+import { dayToIso, realToday } from './journeyLogic';
 
 const FORM_ID = 'activity-form';
 
@@ -21,7 +21,6 @@ export interface ActivityDialogProps {
 }
 
 export function ActivityDialog({ customerId, sites, activity, onClose }: ActivityDialogProps) {
-  const { now } = useOrgNow();
   const create = useCreateActivity(customerId);
   const update = useUpdateActivity(customerId);
   const { toast } = useToast();
@@ -34,7 +33,7 @@ export function ActivityDialog({ customerId, sites, activity, onClose }: Activit
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const day = date ?? todayOf(now);
+  const day = date ?? realToday();
   const editing = !!saved;
   const original = saved;
 

@@ -47,7 +47,8 @@ describe('project hub', () => {
     expect(hrefOf(/Xem giám sát/)).toBe('/sites/7/monitoring');
     expect(await screen.findByText('Sản lượng giảm')).toBeTruthy();
     expect(hrefOf('Sản lượng giảm')).toBe('/alerts-analysis?alert=55');
-    expect(hrefOf('Tất cả cảnh báo')).toBe('/alerts-analysis');
+    expect(hrefOf('Tất cả phiếu')).toBe('/maintenance?siteId=7');
+    expect(hrefOf('Tất cả cảnh báo')).toBe('/alerts-analysis?siteId=7');
     expect(hrefOf('BT-1')).toBe('/maintenance?ticket=66');
     expect(screen.getByText('INV-02-XYZ')).toBeTruthy();
     expect(screen.getByText('Đang xử lý')).toBeTruthy();

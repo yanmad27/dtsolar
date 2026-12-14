@@ -3,22 +3,21 @@ import { useState, type FormEvent } from 'react';
 import { SITE_LIFECYCLE_LABELS, SITE_LIFECYCLE_STAGES, SiteStagePermission, type SiteLifecycleStage, type SiteStageDates } from '@dt/shared';
 import { Button, Can, DatePicker, Modal, Select, Textarea, formatVnDate, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
-import { useOrgNow, useStageTransition } from '@/lib/api/hooks';
-import { dayToIso, latestStageEntry, todayOf } from './journeyLogic';
+import { useStageTransition } from '@/lib/api/hooks';
+import { dayToIso, latestStageEntry, realToday } from './journeyLogic';
 
 const FORM_ID = 'stage-transition-form';
 const NOTE_MAX = 500;
 
 
 export function StageTransitionDialog({ siteId, siteName, current, stageDates, onClose }: { siteId: string; siteName: string; current: SiteLifecycleStage | null | undefined; stageDates?: SiteStageDates | null; onClose: () => void }) {
-  const { now } = useOrgNow();
   const mutation = useStageTransition(siteId);
   const { toast } = useToast();
   const [toStage, setToStage] = useState('');
-  const [date, setDate] = useState<string | null>(null); // null = untouched → org today
+  const [date, setDate] = useState<string | null>(null); // null = untouched → real today
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const day = date ?? todayOf(now);
+  const day = date ?? realToday();
   const latest = latestStageEntry(stageDates);
   const minDay = latest?.day ?? null;
   const options = SITE_LIFECYCLE_STAGES.map((s) => ({ value: s, label: SITE_LIFECYCLE_LABELS[s] + (s === current ? ' (hiện tại)' : '') }));

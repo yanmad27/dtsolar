@@ -13,13 +13,13 @@ const DATE_COLOR = { overdue: 'text-sev-high', today: 'text-sev-high', done: 'te
 
 /** Server-paged list view: sorting, rows per page and paging all go to GET /tickets. */
 export function MaintenanceList({ filters, today, selectedId, onOpen }: {
-  filters: { from: string; to: string; q?: string } | null; today: string | null; selectedId: string | null; onOpen: (ticketId: string) => void;
+  filters: { from: string; to: string; q?: string; siteId?: string } | null; today: string | null; selectedId: string | null; onOpen: (ticketId: string) => void;
 }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
   const [sort, setSort] = useState<SortState | null>({ key: 'updatedAt', dir: 'desc' });
   // A new range/search starts at page 1.
-  const scope = `${filters?.from}|${filters?.to}|${filters?.q ?? ''}`;
+  const scope = `${filters?.from}|${filters?.to}|${filters?.q ?? ''}|${filters?.siteId ?? ''}`;
   const [seen, setSeen] = useState(scope);
   if (seen !== scope) { setSeen(scope); setPage(1); }
   const q = useTicketList(filters && { ...filters, page, pageSize, sort: sort ? SORT_KEYS[sort.key as SortKey] : undefined, order: sort?.dir });
