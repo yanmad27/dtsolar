@@ -20,6 +20,12 @@ Required: `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET` (
 Optional: `DB_NAME` (default `dtsolar`), `DB_USER` (default `dtsolar`), `QUEUE_PREFIX` (default `dtsolar-<DB_NAME>`), `COOKIE_SECURE` (default `true`; set `false` only for plain-http testing), `TRUST_PROXY` (default `2`, see below).
 Compose fixes `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true` (mysql2 needs it for MySQL 8 auth over the private network's plain TCP).
 
+### Vendor connections
+
+`INTEGRATIONS_ENCRYPTION_KEY` is optional for existing/demo functionality and required to store native vendor credentials. Set a random 32-byte key as 64 hex characters, identical on API and worker; the compose shared env forwards it. Keep a private backup and preserve the key across redeployments. Do not rotate it without a credential re-entry plan. The current demo server is configured; no secret value is stored in this repo.
+
+See [integration implementation and pilot runbook](integrations/implementation.md) for native Deye/Solis, authenticated bridge ingestion for other brands and pending hardware verification. Public demo organizations display setup but do not save real credentials or create vendor connections.
+
 ### Support chat, bug reports and persisted logs (all optional)
 None of these is required: with nothing set the app runs, chat answers from canned text, and bug reports are stored and stay `pending`. Compose passes each through with an empty default (empty == unset). Values live only in the Dokploy env.
 

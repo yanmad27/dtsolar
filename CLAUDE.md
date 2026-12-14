@@ -2,7 +2,7 @@
 
 Vietnamese multi-tenant web app for a solar EPC/O&M company (first tenant **DTSOLAR**), built demo-first and grown into a real SaaS.
 Official stack (set by the product owner): **Next.js/React · NestJS + TypeORM + MySQL 8 · Redis + BullMQ · socket.io · JWT + RBAC · PM2 + Nginx**. Binding API contract: `docs/api-contract.md` (read it before touching auth, tenancy, IDs, errors). Decision record: `docs/stack.md`.
-Non-goals for now: real FusionSolar integration, real LLM (AI is a stub behind an interface; Python service later).
+Current scope: root-cause AI remains rule-based behind an interface; support chat/bug summaries have a configurable OpenAI-compatible provider. Initial native Deye/Solis snapshot adapters exist; other vendor cloud adapters (including FusionSolar) remain pending. See README.md and docs/integrations/implementation.md for the distinction between native polling and bridge ingestion.
 
 ## North star: the demo flow
 Landing `/` → company signup + login → create customer → add site (capacity, inverter brand, serial; vendor connector) → site monitoring day/month/year charts → alert (`alert-la1-output-drop`) → AI root-cause analysis (evidence + confidence) → maintenance ticket + technician → track to completion (Mới tạo → Đang xử lý → Chờ khách xác nhận → Hoàn thành). Keep it working end to end. Script image: `docs/design/03-demo-script.jpg`. Progress and next steps: `docs/STATUS.md`.
@@ -10,7 +10,7 @@ Landing `/` → company signup + login → create customer → add site (capacit
 ## Layout
 ```
 apps/api/        NestJS 11 + TypeORM 0.3 (mysql2); src/main.ts, src/worker.ts (BullMQ worker)
-  src/{auth,users,organizations,ai,health,demo,common,config}   current modules
+  src/{auth,users,organizations,ai,health,common,config}   current modules
   src/database/{entities,migrations,seeds,data-source.ts}
 apps/web/        Next.js 15 App Router (:3000)
   src/app/ (landing, login, (app)/<section>/page.tsx)  src/lib/api (client, auth, hooks)  src/components
@@ -34,7 +34,7 @@ Demo login: organization `DTSOLAR`, `admin@dtsolar.vn` / `demo123` (demo values,
 - Background work: BullMQ queue + separate worker process. Realtime: socket.io. Files: local storage outside the source tree, `files` metadata table, download only via `GET /api/v1/files/:id/download` (JWT + permission + org check).
 - Files: `entityType`/`entityId` are unverified; any module linking files to entities MUST check the entity belongs to the caller's org. Global guards assume HTTP: socket message handlers need `ctx.getType()` handling first.
 - **AI stays behind the `RootCauseAnalyzer` interface** (stub now). No LLM calls in controllers/UI.
-- `src/demo` (customers, plants, tickets, dashboard) is transitional in-memory data, flagged `simulated`; replace by MySQL-backed modules, do not extend it.
+- Business modules are MySQL-backed (`src/demo` has been removed). Simulator data and vendor snapshots are isolated; never run the simulator on a vendor site or present bridge ingestion as a native vendor cloud adapter.
 
 ## Web conventions
 - **All UI copy is Vietnamese.** Dates `dd/MM/yyyy`, numbers vi-VN (`1.000,00`, `86,24 MWp`). Code, identifiers, commits in English.
