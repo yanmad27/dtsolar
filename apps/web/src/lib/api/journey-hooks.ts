@@ -1,0 +1,43 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { CustomerActivityDto, CustomerActivityInput, CustomerJourneyDto, SiteStageHistoryDto, SiteStageTransitionInput, UpdateCustomerActivityInput } from '@dt/shared';
+import { api } from './client';
+
+const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
+
+/** Customer story (sites with stage dates + chronological events). */
+export const useCustomerJourney = (customerId: string | null) =>
+  useQuery({ queryKey: ['journey', customerId], enabled: !!customerId, queryFn: () => api<CustomerJourneyDto>(`/customers/${customerId}/journey`) });
+
+const useInvalidateJourney = () => {
+  const qc = useQueryClient();
+  return () => { void qc.invalidateQueries({ queryKey: ['journey'] }); };
+};
+
+export const useCreateActivity = (customerId: string) => {
+  const done = useInvalidateJourney();
+  return useMutation({ mutationFn: (v: CustomerActivityInput) => api<CustomerActivityDto>(`/customers/${customerId}/activities`, json('POST', v)), onSuccess: done });
+};
+export const useUpdateActivity = (customerId: string) => {
+  const done = useInvalidateJourney();
+  return useMutation({
+    mutationFn: ({ id, ...v }: { id: string } & UpdateCustomerActivityInput) => api<CustomerActivityDto>(`/customers/${customerId}/activities/${id}`, json('PATCH', v)),
+    onSuccess: done,
+  });
+};
+export const useDeleteActivity = (customerId: string) => {
+  const done = useInvalidateJourney();
+  return useMutation({ mutationFn: (id: string) => api<void>(`/customers/${customerId}/activities/${id}`, { method: 'DELETE' }), onSuccess: done });
+};
+
+/** Stage change: refreshes site detail (hub stepper), stage history, the journey and site lists. */
+export const useStageTransition = (siteId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: SiteStageTransitionInput) => api<SiteStageHistoryDto>(`/sites/${siteId}/stage-transitions`, json('POST', v)),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['sites'] });
+      void qc.invalidateQueries({ queryKey: ['journey'] });
+      void qc.invalidateQueries({ queryKey: ['customers'] });
+    },
+  });
+};

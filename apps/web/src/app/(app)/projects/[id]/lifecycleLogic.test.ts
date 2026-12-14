@@ -29,4 +29,9 @@ describe('deriveLifecycleSteps', () => {
     expect(states(r).every((x) => x === 'todo')).toBe(true);
     expect(r.note).toMatch(/hưa có dữ liệu/);
   });
+  it('uses real stageDates; estimated gets "~", unknown stays "—" (falls back only to known facts)', () => {
+    const stageDates = { tu_van: null, khao_sat: { enteredAt: '2024-01-10T00:00:00.000Z', estimated: false }, bao_gia: null, lap_dat: null, van_hanh: { enteredAt: '2024-03-05T00:00:00.000Z', estimated: true }, bao_tri: null } as never;
+    const { steps } = deriveLifecycleSteps({ lifecycleStage: 'van_hanh', stageDates });
+    expect(steps.map((s) => s.at)).toEqual([null, '10/01/2024', null, null, '~05/03/2024', null]);
+  });
 });

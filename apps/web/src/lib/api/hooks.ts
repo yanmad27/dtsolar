@@ -443,3 +443,4 @@ export const useCreateTechnician = () => {
 export * from './onboarding-hooks';
 export * from './support-hooks';
 export * from './logs-hooks';
+export * from './journey-hooks';
