@@ -35,6 +35,7 @@ export function SiteHeaderCard({ site, capacityKwp, vendors, connection, generat
           {shown.length > 0 && <span className={chip}><Package size={16} className="text-muted" aria-hidden />Inverter: {shown.map(vendorShort).join(', ')}</span>}
           {connection && <ConnectionChip status={connection} />}
           {generating && <Badge tone="info" aria-live="polite">Đang tạo dữ liệu…</Badge>}
+          <LinkButton href={`/projects/${site.id}`} variant="secondary" size="sm">Xem công trình</LinkButton>
           <Menu label="Thao tác công trình" items={[
             { label: 'Xem tất cả sự kiện', onSelect: () => router.push(`${base}/events`) },
             { label: 'Danh sách thiết bị', onSelect: () => router.push(`${base}/devices`) },

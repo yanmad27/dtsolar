@@ -32,7 +32,7 @@ beforeEach(() => {
     if (url === '/auth/me') return { orgNow: '2025-01-20T05:00:00.000Z' };
     if (url.startsWith('/customers?')) return list();
     if (url === '/customers' && init?.method === 'POST') return cust(99, { name: 'Mới' });
-    if (url === '/customers/42') return { ...cust(42), sites: { total: 1, capacityMwp: 0.5, items: [{ id: '7', name: 'NM A', capacityKwp: 500, connectorVendor: 'growatt', status: 'dang_hoat_dong' }] } };
+    if (url === '/customers/42') return { ...cust(42), sites: { total: 1, capacityMwp: 0.5, items: [{ id: '7', name: 'NM A', capacityKwp: 500, connectorVendor: 'growatt', status: 'dang_hoat_dong', lifecycleStage: 'bao_tri' }] } };
     if (url === '/customers/404') throw new (await import('@/lib/api/client')).HttpError(404, 'Không tìm thấy');
     return {};
   });
@@ -136,6 +136,9 @@ describe('customer detail page', () => {
     expect(await screen.findByText('Anh Nguyễn Văn Minh')).toBeTruthy();
     expect(screen.getByText('NM A')).toBeTruthy();
     expect(screen.getByText('Công trình (1 · 0,50 MWp)')).toBeTruthy();
+    expect((screen.getByRole('link', { name: 'NM A' }) as HTMLAnchorElement).getAttribute('href')).toBe('/projects/7');
+    expect(screen.getByText('Giai đoạn')).toBeTruthy();
+    expect(screen.getByText('Bảo trì')).toBeTruthy();
   });
   it('shows a Vietnamese not-found state for unknown ids', async () => {
     paramId = '404';

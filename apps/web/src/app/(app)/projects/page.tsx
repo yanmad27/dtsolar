@@ -1,5 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import {
   CONNECTOR_VENDOR_LABELS, CONNECTOR_VENDORS, SITE_LIFECYCLE_LABELS, SITE_LIFECYCLE_STAGES, SITE_STATUS_LABELS, SITE_STATUSES, SitePermission,
@@ -14,6 +16,7 @@ const PAGE_SIZE = 10;
 const formatCapacity = (kwp: number) => (kwp >= 1000 ? formatMWp(kwp / 1000) : `${formatNumber(kwp, 2)} kWp`);
 
 export default function ProjectsPage() {
+  const router = useRouter();
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<SiteStatus | ''>('');
@@ -32,7 +35,7 @@ export default function ProjectsPage() {
   const reset = () => { setSearch(''); setQ(''); setStatus(''); setStage(''); setVendor(''); setPage(1); };
 
   const columns: Column<SiteDto>[] = [
-    { key: 'name', header: 'Công trình', cell: (s) => <><b>{s.name}</b><br /><small>{s.code ?? s.slug}</small></> },
+    { key: 'name', header: 'Công trình', cell: (s) => <><Link href={`/projects/${s.id}`} onClick={(e) => e.stopPropagation()} className="font-bold text-brand-700 hover:underline">{s.name}</Link><br /><small>{s.code ?? s.slug}</small></> },
     { key: 'customerName', header: 'Khách hàng', cell: (s) => s.customerName ?? '—' },
     { key: 'capacityKwp', header: 'Công suất', align: 'right', cell: (s) => formatCapacity(s.capacityKwp) },
     { key: 'vendor', header: 'Hãng / kết nối', cell: (s) => <VendorBadges vendors={s.vendors} /> },
@@ -69,6 +72,7 @@ export default function ProjectsPage() {
         columns={columns}
         rows={data?.items ?? []}
         rowKey={(s) => s.id}
+        onRowClick={(s) => router.push(`/projects/${s.id}`)}
         loading={isLoading}
         error={!!error || (!isLoading && !data) ? 'Không tải được danh sách công trình.' : false}
         errorTraceId={traceIdOf(error)}
