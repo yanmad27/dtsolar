@@ -10,6 +10,7 @@ import { APP_ENV } from '../src/config/config.module';
 import { loadEnv, readEnv, type AppEnv, type GithubAppEnv } from '../src/config/env';
 import { redisOptions } from '../src/config/redis';
 import { AppAuth, REFRESH_MARGIN_MS, signAppJwt } from '../src/modules/support/reports/github-auth.provider';
+import { GithubError } from '../src/modules/support/reports/github.error';
 import { GithubClient } from '../src/modules/support/reports/github.client';
 import { SupportIssueService } from '../src/modules/support/reports/support-issue.service';
 import { tokenFingerprint } from '../src/modules/support/reports/support-reports.service';
@@ -31,7 +32,7 @@ const rnd = () => Math.random().toString(36).slice(2, 10);
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const PEM = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 const B64 = Buffer.from(PEM).toString('base64');
-const appFp = createHash('sha256').update(`app:${APP_ID}:${INSTALLATION_ID}`).digest('hex').slice(0, 8);
+const appFp = createHash('sha256').update(`app:${APP_ID}:${INSTALLATION_ID}:${createHash('sha256').update(PEM).digest('hex')}`).digest('hex').slice(0, 8);
 
 let app: INestApplication;
 let ds: DataSource;
@@ -213,24 +214,73 @@ describe('GitHub App mode', () => {
     expect(fake.issues[1].login).toBe(`${SLUG}[bot]`);
   });
 
-  it('redacts installation tokens, the JWT and the key from issues and from the secret list', async () => {
+  it('redactionSecrets() is wired into rendering: secrets injected AFTER intake (patterns cannot catch them) never reach the issue', async () => {
+    fake.tokenPrefix = 'opaque-inst-'; // not ghs_…: only the secret list can remove it
+    const id = await pendingReport();
     const auth = useApp();
     const token = (await auth.getAuthHeader()).replace('Bearer ', '');
-    env.support.githubApp = undefined;
-    const id = await pendingReport(`${D} ${rnd()} leak ${token} ${B64.slice(0, 200)} ${PEM.split('\n')[1]}`);
-    env.support.githubApp = auth['app'];
+    expect(token).not.toMatch(/^ghs_/);
+    const fragment = PEM.split('\n')[2]; // one full key line
+    await ds.query('UPDATE support_reports SET description = ? WHERE id = ?', [`${D} injected after intake: ${token} and ${fragment}`, id]);
     expect(await runJob(id)).toBe('created');
     const out = allRendered();
     expect(out).not.toContain(token);
-    expect(out).not.toContain(B64.slice(0, 200));
-    expect(out).not.toContain(PEM.split('\n')[1]);
+    expect(out).not.toContain(fragment);
     expect(out).toContain('[REDACTED]');
     auth.invalidate();
     const secrets = auth.redactionSecrets();
     expect(secrets).toEqual(expect.arrayContaining([token, B64, PEM]));
     await auth.getAuthHeader();
-    expect(auth.redactionSecrets().length).toBeGreaterThanOrEqual(5); // current + previous token, JWT, PEM, base64
-    expect(auth.redactionSecrets().some((s) => s.split('.').length === 3 && s.startsWith('ey'))).toBe(true); // the last JWT
+    expect(auth.redactionSecrets().some((x) => x.split('.').length === 3 && x.startsWith('ey'))).toBe(true); // the last JWT
+  });
+
+  it('handleError redacts a GithubError message containing the installation token (error, status_note)', async () => {
+    fake.tokenPrefix = 'opaque-inst-';
+    const id = await pendingReport();
+    const auth = useApp();
+    const token = (await auth.getAuthHeader()).replace('Bearer ', '');
+    const spy = jest.spyOn(gh, 'createIssue').mockRejectedValue(new GithubError(500, `boom ${token} and ${PEM.split('\n')[1]}`));
+    try {
+      const err = await runJob(id, 0).then(() => null, (e: Error) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err!.message).toContain('[REDACTED]');
+      expect(err!.message).not.toContain(token);
+      expect(err!.message).not.toContain(PEM.split('\n')[1]);
+      spy.mockRejectedValue(new GithubError(401, `denied ${token}`));
+      expect(await runJob(id, 0)).toBe('failed');
+      const db = await row(id);
+      expect(JSON.stringify(db)).not.toContain(token);
+      expect(db.status_note).toBe('GitHub từ chối (401)');
+    } finally { spy.mockRestore(); }
+  });
+
+  it('API process with App-only config (no PAT): the report is queued, not "waiting for GitHub"', async () => {
+    useApp();
+    expect(env.support.githubToken).toBeUndefined();
+    const r = await request(app.getHttpServer()).post('/api/v1/support/reports').set(bearer(tokA)).send({ route: '/dashboard', includeDiagnostics: false, description: `${D} ${rnd()} app-only config` }).expect(202);
+    expect(r.body).toMatchObject({ status: 'queued', statusNote: null });
+    const end = Date.now() + 15000;
+    while ((await row(r.body.id)).status !== 'created') { if (Date.now() > end) throw new Error('not created'); await new Promise((x) => setTimeout(x, 100)); }
+    expect(fake.issues[0].login).toBe(`${SLUG}[bot]`);
+  });
+
+  it('invalidate(usedToken) clears the cache only when it still holds that token', async () => {
+    const auth = useApp();
+    const t1 = (await auth.getAuthHeader()).replace('Bearer ', '');
+    auth.invalidate('some-older-token');
+    expect((await auth.getAuthHeader()).replace('Bearer ', '')).toBe(t1);
+    expect(auth.mints).toBe(1);
+    auth.invalidate(t1);
+    expect((await auth.getAuthHeader()).replace('Bearer ', '')).not.toBe(t1);
+    expect(auth.mints).toBe(2);
+  });
+
+  it('the fingerprint changes with the key (rotation retries rejected rows) and exposes none of it', () => {
+    const other = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const a = new AppAuth(appCfg(), 'https://x.test', 'dtsolar');
+    const b = new AppAuth(appCfg({ privateKeyPem: other }), 'https://x.test', 'dtsolar');
+    expect(a.credentialFingerprint()).not.toBe(b.credentialFingerprint());
+    expect(a.credentialFingerprint()).toMatch(/^[0-9a-f]{8}$/);
   });
 
   it('the credential fingerprint is stable across mints; PAT fingerprint keeps the old formula', async () => {

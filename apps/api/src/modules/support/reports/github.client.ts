@@ -38,17 +38,19 @@ export class GithubClient {
   /** One App-mode 401 (expired/revoked installation token) invalidates the cache and retries once with a fresh token. */
   private async call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; json: unknown }> {
     for (let attempt = 0; ; attempt++) {
+      const used: { authorization?: string } = {};
       try {
-        return await this.callOnce(method, path, body);
+        return await this.callOnce(method, path, body, used);
       } catch (e) {
-        if (attempt === 0 && this.auth.mode === 'app' && e instanceof GithubError && e.status === 401 && e.fromApiCall) { this.auth.invalidate(); continue; }
+        if (attempt === 0 && this.auth.mode === 'app' && e instanceof GithubError && e.status === 401 && e.fromApiCall) { this.auth.invalidate(used.authorization?.replace(/^Bearer /, '')); continue; }
         throw e;
       }
     }
   }
 
-  private async callOnce(method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; json: unknown }> {
+  private async callOnce(method: 'GET' | 'POST', path: string, body: unknown, used: { authorization?: string }): Promise<{ status: number; json: unknown }> {
     const authorization = await this.auth.getAuthHeader();
+    used.authorization = authorization;
     let res: Response;
     try {
       res = await fetch(`${this.env.support.githubApiUrl.replace(/\/+$/, '')}${path}`, {
@@ -58,7 +60,7 @@ export class GithubClient {
           'User-Agent': 'dtsolar-support', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error',
       });
     } catch (e) {
       // Network failure / timeout: transient, status 0. Only the error name is kept (never the request).

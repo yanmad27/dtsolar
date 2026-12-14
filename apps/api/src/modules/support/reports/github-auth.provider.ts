@@ -23,7 +23,7 @@ export interface GithubAuth {
   /** Value of the Authorization header. May mint a token. */
   getAuthHeader(): Promise<string>;
   /** Drop any cached token (after a 401). */
-  invalidate(): void;
+  invalidate(usedToken?: string): void;
   /** Stable across token refreshes; changes only when the credential itself changes. */
   credentialFingerprint(): string;
   /** `<slug>[bot]` in App mode; undefined in PAT mode (use GET /user). */
@@ -61,13 +61,17 @@ export class AppAuth implements GithubAuth {
   constructor(private readonly app: GithubAppEnv, private readonly apiUrl: string, private readonly repoName: string) {}
 
   isConfigured(): boolean { return true; }
-  credentialFingerprint(): string { return fp(`app:${this.app.appId}:${this.app.installationId}`); }
-  invalidate(): void {
-    if (this.cached) this.previousToken = this.cached.token;
+  /** Includes a hash of the key: rotating or fixing a rejected key changes it, so credential-rejected rows are retried. Stable across hourly tokens; never exposes the key. */
+  credentialFingerprint(): string { return fp(`app:${this.app.appId}:${this.app.installationId}:${createHash('sha256').update(this.app.privateKeyPem).digest('hex')}`); }
+  /** Drops the cache only if it still holds the token that was rejected (a concurrent caller may already have re-minted). */
+  invalidate(usedToken?: string): void {
+    if (!this.cached || (usedToken !== undefined && this.cached.token !== usedToken)) return;
+    this.previousToken = this.cached.token;
     this.cached = undefined;
   }
   redactionSecrets(): string[] {
-    return [this.cached?.token, this.previousToken, this.lastJwt, this.app.privateKeyPem, this.app.privateKeyPem.trim(), this.app.privateKeyBase64].filter((s): s is string => !!s);
+    const pemLines = this.app.privateKeyPem.split(/\r?\n/).filter((l) => l.length >= 32 && !l.startsWith('-----')); // a single leaked key line is as bad as the whole key
+    return [this.cached?.token, this.previousToken, this.lastJwt, this.app.privateKeyPem, this.app.privateKeyPem.trim(), this.app.privateKeyBase64, ...pemLines].filter((s): s is string => !!s);
   }
   async getAuthHeader(): Promise<string> { return `Bearer ${await this.installationToken()}`; }
 
@@ -95,7 +99,7 @@ export class AppAuth implements GithubAuth {
         method,
         headers: { Authorization: `Bearer ${this.lastJwt}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'dtsolar-support', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error',
       });
     } catch (e) {
       throw new GithubError(0, `${label} failed (${(e as Error).name})`);
@@ -150,7 +154,7 @@ export class GithubAuthProvider implements GithubAuth, OnModuleInit {
   get mode(): 'app' | 'pat' { return this.current.mode; }
   isConfigured(): boolean { return this.current.isConfigured(); }
   getAuthHeader(): Promise<string> { return this.current.getAuthHeader(); }
-  invalidate(): void { this.current.invalidate(); }
+  invalidate(usedToken?: string): void { this.current.invalidate(usedToken); }
   credentialFingerprint(): string { return this.current.credentialFingerprint(); }
   botLogin(): Promise<string | undefined> { return this.current.botLogin(); }
   redactionSecrets(): string[] { return this.current.redactionSecrets(); }

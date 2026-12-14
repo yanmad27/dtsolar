@@ -18,6 +18,8 @@ export class FakeGithub {
   /** When set, the fake behaves like GitHub with a GitHub App: /app + mint need a valid JWT, every other route needs a live installation token, /user is 403. */
   app?: FakeApp;
   mintTtlMs = 3_600_000;
+  /** Prefix of minted tokens; set to something that the generic secret patterns (ghs_…) cannot match. */
+  tokenPrefix = 'ghs_fake';
   /** Installation tokens issued by POST /app/installations/:id/access_tokens (token → expiry ms), and the request bodies of each mint. */
   tokens = new Map<string, number>();
   mintBodies: unknown[] = [];
@@ -33,7 +35,7 @@ export class FakeGithub {
     this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
   }
   async stop(): Promise<void> { await new Promise<void>((r) => this.server.close(() => r())); }
-  reset(): void { this.issues = []; this.comments = []; this.requests = []; this.fails = {}; this.app = undefined; this.tokens.clear(); this.mintBodies = []; this.jwtClaims = []; this.mintCount = 0; this.mintTtlMs = 3_600_000; this.mintDelayMs = 0; }
+  reset(): void { this.issues = []; this.comments = []; this.requests = []; this.fails = {}; this.app = undefined; this.tokens.clear(); this.mintBodies = []; this.jwtClaims = []; this.mintCount = 0; this.mintTtlMs = 3_600_000; this.mintDelayMs = 0; this.tokenPrefix = 'ghs_fake'; }
   mintDelayMs = 0;
   /** Makes every issued installation token fail with 401 from now on. */
   revokeTokens(): void { this.tokens.clear(); }
@@ -75,7 +77,7 @@ export class FakeGithub {
       if (!jwtOk() || appMint[1] !== this.app.installationId) return send(401, { message: 'bad jwt' });
       if (this.mintDelayMs) await new Promise((r) => setTimeout(r, this.mintDelayMs));
       this.mintBodies.push(body);
-      const token = `ghs_fake${++this.mintCount}_${Math.random().toString(36).slice(2, 12)}`;
+      const token = `${this.tokenPrefix}${++this.mintCount}_${Math.random().toString(36).slice(2, 12)}`;
       const exp = Date.now() + this.mintTtlMs;
       this.tokens.set(token, exp);
       return send(201, { token, expires_at: new Date(exp).toISOString(), permissions: { issues: 'write' } });

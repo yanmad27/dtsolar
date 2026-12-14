@@ -166,7 +166,11 @@ export function parseGithubAppEnv(e: NodeJS.ProcessEnv): { app?: GithubAppEnv; p
     bad.push('GITHUB_APP_PRIVATE_KEY_BASE64 is not a base64-encoded RSA private key');
   }
   if (bad.length) return { problem: `GitHub App config invalid: ${bad.join('; ')}` };
-  return { app: { appId: v.GITHUB_APP_ID, clientId: v.GITHUB_APP_CLIENT_ID, installationId: v.GITHUB_APP_INSTALLATION_ID, privateKeyPem: pem, privateKeyBase64: v.GITHUB_APP_PRIVATE_KEY_BASE64 } };
+  // Key material is non-enumerable so JSON.stringify / spread / console.log of the env can never leak it.
+  const app = { appId: v.GITHUB_APP_ID, clientId: v.GITHUB_APP_CLIENT_ID, installationId: v.GITHUB_APP_INSTALLATION_ID } as GithubAppEnv;
+  Object.defineProperty(app, 'privateKeyPem', { value: pem, enumerable: false });
+  Object.defineProperty(app, 'privateKeyBase64', { value: v.GITHUB_APP_PRIVATE_KEY_BASE64, enumerable: false });
+  return { app };
 }
 
 /** True when reports can be pushed to GitHub (App or PAT). */
@@ -214,7 +218,7 @@ function parseSupportEnv(e: NodeJS.ProcessEnv): SupportEnv {
     githubToken: str('GITHUB_ISSUES_TOKEN'),
     githubApp: githubApp.app,
     githubAppProblem: githubApp.problem,
-    githubRepo: matching('GITHUB_ISSUES_REPO', 'yanmad27/dtsolar', /^[\w.-]+\/[\w.-]+$/, 'owner/repo'),
+    githubRepo: matching('GITHUB_ISSUES_REPO', 'yanmad27/dtsolar', /^(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/, 'owner/repo (no . or .. segments)'),
     githubApiUrl,
     reportLabels,
     reportRetentionDays: boundedInt(e, 'SUPPORT_REPORT_RETENTION_DAYS', 180, 7, 3650),

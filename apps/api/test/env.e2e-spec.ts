@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { inspect } from 'node:util';
 import { Logger } from '@nestjs/common';
 import { githubConfigured, parseGithubAppEnv, readEnv } from '../src/config/env';
 import { GithubAuthProvider } from '../src/modules/support/reports/github-auth.provider';
@@ -38,7 +39,7 @@ describe('readEnv: support, logs and tracing vars', () => {
   it.each([
     ['SUPPORT_CHAT_PER_USER_HOUR', '0'], ['SUPPORT_CHAT_GLOBAL_HOUR', '100001'], ['SUPPORT_REPORTS_PER_USER_DAY', 'abc'],
     ['SUPPORT_TRACE_WINDOW_MIN', '241'], ['SUPPORT_REPORT_RETENTION_DAYS', '6'], ['LOG_RETENTION_DAYS', '366'],
-    ['SUPPORT_MODEL', 'bad model'], ['LLM_BASE_URL', 'http://insecure.test'], ['LLM_BASE_URL', 'https://u:p@llm.test'], ['LLM_BASE_URL', 'https://llm.test/?k=v'], ['LLM_BASE_URL', 'https://llm.test/#f'], ['LLM_BASE_URL', 'http://example.com'], ['GITHUB_ISSUES_REPO', 'nope'], ['GITHUB_API_URL', 'http://insecure.test'],
+    ['SUPPORT_MODEL', 'bad model'], ['LLM_BASE_URL', 'http://insecure.test'], ['LLM_BASE_URL', 'https://u:p@llm.test'], ['LLM_BASE_URL', 'https://llm.test/?k=v'], ['LLM_BASE_URL', 'https://llm.test/#f'], ['LLM_BASE_URL', 'http://example.com'], ['GITHUB_ISSUES_REPO', 'nope'], ['GITHUB_ISSUES_REPO', '../dtsolar'], ['GITHUB_ISSUES_REPO', 'owner/..'], ['GITHUB_ISSUES_REPO', './r'], ['GITHUB_ISSUES_REPO', 'o/.'], ['GITHUB_API_URL', 'http://insecure.test'],
     ['SUPPORT_REPORT_LABELS', 'ok,bad<label>'], ['LOG_PERSIST', 'maybe'], ['APP_VERSION', 'has space'],
   ])('rejects %s=%s', (k, v) => {
     expect(() => readEnv({ ...base2, [k]: v })).toThrow(new RegExp(k));
@@ -67,7 +68,9 @@ describe('readEnv: GitHub App config', () => {
   });
   it('all four valid → app config (trimmed), alongside a PAT', () => {
     const e = readEnv({ ...b, ...full, GITHUB_APP_ID: ' 123 ', GITHUB_ISSUES_TOKEN: 'pat' });
-    expect(e.support.githubApp).toMatchObject({ appId: '123', clientId: 'Iv1.abc', installationId: '456', privateKeyPem: pem, privateKeyBase64: B64 });
+    expect(e.support.githubApp).toMatchObject({ appId: '123', clientId: 'Iv1.abc', installationId: '456' });
+    expect(e.support.githubApp?.privateKeyPem).toBe(pem);
+    expect(e.support.githubApp?.privateKeyBase64).toBe(B64);
     expect(e.support.githubAppProblem).toBeUndefined();
     expect(e.support.githubToken).toBe('pat');
     expect(githubConfigured(e.support)).toBe(true);
@@ -90,6 +93,17 @@ describe('readEnv: GitHub App config', () => {
     expect(e.support.githubApp).toBeUndefined();
     expect(e.support.githubAppProblem).toContain(k);
     expect(e.support.githubToken).toBe('pat');
+  });
+  it('never serializes the key: JSON/spread/inspect of the env carry no key material', () => {
+    const e = readEnv({ ...b, ...full });
+    const out = JSON.stringify(e.support) + JSON.stringify({ ...e.support.githubApp }) + inspect(e.support, { depth: 5 });
+    expect(out).not.toContain(B64);
+    expect(out).not.toContain(pem.split('\n')[1]);
+    expect(out).toContain('Iv1.abc'); // non-secret fields still show
+  });
+  it('accepts owner/repo with dots inside segments but not . or .. segments', () => {
+    expect(readEnv({ ...b, GITHUB_ISSUES_REPO: 'my.org/repo.js' }).support.githubRepo).toBe('my.org/repo.js');
+    expect(readEnv(b).support.githubRepo).toBe('yanmad27/dtsolar');
   });
   it('rejects a non-RSA key', () => {
     const ec = Buffer.from(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' })).toString('base64');
