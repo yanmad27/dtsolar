@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { SitePermission, type ConnectorVendor, type IntegrationDto, type IntegrationMode } from '@dt/shared';
 import { Badge, Button, Can, Card, ErrorState, Input, LoadingSkeleton, Select, Text, useToast } from '@/core';
-import { useAllSites } from '@/lib/api/hooks';
+import { useAllSites, useIsDemoOrg } from '@/lib/api/hooks';
 import { useIntegrationActions, useIntegrationBrands, useIntegrations } from '@/lib/api/integrations-hooks';
 import { toastError } from '@/lib/api/errors';
 
@@ -11,6 +11,7 @@ const when = (v: string | null) => v ? new Date(v).toLocaleString('vi-VN', { tim
 const statusLabel = { pending: 'Chờ dữ liệu', connected: 'Đã nhận dữ liệu', error: 'Lỗi kết nối', paused: 'Tạm dừng' };
 
 export function IntegrationSettings() {
+  const demo = useIsDemoOrg();
   const brands = useIntegrationBrands(); const list = useIntegrations(); const sites = useAllSites(); const action = useIntegrationActions(); const { toast } = useToast();
   const [siteId, setSiteId] = useState(''); const [vendor, setVendor] = useState<ConnectorVendor>('deye'); const [mode, setMode] = useState<IntegrationMode>('native');
   const [plantId, setPlantId] = useState(''); const [config, setConfig] = useState<Record<string, string>>({}); const [credentials, setCredentials] = useState<Record<string, string>>({});
@@ -27,6 +28,7 @@ export function IntegrationSettings() {
     <div className="space-y-4">
       <Card title="Kết nối inverter">
         <Text variant="muted">Kết nối dữ liệu thật theo công trình. Deye và Solis có adapter API trực tiếp đang chờ kiểm chứng; các hãng còn lại nhận dữ liệu từ bridge qua API có xác thực.</Text>
+        {demo && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">Bạn đang xem giao diện kết nối trong môi trường demo. Để lưu kết nối và thông tin xác thực thật, hãy dùng tổ chức riêng.</p>}
         <Can permission={SitePermission.WRITE}>
           <form className="mt-4 grid max-w-3xl gap-4 sm:grid-cols-2" autoComplete="off" onSubmit={(e) => {
             e.preventDefault();
@@ -47,7 +49,7 @@ export function IntegrationSettings() {
                 <Button type="button" loading={action.isPending} onClick={() => run({ action: 'config', id: editing.id, body: { externalPlantId: plantId, config } }, 'Đã cập nhật cấu hình')}>Lưu cấu hình</Button>
                 {mode === 'native' && <Button type="button" variant="secondary" disabled={!brand?.credentialFields.filter((f) => f.required).every((f) => credentials[f.key]?.trim())} loading={action.isPending} onClick={() => run({ action: 'credentials', id: editing.id, body: { credentials } }, 'Đã cập nhật xác thực', true)}>Thay thông tin xác thực</Button>}
                 <Button type="button" variant="secondary" onClick={() => { setEditing(null); setSiteId(''); setPlantId(''); setCredentials({}); setConfig({}); }}>Đóng chỉnh sửa</Button>
-              </> : <Button type="submit" loading={action.isPending} disabled={!siteId}>Lưu kết nối</Button>}
+              </> : <Button type="submit" loading={action.isPending} disabled={!siteId || demo}>Lưu kết nối</Button>}
             </div>
           </form>
         </Can>

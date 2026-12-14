@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+vi.mock('@/components/integrations/IntegrationSettings', () => ({ IntegrationSettings: () => null }));
+
 let perms: string[] = [];
 vi.mock('@/lib/api/auth', () => ({ useAuth: () => ({ user: { permissions: perms } }) }));
 const allSites = Array.from({ length: 158 }, (_, i) => ({ id: String(158 - i), name: i === 157 ? 'NM ĐMT Long An 1' : `Site ${158 - i}` }));
