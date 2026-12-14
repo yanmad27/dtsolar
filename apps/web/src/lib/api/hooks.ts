@@ -328,16 +328,18 @@ export const useMarkNotificationSeen = () => {
 // ---- Tickets (maintenance board / list, D6b-1) ----
 export interface TicketFilters {
   /** API range instants: `from` inclusive, `to` exclusive (core `toApiRange`). */
-  from: string; to: string; q?: string; status?: TicketStatus;
+  from?: string; to?: string; q?: string; status?: TicketStatus; siteId?: string;
   sort?: 'createdAt' | 'updatedAt' | 'dueDate' | 'code'; order?: 'asc' | 'desc';
   page?: number; pageSize: number;
 }
 /** Query string of GET /tickets; empty values are omitted (pure; unit-tested). */
 export function ticketQuery(f: TicketFilters): string {
-  const qs = new URLSearchParams({ from: f.from, to: f.to, page: String(f.page ?? 1), pageSize: String(f.pageSize) });
+  const qs = new URLSearchParams();
+  if (f.from && f.to) { qs.set('from', f.from); qs.set('to', f.to); } // no range = every ticket (API `parseRange`)
+  qs.set('page', String(f.page ?? 1)); qs.set('pageSize', String(f.pageSize));
   const q = f.q?.trim();
   if (q) qs.set('q', q);
-  for (const k of ['status', 'sort', 'order'] as const) if (f[k]) qs.set(k, f[k]!);
+  for (const k of ['status', 'siteId', 'sort', 'order'] as const) if (f[k]) qs.set(k, f[k]!);
   return qs.toString();
 }
 /** KPI snapshots + `byStatus` counts for the range (a one-row list: the summary does not depend on `q`/paging). */

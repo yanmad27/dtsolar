@@ -241,7 +241,7 @@ describe('GET /customers/:id', () => {
     });
     expect(r.body.sites).toMatchObject({ total: 2, capacityMwp: 3.5 });
     expect(r.body.sites.items.map((s: { name: string }) => s.name)).toEqual(['Site A', 'Site B']);
-    expect(r.body.sites.items[0]).toMatchObject({ capacityKwp: 1000, connectorVendor: 'huawei_fusionsolar', status: 'dang_hoat_dong' });
+    expect(r.body.sites.items[0]).toMatchObject({ capacityKwp: 1000, connectorVendor: 'huawei_fusionsolar', status: 'dang_hoat_dong', lifecycleStage: 'van_hanh' });
     expect(r.body.sites.items[0].id).toMatch(/^\d+$/);
     await http.get(`/api/v1/customers/${id}`).set(bearer(b.token)).expect(404);
     await http.get('/api/v1/customers/abc').set(bearer(a.token)).expect(404);

@@ -156,7 +156,7 @@ export class CustomersService extends TenantCrudService<Customer> {
     const sites = await this.repo.manager.getRepository(Site).find({
       where: { organizationId: u.organizationId, customerId: c.id, status: Not('ban_nhap') }, order: { name: 'ASC', id: 'ASC' },
     });
-    const items = sites.map((s) => ({ id: s.id, name: s.name, capacityKwp: Number(s.capacityKwp), connectorVendor: s.connectorVendor, status: s.status }));
+    const items = sites.map((s) => ({ id: s.id, name: s.name, capacityKwp: Number(s.capacityKwp), connectorVendor: s.connectorVendor, status: s.status, lifecycleStage: s.lifecycleStage }));
     const st = (await this.siteStats(u, [c.id])).get(c.id); // exact DECIMAL sum in SQL, same as the list
     const dto = toCustomerDto(c, st);
     return { ...dto, sites: { total: items.length, capacityMwp: st?.capacityMwp ?? 0, items } };

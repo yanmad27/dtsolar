@@ -1,5 +1,6 @@
 import { definePermissions } from '../core/permissions';
 import type { ListResponse } from '../core/pagination';
+import type { SiteLifecycleStage } from './sites';
 
 /** Customers contract (docs/api-contract.md). IDs are decimal strings. */
 export const CustomerPermission = definePermissions(
@@ -85,6 +86,7 @@ export interface CustomerSiteSummaryItem {
   capacityKwp: number;
   connectorVendor: string | null;
   status: string;
+  lifecycleStage: SiteLifecycleStage;
 }
 
 /** `GET /customers/:id`: the customer plus its non-draft sites. */
