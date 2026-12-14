@@ -117,6 +117,10 @@ describe('customers list: sort, paging, filters', () => {
     expect((await list(t, '?q=zf-1').expect(200)).body.total).toBe(1);
     expect((await list(t, '?q=Minh').expect(200)).body.total).toBe(1);
     expect((await list(t, '?q=Zeta&status=active').expect(200)).body.total).toBe(0);
+    await mk(t, { name: 'Khach Ma', code: 'KH-0009' });
+    await mk(t, { name: 'Khach Ma Dai', code: 'KH-00090' });
+    expect(names(await list(t, '?q=KH-0009').expect(200))).toEqual(['Khach Ma']); // an exact code returns that customer only
+    expect((await list(t, '?q=KH-000').expect(200)).body.total).toBe(2); // a partial code still matches by contains
     await list(t, '?status=bad').expect(400);
   });
 

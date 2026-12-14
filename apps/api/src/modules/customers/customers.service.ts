@@ -53,9 +53,12 @@ export class CustomersService extends TenantCrudService<Customer> {
     // Site stats joined as a derived table (drafts and deleted sites excluded); constrained to the caller's org here.
     const stats = '(SELECT customer_id, COUNT(*) AS n, SUM(capacity_kwp) AS kwp FROM sites '
       + "WHERE organization_id = :statsOrg AND status <> 'ban_nhap' AND deleted_at IS NULL GROUP BY customer_id)";
+    // A query that is exactly a customer code (e.g. KH-0009) returns that customer only, not every name/code/phone that merely contains it (KH-00090…).
+    const exactCode = q.q && await this.queryOwned(u, (qb) => qb.andWhere('c.code = :exactCode', { exactCode: q.q })).getCount() > 0;
     const build = (qb: SelectQueryBuilder<Customer>) => {
       qb.leftJoin(stats, 'st', 'st.customer_id = c.id').setParameter('statsOrg', org);
-      if (q.q) qb.andWhere('(c.name LIKE :like OR c.code LIKE :like OR c.contact_name LIKE :like OR c.phone LIKE :like)', { like: likeContains(q.q) });
+      if (q.q && exactCode) qb.andWhere('c.code = :exactCode', { exactCode: q.q });
+      else if (q.q) qb.andWhere('(c.name LIKE :like OR c.code LIKE :like OR c.contact_name LIKE :like OR c.phone LIKE :like)', { like: likeContains(q.q) });
       if (q.status) qb.andWhere('c.status = :status', { status: q.status });
       if (q.type) qb.andWhere('c.type = :type', { type: q.type });
       if (q.province) qb.andWhere('c.province = :province', { province: q.province });
