@@ -82,10 +82,51 @@ Pending or failed support reports keep the trace id; the reporter's own session 
 Production keeps its original physical DB name, DB user, queue prefix and compose `appName`/volumes. They are pinned through the Dokploy env keys `DB_NAME`, `DB_USER` and `QUEUE_PREFIX`, so the repo defaults above do not repoint it. **Never change the compose `appName`** (it names the volumes). The pinned values live only in the Dokploy env, not in this repo.
 
 ### Legacy host redirect
-`REDIRECT_FROM_HOSTS` (comma-separated legacy hostnames, exact match, port ignored) and `CANONICAL_ORIGIN` (e.g. `https://dtsolar.rsrm.dev`). When both are set, the `web` Next.js middleware (`apps/web/src/middleware.ts`) answers **page** requests whose `x-forwarded-host` (else `Host`) is a legacy host with a redirect to `CANONICAL_ORIGIN` + path + query, trailing slash kept: `301` for GET/HEAD, `308` for other methods. It does nothing when the canonical host equals the request host or is itself listed (loop guard). `/api` and `/socket.io` are deliberately excluded from the middleware: a matched route makes Next buffer request bodies (10MB cap), which would truncate large uploads through the `/api` rewrite. So the old host redirects pages while its API and websocket stay usable (proxied as before) until the old host is retired. Read at runtime (`next start`), so changing the values needs a restart, not a rebuild. Users on the old host must log in again on the new one (the refresh cookie is host-only).
+`REDIRECT_FROM_HOSTS` (comma-separated legacy hostnames, exact match, port ignored) and `CANONICAL_ORIGIN` (production: `CANONICAL_ORIGIN=https://energy-ai.dtsolar.vn`, `REDIRECT_FROM_HOSTS=dtsolar.rsrm.dev,helio-hub.rsrm.dev`). When both are set, the `web` Next.js middleware (`apps/web/src/middleware.ts`) answers **page** requests whose `x-forwarded-host` (else `Host`) is a legacy host with a redirect to `CANONICAL_ORIGIN` + path + query, trailing slash kept: `301` for GET/HEAD, `308` for other methods. It does nothing when the canonical host equals the request host or is itself listed (loop guard). `/api` and `/socket.io` are deliberately excluded from the middleware: a matched route makes Next buffer request bodies (10MB cap), which would truncate large uploads through the `/api` rewrite. So the old host redirects pages while its API and websocket stay usable (proxied as before) until the old host is retired. Read at runtime (`next start`), so changing the values needs a restart, not a rebuild. Users on the old host must log in again on the new one (the refresh cookie is host-only).
 
 ### Env variables added later and Dokploy API updates
 `LLM_BASE_URL`, `LLM_API_KEY` and `GITHUB_ISSUES_TOKEN` will be added to the env later. The owner may add variables in the Dokploy UI at any time, so any update of the env through the Dokploy API must read the current env, change only the intended keys and write the whole thing back (read-modify-write); never send a freshly built env.
+
+## Dokploy setup and operations (production)
+- **Instance:** https://apps.rsrm.dev. Project `dtsolar`, environment `production`, one Compose service `dtsolar` (source GitHub `yanmad27/dtsolar`, branch `main`, compose file `docker-compose.dokploy.yml`). `autoDeploy` is on: every merge to `main` rebuilds and recreates the containers.
+- **Domains** (compose → Domains tab), all → service `web`, port `3000`, HTTPS, Let's Encrypt:
+  - `energy-ai.dtsolar.vn` (canonical)
+  - `dtsolar.rsrm.dev`, `helio-hub.rsrm.dev` (legacy; pages answer 301 to the canonical host, `/api` and `/socket.io` keep working)
+- **DNS:** `energy-ai.dtsolar.vn` is an A record to the Dokploy host, managed outside this repo. The `rsrm.dev` hosts are Cloudflare-proxied.
+- **Env** (compose → Environment tab):
+  - `CANONICAL_ORIGIN=https://energy-ai.dtsolar.vn`
+  - `REDIRECT_FROM_HOSTS=dtsolar.rsrm.dev,helio-hub.rsrm.dev`
+  - `CORS_ORIGIN=https://energy-ai.dtsolar.vn,https://dtsolar.rsrm.dev,https://helio-hub.rsrm.dev`
+  - Secrets, set only in Dokploy (names only here): `JWT_SECRET`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`, `GITHUB_ISSUES_TOKEN`, `LLM_API_KEY`, `INTEGRATIONS_ENCRYPTION_KEY`, and the other secret keys listed under Environment above.
+- Env and domain changes take effect only after **Redeploy** (UI button, or API `compose.redeploy`).
+
+### Dokploy API / MCP from a developer machine
+Create a gitignored `.env.dokploy.local` (covered by the `.gitignore` rule `.env*`) with placeholders replaced locally; generate the key in Dokploy → Settings → Profile (API keys). Never commit a real key.
+```
+DOKPLOY_URL=https://apps.rsrm.dev
+DOKPLOY_API_KEY=<your key>
+```
+Load it and call the REST API (`$DOKPLOY_URL/api/<router>.<procedure>`, header `x-api-key`):
+```
+set -a; source .env.dokploy.local; set +a
+curl -s -H "x-api-key: $DOKPLOY_API_KEY" "$DOKPLOY_URL/api/project.all"
+curl -s -H "x-api-key: $DOKPLOY_API_KEY" "$DOKPLOY_URL/api/compose.one?composeId=<composeId>"
+curl -s -X POST -H "x-api-key: $DOKPLOY_API_KEY" -H 'content-type: application/json' \
+  -d '{"composeId":"<composeId>"}' "$DOKPLOY_URL/api/compose.redeploy"
+```
+MCP server (`@dokploy/mcp`): put this in a gitignored local file or a user-scope MCP config, not in a tracked `.mcp.json` (this repo does not ignore `.mcp.json`):
+```
+{"type":"stdio","command":"npx","args":["-y","@dokploy/mcp"],
+ "env":{"DOKPLOY_URL":"https://apps.rsrm.dev","DOKPLOY_API_KEY":"<your key>"}}
+```
+When editing env through the API, follow the read-modify-write rule above.
+
+### Redeploy and verification checklist
+1. Redeploy (UI or `compose.redeploy`); wait for the deployment status `done`.
+2. Health: `curl -s https://energy-ai.dtsolar.vn/api/v1/health` → DB, Redis, realtime OK.
+3. Login on the canonical host works (demo org, then a new session refreshes).
+4. socket.io: `curl -s "https://energy-ai.dtsolar.vn/socket.io/?EIO=4&transport=polling"` returns an `0{...}` handshake; live ticket moves still update in the UI.
+5. Legacy redirect: `curl -sI https://dtsolar.rsrm.dev/login` and the same for `helio-hub.rsrm.dev` → `301` with `location: https://energy-ai.dtsolar.vn/login`; `/api/v1/health` on the legacy hosts still answers 200.
 
 ## Demo reset
 
