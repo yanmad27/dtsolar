@@ -1,19 +1,14 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { SITE_LIFECYCLE_LABELS, SITE_LIFECYCLE_STAGES, SiteStagePermission, type SiteLifecycleStage, type SiteStageDates } from '@dt/shared';
-import { Button, Can, DatePicker, Modal, Select, Textarea, formatVnDate, useToast, vnDateOf } from '@/core';
+import { Button, Can, DatePicker, Modal, Select, Textarea, formatVnDate, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useOrgNow, useStageTransition } from '@/lib/api/hooks';
-import { dayToIso, todayOf } from './journeyLogic';
+import { dayToIso, latestStageEntry, todayOf } from './journeyLogic';
 
 const FORM_ID = 'stage-transition-form';
 const NOTE_MAX = 500;
 
-/** Latest recorded (non-estimated) stage date, VN day `yyyy-MM-dd`; the API rejects earlier dates. */
-export function latestStageDay(dates?: SiteStageDates | null): string | null {
-  const days = Object.values(dates ?? {}).filter((d) => d && !d.estimated).map((d) => vnDateOf(new Date(d!.enteredAt))).sort();
-  return days.at(-1) ?? null;
-}
 
 export function StageTransitionDialog({ siteId, siteName, current, stageDates, onClose }: { siteId: string; siteName: string; current: SiteLifecycleStage | null | undefined; stageDates?: SiteStageDates | null; onClose: () => void }) {
   const { now } = useOrgNow();
@@ -24,7 +19,8 @@ export function StageTransitionDialog({ siteId, siteName, current, stageDates, o
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const day = date ?? todayOf(now);
-  const minDay = latestStageDay(stageDates);
+  const latest = latestStageEntry(stageDates);
+  const minDay = latest?.day ?? null;
   const options = SITE_LIFECYCLE_STAGES.map((s) => ({ value: s, label: SITE_LIFECYCLE_LABELS[s] + (s === current ? ' (hiện tại)' : '') }));
 
   async function submit(e: FormEvent) {
@@ -35,7 +31,7 @@ export function StageTransitionDialog({ siteId, siteName, current, stageDates, o
     if (!day) { setError('Vui lòng nhập ngày hợp lệ (dd/MM/yyyy).'); return; }
     if (minDay && day < minDay) { setError(`Ngày chuyển không được trước ${formatVnDate(minDay)} (mốc giai đoạn gần nhất).`); return; }
     try {
-      await mutation.mutateAsync({ toStage: toStage as SiteLifecycleStage, enteredAt: dayToIso(day), note: note.trim() || null });
+      await mutation.mutateAsync({ toStage: toStage as SiteLifecycleStage, enteredAt: latest && day === latest.day ? latest.iso : dayToIso(day), note: note.trim() || null });
       toast({ title: `Đã chuyển sang giai đoạn ${SITE_LIFECYCLE_LABELS[toStage as SiteLifecycleStage]}`, tone: 'success' });
       onClose();
     } catch (err) {

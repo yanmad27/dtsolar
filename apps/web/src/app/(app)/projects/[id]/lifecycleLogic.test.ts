@@ -34,4 +34,10 @@ describe('deriveLifecycleSteps', () => {
     const { steps } = deriveLifecycleSteps({ lifecycleStage: 'van_hanh', stageDates });
     expect(steps.map((s) => s.at)).toEqual([null, '10/01/2024', null, null, '~05/03/2024', null]);
   });
+  it('never shows dates on stages after the current one', () => {
+    const stageDates = { tu_van: null, khao_sat: null, bao_gia: null, lap_dat: null, van_hanh: { enteredAt: '2024-03-05T00:00:00.000Z', estimated: false }, bao_tri: { enteredAt: '2025-01-01T00:00:00.000Z', estimated: false } } as never;
+    const { steps } = deriveLifecycleSteps({ lifecycleStage: 'van_hanh', stageDates }, '2025-01-05T00:00:00.000Z');
+    expect(steps[5].at).toBeNull();
+    expect(steps[4].at).toBe('05/03/2024');
+  });
 });

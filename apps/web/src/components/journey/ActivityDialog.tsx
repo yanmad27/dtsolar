@@ -36,6 +36,7 @@ export function ActivityDialog({ customerId, sites, activity, onClose }: Activit
   const [busy, setBusy] = useState(false);
   const day = date ?? todayOf(now);
   const editing = !!saved;
+  const original = saved;
 
   function pick(list: FileList | null) {
     const picked = Array.from(list ?? []);
@@ -52,7 +53,9 @@ export function ActivityDialog({ customerId, sites, activity, onClose }: Activit
     e.preventDefault();
     setError(null);
     if (!day) { setError('Vui lòng nhập ngày hợp lệ (dd/MM/yyyy).'); return; }
-    const body = { type: type as CustomerActivityType, occurredAt: dayToIso(day), siteId: siteId || null, note: note.trim() || null };
+    // Unchanged date on edit keeps the original time-of-day.
+    const occurredAt = original && day === vnDateOf(new Date(original.occurredAt)) ? original.occurredAt : dayToIso(day);
+    const body = { type: type as CustomerActivityType, occurredAt, siteId: siteId || null, note: note.trim() || null };
     setBusy(true);
     let row: CustomerActivityDto;
     try {
@@ -77,7 +80,7 @@ export function ActivityDialog({ customerId, sites, activity, onClose }: Activit
   }
 
   return (
-    <Modal open onClose={onClose} title={activity ? 'Sửa hoạt động' : 'Thêm hoạt động'}
+    <Modal open onClose={onClose} title={editing ? 'Sửa hoạt động' : 'Thêm hoạt động'}
       footer={<><Button variant="secondary" onClick={onClose}>{saved && !activity ? 'Đóng' : 'Hủy'}</Button><Button type="submit" form={FORM_ID} loading={busy}>{busy ? 'Đang lưu...' : 'Lưu hoạt động'}</Button></>}>
       <form id={FORM_ID} onSubmit={(e) => void submit(e)} className="space-y-4" noValidate>
         <Select id="act-type" label="Loại hoạt động" required placeholder={false} options={CUSTOMER_ACTIVITY_TYPES.map((t) => ({ value: t, label: CUSTOMER_ACTIVITY_LABELS[t] }))} value={type} onChange={(e) => setType(e.target.value)} />

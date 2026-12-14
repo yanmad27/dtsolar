@@ -22,7 +22,7 @@ export function deriveLifecycleSteps(site: LifecycleInput, firstTicketAt?: strin
   const steps: Step[] = SITE_LIFECYCLE_STAGES.map((s, i) => ({
     label: SITE_LIFECYCLE_LABELS[s],
     state: inactive ? 'todo' : i < idx ? 'done' : i === idx ? 'current' : 'todo',
-    at: inactive ? null : at(s),
+    at: inactive || i > idx ? null : at(s), // no dates after the current stage
   }));
   return { steps, note: site.isDraft ? 'Bản nháp: công trình chưa được xuất bản.' : idx < 0 ? 'Chưa có dữ liệu giai đoạn.' : null };
 }

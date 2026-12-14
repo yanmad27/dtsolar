@@ -30,6 +30,8 @@ export class JourneyService {
     const sites = !u.permissions.includes(SitePermission.READ) ? [] : (await m.getRepository(Site).find({ where: { organizationId: org, customerId } })).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || Number(BigInt(a.id) - BigInt(b.id)));
     const siteIds = sites.map((s) => s.id);
     const siteName = new Map(sites.map((s) => [s.id, s.name]));
+    const simSite = new Set(sites.filter((s) => s.telemetrySource !== 'vendor').map((s) => s.id));
+    const sim = (siteId: string | null): { simulated: true } | object => (siteId && simSite.has(siteId) ? { simulated: true } : {});
     let truncated = false;
 
     // ONE history query (newest first, hard cap): feeds both the bounded event list and the per-stage dates.
@@ -53,22 +55,22 @@ export class JourneyService {
     const actor = (id: string | null) => (id ? actors.get(id) ?? null : null);
     const ev: JourneyEventDto[] = [];
     for (const s of sites) {
-      ev.push({ key: `site_created:${s.id}`, kind: 'site_created', occurredAt: s.createdAt.toISOString(), siteId: s.id, title: `Tạo công trình ${s.name}`, detail: null, actor: actor(s.createdBy), source: 'system', ref: { siteId: s.id }, meta: {} });
-      if (s.commissioningDate) ev.push({ key: `commissioned:${s.id}`, kind: 'commissioned', occurredAt: `${s.commissioningDate}T00:00:00.000Z`, siteId: s.id, title: `Đưa vào vận hành ${s.name}`, detail: null, actor: null, source: 'system', ref: { siteId: s.id }, meta: {} });
+      ev.push({ key: `site_created:${s.id}`, kind: 'site_created', occurredAt: s.createdAt.toISOString(), siteId: s.id, title: `Tạo công trình ${s.name}`, detail: null, actor: actor(s.createdBy), source: 'system', ref: { siteId: s.id }, ...sim(s.id), meta: {} });
+      if (s.commissioningDate) ev.push({ key: `commissioned:${s.id}`, kind: 'commissioned', occurredAt: `${s.commissioningDate}T00:00:00.000Z`, siteId: s.id, title: `Đưa vào vận hành ${s.name}`, detail: null, actor: null, source: 'system', ref: { siteId: s.id }, ...sim(s.id), meta: {} });
     }
     for (const h of hist) {
       const title = h.fromStage ? `Chuyển giai đoạn: ${SITE_LIFECYCLE_LABELS[h.fromStage]} → ${SITE_LIFECYCLE_LABELS[h.toStage]}` : `Bắt đầu giai đoạn ${SITE_LIFECYCLE_LABELS[h.toStage]}`;
       ev.push({ key: `stage:${h.id}`, kind: 'stage_changed', occurredAt: h.enteredAt.toISOString(), siteId: h.siteId, title: `${title} (${siteName.get(h.siteId) ?? ''})`, detail: h.note, actor: actor(h.createdBy), source: h.source, ref: { siteId: h.siteId, stageHistoryId: h.id }, meta: { fromStage: h.fromStage, toStage: h.toStage } });
     }
     for (const a of acts) ev.push({ key: `activity:${a.id}`, kind: 'activity', occurredAt: a.occurredAt.toISOString(), siteId: a.siteId, title: activityTitle(a), detail: a.note, actor: actor(a.createdBy), source: a.source, ref: { activityId: a.id, ...(a.siteId ? { siteId: a.siteId } : {}) }, meta: { activityType: a.type } });
-    for (const a of alerts) ev.push({ key: `alert:${a.id}`, kind: 'alert', occurredAt: a.detectedAt.toISOString(), siteId: a.siteId, title: a.title, detail: a.description, actor: null, source: 'system', ref: { alertId: a.id, siteId: a.siteId }, meta: { severity: a.severity, status: a.status } });
-    for (const t of tickets) ev.push({ key: `ticket:${t.id}`, kind: 'ticket', occurredAt: t.createdAt.toISOString(), siteId: t.siteId, title: t.title, detail: t.code, actor: actor(t.createdBy), source: 'system', ref: { ticketId: t.id, siteId: t.siteId }, meta: { severity: t.priority, status: t.status } });
+    for (const a of alerts) ev.push({ key: `alert:${a.id}`, kind: 'alert', occurredAt: a.detectedAt.toISOString(), siteId: a.siteId, title: a.title, detail: a.description, actor: null, source: 'system', ref: { alertId: a.id, siteId: a.siteId }, ...sim(a.siteId), meta: { severity: a.severity, status: a.status } });
+    for (const t of tickets) ev.push({ key: `ticket:${t.id}`, kind: 'ticket', occurredAt: t.createdAt.toISOString(), siteId: t.siteId, title: t.title, detail: t.code, actor: actor(t.createdBy), source: 'system', ref: { ticketId: t.id, siteId: t.siteId }, ...sim(t.siteId), meta: { severity: t.priority, status: t.status } });
 
     const idOf = (e: JourneyEventDto): bigint => BigInt(e.key.slice(e.key.indexOf(':') + 1));
     ev.sort((a, b) => (a.occurredAt < b.occurredAt ? -1 : a.occurredAt > b.occurredAt ? 1 : 0) || KIND_RANK[a.kind] - KIND_RANK[b.kind] || (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0));
     return {
       customerId,
-      sites: sites.map((s) => ({ id: s.id, code: s.code, name: s.name, lifecycleStage: s.lifecycleStage, stageDates: buildStageDates(s, (histBySite.get(s.id) ?? []).sort(byEntered)), commissioningDate: s.commissioningDate, projectPath: `/projects/${s.id}` })),
+      sites: sites.map((s) => ({ id: s.id, code: s.code, name: s.name, lifecycleStage: s.lifecycleStage, stageDates: buildStageDates(s, (histBySite.get(s.id) ?? []).sort(byEntered)), commissioningDate: s.commissioningDate, isDraft: s.status === 'ban_nhap', telemetrySource: s.telemetrySource, projectPath: `/projects/${s.id}` })),
       events: ev, truncated,
     };
   }

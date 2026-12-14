@@ -41,10 +41,11 @@ function SiteCard({ site }: { site: JourneySiteDto }) {
         {site.code && <span className="text-sm text-muted">{site.code}</span>}
         <Badge tone="success">{SITE_LIFECYCLE_LABELS[site.lifecycleStage]}</Badge>
         <span className="flex-1" />
-        <StageTransitionButton siteId={site.id} siteName={site.name} current={site.lifecycleStage} stageDates={site.stageDates} size="sm" />
+        {!site.isDraft && <StageTransitionButton siteId={site.id} siteName={site.name} current={site.lifecycleStage} stageDates={site.stageDates} size="sm" />}
         <Link href={site.projectPath} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Mở công trình <ArrowRight size={14} /></Link>
       </div>
       <StageStrip site={site} />
+      {stageCells(site.lifecycleStage, site.stageDates).some((c) => c.estimated) && <p className="mt-2 text-xs text-muted">~ ngày ước tính (chưa có lịch sử chuyển giai đoạn).</p>}
     </div>
   );
 }
@@ -82,10 +83,14 @@ function eventTitle(ev: JourneyEventDto) {
   if (ev.kind === 'activity' && ev.meta.activityType) chips.push(<Badge key="t" tone="neutral" size="sm">{CUSTOMER_ACTIVITY_LABELS[ev.meta.activityType]}</Badge>);
   if (ev.kind === 'alert' && ev.meta.severity) chips.push(<StatusBadge key="s" kind="severity" value={ev.meta.severity} size="sm" />);
   if (ev.kind === 'ticket' && ev.meta.status) chips.push(<StatusBadge key="k" kind="ticket" value={ev.meta.status} size="sm" />);
-  if (ev.source === 'demo') chips.push(<Badge key="d" tone="warning" size="sm">mô phỏng</Badge>);
-  const stage = ev.kind === 'stage_changed' && ev.meta.toStage
-    ? <span className="ml-1 inline-flex items-center gap-1 font-normal text-muted">{ev.meta.fromStage ? SITE_LIFECYCLE_LABELS[ev.meta.fromStage] : '—'} <ArrowRight size={12} aria-hidden="true" /> {SITE_LIFECYCLE_LABELS[ev.meta.toStage]}</span> : null;
-  return <span className="flex flex-wrap items-center gap-2">{ev.title}{stage}{chips}</span>;
+  if (ev.source === 'demo' || ev.simulated) chips.push(<Badge key="d" tone="warning" size="sm">mô phỏng</Badge>);
+  // Stage events: one clean "A → B" (the API title also embeds the transition + site name, so it is not repeated).
+  const title = ev.kind === 'stage_changed' && ev.meta.toStage
+    ? (ev.meta.fromStage
+      ? <span className="inline-flex items-center gap-1.5">Chuyển giai đoạn: {SITE_LIFECYCLE_LABELS[ev.meta.fromStage]} <ArrowRight size={14} aria-hidden="true" /> {SITE_LIFECYCLE_LABELS[ev.meta.toStage]}</span>
+      : <span>Bắt đầu giai đoạn {SITE_LIFECYCLE_LABELS[ev.meta.toStage]}</span>)
+    : ev.title;
+  return <span className="flex flex-wrap items-center gap-2">{title}{chips}</span>;
 }
 
 export function JourneySection({ customerId }: { customerId: string }) {
@@ -105,7 +110,7 @@ export function JourneySection({ customerId }: { customerId: string }) {
         const siteName = new Map(j.sites.map((s) => [s.id, s.name]));
         const items: TimelineItem[] = events.map((ev) => ({
           id: ev.key, date: formatVnInstant(new Date(ev.occurredAt)), tone: ev.kind === 'alert' && ev.meta.severity ? sevTone[ev.meta.severity] ?? 'warning' : kindTone[ev.kind],
-          title: <>{eventTitle(ev)}{j.sites.length > 1 && ev.siteId && siteName.get(ev.siteId) && ev.kind !== 'site_created' && ev.kind !== 'stage_changed' && ev.kind !== 'commissioned' ? <span className="ml-2 text-xs font-normal text-muted">{siteName.get(ev.siteId)}</span> : null}</>,
+          title: <>{eventTitle(ev)}{j.sites.length > 1 && ev.siteId && siteName.get(ev.siteId) && ev.kind !== 'site_created' && ev.kind !== 'commissioned' ? <span className="ml-2 text-xs font-normal text-muted">{siteName.get(ev.siteId)}</span> : null}</>,
           body: <EventBody ev={ev} customerId={customerId} canWrite={canWrite} userId={user?.id} onEdit={setEditId} />,
         }));
         const editing = editId ? (() => { const e = j.events.find((x) => x.ref.activityId === editId); return e ? toActivity(e, customerId) : null; })() : null;

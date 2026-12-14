@@ -59,6 +59,8 @@ export interface JourneyEventDto {
   /** Source row ids (decimal strings) so the UI can link: `{ activityId }`, `{ stageHistoryId }`, `{ alertId }`, `{ ticketId }`, `{ siteId }`. */
   ref: { siteId?: string; activityId?: string; stageHistoryId?: string; alertId?: string; ticketId?: string };
   /** Kind-specific small fields: `activityType`, `fromStage`/`toStage`, `severity`, `status`. */
+  /** Additive: true for events derived from a simulator site (`telemetrySource !== 'vendor'`: site_created, commissioned, alert, ticket); the UI marks them "mô phỏng". Absent/false otherwise. */
+  simulated?: boolean;
   meta: { activityType?: CustomerActivityType; fromStage?: SiteLifecycleStage | null; toStage?: SiteLifecycleStage; severity?: Severity; status?: string };
 }
 
@@ -69,6 +71,10 @@ export interface JourneySiteDto {
   lifecycleStage: SiteLifecycleStage;
   stageDates: SiteStageDates;
   commissioningDate: string | null;
+  /** Additive: draft site (`status = ban_nhap`); the stage action is hidden for drafts like on the project hub. */
+  isDraft?: boolean;
+  /** Additive: `vendor` = real vendor data, `simulated` = simulator. */
+  telemetrySource?: 'simulated' | 'vendor';
   /** Web link target: `/projects/${id}`. */
   projectPath: string;
 }
