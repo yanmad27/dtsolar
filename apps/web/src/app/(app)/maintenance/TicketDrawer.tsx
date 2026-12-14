@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Building2, Calendar, ChevronDown, CircleAlert, FileText, Mail, Phone, RefreshCw, SquarePen, User } from 'lucide-react';
 import { TICKET_NOTES_MAX, TICKET_STATUS_LABELS, type ChecklistItem as TicketChecklistItem, type TicketStatus } from '@dt/shared';
 import { AttachmentList, Button, Checklist, ErrorState, LoadingSkeleton, Menu, Modal, SidePanel, Stepper, StatusBadge, Textarea, type ChecklistItem } from '@/core';
@@ -108,7 +109,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
           {error && <p role="alert" className="flex items-start gap-1.5 rounded-md bg-red-50 px-2.5 py-2 text-xs text-sev-high"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{error}</p>}
           <Section title="Thông tin chung">
             <dl>
-              <Row icon={<Building2 />} label="Công trình">{t.siteName ?? '—'}</Row>
+              <Row icon={<Building2 />} label="Công trình">{t.siteId ? <Link href={`/projects/${t.siteId}`} className="text-brand-700 hover:underline">{t.siteName ?? '—'}</Link> : (t.siteName ?? '—')}</Row>
               <Row icon={<CircleAlert />} label="Vấn đề">{t.issue ?? t.title}</Row>
               <Row icon={<User />} label="Người phụ trách">{t.assignee?.fullName ?? 'Chưa phân công'}</Row>
               <Row icon={<Calendar />} label="Hạn xử lý"><span className={due.tone === 'overdue' || due.tone === 'today' ? 'text-sev-high' : undefined}>{t.dueDate ? due.text : '—'}</span></Row>

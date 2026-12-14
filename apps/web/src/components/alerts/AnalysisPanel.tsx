@@ -1,5 +1,6 @@
 'use client';
 import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { Bot, CalendarDays, ChevronDown, FileText, Info, Network, Sparkles, TrendingDown, Wrench } from 'lucide-react';
 import { ALERT_STATUS_LABELS, type AlertAnalysisDto, type AlertDto } from '@dt/shared';
 import { Badge, Card, SolarPanelIcon, StatusBadge, Text, formatNumber } from '@/core';
@@ -66,7 +67,7 @@ export function AlertSummary({ alert }: { alert: AlertDto }) {
       <div className="flex h-[64px] w-[64px] shrink-0 items-center justify-center rounded-card bg-blue-50 text-blue-700"><SolarPanelIcon size={40} /></div>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
-          <div><div className="text-[24px] font-bold leading-tight text-ink">{alert.siteName ?? '–'}</div><div className="mt-1 text-[16px] text-ink">{alert.title}</div></div>
+          <div><div className="text-[24px] font-bold leading-tight text-ink">{alert.siteId ? <Link href={`/projects/${alert.siteId}`} className="hover:underline">{alert.siteName ?? '–'}</Link> : (alert.siteName ?? '–')}</div><div className="mt-1 text-[16px] text-ink">{alert.title}</div></div>
           <StatusBadge kind="severity" value={alert.severity} size="lg" className="px-[18px] py-2 !text-[17px] !font-bold" />
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-ink">

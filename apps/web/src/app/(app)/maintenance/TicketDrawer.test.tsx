@@ -27,6 +27,14 @@ vi.mock('@/lib/api/hooks', () => ({
 vi.mock('@/core', async (orig) => ({ ...(await orig<typeof import('@/core')>()), AttachmentList: () => null }));
 afterEach(() => { cleanup(); mutate.mockReset(); updateMutate.mockReset(); ticketState = {}; updatePending = false; });
 
+describe('ticket drawer site link', () => {
+  it('links the site to the project hub', async () => {
+    current = detail({ siteId: '1' } as Partial<TicketDetailDto>);
+    const D = (await import('./TicketDrawer')).TicketDrawer; render(<D ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
+    expect((screen.getByRole('link', { name: 'NM' }) as HTMLAnchorElement).getAttribute('href')).toBe('/projects/1');
+  });
+});
+
 describe('ticket drawer logic', () => {
   it('stepper uses the first event per status, dd/MM HH:mm in VN time, "—" when none', () => {
     const s = stepperSteps(detail());

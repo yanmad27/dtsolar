@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, Pencil } from 'lucide-react';
-import { CONNECTOR_VENDOR_LABELS, CustomerPermission, SITE_STATUS_LABELS, type ConnectorVendor, type SiteStatus } from '@dt/shared';
+import { CONNECTOR_VENDOR_LABELS, CustomerPermission, SITE_LIFECYCLE_LABELS, SITE_STATUS_LABELS, type ConnectorVendor, type SiteLifecycleStage, type SiteStatus } from '@dt/shared';
 import { Badge, Button, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, PageHeader, formatMWp, formatNumber, usePermission, type Column } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useCustomer } from '@/lib/api/hooks';
@@ -12,7 +12,7 @@ import { StatusChip, TypeBadge, contactDisplay } from '@/components/customers/cu
 import { errorStateProps, traceIdOf } from '@/lib/api/errors';
 import { TraceIdLine } from '@/core/feedback/TraceId';
 
-type SiteRow = { id: string; name: string; capacityKwp: number; connectorVendor: string | null; status: string };
+type SiteRow = { id: string; name: string; capacityKwp: number; connectorVendor: string | null; status: string; lifecycleStage?: SiteLifecycleStage | null };
 
 function Info({ label, children }: { label: string; children: React.ReactNode }) {
   return <div><dt className="text-xs text-muted">{label}</dt><dd className="mt-0.5 text-sm font-medium text-ink">{children}</dd></div>;
@@ -31,9 +31,10 @@ export default function CustomerDetailPage() {
 
   const contact = contactDisplay(c);
   const columns: Column<SiteRow>[] = [
-    { key: 'name', header: 'Tên công trình', cell: (s) => <Link href={`/sites/${s.id}/monitoring`} className="font-medium text-brand-700 hover:underline">{s.name}</Link> },
+    { key: 'name', header: 'Tên công trình', cell: (s) => <Link href={`/projects/${s.id}`} className="font-medium text-brand-700 hover:underline">{s.name}</Link> },
     { key: 'capacityKwp', header: 'Công suất', align: 'right', cell: (s) => formatMWp(s.capacityKwp / 1000) },
     { key: 'connectorVendor', header: 'Nhà cung cấp', cell: (s) => (s.connectorVendor ? CONNECTOR_VENDOR_LABELS[s.connectorVendor as ConnectorVendor] ?? s.connectorVendor : '—') },
+    { key: 'lifecycleStage', header: 'Giai đoạn', cell: (s) => (s.lifecycleStage ? <Badge>{SITE_LIFECYCLE_LABELS[s.lifecycleStage]}</Badge> : 'chưa có dữ liệu') },
     { key: 'status', header: 'Trạng thái', cell: (s) => <Badge>{SITE_STATUS_LABELS[s.status as SiteStatus] ?? s.status}</Badge> },
   ];
 

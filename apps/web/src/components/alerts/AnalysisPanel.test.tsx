@@ -6,6 +6,17 @@ import { AnalysisPanel } from './AnalysisPanel';
 
 afterEach(cleanup);
 
+describe('AnalysisPanel site back-link', () => {
+  const mk = (siteId?: string) => ({ id: '1', siteId, siteName: 'NM Long An 1', title: 't', severity: 'cao', status: 'mo', detectedAt: '2025-01-20T02:24:00.000Z', changePercent: -18.7 }) as unknown as AlertDto;
+  it('links the site name to the project hub when siteId is present, plain text otherwise', () => {
+    const { unmount } = render(<AnalysisPanel alert={mk('1')} simulatedBadge={false} body={null} actions={null} />);
+    expect((screen.getByRole('link', { name: 'NM Long An 1' }) as HTMLAnchorElement).getAttribute('href')).toBe('/projects/1');
+    unmount();
+    render(<AnalysisPanel alert={mk()} simulatedBadge={false} body={null} actions={null} />);
+    expect(screen.queryByRole('link', { name: 'NM Long An 1' })).toBeNull();
+  });
+});
+
 describe('AnalysisPanel action row', () => {
   it('wraps with a gap so narrow viewports stack the buttons', () => {
     const alert = { id: '1', siteName: 'NM', title: 't', severity: 'high', status: 'open', detectedAt: '2025-01-20T02:24:00.000Z', changePercent: -18.7 } as unknown as AlertDto;
