@@ -13,6 +13,9 @@ export const DevicePermission = definePermissions(
   { MANAGER: ['devices:read', 'devices:write'], TECHNICIAN: ['devices:read'], VIEWER: ['devices:read'] },
 );
 
+/** Changing a site's lifecycle stage (writes the stage history). MANAGER + OWNER; read follows `sites:read`. */
+export const SiteStagePermission = definePermissions({ WRITE: 'sites:stage_write' }, { MANAGER: ['sites:stage_write'] });
+
 export const SITE_LIFECYCLE_STAGES = ['tu_van', 'khao_sat', 'bao_gia', 'lap_dat', 'van_hanh', 'bao_tri'] as const;
 export type SiteLifecycleStage = (typeof SITE_LIFECYCLE_STAGES)[number];
 export const SITE_LIFECYCLE_LABELS: Record<SiteLifecycleStage, string> = {
@@ -111,7 +114,32 @@ export interface SiteDto {
   updatedAt: string;
 }
 
+export const STAGE_HISTORY_SOURCES = ['manual', 'demo'] as const;
+export type StageHistorySource = (typeof STAGE_HISTORY_SOURCES)[number];
+export const SITE_STAGE_NOTE_MAX = 500;
+
+/** One stage change of a site. `fromStage` is null for the first recorded stage. */
+export interface SiteStageHistoryDto {
+  id: string;
+  siteId: string;
+  fromStage: SiteLifecycleStage | null;
+  toStage: SiteLifecycleStage;
+  enteredAt: string;
+  note: string | null;
+  source: StageHistorySource;
+  actor: { id: string; fullName: string } | null;
+  createdAt: string;
+}
+
+export interface SiteStageTransitionInput { toStage: SiteLifecycleStage; enteredAt?: string; note?: string | null }
+
+/** When a stage was entered. `estimated: true` = not recorded, a fallback guess (current stage only, from `site.createdAt`). Unknown stages are null. */
+export interface StageDateDto { enteredAt: string; estimated: boolean }
+export type SiteStageDates = Record<SiteLifecycleStage, StageDateDto | null>;
+
 export interface SiteDetailDto extends SiteDto {
+  /** Real per-stage dates from the stage history (additive); unknown stages stay null. */
+  stageDates?: SiteStageDates;
   customer: { id: string; code: string; name: string; type: CustomerType; status: CustomerStatus; province: string | null };
   devices: DeviceDto[];
 }

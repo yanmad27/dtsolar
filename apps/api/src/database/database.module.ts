@@ -7,6 +7,7 @@ import { Alert } from './entities/alert.entity';
 import { AppLog } from './entities/app-log.entity';
 import { OnboardingProgress } from './entities/onboarding-progress.entity';
 import { SupportReport } from './entities/support-report.entity';
+import { CustomerActivity } from './entities/customer-activity.entity';
 import { Customer } from './entities/customer.entity';
 import { DemoScreenSummary } from './entities/demo-screen-summary.entity';
 import { Device } from './entities/device.entity';
@@ -15,6 +16,7 @@ import { Organization } from './entities/organization.entity';
 import { RefreshTokenFamily } from './entities/refresh-token-family.entity';
 import { RefreshToken } from './entities/refresh-token.entity';
 import { Role } from './entities/role.entity';
+import { SiteStageHistory } from './entities/site-stage-history.entity';
 import { SiteSimulation } from './entities/site-simulation.entity';
 import { SiteWeatherSample } from './entities/site-weather-sample.entity';
 import { Site } from './entities/site.entity';
@@ -27,7 +29,7 @@ import { User } from './entities/user.entity';
 import { VendorConnection } from './entities/vendor-connection.entity';
 import { VendorReading } from './entities/vendor-reading.entity';
 
-const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation, Alert, AlertAnalysis, AlertSeenState, DemoScreenSummary, Ticket, TicketEvent, AppLog, OnboardingProgress, SupportReport, VendorConnection, VendorReading];
+const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation, Alert, AlertAnalysis, AlertSeenState, DemoScreenSummary, Ticket, TicketEvent, AppLog, OnboardingProgress, SupportReport, VendorConnection, VendorReading, SiteStageHistory, CustomerActivity];
 
 @Global()
 @Module({
