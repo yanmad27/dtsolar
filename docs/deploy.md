@@ -93,7 +93,9 @@ Production keeps its original physical DB name, DB user, queue prefix and compos
   - `energy-ai.dtsolar.vn` (canonical)
   - `dtsolar.rsrm.dev`, `helio-hub.rsrm.dev` (legacy; pages answer 301 to the canonical host, `/api` and `/socket.io` keep working)
 - **DNS:** `energy-ai.dtsolar.vn` is an A record to the Dokploy host, managed outside this repo. The `rsrm.dev` hosts are Cloudflare-proxied.
-- **Front layer (live finding, 2026-12-14):** the Dokploy host (183.182.102.157) has a layer outside Dokploy (answers `Server: nginx/1.27.5`) that only passes known hostnames on :80/:443 and resets unknown SNI/Host. A new or changed domain must first be allowed there by the host operator (port 80 including `/.well-known/acme-challenge/`, and 443 SNI passthrough to Traefik, or TLS terminated at the front) before Let's Encrypt (HTTP-01 via Traefik) can issue. That config lives outside this repo and outside Dokploy. Until `energy-ai.dtsolar.vn` is allowed, the cutover is pending and the env keeps the old canonical.
+- **Front layer (router):** an L4 SNI-passthrough nginx router, outside Dokploy and operated outside this repo (GitHub repo `vangtatmining/domain-router`), sits in front of Traefik. `nginx.conf.template` has two `map` blocks (:443 by SNI, :80 by Host); unknown names are dropped, so a new domain needs an exact entry routed to the Dokploy backend (`energy-ai.dtsolar.vn` was added in commit `45ed6b8`). Port 80 must pass `/.well-known/acme-challenge/` so Let's Encrypt (HTTP-01 via Traefik) can issue. Apply a change on the router box: `git pull`, then `docker compose up -d --force-recreate router`. A plain reload does not pick it up (the single-file bind mount keeps the old inode), and the recreate briefly drops every site behind the router.
+- **Order for a new domain:** router entry (applied) → Dokploy domain → confirm a valid Let's Encrypt cert on the new host → only then switch `CANONICAL_ORIGIN` / `REDIRECT_FROM_HOSTS` and redeploy.
+- **Known limit:** Traefik's ACME email is the placeholder `test@localhost.com`, so there are no certificate-expiry notices.
 - **Env** (compose → Environment tab):
   - `CANONICAL_ORIGIN=https://energy-ai.dtsolar.vn`
   - `REDIRECT_FROM_HOSTS=dtsolar.rsrm.dev,helio-hub.rsrm.dev`
@@ -124,7 +126,7 @@ MCP server (`@dokploy/mcp`): put this in a gitignored local file or a user-scope
 When editing env through the API, follow the read-modify-write rule above.
 
 ### Redeploy and verification checklist
-0. The host is allowed in the front layer (see above); without it certificates cannot issue.
+0. The router entry for the host is added and applied (see Front layer); without it certificates cannot issue. For a new domain, confirm a valid Let's Encrypt cert before switching the canonical env.
 1. Redeploy (UI, `compose.redeploy`, or `compose.deploy` after a failed first clone); wait for the deployment status `done`.
 2. Health: `curl -s https://energy-ai.dtsolar.vn/api/v1/health` → DB, Redis, realtime OK.
 3. Login on the canonical host works (demo org, then a new session refreshes).
