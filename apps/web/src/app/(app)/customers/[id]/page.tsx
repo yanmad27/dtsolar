@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, Pencil } from 'lucide-react';
 import { BULK_STAGE_MAX_SITES, CONNECTOR_VENDOR_LABELS, CustomerPermission, SiteStagePermission, SITE_LIFECYCLE_LABELS, SITE_STATUS_LABELS, type ConnectorVendor, type SiteLifecycleStage, type SiteStatus } from '@dt/shared';
-import { Badge, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, LoadingSkeleton, PageHeader, formatMWp, formatNumber, usePermission, type Column } from '@/core';
+import { Badge, Button, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, PageHeader, formatMWp, formatNumber, usePermission, type Column } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useCustomer } from '@/lib/api/hooks';
 import { BulkStageBar } from '@/components/journey/BulkStageBar';
@@ -65,8 +65,14 @@ export default function CustomerDetailPage() {
       <Card title={`Công trình (${formatNumber(c.sites.total)} · ${formatMWp(c.sites.capacityMwp)})`}>
         {bulk && (
           <div className="mb-3 space-y-3">
-            <Checkbox id="sites-select-all" label="Chọn tất cả công trình" checked={sel.length > 0 && sel.length === allIds.length} onChange={(e) => setSel(e.target.checked ? allIds : [])} />
-            <BulkStageBar customerId={c.id} selected={c.sites.items.filter((s) => sel.includes(s.id))} onDone={() => setSel([])} />
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-sm text-ink">
+                <input type="checkbox" className="size-4 accent-brand-600" checked={sel.length > 0 && sel.length === allIds.length} ref={(el) => { if (el) el.indeterminate = sel.length > 0 && sel.length < allIds.length; }}
+                  onChange={(e) => setSel(e.target.checked ? allIds : [])} />Chọn tất cả công trình
+              </label>
+              {c.sites.items.length > BULK_STAGE_MAX_SITES && <span className="text-xs text-muted">Chỉ chọn tối đa {BULK_STAGE_MAX_SITES} công trình mỗi lần.</span>}
+            </div>
+            {sel.length > 0 && <BulkStageBar customerId={c.id} selected={c.sites.items.filter((s) => sel.includes(s.id))} onDone={() => setSel([])} />}
           </div>
         )}
         <DataTable caption="Công trình của khách hàng" columns={columns} rows={c.sites.items} rowKey={(s) => s.id} emptyTitle="Khách hàng chưa có công trình." />

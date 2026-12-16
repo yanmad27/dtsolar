@@ -47,7 +47,7 @@ export function BulkStageBar({ customerId, selected, onDone }: { customerId: str
     if (!stage) { setError('Vui lòng chọn giai đoạn đích.'); return; }
     if (!day) { setError('Vui lòng nhập ngày hợp lệ (dd/MM/yyyy).'); return; }
     if (tooMany) { setError(`Chỉ chọn tối đa ${BULK_STAGE_MAX_SITES} công trình mỗi lần.`); return; }
-    const body: BulkStageTransitionInput = { siteIds: selected.map((s) => s.id), toStage: stage, enteredAt: dayToIso(day), ...(log.activity ? { logActivity: log.activity } : {}) };
+    const body: BulkStageTransitionInput = { siteIds: selected.map((s) => s.id), toStage: stage, ...(date !== null ? { enteredAt: dayToIso(day) } : {}), ...(log.activity ? { logActivity: log.activity } : {}) };
     try {
       await mutation.mutateAsync(body);
       toast({ title: `Đã chuyển ${selected.length} công trình sang giai đoạn ${SITE_LIFECYCLE_LABELS[stage]}${log.activity ? ' và ghi nhật ký hoạt động' : ''}`, tone: 'success' });

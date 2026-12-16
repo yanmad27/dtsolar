@@ -118,8 +118,16 @@ describe('BulkStageBar', () => {
     expect((screen.getByLabelText('Giai đoạn') as HTMLSelectElement).value).toBe('bao_tri');
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
     await waitFor(() => expect(body('/customers/13/stage-transitions')).not.toBeNull());
-    expect(body('/customers/13/stage-transitions')).toEqual({ siteIds: ['1', '2'], toStage: 'bao_tri', enteredAt: '2026-12-13T17:00:00.000Z', logActivity: { type: 'ghi_chu' } });
+    expect(body('/customers/13/stage-transitions')).toEqual({ siteIds: ['1', '2'], toStage: 'bao_tri', logActivity: { type: 'ghi_chu' } });
     await waitFor(() => expect(done).toHaveBeenCalled());
+  });
+  it('sends enteredAt only when the user picked a date', async () => {
+    const { BulkStageBar } = await import('./BulkStageBar');
+    wrap(<BulkStageBar customerId="13" selected={sites.slice(0, 2)} onDone={() => {}} />);
+    fireEvent.change(screen.getByLabelText(/^Ngày/), { target: { value: '10/12/2026' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+    await waitFor(() => expect(body('/customers/13/stage-transitions')).not.toBeNull());
+    expect(body('/customers/13/stage-transitions').enteredAt).toBe('2026-12-09T17:00:00.000Z');
   });
   it('unchecked log → no logActivity', async () => {
     const { BulkStageBar } = await import('./BulkStageBar');
@@ -175,5 +183,39 @@ describe('review follow-ups', () => {
     expect((await screen.findByTestId('quick-activity-scope')).textContent).toMatch(/cấp khách hàng \(không gắn công trình\)/);
     fireEvent.change(screen.getByLabelText('Công trình'), { target: { value: '2' } });
     expect(screen.getByTestId('quick-activity-scope').textContent).toBe('Áp dụng cho công trình: S2');
+  });
+});
+
+describe('customer detail bulk selection', () => {
+  const mk = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i + 1), name: `S${i + 1}`, capacityKwp: 100, connectorVendor: null, status: 'active', lifecycleStage: 'van_hanh' }));
+  const setup = (n: number, bulkError?: boolean) => api.mockImplementation(async (url: string) => {
+    if (url === '/customers/3') return { id: '3', code: 'KH', name: 'KH', status: 'active', type: 'doanh_nghiep', sites: { total: n, capacityMwp: 1, items: mk(n) } };
+    if (url.startsWith('/customers/3/stage-transitions') && bulkError) throw new HttpError(409, 'x', ['1: đã ở giai đoạn này']);
+    if (url === '/customers/3/journey') return { sites: [], events: [], truncated: false };
+    return { items: [], total: 0 };
+  });
+  const page = async () => { vi.doMock('next/navigation', () => ({ useParams: () => ({ id: '3' }), useRouter: () => ({ push: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() })); const m = await import('../../app/(app)/customers/[id]/page'); wrap(<m.default />); };
+  it('clearing the selection after a 409 resets the stage and error', async () => {
+    setup(3, true); await page();
+    fireEvent.click(await screen.findByLabelText('Chọn S1'));
+    fireEvent.click(screen.getByLabelText('Chọn S2'));
+    fireEvent.change(screen.getByLabelText('Giai đoạn'), { target: { value: 'khao_sat' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+    await screen.findByText(/Không có công trình nào được thay đổi/);
+    fireEvent.click(screen.getByRole('button', { name: 'Bỏ chọn' }));
+    expect(screen.queryByTestId('bulk-stage-bar')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Chọn S1'));
+    fireEvent.click(screen.getByLabelText('Chọn S2'));
+    expect(screen.queryByText(/Không có công trình nào được thay đổi/)).toBeNull();
+    expect((screen.getByLabelText('Giai đoạn') as HTMLSelectElement).value).toBe('bao_tri');
+  });
+  it('N > 50: shows the cap note and select-all is indeterminate when partial', async () => {
+    setup(51); await page();
+    fireEvent.click(await screen.findByLabelText('Chọn S1'));
+    expect(screen.getByText('Chỉ chọn tối đa 50 công trình mỗi lần.')).toBeTruthy();
+    expect((screen.getByLabelText('Chọn tất cả công trình') as HTMLInputElement).indeterminate).toBe(true);
+    fireEvent.click(screen.getByLabelText('Chọn tất cả công trình'));
+    expect((screen.getByLabelText('Chọn tất cả công trình') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText('Chuyển 50 công trình sang')).toBeTruthy();
   });
 });
