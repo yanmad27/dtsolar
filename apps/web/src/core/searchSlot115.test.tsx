@@ -234,4 +234,26 @@ describe('AppShell search results slot (#115)', () => {
     expect(box().getAttribute('aria-activedescendant')).toBeNull();
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  it('autoHighlightFirst: typing after arrowing resets the highlight to the first option', async () => {
+    const u = userEvent.setup();
+    render(shell(<Page auto />));
+    await u.type(box(), 'k');
+    await u.keyboard('{ArrowDown}');
+    const opts = screen.getAllByRole('option');
+    expect(box().getAttribute('aria-activedescendant')).toBe(opts[1].id);
+    await u.keyboard('a');
+    expect(box().getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[0].id);
+  });
+
+  it('autoHighlightFirst: IME Enter (isComposing / keyCode 229) does not select', async () => {
+    const onSelect = vi.fn();
+    const u = userEvent.setup();
+    render(shell(<Page auto onSelect={onSelect} />));
+    await u.type(box(), 'k');
+    expect(box().getAttribute('aria-activedescendant')).not.toBeNull();
+    fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(box(), { key: 'Enter', keyCode: 229 });
+    expect(onSelect).not.toHaveBeenCalled();
+  });
 });
