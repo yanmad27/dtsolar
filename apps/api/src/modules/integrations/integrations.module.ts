@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { SolaxOauthService } from './solax-oauth.service';
 import { CredentialVault } from './credential-vault';
 import { NativeAdapters } from './native-adapters';
 import { IntegrationsService } from './integrations.service';
@@ -7,7 +9,7 @@ import { IntegrationsController } from './integrations.controller';
 import { VendorMonitoringService } from './vendor-monitoring.service';
 
 /** Shared by API and worker; consumer is registered in WorkerModule only. */
-@Module({ providers: [CredentialVault, NativeAdapters, IntegrationsService, IntegrationsQueue, VendorMonitoringService], exports: [IntegrationsService, IntegrationsQueue, VendorMonitoringService] })
+@Module({ providers: [CredentialVault, SolaxOauthService, NativeAdapters, IntegrationsService, IntegrationsQueue, VendorMonitoringService], exports: [SolaxOauthService, IntegrationsService, IntegrationsQueue, VendorMonitoringService] })
 export class IntegrationsDataModule {}
-@Module({ imports: [IntegrationsDataModule], controllers: [IntegrationsController] })
+@Module({ imports: [IntegrationsDataModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 30 }])], controllers: [IntegrationsController] })
 export class IntegrationsModule {}
