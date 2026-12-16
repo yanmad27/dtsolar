@@ -100,7 +100,7 @@ npm run db:migrate
 npm run db:seed      # idempotent
 npm run dev          # api + worker + web
 ```
-Ports: web http://localhost:3000, api http://localhost:3001. Health: http://localhost:3001/api/v1/health. Checks: `npm run typecheck && npm run lint`, `npm test` (API e2e needs `db:up`; seed-invariant tests expect a freshly seeded DB, #170).
+Ports: web http://localhost:3000, api http://localhost:3001. Health: http://localhost:3001/api/v1/health. Checks: `npm run typecheck && npm run lint`, `npm test` (API e2e needs `db:up`; seed-invariant tests expect a freshly seeded DB, #170). Browser smoke: `npm run e2e` (Playwright, committed in `apps/web/e2e`, #20; not in `npm test`; see CONTRIBUTING). The `scripts/e2e/*.mjs` proof scripts remain ad hoc evidence tooling.
 
 ## 3. Demo login
 Organization `DTSOLAR` (seed: `apps/api/src/database/seeds/seed.ts`), password `demo123` for all:

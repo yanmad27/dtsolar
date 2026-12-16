@@ -2,6 +2,7 @@
 
 Playwright scripts that produced `docs/design/proof/e2e/`. Evidence tooling only, not part of the app build.
 
+- The committed, maintained smoke spec is `apps/web/e2e/smoke.spec.ts` (`npm run e2e`, see `docs/CONTRIBUTING.md`); these scripts stay as ad hoc evidence tooling.
 - Not wired into `npm test`; run by hand against a stack on API 4601 / web 4602 (`lib.mjs` has the URLs and the `/tmp/e2ef` state dir; adjust to taste).
 - Install in an empty directory: `npm i playwright@1.65.2 && npx playwright install chromium`, copy `scripts/e2e/*.mjs` there.
 - Passwords are replaced by `E2E_PASSWORD_PLACEHOLDER`; substitute your own (DTSOLAR demo password is in CLAUDE.md) before running.

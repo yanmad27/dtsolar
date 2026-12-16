@@ -21,6 +21,7 @@
     "lint": "eslint . && node tools/lint-fixtures/check-boundaries.mjs",
     "check:migrations": "node tools/check-migration-timestamps.mjs",
     "test:tools": "node --test tools/",
+    "e2e": "npm run e2e -w @dt/web",
     "typecheck": "npm run build -w @dt/shared && npm run typecheck -w @dt/shared -w @dt/api -w @dt/web",
     "test": "npm run build -w @dt/shared && npm run test -w @dt/api -w @dt/web"
   },
