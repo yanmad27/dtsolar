@@ -7,7 +7,8 @@ import { isDecimalId } from '../../core/validators';
 import { Site } from '../../database/entities/site.entity';
 import { Clock, orgClock, type OrgClock } from '../../core/clock';
 import { generateSite } from './telemetry.generator';
-import { JOB_GENERATE_SITE, JOB_REFRESH_ALL, TELEMETRY_QUEUE, type GenerateSiteData } from './telemetry.constants';
+import { JOB_GENERATE_SITE, JOB_PURGE_RAW, JOB_REFRESH_ALL, TELEMETRY_QUEUE, type GenerateSiteData } from './telemetry.constants';
+import { purgeRawTelemetry } from './telemetry-retention';
 import { addDays, isValidDate, localDateOf } from './time';
 
 /** Consumer (worker process). Both jobs are idempotent upserts, so retries and duplicates are harmless. */
@@ -24,10 +25,17 @@ export class TelemetryProcessor extends QueueProcessor {
       return res ?? { skipped: 'site not found for this organization' }; // deleted/foreign site: nothing to do, no retry
     }) as JobHandler<GenerateSiteData>,
     [JOB_REFRESH_ALL]: async () => this.refreshAll(),
+    [JOB_PURGE_RAW]: async () => {
+      const r = await purgeRawTelemetry(this.ds, this.clock, this.cfg);
+      this.log.log(`telemetry.purge-raw ${r.mode === 'delete' ? 'DELETE' : r.mode === 'dry-run' ? 'DRY-RUN (would delete, nothing deleted)' : 'OFF'}: ${JSON.stringify(r)}`); // counts and org ids only
+      return r;
+    },
   } as Record<string, JobHandler<never, unknown>>;
-  protected override readonly schedules: JobSchedule[] = [{ id: 'telemetry-refresh-15min', pattern: '*/15 * * * *', jobName: JOB_REFRESH_ALL }];
+  protected override readonly schedules: JobSchedule[] = [{ id: 'telemetry-refresh-15min', pattern: '*/15 * * * *', jobName: JOB_REFRESH_ALL },
+    { id: 'telemetry-purge-raw-daily', pattern: '30 3 * * *', jobName: JOB_PURGE_RAW },
+  ];
 
-  constructor(@Inject(AppConfig) cfg: AppConfig, private readonly ds: DataSource, private readonly clock: Clock) { super(cfg); }
+  constructor(@Inject(AppConfig) private readonly cfg: AppConfig, private readonly ds: DataSource, private readonly clock: Clock) { super(cfg); }
 
   /**
    * System job: each site is processed under ITS OWN organization id read from the database row. A site without
