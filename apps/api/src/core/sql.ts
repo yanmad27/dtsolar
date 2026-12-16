@@ -11,7 +11,7 @@ export const quoteId = (id: string): string => `"${id.replace(/"/g, '""')}"`;
 
 /**
  * `col = ANY($n::bigint[])` replacing MySQL `col IN (?)`. Pass the id array as ONE parameter (`params: [ids]`); the explicit cast is
- * required, an untyped array fails against bigint columns. An empty array matches nothing. `col` is a trusted column expression.
+ * required, an untyped array fails against bigint columns. An empty array matches nothing. Ids must already be validated decimal strings (`isDecimalId`): a non-numeric value raises 22P02 (500). `col` is a trusted column expression.
  */
 export const inList = (col: string, n: number): string => `${col} = ANY($${n}::bigint[])`;
 
@@ -24,7 +24,9 @@ export interface UpsertOptions {
   returning?: string[];
 }
 
-/** `INSERT INTO t (cols) VALUES ($1…) ON CONFLICT (conflictCols) DO UPDATE SET c = EXCLUDED.c | DO NOTHING`. Params follow `cols` order. */
+/**
+ * Limits: `doNothing` + `returning` yields no row on conflict; partial/expression unique indexes cannot be targeted (needs `ON CONFLICT … WHERE`, unsupported).
+ * `INSERT INTO t (cols) VALUES ($1…) ON CONFLICT (conflictCols) DO UPDATE SET c = EXCLUDED.c | DO NOTHING`. Params follow `cols` order. */
 export function upsertSql(table: string, cols: string[], conflictCols: string[], opts: UpsertOptions = {}): string {
   const update = opts.update ?? cols.filter((c) => !conflictCols.includes(c));
   const action = opts.doNothing || update.length === 0

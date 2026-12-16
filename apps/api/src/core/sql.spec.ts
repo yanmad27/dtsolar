@@ -1,5 +1,5 @@
 import { QueryFailedError } from 'typeorm';
-import { isDupKey } from './errors';
+import { dupKeyConstraint, isDupKey } from './errors';
 import { ciLike, escapeLike, likeContains } from './pagination';
 import { inList, ph, phs, quoteId, upsertSql } from './sql';
 
@@ -10,6 +10,17 @@ describe('isDupKey (PG 23505)', () => {
     expect(isDupKey({ code: 'ER_DUP_ENTRY' })).toBe(false);
     expect(isDupKey({ driverError: { code: '23503' } })).toBe(false);
     expect(isDupKey(null)).toBe(false);
+  });
+});
+
+describe('dupKeyConstraint', () => {
+  it('returns the constraint name only for unique violations', () => {
+    const pg = Object.assign(new Error('dup'), { code: '23505', constraint: 'uq_sites_serial' });
+    expect(dupKeyConstraint(new QueryFailedError('q', [], pg))).toBe('uq_sites_serial');
+    expect(dupKeyConstraint(pg)).toBe('uq_sites_serial');
+    expect(dupKeyConstraint({ code: '23503', constraint: 'fk_x' })).toBeUndefined();
+    expect(dupKeyConstraint(new Error('x'))).toBeUndefined();
+    expect(dupKeyConstraint(null)).toBeUndefined();
   });
 });
 

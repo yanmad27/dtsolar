@@ -13,6 +13,7 @@ export const likeContains = (s: string): string => `%${escapeLike(s.normalize('N
  * Accent- and case-insensitive LIKE for PostgreSQL: `ciLike('c.name', ':q')` → SQL fragment; bind the param with `likeContains(term)`.
  * `COLLATE "C"` strips a nondeterministic column collation (LIKE rejects those); unaccent runs before lower so the result does not
  * depend on the server locale. `f_unaccent` (IMMUTABLE wrapper over `unaccent`) is created by the baseline migration.
+ * The bound value MUST be built with `likeContains` (NFC + escape); stored data is assumed NFC.
  * `param` is any placeholder text (`:q` for QueryBuilder, `$1` for raw SQL). `col` must be a trusted identifier/expression, never user input.
  */
 export const ciLike = (col: string, param: string): string =>

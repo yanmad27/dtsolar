@@ -30,3 +30,10 @@ export const isDupKey = (e: unknown): boolean => {
   const x = e as { code?: string; driverError?: { code?: string } } | null | undefined;
   return (x?.driverError?.code ?? x?.code) === '23505';
 };
+
+/** Name of the violated unique constraint/index for a PG unique violation (`driverError.constraint`), else undefined. Use it to pick a per-constraint 409 message. */
+export const dupKeyConstraint = (e: unknown): string | undefined => {
+  if (!isDupKey(e)) return undefined;
+  const x = e as { constraint?: string; driverError?: { constraint?: string } };
+  return x.driverError?.constraint ?? x.constraint;
+};
