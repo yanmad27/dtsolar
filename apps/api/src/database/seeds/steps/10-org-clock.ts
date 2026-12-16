@@ -5,7 +5,7 @@ import { DEMO_NOW } from '../dtsolar-fixture';
 const step: SeedStep = {
   name: 'org-clock',
   async run({ ds, organizationId }) {
-    await ds.query('UPDATE `organizations` SET `demo_now` = ? WHERE `id` = ? AND `demo_now` IS NULL', [DEMO_NOW, organizationId]);
+    await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2 AND demo_now IS NULL', [DEMO_NOW, organizationId]);
   },
 };
 export default step;

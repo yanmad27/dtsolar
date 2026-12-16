@@ -1,4 +1,5 @@
 import type { SeedStep } from '../seed-step';
+import { updateKeepingUpdatedAt } from '../seed-sql';
 
 const DAY = 86_400_000;
 const CUSTOMER = 'KH-0009';
@@ -50,52 +51,52 @@ const at = (ymd: string, d: number, h: number): Date => new Date(Date.parse(`${y
  * Seed step 30 resets `lifecycle_stage` to the fixture value (van_hanh) just before this step on every run; this step then sets it again (keeping `updated_at`, so a second run changes nothing).
  */
 async function preOperationSite(ds: import('typeorm').DataSource, org: string): Promise<void> {
-  const [site] = (await ds.query('SELECT id, lifecycle_stage AS stage, DATE_FORMAT(commissioning_date, \'%Y-%m-%d\') AS c FROM `sites` WHERE `organization_id` = ? AND `telemetry_source` = \'simulated\' AND `slug` = ? AND `status` <> \'ban_nhap\' AND `deleted_at` IS NULL', [org, PRE_OP_SITE])) as { id: string; stage: string; c: string | null }[];
+  const [site] = (await ds.query('SELECT id, lifecycle_stage AS stage, to_char(commissioning_date, \'YYYY-MM-DD\') AS c FROM sites WHERE organization_id = $1 AND telemetry_source = \'simulated\' AND slug = $2 AND status <> \'ban_nhap\' AND deleted_at IS NULL', [org, PRE_OP_SITE])) as { id: string; stage: string; c: string | null }[];
   if (!site?.c) return;
-  const [manual] = (await ds.query('SELECT id FROM `site_stage_history` WHERE `organization_id` = ? AND `site_id` = ? AND `source` <> \'demo\' LIMIT 1', [org, site.id])) as { id: string }[];
+  const [manual] = (await ds.query('SELECT id FROM site_stage_history WHERE organization_id = $1 AND site_id = $2 AND source <> \'demo\' LIMIT 1', [org, site.id])) as { id: string }[];
   if (manual) return;
-  const [actor] = (await ds.query('SELECT id FROM `users` WHERE `organization_id` = ? AND `email` = ? AND `deleted_at` IS NULL', [org, 'manager@dtsolar.vn'])) as { id: string }[];
+  const [actor] = (await ds.query('SELECT id FROM users WHERE organization_id = $1 AND email = $2 AND deleted_at IS NULL', [org, 'manager@dtsolar.vn'])) as { id: string }[];
   const by = actor?.id ?? null;
   let prev: string | null = null;
   for (const st of PRE_OP_STAGES) {
     const from = prev;
     prev = st.to;
-    const [hit] = (await ds.query('SELECT id FROM `site_stage_history` WHERE `organization_id` = ? AND `site_id` = ? AND `to_stage` = ? AND `source` = \'demo\' LIMIT 1', [org, site.id, st.to])) as { id: string }[];
+    const [hit] = (await ds.query('SELECT id FROM site_stage_history WHERE organization_id = $1 AND site_id = $2 AND to_stage = $3 AND source = \'demo\' LIMIT 1', [org, site.id, st.to])) as { id: string }[];
     if (hit) continue;
     const when = at(site.c, st.d, 9);
-    await ds.query('INSERT INTO `site_stage_history` (`organization_id`, `created_by`, `updated_by`, `site_id`, `from_stage`, `to_stage`, `entered_at`, `note`, `source`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, \'demo\', ?, ?)',
+    await ds.query('INSERT INTO site_stage_history (organization_id, created_by, updated_by, site_id, from_stage, to_stage, entered_at, note, source, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, \'demo\', $9, $10)',
       [org, by, by, site.id, from, st.to, when, st.note, when, when]);
   }
-  if (site.stage !== 'lap_dat') await ds.query('UPDATE `sites` SET `lifecycle_stage` = \'lap_dat\', `updated_at` = `updated_at` WHERE `id` = ?', [site.id]);
+  if (site.stage !== 'lap_dat') await updateKeepingUpdatedAt(ds, 'sites', 'UPDATE sites SET lifecycle_stage = \'lap_dat\' WHERE id = $1', [site.id]);
 }
 
 const step: SeedStep = {
   name: 'customer-journey',
   async run({ ds, organizationId: org }) {
     await preOperationSite(ds, org);
-    const [cust] = (await ds.query('SELECT id FROM `customers` WHERE `organization_id` = ? AND `code` = ? AND `deleted_at` IS NULL', [org, CUSTOMER])) as { id: string }[];
+    const [cust] = (await ds.query('SELECT id FROM customers WHERE organization_id = $1 AND code = $2 AND deleted_at IS NULL', [org, CUSTOMER])) as { id: string }[];
     if (!cust) return;
-    const [site] = (await ds.query('SELECT id, DATE_FORMAT(commissioning_date, \'%Y-%m-%d\') AS c FROM `sites` WHERE `organization_id` = ? AND `telemetry_source` = \'simulated\' AND `customer_id` = ? AND `slug` = ? AND `deleted_at` IS NULL', [org, cust.id, SITE])) as { id: string; c: string | null }[];
+    const [site] = (await ds.query('SELECT id, to_char(commissioning_date, \'YYYY-MM-DD\') AS c FROM sites WHERE organization_id = $1 AND telemetry_source = \'simulated\' AND customer_id = $2 AND slug = $3 AND deleted_at IS NULL', [org, cust.id, SITE])) as { id: string; c: string | null }[];
     if (!site?.c) return;
-    const [actor] = (await ds.query('SELECT id FROM `users` WHERE `organization_id` = ? AND `email` = ? AND `deleted_at` IS NULL', [org, 'manager@dtsolar.vn'])) as { id: string }[];
+    const [actor] = (await ds.query('SELECT id FROM users WHERE organization_id = $1 AND email = $2 AND deleted_at IS NULL', [org, 'manager@dtsolar.vn'])) as { id: string }[];
     const by = actor?.id ?? null;
 
     let prev: string | null = null;
     for (const s of STAGES) {
       const from = prev;
       prev = s.to;
-      const [hit] = (await ds.query('SELECT id FROM `site_stage_history` WHERE `organization_id` = ? AND `site_id` = ? AND `to_stage` = ? AND `source` = \'demo\' LIMIT 1', [org, site.id, s.to])) as { id: string }[];
+      const [hit] = (await ds.query('SELECT id FROM site_stage_history WHERE organization_id = $1 AND site_id = $2 AND to_stage = $3 AND source = \'demo\' LIMIT 1', [org, site.id, s.to])) as { id: string }[];
       if (hit) continue;
       const when = at(site.c, s.d, 9);
-      await ds.query('INSERT INTO `site_stage_history` (`organization_id`, `created_by`, `updated_by`, `site_id`, `from_stage`, `to_stage`, `entered_at`, `note`, `source`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, \'demo\', ?, ?)',
+      await ds.query('INSERT INTO site_stage_history (organization_id, created_by, updated_by, site_id, from_stage, to_stage, entered_at, note, source, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, \'demo\', $9, $10)',
         [org, by, by, site.id, from, s.to, when, s.note, when, when]);
     }
 
     for (const a of ACTIVITIES) {
       const when = at(site.c, a.d, a.h);
-      const [hit] = (await ds.query('SELECT id FROM `customer_activities` WHERE `organization_id` = ? AND `customer_id` = ? AND `type` = ? AND `occurred_at` = ? AND `source` = \'demo\' LIMIT 1', [org, cust.id, a.type, when])) as { id: string }[];
+      const [hit] = (await ds.query('SELECT id FROM customer_activities WHERE organization_id = $1 AND customer_id = $2 AND type = $3 AND occurred_at = $4 AND source = \'demo\' LIMIT 1', [org, cust.id, a.type, when])) as { id: string }[];
       if (hit) continue;
-      await ds.query('INSERT INTO `customer_activities` (`organization_id`, `created_by`, `updated_by`, `customer_id`, `site_id`, `type`, `occurred_at`, `note`, `source`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, \'demo\', ?, ?)',
+      await ds.query('INSERT INTO customer_activities (organization_id, created_by, updated_by, customer_id, site_id, type, occurred_at, note, source, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, \'demo\', $9, $10)',
         [org, by, by, cust.id, a.site ? site.id : null, a.type, when, a.note, when, when]);
     }
   },

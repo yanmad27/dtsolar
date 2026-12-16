@@ -24,14 +24,14 @@ const AT = [vn(2025, 1, 16, 10, 30), vn(2025, 1, 16, 11, 0)];
 const step: SeedStep = {
   name: 'attachments',
   async run({ ds, organizationId: org }) {
-    const [ticket] = (await ds.query('SELECT id, assignee_id FROM `tickets` WHERE `organization_id` = ? AND `code` = ? AND `deleted_at` IS NULL', [org, DRAWER_TICKET])) as { id: string; assignee_id: string }[];
+    const [ticket] = (await ds.query('SELECT id, assignee_id FROM tickets WHERE organization_id = $1 AND code = $2 AND deleted_at IS NULL', [org, DRAWER_TICKET])) as { id: string; assignee_id: string }[];
     if (!ticket) return;
     const root = resolve(readEnv().storageRoot);
     for (const [i, att] of DRAWER_ATTACHMENTS.entries()) {
       const ext = att.name.slice(att.name.lastIndexOf('.'));
       const storedName = `seed-${DRAWER_TICKET.toLowerCase()}-${i + 1}${ext}`;
       const bytes = CONTENT[i];
-      const [row] = (await ds.query('SELECT id, relative_path, mime_type, file_size FROM `files` WHERE `organization_id` = ? AND `entity_type` = ? AND `entity_id` = ? AND `original_name` = ? AND `deleted_at` IS NULL', [org, 'ticket', ticket.id, att.name])) as { id: string; relative_path: string; mime_type: string; file_size: string }[];
+      const [row] = (await ds.query('SELECT id, relative_path, mime_type, file_size FROM files WHERE organization_id = $1 AND entity_type = $2 AND entity_id = $3 AND original_name = $4 AND deleted_at IS NULL', [org, 'ticket', ticket.id, att.name])) as { id: string; relative_path: string; mime_type: string; file_size: string }[];
       // An existing row is reconciled in place: its own path gets the bytes back, its metadata is corrected.
       const relativePath = row?.relative_path ?? ['organizations', org, 'tickets', '2025', '01', storedName].join('/');
       const abs = resolve(root, relativePath);
@@ -41,10 +41,10 @@ const step: SeedStep = {
         await writeFile(abs, bytes);
       }
       if (row) {
-        if (row.mime_type !== att.mime || Number(row.file_size) !== bytes.length) await ds.query('UPDATE `files` SET `mime_type` = ?, `file_size` = ?, `updated_at` = `created_at` WHERE `id` = ?', [att.mime, bytes.length, row.id]);
+        if (row.mime_type !== att.mime || Number(row.file_size) !== bytes.length) await ds.query('UPDATE files SET mime_type = $1, file_size = $2, updated_at = created_at WHERE id = $3', [att.mime, bytes.length, row.id]);
         continue;
       }
-      await ds.query('INSERT INTO `files` (`organization_id`, `module`, `entity_type`, `entity_id`, `original_name`, `stored_name`, `mime_type`, `file_size`, `relative_path`, `uploaded_by`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      await ds.query('INSERT INTO files (organization_id, module, entity_type, entity_id, original_name, stored_name, mime_type, file_size, relative_path, uploaded_by, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)',
         [org, 'tickets', 'ticket', ticket.id, att.name, storedName, att.mime, bytes.length, relativePath, ticket.assignee_id, AT[i], AT[i]]);
     }
   },

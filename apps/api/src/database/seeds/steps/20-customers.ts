@@ -1,4 +1,5 @@
 import type { SeedStep } from '../seed-step';
+import { phs } from '../../../core/sql';
 import { buildCustomers } from '../dtsolar-fixture';
 
 const COLS = ['code', 'name', 'type', 'status', 'province', 'contact_name', 'contact_salutation', 'contact_title', 'phone', 'email', 'created_at', 'updated_at'] as const;
@@ -12,7 +13,7 @@ const step: SeedStep = {
   name: 'customers',
   async run({ ds, organizationId }) {
     const fx = buildCustomers();
-    const rows = (await ds.query('SELECT code, name, type, status, province, contact_name, contact_salutation, contact_title, phone, email, created_at, deleted_at FROM `customers` WHERE `organization_id` = ?', [organizationId])) as Record<string, unknown>[];
+    const rows = (await ds.query('SELECT code, name, type, status, province, contact_name, contact_salutation, contact_title, phone, email, created_at, deleted_at FROM customers WHERE organization_id = $1', [organizationId])) as Record<string, unknown>[];
     const have = new Map(rows.map((r) => [r.code as string, r]));
     const insert: unknown[][] = [];
     for (const c of fx) {
@@ -25,12 +26,13 @@ const step: SeedStep = {
       const diff = cols.filter((k) => (k === 'created_at' ? (cur[k] as Date).getTime() !== (want[k] as Date).getTime() : (cur[k] ?? null) !== want[k]));
       if (!diff.length) continue;
       const set = [...new Set([...diff, 'updated_at'])];
-      await ds.query(`UPDATE \`customers\` SET ${set.map((k) => `\`${k}\` = ?`).join(', ')} WHERE \`organization_id\` = ? AND \`code\` = ?`,
+      await ds.query(`UPDATE customers SET ${set.map((k, i) => `${k} = $${i + 1}`).join(', ')} WHERE organization_id = $${set.length + 1} AND code = $${set.length + 2}`,
         [...set.map((k) => (k === 'updated_at' ? c.createdAt : want[k])), organizationId, c.code]);
     }
     for (let i = 0; i < insert.length; i += 100) {
       const part = insert.slice(i, i + 100);
-      await ds.query(`INSERT INTO \`customers\` (\`organization_id\`, ${COLS.map((k) => `\`${k}\``).join(', ')}) VALUES ${part.map(() => `(?${', ?'.repeat(COLS.length)})`).join(', ')}`,
+      const w = COLS.length + 1;
+      await ds.query(`INSERT INTO customers (organization_id, ${COLS.join(', ')}) VALUES ${part.map((_, r) => `(${phs(w, r * w + 1)})`).join(', ')}`,
         part.flatMap((v) => [organizationId, ...v]));
     }
   },
