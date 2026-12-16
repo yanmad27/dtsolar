@@ -68,7 +68,10 @@ export class FileStorageService {
   /** Best-effort removal of a staged upload that was rejected before commit; never throws. */
   async discardStaged(stagedAbs: string): Promise<void> {
     const staged = resolve(stagedAbs);
-    if (dirname(staged) === this.uploadTmpDir) await unlink(staged).catch(() => undefined);
+    if (dirname(staged) !== this.uploadTmpDir) return;
+    await unlink(staged).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'ENOENT') this.log.warn(`could not discard staged upload ${staged}: ${e.code ?? e.message}`);
+    });
   }
 
   /** Best-effort blob removal: never throws; a missing blob (ENOENT) is only noted, any other failure is a warning. */

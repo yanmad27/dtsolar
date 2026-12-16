@@ -66,6 +66,13 @@ export interface AppEnv {
   telemetryRawRetentionDays: number;
   telemetryRetentionBatchSize: number;
   telemetryRetentionMaxBatches: number;
+  /** #15 PR 2. Reclaim blobs of rows soft-deleted beyond the grace period; only an exact `true` (trimmed) enables it, and it still needs fileSweepDryRun=false. */
+  fileSweepReclaimDeleted: boolean;
+  /** Per-org storage quota in bytes over live file rows; 0 = unlimited. Invalid values fall back to 5 GiB. */
+  fileOrgQuotaBytes: number;
+  /** Upload rate limit per organization: `fileUploadRateLimit` uploads per `fileUploadRateWindowSeconds`. */
+  fileUploadRateLimit: number;
+  fileUploadRateWindowSeconds: number;
 }
 
 export interface GithubAppEnv {
@@ -331,6 +338,10 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     telemetryRawRetentionDays: lenientInt(e.TELEMETRY_RAW_RETENTION_DAYS, 30, 1, 3650),
     telemetryRetentionBatchSize: lenientInt(e.TELEMETRY_RETENTION_BATCH_SIZE, 5000, 100, 100_000),
     telemetryRetentionMaxBatches: lenientInt(e.TELEMETRY_RETENTION_MAX_BATCHES, 200, 1, 10_000),
+    fileSweepReclaimDeleted: e.FILE_SWEEP_RECLAIM_DELETED?.trim() === 'true',
+    fileOrgQuotaBytes: lenientInt(e.FILE_ORG_QUOTA_BYTES, 5 * 1024 ** 3, 0, Number.MAX_SAFE_INTEGER),
+    fileUploadRateLimit: lenientInt(e.FILE_UPLOAD_RATE_LIMIT, 60, 1, 100_000),
+    fileUploadRateWindowSeconds: lenientInt(e.FILE_UPLOAD_RATE_WINDOW_SECONDS, 60, 1, 86_400),
   };
 }
 

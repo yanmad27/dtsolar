@@ -1,15 +1,17 @@
 import 'reflect-metadata';
-import { mkdtempSync, existsSync, readFileSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BadRequestException, NotFoundException, type INestApplication } from '@nestjs/common';
+import { BadRequestException, Logger, NotFoundException, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import request from 'supertest';
 import { JwtService } from '@nestjs/jwt';
 import { allPermissions } from '@dt/shared';
 import { DataSource, Repository } from 'typeorm';
-import { loadEnv } from '../src/config/env';
+import { APP_ENV } from '../src/config/config.module';
+import { loadEnv, readEnv, type AppEnv } from '../src/config/env';
+import { RedisThrottlerStorage } from '../src/throttle/redis-throttler-storage';
 import { FileLinkRegistry, FileLinkService } from '../src/core/file-links';
 import { Organization } from '../src/database/entities/organization.entity';
 import { Customer } from '../src/database/entities/customer.entity';
@@ -21,11 +23,14 @@ import { bearer, loginToken } from './helpers';
 loadEnv();
 const STORAGE = mkdtempSync(join(tmpdir(), 'dt-files-test-'));
 process.env.STORAGE_ROOT = STORAGE;
+process.env.FILE_UPLOAD_RATE_LIMIT = '1000'; // the rate-limit tests lower it explicitly
 
 let app: INestApplication;
 let owner: string, other: string, viewer: string;
 type Fx = { orgId: string; customerId: string; token: string };
 let mine: Fx, foreign: Fx;
+let mkFx: (tag: string) => Promise<Fx>;
+const extraOrgs: Fx[] = [];
 
 beforeAll(async () => {
   const { AppModule } = await import('../src/app.module');
@@ -49,12 +54,13 @@ beforeAll(async () => {
     const token = await jwt.signAsync({ sub: '1', org: org.id, orgCode: code, role: 'OWNER', perms: allPermissions() });
     return { orgId: org.id, customerId: c.id, token };
   };
+  mkFx = async (tag) => { const f = await mk(tag); extraOrgs.push(f); return f; };
   mine = await mk('M');
   foreign = await mk('F');
 });
 afterAll(async () => {
   const ds = app.get(DataSource);
-  for (const o of [mine, foreign]) {
+  for (const o of [mine, foreign, ...extraOrgs]) {
     if (!o) continue;
     await ds.query('DELETE FROM files WHERE organization_id = $1', [o.orgId]);
     await ds.query('DELETE FROM customers WHERE organization_id = $1', [o.orgId]);
@@ -315,5 +321,108 @@ describe('file attachment helper (entity ownership)', () => {
       allow = true;
       await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(mine.token)).expect(200);
     });
+  });
+});
+
+describe('per-org quota (#15)', () => {
+  const env = () => app.get<AppEnv>(APP_ENV);
+  const BODY = 'hello dtsolar'.length; // 13 bytes per upload()
+  const usedRows = (orgId: string) => app.get(DataSource).getRepository(File).count({ where: { organizationId: orgId } });
+  let saved: number;
+  beforeEach(() => { saved = env().fileOrgQuotaBytes; });
+  afterEach(() => { env().fileOrgQuotaBytes = saved; });
+
+  it('rejects an upload that would exceed the quota with 413 and leaves no staged file or row; exactly reaching the quota passes', async () => {
+    const o = await mkFx('Q1');
+    env().fileOrgQuotaBytes = BODY * 2;
+    await upload(o.token).expect(201);
+    await upload(o.token).expect(201); // usage == quota is allowed
+    const r = await upload(o.token).expect(413);
+    expect(r.body).toMatchObject({ statusCode: 413, message: 'Đã vượt dung lượng lưu trữ cho phép của tổ chức' });
+    expect(await usedRows(o.orgId)).toBe(2);
+    expect(staged()).toEqual([]);
+    // another org is measured on its own usage
+    await upload(foreign.token).expect(201);
+  });
+
+  it('deleting a file frees quota (soft-deleted rows do not count)', async () => {
+    const o = await mkFx('Q2');
+    env().fileOrgQuotaBytes = BODY;
+    const first = await upload(o.token).expect(201);
+    await upload(o.token).expect(413);
+    await request(app.getHttpServer()).delete(`/api/v1/files/${first.body.id}`).set(bearer(o.token)).expect(204);
+    await upload(o.token).expect(201);
+  });
+
+  it('0 means unlimited; a quota smaller than the file rejects even the first upload', async () => {
+    const o = await mkFx('Q3');
+    env().fileOrgQuotaBytes = BODY - 1;
+    await upload(o.token).expect(413);
+    env().fileOrgQuotaBytes = 0;
+    await upload(o.token).expect(201);
+    await upload(o.token).expect(201);
+    expect(staged()).toEqual([]);
+  });
+
+  it('env: default 5 GiB, 0 unlimited, garbage falls back to the default', () => {
+    const e = (v?: string) => readEnv({ JWT_SECRET: 'x'.repeat(40), DB_NAME: 'd', DB_USER: 'u', DB_PASSWORD: 'p', ...(v === undefined ? {} : { FILE_ORG_QUOTA_BYTES: v }) } as never).fileOrgQuotaBytes;
+    expect(e()).toBe(5 * 1024 ** 3);
+    expect(e('0')).toBe(0);
+    expect(e('1048576')).toBe(1048576);
+    for (const v of ['abc', '-5', '1.5', '']) expect(e(v)).toBe(5 * 1024 ** 3);
+  });
+});
+
+describe('upload rate limit (#15)', () => {
+  const keep = { l: process.env.FILE_UPLOAD_RATE_LIMIT, w: process.env.FILE_UPLOAD_RATE_WINDOW_SECONDS };
+  afterAll(() => { process.env.FILE_UPLOAD_RATE_LIMIT = keep.l; if (keep.w === undefined) delete process.env.FILE_UPLOAD_RATE_WINDOW_SECONDS; else process.env.FILE_UPLOAD_RATE_WINDOW_SECONDS = keep.w; });
+
+  it('env: defaults 60 per 60 s; garbage falls back', () => {
+    const e = (x: Record<string, string>) => readEnv({ JWT_SECRET: 'x'.repeat(40), DB_NAME: 'd', DB_USER: 'u', DB_PASSWORD: 'p', ...x } as never);
+    expect(e({})).toMatchObject({ fileUploadRateLimit: 60, fileUploadRateWindowSeconds: 60 });
+    expect(e({ FILE_UPLOAD_RATE_LIMIT: '5', FILE_UPLOAD_RATE_WINDOW_SECONDS: '10' })).toMatchObject({ fileUploadRateLimit: 5, fileUploadRateWindowSeconds: 10 });
+    expect(e({ FILE_UPLOAD_RATE_LIMIT: '0', FILE_UPLOAD_RATE_WINDOW_SECONDS: 'x' })).toMatchObject({ fileUploadRateLimit: 60, fileUploadRateWindowSeconds: 60 });
+  });
+
+  it('per organization: the N+1th upload in the window is 429 with Retry-After and nothing staged; other orgs and reads are unaffected', async () => {
+    process.env.FILE_UPLOAD_RATE_LIMIT = '3';
+    process.env.FILE_UPLOAD_RATE_WINDOW_SECONDS = '60';
+    const o = await mkFx('R1');
+    for (let i = 0; i < 3; i++) await upload(o.token).expect(201);
+    const r = await upload(o.token).expect(429);
+    expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
+    expect(Number(r.headers['retry-after'])).toBeLessThanOrEqual(60);
+    expect(r.body).toMatchObject({ statusCode: 429 });
+    expect(staged()).toEqual([]);
+    await upload(foreign.token).expect(201); // another org has its own bucket
+    await request(app.getHttpServer()).get(`/api/v1/files?entityType=customer&entityId=${o.customerId}`).set(bearer(o.token)).expect(200);
+  });
+
+  it('fails OPEN when Redis is unavailable (storage client disconnected): no 429 even over the limit', async () => {
+    process.env.FILE_UPLOAD_RATE_LIMIT = '1';
+    const o = await mkFx('R2');
+    await upload(o.token).expect(201);
+    await upload(o.token).expect(429);
+    app.get(RedisThrottlerStorage)['client'].disconnect(); // simulates Redis down (status != ready -> OPEN); last test of the file
+    await upload(o.token).expect(201);
+    await upload(o.token).expect(201);
+  });
+});
+
+describe('FileStorageService.discardStaged logging (#15)', () => {
+  it('stays silent for a missing file and warns for any other failure', async () => {
+    const storage = app.get(FileStorageService);
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      mkdirSync(storage.uploadTmpDir, { recursive: true });
+      await storage.discardStaged(join(storage.uploadTmpDir, 'does-not-exist'));
+      expect(warn).not.toHaveBeenCalled();
+      const dir = join(storage.uploadTmpDir, 'a-directory');
+      mkdirSync(dir);
+      await expect(storage.discardStaged(dir)).resolves.toBeUndefined(); // never throws
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain('could not discard staged upload');
+      rmSync(dir, { recursive: true });
+    } finally { warn.mockRestore(); }
   });
 });
