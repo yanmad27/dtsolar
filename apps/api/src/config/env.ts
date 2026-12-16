@@ -1,3 +1,4 @@
+import { createPrivateKey } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
@@ -56,6 +57,16 @@ export interface AppEnv {
   integrationsKey?: string;
 }
 
+export interface GithubAppEnv {
+  appId: string;
+  clientId: string;
+  installationId: string;
+  /** Secret: PEM decoded from GITHUB_APP_PRIVATE_KEY_BASE64. */
+  privateKeyPem: string;
+  /** Secret: the original base64 value (kept so it can be redacted). */
+  privateKeyBase64: string;
+}
+
 /** Support chat + bug reports. Nothing here is required; secrets are never logged. */
 export interface SupportEnv {
   /** OpenAI-compatible endpoint (https; http on loopback outside production, for tests). AI is on only when both base URL and key are set; otherwise canned/template mode. */
@@ -74,6 +85,10 @@ export interface SupportEnv {
   traceWindowMin: number;
   /** Unset = reports stay pending until a token appears. */
   githubToken?: string;
+  /** GitHub App credentials; present only when all four GITHUB_APP_* values are set and valid. Takes precedence over githubToken. */
+  githubApp?: GithubAppEnv;
+  /** Why partial/invalid App config was ignored. Names variables only, never values. Logged once by the worker. */
+  githubAppProblem?: string;
   githubRepo: string;
   githubApiUrl: string;
   reportLabels: string[];
@@ -127,6 +142,40 @@ function parseQueuePrefix(v: string | undefined, dbName: string): string {
   return prefix;
 }
 
+const GITHUB_APP_KEYS = ['GITHUB_APP_ID', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_INSTALLATION_ID', 'GITHUB_APP_PRIVATE_KEY_BASE64'] as const;
+
+/**
+ * Pure. All four unset/empty → nothing. All four valid → `app`. Partial or invalid → `problem` (variable names + reason only,
+ * never values) and no `app`: the caller falls back to the PAT. Never throws, so a bad value cannot crash-loop production.
+ */
+export function parseGithubAppEnv(e: NodeJS.ProcessEnv): { app?: GithubAppEnv; problem?: string } {
+  const v = Object.fromEntries(GITHUB_APP_KEYS.map((k) => [k, e[k]?.trim() ?? ''])) as Record<(typeof GITHUB_APP_KEYS)[number], string>;
+  const set = GITHUB_APP_KEYS.filter((k) => v[k]);
+  if (set.length === 0) return {};
+  const missing = GITHUB_APP_KEYS.filter((k) => !v[k]);
+  if (missing.length) return { problem: `GitHub App config incomplete, missing ${missing.join(', ')}` };
+  const bad: string[] = [];
+  if (!/^\d{1,20}$/.test(v.GITHUB_APP_ID)) bad.push('GITHUB_APP_ID must be numeric');
+  if (!/^[\w.-]{1,100}$/.test(v.GITHUB_APP_CLIENT_ID)) bad.push('GITHUB_APP_CLIENT_ID has an invalid format');
+  if (!/^\d{1,20}$/.test(v.GITHUB_APP_INSTALLATION_ID)) bad.push('GITHUB_APP_INSTALLATION_ID must be numeric');
+  let pem = '';
+  try {
+    pem = Buffer.from(v.GITHUB_APP_PRIVATE_KEY_BASE64, 'base64').toString('utf8');
+    if (createPrivateKey(pem).asymmetricKeyType !== 'rsa') throw new Error('not rsa');
+  } catch {
+    bad.push('GITHUB_APP_PRIVATE_KEY_BASE64 is not a base64-encoded RSA private key');
+  }
+  if (bad.length) return { problem: `GitHub App config invalid: ${bad.join('; ')}` };
+  // Key material is non-enumerable so JSON.stringify / spread / console.log of the env can never leak it.
+  const app = { appId: v.GITHUB_APP_ID, clientId: v.GITHUB_APP_CLIENT_ID, installationId: v.GITHUB_APP_INSTALLATION_ID } as GithubAppEnv;
+  Object.defineProperty(app, 'privateKeyPem', { value: pem, enumerable: false });
+  Object.defineProperty(app, 'privateKeyBase64', { value: v.GITHUB_APP_PRIVATE_KEY_BASE64, enumerable: false });
+  return { app };
+}
+
+/** True when reports can be pushed to GitHub (App or PAT). */
+export const githubConfigured = (s: Pick<SupportEnv, 'githubApp' | 'githubToken'>): boolean => !!(s.githubApp || s.githubToken);
+
 function parseSupportEnv(e: NodeJS.ProcessEnv): SupportEnv {
   const str = (k: string): string | undefined => e[k]?.trim() || undefined;
   const matching = (k: string, dflt: string, re: RegExp, what: string): string => {
@@ -140,6 +189,7 @@ function parseSupportEnv(e: NodeJS.ProcessEnv): SupportEnv {
   } catch {
     throw new Error('GITHUB_API_URL must be an https URL');
   }
+  const githubApp = parseGithubAppEnv(e);
   const llmBaseUrl = str('LLM_BASE_URL');
   if (llmBaseUrl) {
     try {
@@ -166,7 +216,9 @@ function parseSupportEnv(e: NodeJS.ProcessEnv): SupportEnv {
     demoReportsPerOrgDay: boundedInt(e, 'SUPPORT_DEMO_REPORTS_PER_ORG_DAY', 5, 0, 1000),
     traceWindowMin: boundedInt(e, 'SUPPORT_TRACE_WINDOW_MIN', 30, 1, 240),
     githubToken: str('GITHUB_ISSUES_TOKEN'),
-    githubRepo: matching('GITHUB_ISSUES_REPO', 'yanmad27/dtsolar', /^[\w.-]+\/[\w.-]+$/, 'owner/repo'),
+    githubApp: githubApp.app,
+    githubAppProblem: githubApp.problem,
+    githubRepo: matching('GITHUB_ISSUES_REPO', 'yanmad27/dtsolar', /^(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/, 'owner/repo (no . or .. segments)'),
     githubApiUrl,
     reportLabels,
     reportRetentionDays: boundedInt(e, 'SUPPORT_REPORT_RETENTION_DAYS', 180, 7, 3650),

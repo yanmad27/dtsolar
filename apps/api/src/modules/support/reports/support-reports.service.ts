@@ -6,7 +6,7 @@ import {
   SupportPermission, redactString, redactValue,
 } from '@dt/shared';
 import { APP_ENV } from '../../../config/config.module';
-import type { AppEnv } from '../../../config/env';
+import { githubConfigured, type AppEnv } from '../../../config/env';
 import type { AuthUser } from '../../../common/decorators';
 import { currentContext } from '../../../core/request-context';
 import { SupportReport } from '../../../database/entities/support-report.entity';
@@ -74,7 +74,7 @@ export class SupportReportsService {
       title: clean(body.title?.trim() || description.replace(/\s+/g, ' '), body.title?.trim() ? 200 : 70),
       description: clean(description, 4000), route: clean(body.route, 255), userAgent: clean(body.userAgent, 255),
       viewport: body.viewport ? `${body.viewport.w}x${body.viewport.h}` : '',
-      sessionId, traceId: ctx?.requestId ?? '', status: 'pending', statusNote: this.env.support.githubToken ? null : 'Chờ cấu hình GitHub',
+      sessionId, traceId: ctx?.requestId ?? '', status: 'pending', statusNote: githubConfigured(this.env.support) ? null : 'Chờ cấu hình GitHub',
       issueNumber: null, issueUrl: null, summary: null,
       clientEvents: body.includeDiagnostics ? JSON.stringify(clientEvents) : null,
       serverTrace: body.includeDiagnostics ? JSON.stringify(serverTrace) : null,
@@ -82,7 +82,7 @@ export class SupportReportsService {
       markerNonce: randomBytes(8).toString('hex'), descHash, isDemo: u.isDemo,
     });
     const saved = await this.repo.save(row);
-    if (this.env.support.githubToken) await this.enqueue(saved);
+    if (githubConfigured(this.env.support)) await this.enqueue(saved);
     return { dto: toDto((await this.repo.findOneBy({ id: saved.id })) ?? saved), duplicate: false };
   }
 

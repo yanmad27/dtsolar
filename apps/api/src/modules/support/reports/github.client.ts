@@ -1,14 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_ENV } from '../../../config/config.module';
 import type { AppEnv } from '../../../config/env';
+import { AppAuth, GithubAuthProvider } from './github-auth.provider';
+import { GithubError } from './github.error';
+
+export { GithubError };
 
 const TIMEOUT_MS = 15_000;
 export const GITHUB_WRITE_GAP_MS = 1000;
 
-/** Failure of a GitHub call. `message` never contains the token or a response body. */
-export class GithubError extends Error {
-  constructor(readonly status: number, message: string, readonly retryAt?: Date, readonly rateLimited = false) { super(message); this.name = 'GithubError'; }
-}
 export interface GithubIssue { number: number; htmlUrl: string; body: string; login: string | null; labels: string[]; createdAt: Date | null }
 
 /** Retry-After (seconds) or x-ratelimit-reset (epoch seconds) → absolute time, or undefined. */
@@ -30,24 +30,37 @@ export class GithubClient {
   writeGapMs = GITHUB_WRITE_GAP_MS;
   private lastWriteAt = 0;
   private writeChain: Promise<unknown> = Promise.resolve();
-  private loginCache?: { token: string; login: string };
-  constructor(@Inject(APP_ENV) private readonly env: AppEnv) {}
+  private loginCache?: { fp: string; login: string };
+  constructor(@Inject(APP_ENV) private readonly env: AppEnv, readonly auth: GithubAuthProvider) {}
 
-  get token(): string | undefined { return this.env.support.githubToken || undefined; }
+  isConfigured(): boolean { return this.auth.isConfigured(); }
 
+  /** One App-mode 401 (expired/revoked installation token) invalidates the cache and retries once with a fresh token. */
   private async call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; json: unknown }> {
-    const token = this.token;
-    if (!token) throw new GithubError(401, 'GitHub token is not configured');
+    for (let attempt = 0; ; attempt++) {
+      const used: { authorization?: string } = {};
+      try {
+        return await this.callOnce(method, path, body, used);
+      } catch (e) {
+        if (attempt === 0 && this.auth.mode === 'app' && e instanceof GithubError && e.status === 401 && e.fromApiCall) { this.auth.invalidate(used.authorization?.replace(/^Bearer /, '')); continue; }
+        throw e;
+      }
+    }
+  }
+
+  private async callOnce(method: 'GET' | 'POST', path: string, body: unknown, used: { authorization?: string }): Promise<{ status: number; json: unknown }> {
+    const authorization = await this.auth.getAuthHeader();
+    used.authorization = authorization;
     let res: Response;
     try {
       res = await fetch(`${this.env.support.githubApiUrl.replace(/\/+$/, '')}${path}`, {
         method,
         headers: {
-          Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
+          Authorization: authorization, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
           'User-Agent': 'dtsolar-support', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error',
       });
     } catch (e) {
       // Network failure / timeout: transient, status 0. Only the error name is kept (never the request).
@@ -62,7 +75,9 @@ export class GithubClient {
     const rateLimited = res.status === 429 || (res.status === 403 && (remaining === '0' || res.headers.get('retry-after') !== null));
     let detail = '';
     if (res.status === 422) detail = await res.json().then((j: { message?: unknown }) => String(j?.message ?? '').slice(0, 120)).catch(() => '');
-    throw new GithubError(res.status, `GitHub ${method} ${path.split('?')[0].replace(/\/\d+/g, '/:n')} → ${res.status}${detail ? ` ${detail}` : ''}`, retryAt, rateLimited);
+    const err = new GithubError(res.status, `GitHub ${method} ${path.split('?')[0].replace(/\/\d+/g, '/:n')} → ${res.status}${detail ? ` ${detail}` : ''}`, retryAt, rateLimited);
+    err.fromApiCall = true;
+    throw err;
   }
 
   /** ≥ writeGapMs between consecutive writes (issue or comment POST), also across concurrent callers. */
@@ -77,15 +92,25 @@ export class GithubClient {
     return (await p as { json: unknown }).json;
   }
 
-  /** Login of the token owner (cached per token). Used to accept only issues authored by us. */
+  /** Login of the credential owner: `<slug>[bot]` in App mode (installation tokens cannot call /user), else GET /user. Cached. */
   async login(): Promise<string> {
-    const token = this.token;
-    if (this.loginCache && this.loginCache.token === token) return this.loginCache.login;
+    const fp = this.auth.credentialFingerprint();
+    if (this.loginCache && this.loginCache.fp === fp) return this.loginCache.login;
+    const bot = await this.auth.botLogin();
+    if (bot) { this.loginCache = { fp, login: bot }; return bot; }
     const { json } = await this.call('GET', '/user');
     const login = (json as { login?: unknown } | null)?.login;
     if (typeof login !== 'string' || !/^[\w-]{1,100}$/.test(login)) throw new GithubError(401, 'GitHub /user returned no login');
-    this.loginCache = { token: token!, login };
+    this.loginCache = { fp, login };
     return login;
+  }
+
+  /** Search qualifier (`author:<q>`) and the `user.login` that identifies issues we created. */
+  async author(): Promise<{ qualifier: string; login: string }> {
+    const cur = this.auth.current;
+    if (cur instanceof AppAuth) { const slug = await cur.slugName(); return { qualifier: `app/${slug}`, login: `${slug}[bot]` }; }
+    const login = await this.login();
+    return { qualifier: login, login };
   }
 
   /** Issues whose body contains the search text; the caller verifies author/label/marker itself. */
