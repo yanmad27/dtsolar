@@ -7,6 +7,7 @@ import type { DashboardData } from '@dt/shared';
 const h = vi.hoisted(() => ({ orgNow: vi.fn(), dashboard: vi.fn(), detectMutate: vi.fn(), analysis: vi.fn(() => ({ isPending: false, mutate: vi.fn() })) }));
 vi.mock('@/lib/api/hooks', () => ({ useOrgNow: h.orgNow, useDashboard: h.dashboard, useRunAlertAnalysis: h.analysis, useAlertAnalyses: () => ({ data: undefined, isLoading: false }), useDetectSite: () => ({ isPending: false, isError: false, mutate: h.detectMutate }), useIsDemoOrg: () => true }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
+vi.mock('@/components/journey/SuggestionsList', () => ({ SuggestionsList: () => null }));
 
 import DashboardPage from '@/app/(app)/dashboard/page';
 import { HttpError } from '@/lib/api/client';

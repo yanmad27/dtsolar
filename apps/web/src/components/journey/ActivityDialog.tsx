@@ -17,18 +17,21 @@ export interface ActivityDialogProps {
   sites: Pick<JourneySiteDto, 'id' | 'name' | 'code'>[];
   /** Edit mode when set. */
   activity?: CustomerActivityDto;
+  /** Create mode prefill (suggestions). */
+  defaultType?: CustomerActivityType;
+  defaultSiteId?: string;
   onClose: () => void;
 }
 
-export function ActivityDialog({ customerId, sites, activity, onClose }: ActivityDialogProps) {
+export function ActivityDialog({ customerId, sites, activity, defaultType, defaultSiteId, onClose }: ActivityDialogProps) {
   const create = useCreateActivity(customerId);
   const update = useUpdateActivity(customerId);
   const { toast } = useToast();
   const fileInput = useRef<HTMLInputElement>(null);
   const [saved, setSaved] = useState<CustomerActivityDto | undefined>(activity); // set after create when an upload failed → attachments retry
-  const [type, setType] = useState<string>(activity?.type ?? 'goi_dien');
+  const [type, setType] = useState<string>(activity?.type ?? defaultType ?? 'goi_dien');
   const [date, setDate] = useState<string | null>(activity ? vnDateOf(new Date(activity.occurredAt)) : null);
-  const [siteId, setSiteId] = useState(activity?.siteId ?? '');
+  const [siteId, setSiteId] = useState(activity?.siteId ?? defaultSiteId ?? '');
   const [note, setNote] = useState(activity?.note ?? '');
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);

@@ -7,6 +7,7 @@ import { CONNECTOR_VENDOR_LABELS, CustomerPermission, SITE_LIFECYCLE_LABELS, SIT
 import { Badge, Button, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, PageHeader, formatMWp, formatNumber, usePermission, type Column } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useCustomer } from '@/lib/api/hooks';
+import { SuggestionsList } from '@/components/journey/SuggestionsList';
 import { JourneySection } from '@/components/journey/JourneySection';
 import { CustomerForm } from '@/components/customers/CustomerForm';
 import { StatusChip, TypeBadge, contactDisplay } from '@/components/customers/customerUi';
@@ -57,6 +58,7 @@ export default function CustomerDetailPage() {
       <Card title={`Công trình (${formatNumber(c.sites.total)} · ${formatMWp(c.sites.capacityMwp)})`}>
         <DataTable caption="Công trình của khách hàng" columns={columns} rows={c.sites.items} rowKey={(s) => s.id} emptyTitle="Khách hàng chưa có công trình." />
       </Card>
+      <SuggestionsList customerId={c.id} hideWhenEmpty showCustomer={false} />
       <JourneySection customerId={c.id} />
       {editing && <CustomerForm customer={c} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />}
     </div>

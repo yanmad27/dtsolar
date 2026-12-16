@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { DateRangePicker, EmptyState, ErrorState, LoadingSkeleton, PageHeader, presetValue, toApiRange, type DateRangeValue } from '@/core';
 import { AiSuggestion, ProductionCard, RecentAlerts, StatusCard } from '@/components/dashboard/Panels';
+import { SuggestionsList } from '@/components/journey/SuggestionsList';
 import { KpiRow } from '@/components/dashboard/KpiRow';
 import { useAlertAnalyses, useDashboard, useDetectSite, useIsDemoOrg, useOrgNow, useRunAlertAnalysis } from '@/lib/api/hooks';
 import { errorStateProps } from '@/lib/api/errors';
@@ -42,6 +43,7 @@ export default function DashboardPage() {
         <RecentAlerts data={data} simulated={simulated} />
         <AiSuggestion data={data} analysis={analysis} detect={detect} existing={analyses.data?.items[0]} existingLoading={analyses.isLoading} />
       </div>
+      <SuggestionsList limit={6} />
       </div>
     </div>
   );

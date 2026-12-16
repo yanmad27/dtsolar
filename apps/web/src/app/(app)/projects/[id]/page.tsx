@@ -1,4 +1,5 @@
 'use client';
+import { SuggestionsList } from '@/components/journey/SuggestionsList';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, Activity } from 'lucide-react';
@@ -74,6 +75,8 @@ export default function ProjectHubPage() {
         {hasEstimate && <p className="mt-3 text-xs text-muted">~ ngày ước tính (chưa có lịch sử chuyển giai đoạn).</p>}
         {note && <p className="mt-3 text-sm text-muted">{note}</p>}
       </Card>
+
+      <SuggestionsList siteId={s.id} hideWhenEmpty showCustomer={false} />
 
       <Card title="Công trình">
         <dl className="grid grid-cols-3 gap-4">
