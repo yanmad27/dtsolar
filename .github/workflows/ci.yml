@@ -19,18 +19,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
-      mysql:
-        image: mysql:8
+      postgres:
+        image: timescale/timescaledb:2.32.3-pg17
         env:
-          MYSQL_ROOT_PASSWORD: dev_root_pw
-          MYSQL_DATABASE: dtsolar
-          MYSQL_USER: dtsolar
-          MYSQL_PASSWORD: dtsolar_dev_pw
+          POSTGRES_DB: dtsolar
+          POSTGRES_USER: dtsolar
+          POSTGRES_PASSWORD: dtsolar_dev_pw
           TZ: UTC
         ports:
-          - 3306:3306
+          - 5432:5432
         options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -u root -pdev_root_pw --silent"
+          --health-cmd "pg_isready -U dtsolar -d dtsolar"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
         image: redis:7
@@ -42,7 +41,7 @@ jobs:
     env:
       # Non-secret dev placeholders (mirrors .env.example)
       DB_HOST: 127.0.0.1
-      DB_PORT: "3306"
+      DB_PORT: "5432"
       DB_NAME: dtsolar
       DB_USER: dtsolar
       DB_PASSWORD: dtsolar_dev_pw
@@ -62,6 +61,16 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      # scripts/ci/pg-guards.mjs migrate-step fails the build if this step is missing or conditional (#304).
       - run: npm run db:migrate
+      - name: Guard - db:migrate step (#304)
+        run: node scripts/ci/pg-guards.mjs migrate-step
+      - name: Guard - no skipped/ignored specs (#304)
+        run: node scripts/ci/pg-guards.mjs ratchet
+      - name: Verify PostgreSQL + TimescaleDB image (extensions, ICU, unaccent)
+        run: scripts/db/verify-pg-image.sh
+        env:
+          PSQL_CMD: psql -h 127.0.0.1 -U dtsolar -d dtsolar
+          PGPASSWORD: dtsolar_dev_pw
       - run: npm test
       - run: npm run build

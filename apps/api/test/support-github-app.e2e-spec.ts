@@ -43,7 +43,7 @@ let processor: SupportProcessor;
 let tokA: string;
 const fake = new FakeGithub();
 
-const row = async (id: string) => (await ds.query('SELECT * FROM support_reports WHERE id = ?', [id]))[0];
+const row = async (id: string) => (await ds.query('SELECT * FROM support_reports WHERE id = $1', [id]))[0];
 const orgOf = async (id: string) => String((await row(id)).organization_id);
 const runJob = async (id: string, attemptsMade = 0) =>
   processor.run({ id: `t-${id}-${attemptsMade}`, name: JOB_CREATE_ISSUE, data: { reportId: id, organizationId: await orgOf(id) }, attemptsMade, opts: { attempts: 5 } } as never);
@@ -185,7 +185,7 @@ describe('GitHub App mode', () => {
     fake.failNext('POST mint', { status: 404 });
     expect(await runJob(id)).toBe('failed');
     expect(await row(id)).toMatchObject({ status: 'failed', token_fp: appFp });
-    await ds.query("UPDATE support_reports SET status = 'pending', token_fp = NULL WHERE id = ?", [id]);
+    await ds.query("UPDATE support_reports SET status = 'pending', token_fp = NULL WHERE id = $1", [id]);
     fake.failNext('POST mint', { status: 503 });
     await expect(runJob(id, 0)).rejects.toThrow(/503/);
   });
@@ -221,7 +221,7 @@ describe('GitHub App mode', () => {
     const token = (await auth.getAuthHeader()).replace('Bearer ', '');
     expect(token).not.toMatch(/^ghs_/);
     const fragment = PEM.split('\n')[2]; // one full key line
-    await ds.query('UPDATE support_reports SET description = ? WHERE id = ?', [`${D} injected after intake: ${token} and ${fragment}`, id]);
+    await ds.query('UPDATE support_reports SET description = $1 WHERE id = $2', [`${D} injected after intake: ${token} and ${fragment}`, id]);
     expect(await runJob(id)).toBe('created');
     const out = allRendered();
     expect(out).not.toContain(token);
@@ -298,15 +298,15 @@ describe('GitHub App mode', () => {
 
   it('switching PAT → App re-enqueues failed rows with a token_fp (credential changed) and leaves NULL token_fp rows alone', async () => {
     const [withFp, withoutFp] = [await pendingReport(), await pendingReport()];
-    await ds.query("UPDATE support_reports SET status = 'failed', token_fp = ? WHERE id = ?", [tokenFingerprint(PAT), withFp]);
-    await ds.query("UPDATE support_reports SET status = 'failed', token_fp = NULL WHERE id = ?", [withoutFp]);
+    await ds.query("UPDATE support_reports SET status = 'failed', token_fp = $1 WHERE id = $2", [tokenFingerprint(PAT), withFp]);
+    await ds.query("UPDATE support_reports SET status = 'failed', token_fp = NULL WHERE id = $1", [withoutFp]);
     useApp();
     expect((await issues.sweep()).enqueued).toBeGreaterThanOrEqual(1);
     await (async () => { const end = Date.now() + 15000; while ((await row(withFp)).status !== 'created') { if (Date.now() > end) throw new Error('not created'); await new Promise((r) => setTimeout(r, 100)); } })();
     expect(fake.issues.every((i) => i.login === `${SLUG}[bot]`)).toBe(true);
     expect(await row(withoutFp)).toMatchObject({ status: 'failed', token_fp: null });
     // and once on the App fingerprint a failed row is not swept again
-    await ds.query("UPDATE support_reports SET status = 'failed', token_fp = ? WHERE id = ?", [appFp, withFp]);
+    await ds.query("UPDATE support_reports SET status = 'failed', token_fp = $1 WHERE id = $2", [appFp, withFp]);
     await issues.sweep();
     expect((await row(withFp)).status).toBe('failed');
   });

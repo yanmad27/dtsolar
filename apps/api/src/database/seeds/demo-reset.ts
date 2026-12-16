@@ -6,6 +6,7 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { readEnv } from '../../config/env';
 import { buildDataSourceOptions } from '../data-source';
 import { runSeed } from './seed';
+import { inList, quoteId } from '../../core/sql';
 
 /** Raised for every refusal/failure; the CLI maps it to exit code 1 so the deploy (migrate step) fails. */
 export class DemoResetError extends Error {}
@@ -46,11 +47,22 @@ export async function tenantTablesInDeleteOrder(ds: DataSource): Promise<string[
 
 async function planDelete(ds: DataSource): Promise<Plan> {
   const tables = ((await ds.query(
-    "SELECT c.TABLE_NAME AS t FROM information_schema.COLUMNS c JOIN information_schema.TABLES x ON x.TABLE_SCHEMA = c.TABLE_SCHEMA AND x.TABLE_NAME = c.TABLE_NAME AND x.TABLE_TYPE = 'BASE TABLE' WHERE c.TABLE_SCHEMA = DATABASE() AND c.COLUMN_NAME = 'organization_id' AND c.TABLE_NAME <> 'organizations' ORDER BY c.TABLE_NAME",
+    "SELECT c.table_name AS t FROM information_schema.columns c JOIN information_schema.tables x ON x.table_schema = c.table_schema AND x.table_name = c.table_name AND x.table_type = 'BASE TABLE' WHERE c.table_schema = current_schema() AND c.column_name = 'organization_id' AND c.table_name <> 'organizations' ORDER BY c.table_name",
   )) as { t: string }[]).map((r) => r.t);
   const set = new Set(tables);
+  // pg_constraint (not information_schema: that view hides constraints the role does not own). conparentid = 0 skips the per-partition copies of an FK.
   const kcu = (await ds.query(
-    'SELECT k.CONSTRAINT_NAME AS name, k.TABLE_NAME AS child, k.COLUMN_NAME AS childCol, k.REFERENCED_TABLE_NAME AS parent, k.REFERENCED_COLUMN_NAME AS parentCol, r.DELETE_RULE AS delRule FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION',
+    `SELECT con.conname AS name, cl.relname AS child, ca.attname AS "childCol", pcl.relname AS parent, pa.attname AS "parentCol",
+       CASE con.confdeltype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'd' THEN 'SET DEFAULT' WHEN 'r' THEN 'RESTRICT' ELSE 'NO ACTION' END AS "delRule"
+     FROM pg_constraint con
+     JOIN pg_class cl ON cl.oid = con.conrelid
+     JOIN pg_namespace n ON n.oid = cl.relnamespace
+     JOIN pg_class pcl ON pcl.oid = con.confrelid
+     CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS u(ck, pk, ord)
+     JOIN pg_attribute ca ON ca.attrelid = con.conrelid AND ca.attnum = u.ck
+     JOIN pg_attribute pa ON pa.attrelid = con.confrelid AND pa.attnum = u.pk
+     WHERE con.contype = 'f' AND con.conparentid = 0 AND n.nspname = current_schema()
+     ORDER BY con.conname, u.ord`,
   )) as { name: string; child: string; childCol: string; parent: string; parentCol: string; delRule: string }[];
   const byName = new Map<string, Fk>();
   for (const r of kcu) {
@@ -113,20 +125,23 @@ async function finishCleanup(opts: DemoResetOptions, manifest: string[], log: (l
 
 /** Refuses when a foreign key links a NON-demo child row to a demo parent row: deleting the parent could cascade or fail outside the demo scope. */
 async function preflightCrossTenantFks(m: EntityManager, fks: Fk[], demoIds: string[]): Promise<void> {
-  const esc = (n: string) => m.connection.driver.escape(n);
-  const marks = demoIds.map(() => '?').join(',');
   for (const f of fks) {
-    const join = f.cols.map((c) => `c.${esc(c.child)} = p.${esc(c.parent)}`).join(' AND ');
-    const sql = `SELECT COUNT(*) AS n FROM ${esc(f.child)} c JOIN ${esc(f.parent)} p ON ${join} WHERE c.organization_id NOT IN (${marks}) AND p.organization_id IN (${marks})`;
-    const [{ n }] = (await m.query(sql, [...demoIds, ...demoIds])) as { n: string }[];
+    const join = f.cols.map((c) => `c.${quoteId(c.child)} = p.${quoteId(c.parent)}`).join(' AND ');
+    const sql = `SELECT COUNT(*) AS n FROM ${quoteId(f.child)} c JOIN ${quoteId(f.parent)} p ON ${join} WHERE NOT (${inList('c.organization_id', 1)}) AND ${inList('p.organization_id', 1)}`;
+    const [{ n }] = (await m.query(sql, [demoIds])) as { n: string }[];
     if (Number(n) > 0) throw new DemoResetError(`Refusing demo reset: ${n} row(s) in \`${f.child}\` (FK ${f.name}) belong to a non-demo organization but reference \`${f.parent}\` rows of a demo organization.`);
   }
 }
 
-const isDup = (e: unknown) => ((e as { code?: string; driverError?: { code?: string } })?.code ?? (e as { driverError?: { code?: string } })?.driverError?.code) === 'ER_DUP_ENTRY';
+/**
+ * Process-wide lock key (pg_advisory_lock takes a bigint). Replaces MySQL GET_LOCK('dtsolar_demo_reset'). Like GET_LOCK it is SESSION level
+ * (held on the dedicated connection, released by unlock or when the connection ends), blocks up to the timeout, and a crashed run frees it.
+ * Difference: the key space is per database (advisory locks are scoped to the current database), which is the intended scope anyway.
+ */
+const DEMO_RESET_LOCK_KEY = '7304001';
 
 /**
- * Operator-triggered, one-shot restore of the demo orgs (organizations.is_demo = 1) to their seeded state. Deletes ONLY rows whose
+ * Operator-triggered, one-shot restore of the demo orgs (organizations.is_demo = true) to their seeded state. Deletes ONLY rows whose
  * organization_id belongs to a demo org, in one transaction that also records the token (sha256) and the file cleanup manifest (status
  * `committed`). Then removes the files, runs the normal seed and marks the row `done`. A `committed` row with the same token resumes the
  * file cleanup + seed without deleting again. Never DROP/TRUNCATE; non-demo tenants and the `organizations` rows are never touched.
@@ -138,17 +153,34 @@ export async function runDemoReset(ds: DataSource, opts: DemoResetOptions): Prom
     log('DEMO_RESET_TOKEN not set, demo reset skipped');
     return { status: 'skipped-unset' };
   }
-  // One reset at a time per database: a dedicated connection holds a MySQL named lock around the WHOLE run (ledger check -> delete -> finish),
+  // One reset at a time per database: a dedicated connection holds a PostgreSQL session advisory lock around the WHOLE run (ledger check -> delete -> finish),
   // so a concurrent run with the same token can only start after the first one is `done` and then skips.
   const lockConn = ds.createQueryRunner();
   await lockConn.connect();
   try {
-    const [got] = (await lockConn.query('SELECT GET_LOCK(?, ?) AS ok', ['dtsolar_demo_reset', opts.lockTimeoutSeconds ?? 600])) as { ok: string | number | null }[];
-    if (Number(got.ok) !== 1) throw new DemoResetError('Could not acquire the demo reset lock (another reset is still running); redeploy later.');
+    // GET_LOCK(name, timeout) blocks up to `timeout` seconds. Same here: lock_timeout bounds the blocking pg_advisory_lock (SQLSTATE 55P03 = not acquired);
+    // a zero timeout (lock_timeout = 0 would mean "wait forever") uses pg_try_advisory_lock instead.
+    const seconds = Math.max(0, opts.lockTimeoutSeconds ?? 600);
+    let acquired = false;
+    try {
+      if (seconds === 0) {
+        const [got] = (await lockConn.query('SELECT pg_try_advisory_lock($1::bigint) AS ok', [DEMO_RESET_LOCK_KEY])) as { ok: boolean }[];
+        acquired = got.ok === true;
+      } else {
+        await lockConn.query("SELECT set_config('lock_timeout', $1, false)", [`${Math.ceil(seconds * 1000)}ms`]);
+        await lockConn.query('SELECT pg_advisory_lock($1::bigint)', [DEMO_RESET_LOCK_KEY]);
+        acquired = true;
+      }
+    } catch (e) {
+      if ((e as { code?: string; driverError?: { code?: string } })?.driverError?.code !== '55P03' && (e as { code?: string }).code !== '55P03') throw e;
+    } finally {
+      await lockConn.query("SELECT set_config('lock_timeout', '0', false)").catch(() => undefined);
+    }
+    if (!acquired) throw new DemoResetError('Could not acquire the demo reset lock (another reset is still running); redeploy later.');
     try {
       return await runLocked(ds, opts, token, log);
     } finally {
-      await lockConn.query('SELECT RELEASE_LOCK(?)', ['dtsolar_demo_reset']).catch(() => undefined);
+      await lockConn.query('SELECT pg_advisory_unlock($1::bigint)', [DEMO_RESET_LOCK_KEY]).catch(() => undefined);
     }
   } finally {
     await lockConn.release();
@@ -157,7 +189,7 @@ export async function runDemoReset(ds: DataSource, opts: DemoResetOptions): Prom
 
 async function runLocked(ds: DataSource, opts: DemoResetOptions, token: string, log: (l: string) => void): Promise<DemoResetResult> {
   const tokenHash = hashToken(token);
-  const [prev] = (await ds.query('SELECT status, orgs, file_manifest AS manifest, consumed_at AS consumedAt FROM `demo_resets` WHERE token_hash = ?', [tokenHash])) as
+  const [prev] = (await ds.query('SELECT status, orgs, file_manifest AS manifest, consumed_at AS "consumedAt" FROM demo_resets WHERE token_hash = $1', [tokenHash])) as
     { status: string; orgs: string; manifest: string | string[] | null; consumedAt: Date }[];
   if (prev?.status === 'done') {
     log(`DEMO_RESET_TOKEN already consumed at ${new Date(prev.consumedAt).toISOString()}, skipped`);
@@ -171,25 +203,23 @@ async function runLocked(ds: DataSource, opts: DemoResetOptions, token: string, 
   if (opts.seedDemo === false) throw new DemoResetError('Refusing demo reset: SEED_DEMO=false would leave the demo orgs empty.');
 
   const plan = await planDelete(ds);
-  const esc = (n: string) => ds.driver.escape(n);
   let manifest: string[] = [];
   let rows = 0;
   let orgCodes: string[] = [];
   // READ COMMITTED: no gap locks, so concurrent signups/inserts of other tenants are never blocked by the deletes.
   const outcome = await ds.transaction('READ COMMITTED', async (m) => {
-    const found = (await m.query('SELECT id FROM `organizations` WHERE is_demo = 1')) as { id: string }[];
+    const found = (await m.query('SELECT id FROM organizations WHERE is_demo = true')) as { id: string }[];
     if (!found.length) throw new DemoResetError('Refusing demo reset: no organization with is_demo = 1 exists.');
     // Lock exactly the demo org rows, by primary key (a plain is_demo scan would lock every organizations row).
-    const orgs = (await m.query(`SELECT id, code FROM \`organizations\` WHERE id IN (${found.map(() => '?').join(',')}) AND is_demo = 1 FOR UPDATE`, found.map((o) => o.id))) as { id: string; code: string }[];
+    const orgs = (await m.query(`SELECT id, code FROM organizations WHERE ${inList('id', 1)} AND is_demo = true ORDER BY id FOR UPDATE`, [found.map((o) => o.id)])) as { id: string; code: string }[];
     if (!orgs.length) throw new DemoResetError('Refusing demo reset: no organization with is_demo = 1 exists.');
     orgCodes = orgs.map((o) => o.code);
     const ids = orgs.map((o) => o.id);
-    const marks = ids.map(() => '?').join(',');
     // Lock the demo-owned rows of every parent table that has an incoming tenant FK BEFORE the preflight: a concurrent child insert then waits on
     // the FK shared lock until we commit, by when the parent is gone and the insert fails instead of cascading.
-    for (const t of plan.lockParents) await m.query(`SELECT 1 FROM ${esc(t)} WHERE organization_id IN (${marks}) FOR UPDATE`, ids);
+    for (const t of plan.lockParents) await m.query(`SELECT 1 FROM ${quoteId(t)} WHERE ${inList('organization_id', 1)} FOR UPDATE`, [ids]);
     await preflightCrossTenantFks(m, plan.fks, ids);
-    const keep = await preservedSet(m, ids, marks);
+    const keep = await preservedSet(m, ids);
     if (keep.sites.length) {
       // A preserved table must not depend on a table that is wiped (the delete would fail midway, or leave dangling rows): refuse up front.
       const kept = new Set<string>(PRESERVED_TABLES);
@@ -198,28 +228,26 @@ async function runLocked(ds: DataSource, opts: DemoResetOptions, token: string, 
       log(`demo reset: preserving ${keep.sites.length} vendor-mode site(s) (${keep.sites.join(',')}) and ${keep.customers.length} customer(s) of demo orgs with allow_real_connections`);
     }
     await opts.afterPreflight?.(m);
-    manifest = ((await m.query(`SELECT relative_path AS p FROM \`files\` WHERE organization_id IN (${marks})`, ids)) as { p: string }[]).map((r) => r.p);
-    try {
-      await m.query('INSERT INTO `demo_resets` (token_hash, orgs, status, file_manifest) VALUES (?, ?, ?, ?)', [tokenHash, orgCodes.join(','), 'committed', JSON.stringify(manifest)]);
-    } catch (e) {
-      if (isDup(e)) return 'raced' as const; // a concurrent run recorded this token first
-      throw e;
-    }
+    manifest = ((await m.query(`SELECT relative_path AS p FROM files WHERE ${inList('organization_id', 1)}`, [ids])) as { p: string }[]).map((r) => r.p);
+    // ON CONFLICT instead of catching 23505: a failed statement would abort the whole transaction on PostgreSQL.
+    const ins = (await m.query('INSERT INTO demo_resets (token_hash, orgs, status, file_manifest) VALUES ($1, $2, $3, $4::jsonb) ON CONFLICT (token_hash) DO NOTHING RETURNING id', [tokenHash, orgCodes.join(','), 'committed', JSON.stringify(manifest)])) as { id: string }[];
+    if (!ins.length) return 'raced' as const; // a concurrent run recorded this token first
     for (const t of plan.order) {
       const selfCols = plan.selfRef.get(t);
       if (selfCols) { // self-referencing FK: null the links first (fails safe via rollback when a column is NOT NULL)
         const kc = keepClause(t, keep);
-        for (const c of new Set(selfCols.filter((x) => x !== 'organization_id'))) await m.query(`UPDATE ${esc(t)} SET ${esc(c)} = NULL WHERE organization_id IN (${marks})${kc.sql}`, [...ids, ...kc.params]);
+        for (const c of new Set(selfCols.filter((x) => x !== 'organization_id'))) await m.query(`UPDATE ${quoteId(t)} SET ${quoteId(c)} = NULL WHERE ${inList('organization_id', 1)}${kc.sql}`, [ids, ...kc.params]);
       }
       const kc = keepClause(t, keep);
-      const r = (await m.query(`DELETE FROM ${esc(t)} WHERE organization_id IN (${marks})${kc.sql}`, [...ids, ...kc.params])) as { affectedRows: number };
-      rows += r.affectedRows;
+      // TypeORM's PostgreSQL driver returns [rows, rowCount] for DELETE.
+      const [, count] = (await m.query(`DELETE FROM ${quoteId(t)} WHERE ${inList('organization_id', 1)}${kc.sql}`, [ids, ...kc.params])) as [unknown[], number];
+      rows += count;
     }
     if (keep.sites.length) await settlePreserved(m, keep, log);
     await opts.beforeCommit?.(m);
     return 'ok' as const;
   });
-  if (outcome === 'raced') return runLocked(ds, opts, token, log); // re-read the ledger (we hold the named lock)
+  if (outcome === 'raced') return runLocked(ds, opts, token, log); // re-read the ledger (we hold the advisory lock)
   return finish(ds, opts, tokenHash, orgCodes, manifest, rows, 'reset', log);
 }
 
@@ -230,15 +258,15 @@ export const PRESERVED_TABLES = ['sites', 'customers', 'devices', 'vendor_connec
  * Vendor-mode sites (`telemetry_source = 'vendor'`, not soft-deleted) of demo orgs that carry `allow_real_connections` = 1, plus their customers.
  * They hold the one real connection of the PoC; a reset must not destroy it. Keyed on the site's mode, never on a hard-coded id.
  */
-async function preservedSet(m: EntityManager, ids: string[], marks: string): Promise<{ sites: string[]; customers: string[] }> {
-  const rows = (await m.query(`SELECT s.id AS id, s.customer_id AS customerId FROM \`sites\` s JOIN \`organizations\` o ON o.id = s.organization_id WHERE s.organization_id IN (${marks}) AND o.allow_real_connections = 1 AND s.telemetry_source = 'vendor' AND s.deleted_at IS NULL`, ids)) as { id: string; customerId: string }[];
+async function preservedSet(m: EntityManager, ids: string[]): Promise<{ sites: string[]; customers: string[] }> {
+  const rows = (await m.query(`SELECT s.id AS id, s.customer_id AS "customerId" FROM sites s JOIN organizations o ON o.id = s.organization_id WHERE ${inList('s.organization_id', 1)} AND o.allow_real_connections = true AND s.telemetry_source = 'vendor' AND s.deleted_at IS NULL`, [ids])) as { id: string; customerId: string }[];
   return { sites: rows.map((r) => String(r.id)), customers: [...new Set(rows.map((r) => String(r.customerId)))] };
 }
 
-function keptWhere(t: string, keep: { sites: string[]; customers: string[] }): { sql: string; params: string[] } {
+function keptWhere(t: string, keep: { sites: string[]; customers: string[] }): { sql: string; params: string[][] } {
   const list = t === 'customers' ? keep.customers : keep.sites;
   const col = t === 'sites' || t === 'customers' ? 'id' : 'site_id';
-  return { sql: `\`${col}\` IN (${list.map(() => '?').join(',')})`, params: list };
+  return { sql: inList(quoteId(col), 1), params: [list] };
 }
 
 /**
@@ -249,20 +277,20 @@ async function settlePreserved(m: EntityManager, keep: { sites: string[]; custom
   const counts: string[] = [];
   for (const t of PRESERVED_TABLES) {
     const w = keptWhere(t, keep);
-    const cols = ((await m.query("SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN ('created_by', 'updated_by') AND IS_NULLABLE = 'YES'", [t])) as { c: string }[]).map((r) => r.c);
-    if (cols.length) await m.query(`UPDATE \`${t}\` SET ${cols.map((c) => `\`${c}\` = NULL`).join(', ')} WHERE ${w.sql}`, w.params);
-    const [n] = (await m.query(`SELECT COUNT(*) AS n FROM \`${t}\` WHERE ${w.sql}`, w.params)) as { n: string }[];
+    const cols = ((await m.query("SELECT column_name AS c FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name IN ('created_by', 'updated_by') AND is_nullable = 'YES'", [t])) as { c: string }[]).map((r) => r.c);
+    if (cols.length) await m.query(`UPDATE ${quoteId(t)} SET ${cols.map((c) => `${quoteId(c)} = NULL`).join(', ')} WHERE ${w.sql}`, w.params);
+    const [n] = (await m.query(`SELECT COUNT(*) AS n FROM ${quoteId(t)} WHERE ${w.sql}`, w.params)) as { n: string }[];
     counts.push(`${t}=${n.n}`);
   }
   log(`demo reset: kept rows ${counts.join(' ')}`);
 }
 
 /** `AND NOT (...)` clause for DELETE/UPDATE of table `t` (empty when nothing is preserved there). */
-function keepClause(t: string, keep: { sites: string[]; customers: string[] }): { sql: string; params: string[] } {
+function keepClause(t: string, keep: { sites: string[]; customers: string[] }): { sql: string; params: string[][] } {
   const col = t === 'sites' ? 'id' : t === 'customers' ? 'id' : ['devices', 'vendor_connections', 'vendor_readings'].includes(t) ? 'site_id' : null;
   const list = t === 'customers' ? keep.customers : keep.sites;
   if (!col || !list.length) return { sql: '', params: [] };
-  return { sql: ` AND \`${col}\` NOT IN (${list.map(() => '?').join(',')})`, params: list };
+  return { sql: ` AND NOT (${inList(quoteId(col), 2)})`, params: [list] };
 }
 
 async function finish(ds: DataSource, opts: DemoResetOptions, tokenHash: string, orgs: string[], manifest: string[], rows: number, kind: 'reset' | 'resumed', log: (l: string) => void): Promise<DemoResetResult> {
@@ -272,7 +300,7 @@ async function finish(ds: DataSource, opts: DemoResetOptions, tokenHash: string,
   } catch (e) {
     throw new DemoResetError(`reset committed; redeploy to finish (resumes automatically). Seed failed: ${e instanceof Error ? e.message : String(e)}`);
   }
-  await ds.query("UPDATE `demo_resets` SET status = 'done', done_at = CURRENT_TIMESTAMP(3) WHERE token_hash = ?", [tokenHash]);
+  await ds.query("UPDATE demo_resets SET status = 'done', done_at = now() WHERE token_hash = $1", [tokenHash]);
   log(`Demo reset done: orgs ${orgs.join(', ')} (${kind === 'resumed' ? 'resumed, ' : ''}rows deleted ${rows}, files removed ${removed}), re-seeded`);
   return { status: kind, orgs, rows, files: removed };
 }

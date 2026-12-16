@@ -51,7 +51,7 @@ Dữ liệu thật lưu riêng với mô phỏng. Công trình dùng dữ liệu
 
 ## Chạy local
 
-Cần Node theo [.nvmrc](.nvmrc), npm và Docker Compose cho MySQL 8 / Redis 7.
+Cần Node theo [.nvmrc](.nvmrc), npm và Docker Compose cho PostgreSQL 17 + TimescaleDB / Redis 7.
 
 ```sh
 npm ci
@@ -75,7 +75,7 @@ npm test
 npm run build
 ```
 
-API e2e cần MySQL/Redis và migration đã chạy. Một số test seed cần database mới. Không dùng database production để chạy test. Xem [hướng dẫn đóng góp](docs/CONTRIBUTING.md) cho cổng tùy chỉnh và queue riêng giữa các checkout.
+API e2e cần PostgreSQL/Redis và migration đã chạy. Một số test seed cần database mới. Không dùng database production để chạy test. Xem [hướng dẫn đóng góp](docs/CONTRIBUTING.md) cho cổng tùy chỉnh và queue riêng giữa các checkout.
 
 Để thử native integration, cấu hình `INTEGRATIONS_ENCRYPTION_KEY` bằng khóa ngẫu nhiên 32 byte dạng 64 ký tự hex, cùng giá trị cho API và worker. Giữ khóa ổn định, sao lưu riêng; không commit `.env`, token hoặc credential. Server demo đã có khóa và bản sao lưu riêng; README không chứa giá trị khóa.
 
@@ -84,10 +84,10 @@ API e2e cần MySQL/Redis và migration đã chạy. Một số test seed cần 
 | Đường dẫn | Nội dung |
 |---|---|
 | `apps/web` | Next.js 15, React, TanStack Query; giao diện người dùng |
-| `apps/api` | NestJS, TypeORM, MySQL; API và worker BullMQ |
+| `apps/api` | NestJS, TypeORM, PostgreSQL; API và worker BullMQ |
 | `packages/shared` | DTO, enum, nhãn tiếng Việt và quyền dùng chung |
 | `docs` | Hợp đồng API, vận hành, thiết kế, trạng thái và integration |
-| `docker-compose.yml` | MySQL/Redis cho local |
+| `docker-compose.yml` | PostgreSQL (TimescaleDB)/Redis cho local |
 | `docker-compose.dokploy.yml` | Stack triển khai demo trên Dokploy |
 
 Realtime dùng socket.io; xác thực JWT và refresh token; tệp có metadata trong DB và lưu ngoài source tree.

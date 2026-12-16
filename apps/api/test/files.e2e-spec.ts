@@ -56,9 +56,9 @@ afterAll(async () => {
   const ds = app.get(DataSource);
   for (const o of [mine, foreign]) {
     if (!o) continue;
-    await ds.query('DELETE FROM files WHERE organization_id = ?', [o.orgId]);
-    await ds.query('DELETE FROM customers WHERE organization_id = ?', [o.orgId]);
-    await ds.query('DELETE FROM organizations WHERE id = ?', [o.orgId]);
+    await ds.query('DELETE FROM files WHERE organization_id = $1', [o.orgId]);
+    await ds.query('DELETE FROM customers WHERE organization_id = $1', [o.orgId]);
+    await ds.query('DELETE FROM organizations WHERE id = $1', [o.orgId]);
   }
   await app.close();
   rmSync(STORAGE, { recursive: true, force: true });

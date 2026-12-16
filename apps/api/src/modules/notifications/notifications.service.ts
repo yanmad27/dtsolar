@@ -5,6 +5,7 @@ import { NOTIFICATIONS_LIMIT, type AlertSeenResponse, type AlertType, type Notif
 import type { AuthUser } from '../../common/decorators';
 import { Clock } from '../../core/clock';
 import { appError } from '../../core/errors';
+import { isDecimalId } from '../../core/validators';
 import { AlertSeenState } from '../../database/entities/alert-seen-state.entity';
 import { Alert } from '../../database/entities/alert.entity';
 import { Site } from '../../database/entities/site.entity';
@@ -28,7 +29,7 @@ export class NotificationsService {
     const rows = await this.ds.getRepository(Alert).createQueryBuilder('a')
       .innerJoin(Site, 's', ACTIVE_SITE)
       .leftJoin(AlertSeenState, 'x', 'x.organizationId = a.organizationId AND x.alertId = a.id AND x.userId = :uid', { uid: u.userId })
-      .select(['a.id AS id', 'a.type AS type', 'a.severity AS severity', 'a.title AS title', 'a.siteId AS siteId', 's.name AS siteName', 'a.detectedAt AS detectedAt', 'x.id AS seenId'])
+      .select(['a.id AS id', 'a.type AS type', 'a.severity AS severity', 'a.title AS title', 'a.siteId AS "siteId"', 's.name AS "siteName"', 'a.detectedAt AS "detectedAt"', 'x.id AS "seenId"'])
       .where('a.organizationId = :org AND a.status = :open', { org: u.organizationId, open: 'mo' })
       .orderBy('a.detectedAt', 'DESC').addOrderBy('a.id', 'DESC').limit(NOTIFICATIONS_LIMIT)
       .getRawMany<{ id: string; type: AlertType; severity: Severity; title: string; siteId: string; siteName: string | null; detectedAt: Date; seenId: string | null }>();
@@ -43,7 +44,7 @@ export class NotificationsService {
 
   /** Idempotent. An alert of another org (or a missing one) is a 404. */
   async markSeen(u: AuthUser, id: string): Promise<AlertSeenResponse> {
-    const alert = /^\d+$/.test(id)
+    const alert = isDecimalId(id)
       ? await this.ds.getRepository(Alert).createQueryBuilder('a').innerJoin(Site, 's', ACTIVE_SITE).where('a.id = :id AND a.organizationId = :org', { id, org: u.organizationId }).getOne()
       : null;
     if (!alert) throw appError('NOT_FOUND', 'Không tìm thấy cảnh báo');

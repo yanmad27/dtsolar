@@ -38,7 +38,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await ds.query("DELETE FROM refresh_tokens WHERE token_hash LIKE 'test-purge-%'");
-  await ds.query('DELETE f FROM refresh_token_families f WHERE NOT EXISTS (SELECT 1 FROM refresh_tokens t WHERE t.family_id = f.id)');
+  await ds.query('DELETE FROM refresh_token_families f WHERE NOT EXISTS (SELECT 1 FROM refresh_tokens t WHERE t.family_id = f.id)');
   await events?.close();
   await queue?.close();
   await worker?.close();
@@ -55,16 +55,16 @@ describe('worker maintenance.purge-refresh-tokens', () => {
     const job = await queue.add(JOB_PURGE_REFRESH_TOKENS, { retentionDays });
     return (await job.waitUntilFinished(events, 20000)) as PurgeRefreshTokensResult;
   };
-  const ids = async () => (await ds.query("SELECT o.id AS orgId, u.id AS uid FROM organizations o JOIN users u ON u.organization_id = o.id WHERE o.code = 'DTSOLAR' LIMIT 1"))[0];
+  const ids = async () => (await ds.query(`SELECT o.id AS "orgId", u.id AS uid FROM organizations o JOIN users u ON u.organization_id = o.id WHERE o.code = 'DTSOLAR' LIMIT 1`))[0];
   const family = async (revokedAt: Date | null, createdAt: Date) => {
     const { orgId, uid } = await ids();
-    return (await ds.query('INSERT INTO refresh_token_families (organization_id, user_id, revoked_at, created_at) VALUES (?, ?, ?, ?)', [orgId, uid, revokedAt, createdAt])).insertId as number;
+    return (await ds.query('INSERT INTO refresh_token_families (organization_id, user_id, revoked_at, created_at) VALUES ($1, $2, $3, $4) RETURNING id', [orgId, uid, revokedAt, createdAt]))[0].id as string;
   };
-  const token = async (fam: number, hash: string, exp: Date, rev: Date | null) => {
+  const token = async (fam: string, hash: string, exp: Date, rev: Date | null) => {
     const { orgId, uid } = await ids();
-    await ds.query('INSERT INTO refresh_tokens (organization_id, user_id, family_id, token_hash, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)', [orgId, uid, fam, hash, exp, rev]);
+    await ds.query('INSERT INTO refresh_tokens (organization_id, user_id, family_id, token_hash, expires_at, revoked_at) VALUES ($1, $2, $3, $4, $5, $6)', [orgId, uid, fam, hash, exp, rev]);
   };
-  const left = async () => (await ds.query("SELECT token_hash FROM refresh_tokens WHERE token_hash LIKE 'test-purge-%'")).map((r: { token_hash: string }) => r.token_hash).sort();
+  const left = async () => (await ds.query("SELECT rtrim(token_hash) AS token_hash FROM refresh_tokens WHERE token_hash LIKE 'test-purge-%'")).map((r: { token_hash: string }) => r.token_hash).sort();
 
   it('purges only dead old families (tokens + family rows), never tombstones of a live family', async () => {
     const deadRevoked = await family(at(-30), at(-40));
@@ -81,8 +81,8 @@ describe('worker maintenance.purge-refresh-tokens', () => {
     expect(result.deleted).toBeGreaterThanOrEqual(3);
     expect(result.families).toBeGreaterThanOrEqual(2);
     expect(await left()).toEqual(['test-purge-live-active', 'test-purge-live-tombstone', 'test-purge-recent-revoked']);
-    const fams: { id: number }[] = await ds.query('SELECT id FROM refresh_token_families WHERE id IN (?, ?, ?, ?)', [deadRevoked, deadExpired, recentRevoked, live]);
-    expect(fams.map((f) => Number(f.id)).sort()).toEqual([recentRevoked, live].sort());
+    const fams: { id: string }[] = await ds.query('SELECT id FROM refresh_token_families WHERE id = ANY($1::bigint[])', [[deadRevoked, deadExpired, recentRevoked, live]]);
+    expect(fams.map((f) => f.id).sort()).toEqual([recentRevoked, live].sort());
   });
 
   it('replay detection survives a purge: replaying a rotated token still revokes the live one', async () => {
@@ -94,10 +94,10 @@ describe('worker maintenance.purge-refresh-tokens', () => {
     // Age the rotated tombstones far beyond retention; the family itself stays active (third is live).
     for (const c of [first, second]) {
       const hash = createHash('sha256').update(c.split('=')[1]).digest('hex');
-      await ds.query('UPDATE refresh_tokens SET revoked_at = ?, expires_at = ? WHERE token_hash = ?', [at(-30), at(-20), hash]);
+      await ds.query('UPDATE refresh_tokens SET revoked_at = $1, expires_at = $2 WHERE token_hash = $3', [at(-30), at(-20), hash]);
     }
     await run(1);
-    const survivors = await ds.query('SELECT COUNT(*) AS n FROM refresh_tokens WHERE token_hash IN (?, ?)', ['first', 'second'].map((k) => createHash('sha256').update((k === 'first' ? first : second).split('=')[1]).digest('hex')));
+    const survivors = await ds.query('SELECT COUNT(*) AS n FROM refresh_tokens WHERE token_hash IN ($1, $2)', ['first', 'second'].map((k) => createHash('sha256').update((k === 'first' ? first : second).split('=')[1]).digest('hex')));
     expect(Number(survivors[0].n)).toBe(2); // tombstones of a live family survive the purge
     await http.post('/api/v1/auth/refresh').set('Cookie', first).expect(401); // replay of an old rotated token
     await http.post('/api/v1/auth/refresh').set('Cookie', third).expect(401); // live token revoked with the family

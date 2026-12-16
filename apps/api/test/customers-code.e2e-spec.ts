@@ -25,9 +25,9 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   for (const code of orgCodes) {
-    const w = '(SELECT id FROM organizations WHERE code = ?)';
+    const w = '(SELECT id FROM organizations WHERE code = $1)';
     await ds.query(`DELETE FROM customers WHERE organization_id = ${w}`, [code]).catch(() => undefined);
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app.close();
 });

@@ -8,9 +8,9 @@ import { OnboardingProgress } from '../../database/entities/onboarding-progress.
 import { Site } from '../../database/entities/site.entity';
 import { Ticket } from '../../database/entities/ticket.entity';
 import type { UpdateOnboardingDto } from './onboarding.dto';
+import { isDupKey } from '../../core/errors';
 
 const ITEM_KEYS = Object.values(OnboardingItemKey);
-const DUP_ENTRY = 'ER_DUP_ENTRY';
 
 @Injectable()
 export class OnboardingService {
@@ -45,7 +45,7 @@ export class OnboardingService {
     try {
       return await this.progress.save(this.progress.create({ ...where, tourStatus: 'pending', tourStep: 0, checklistDismissed: false, events: null, doneAt: null, createdBy: u.userId, updatedBy: u.userId }));
     } catch (e) {
-      if ((e as { code?: string }).code !== DUP_ENTRY) throw e;
+      if (!isDupKey(e)) throw e;
       return this.progress.findOneOrFail({ where });
     }
   }

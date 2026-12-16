@@ -118,7 +118,7 @@ describe('refresh grace: concurrency and edges (default window)', () => {
   const live = async (cookie: string): Promise<number> => {
     const hash = createHash('sha256').update(cookie.slice('dt_refresh='.length)).digest('hex');
     const r = await t.ds.query(
-      'SELECT COUNT(*) AS n FROM refresh_tokens WHERE revoked_at IS NULL AND family_id = (SELECT family_id FROM refresh_tokens WHERE token_hash = ?)', [hash]);
+      'SELECT COUNT(*) AS n FROM refresh_tokens WHERE revoked_at IS NULL AND family_id = (SELECT family_id FROM refresh_tokens WHERE token_hash = $1)', [hash]);
     return Number(r[0].n);
   };
   const dtsolarLive = async (): Promise<number> => Number((await t.ds.query(
@@ -188,11 +188,11 @@ describe('refresh grace: concurrency and edges (default window)', () => {
     const b = cookieOf(await t.refresh(a).expect(200));
     const where = "email = 'admin@dtsolar.vn' AND organization_id = (SELECT id FROM organizations WHERE code = 'DTSOLAR')";
     const orig = (await t.ds.query(`SELECT is_active FROM users WHERE ${where}`))[0].is_active;
-    await t.ds.query(`UPDATE users SET is_active = 0 WHERE ${where}`);
+    await t.ds.query(`UPDATE users SET is_active = false WHERE ${where}`);
     try {
       await t.refresh(a).expect(401);
     } finally {
-      await t.ds.query(`UPDATE users SET is_active = ? WHERE ${where}`, [orig]);
+      await t.ds.query(`UPDATE users SET is_active = $1 WHERE ${where}`, [orig]);
     }
     await t.refresh(b).expect(401);
     expect(await live(a)).toBe(0);
@@ -202,7 +202,7 @@ describe('refresh grace: concurrency and edges (default window)', () => {
     const a = await t.login();
     const b = cookieOf(await t.refresh(a).expect(200));
     const hash = createHash('sha256').update(a.slice('dt_refresh='.length)).digest('hex');
-    await t.ds.query('UPDATE refresh_tokens SET expires_at = ? WHERE token_hash = ?', [new Date(Date.now() - 1000), hash]);
+    await t.ds.query('UPDATE refresh_tokens SET expires_at = $1 WHERE token_hash = $2', [new Date(Date.now() - 1000), hash]);
     await t.refresh(a).expect(401);
     await t.refresh(b).expect(401);
   });

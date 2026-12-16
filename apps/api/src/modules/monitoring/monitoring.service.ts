@@ -8,6 +8,7 @@ import type {
 } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError } from '../../core/errors';
+import { inList } from '../../core/sql';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Site } from '../../database/entities/site.entity';
 import { changePercent, instantPrPercent, performanceRatioPercent, round } from '../telemetry/energy';
@@ -90,7 +91,7 @@ export class MonitoringService extends TenantCrudService<Site> {
       simulated: true, timezone: 'UTC+7', range, date: period.key, today,
       site: { id: site.id, name: site.name, slug: site.slug, province: site.province, capacityKwp: cap, connectorVendor: site.connectorVendor, status: site.status },
       kpis, points: parts.points, weather, events, inverters, hasData: parts.points.length > 0,
-      generating: ((await this.q<{ g: string }>('SELECT `generation_status` AS g FROM `site_simulations` WHERE `organization_id` = ? AND `site_id` = ?', [org, site.id]))[0]?.g) === 'pending',
+      generating: ((await this.q<{ g: string }>('SELECT generation_status AS g FROM site_simulations WHERE organization_id = $1 AND site_id = $2', [org, site.id]))[0]?.g) === 'pending',
     };
   }
 
@@ -127,8 +128,8 @@ export class MonitoringService extends TenantCrudService<Site> {
     const cut = sqlDateTime(new Date(Math.min(cutoff.getTime(), end.getTime() - 1000)));
     const slotsSql = INVERTER_SLOTS_SQL;
     const [rows, wRows] = await Promise.all([
-      this.q<{ t: Date; p: string; e: string }>(slotsSql, [c.org, c.org, c.siteId, sqlDateTime(start), cut]),
-      this.q<{ t: Date; g: string }>('SELECT `recorded_at` AS t, `irradiance_wm2` AS g FROM `site_weather_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` >= ? AND `recorded_at` <= ? ORDER BY `recorded_at`', [c.org, c.siteId, sqlDateTime(start), cut]),
+      this.q<{ t: Date; p: string; e: string }>(slotsSql, [c.org, c.siteId, sqlDateTime(start), cut]),
+      this.q<{ t: Date; g: string }>('SELECT recorded_at AS t, irradiance_wm2 AS g FROM site_weather_samples WHERE organization_id = $1 AND site_id = $2 AND recorded_at >= $3 AND recorded_at <= $4 ORDER BY recorded_at', [c.org, c.siteId, sqlDateTime(start), cut]),
     ]);
     const g = new Map(wRows.map((w) => [new Date(w.t).getTime(), n(w.g)]));
     const points: MonitoringPoint[] = rows.map((r) => {
@@ -139,8 +140,8 @@ export class MonitoringService extends TenantCrudService<Site> {
     });
     // totals are summed in SQL as DECIMAL and converted once; rounding only happens at the response boundary
     const [tot, irr] = await Promise.all([
-      this.q<{ e: string | null }>('SELECT SUM(x.`e`) AS e FROM (' + slotsSql + ') x', [c.org, c.org, c.siteId, sqlDateTime(start), cut]),
-      this.q<{ g: string | null }>('SELECT SUM(`irradiance_wm2`) AS g FROM `site_weather_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` >= ? AND `recorded_at` <= ? AND `irradiance_wm2` > 0', [c.org, c.siteId, sqlDateTime(start), cut]),
+      this.q<{ e: string | null }>('SELECT SUM(x.e) AS e FROM (' + slotsSql + ') x', [c.org, c.siteId, sqlDateTime(start), cut]),
+      this.q<{ g: string | null }>('SELECT SUM(irradiance_wm2) AS g FROM site_weather_samples WHERE organization_id = $1 AND site_id = $2 AND recorded_at >= $3 AND recorded_at <= $4 AND irradiance_wm2 > 0', [c.org, c.siteId, sqlDateTime(start), cut]),
     ]);
     const energy = n(tot[0]?.e);
     const irradiation = (n(irr[0]?.g) * SLOT_HOURS) / 1000;
@@ -150,13 +151,13 @@ export class MonitoringService extends TenantCrudService<Site> {
     const prevCutAt = new Date(prevStart.getTime() + (Math.min(cutoff.getTime(), end.getTime() - 1000) - start.getTime()));
     const prevCut = sqlDateTime(prevCutAt);
     const [prevE, prevW] = await Promise.all([
-      this.q<{ e: string | null }>('SELECT SUM(x.`e`) AS e FROM (' + slotsSql + ') x', [c.org, c.org, c.siteId, sqlDateTime(prevStart), prevCut]),
-      this.q<{ g: string | null }>('SELECT SUM(`irradiance_wm2`) AS g FROM `site_weather_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` >= ? AND `recorded_at` <= ? AND `irradiance_wm2` > 0', [c.org, c.siteId, sqlDateTime(prevStart), prevCut]),
+      this.q<{ e: string | null }>('SELECT SUM(x.e) AS e FROM (' + slotsSql + ') x', [c.org, c.siteId, sqlDateTime(prevStart), prevCut]),
+      this.q<{ g: string | null }>('SELECT SUM(irradiance_wm2) AS g FROM site_weather_samples WHERE organization_id = $1 AND site_id = $2 AND recorded_at >= $3 AND recorded_at <= $4 AND irradiance_wm2 > 0', [c.org, c.siteId, sqlDateTime(prevStart), prevCut]),
     ]);
     const prevEnergy = n(prevE[0]?.e);
     const prevPr = performanceRatioPercent(prevEnergy, c.cap, (n(prevW[0]?.g) * SLOT_HOURS) / 1000);
     const live = p.key === c.today && points.length ? points[points.length - 1] : null;
-    const prevSlot = (await this.q<{ p: string }>(INVERTER_SLOTS_SQL, [c.org, c.org, c.siteId, sqlDateTime(new Date(prevCutAt.getTime() - 3_600_000)), prevCut])).pop();
+    const prevSlot = (await this.q<{ p: string }>(INVERTER_SLOTS_SQL, [c.org, c.siteId, sqlDateTime(new Date(prevCutAt.getTime() - 3_600_000)), prevCut])).pop();
     return {
       prev: { energyKwh: prevEnergy, prPercent: prevPr, powerKw: prevSlot ? round(n(prevSlot.p), 2) : null },
       points,
@@ -173,8 +174,8 @@ export class MonitoringService extends TenantCrudService<Site> {
 
   private async aggregateParts(c: Ctx, p: Period) {
     const sql = p.range === 'month'
-      ? "SELECT DATE_FORMAT(`day`, '%Y-%m-%d') AS k, `energy_kwh` AS e, `peak_power_kw` AS pk, `irradiation_kwh_m2` AS h FROM `telemetry_daily` WHERE `organization_id` = ? AND `site_id` = ? AND `day` BETWEEN ? AND ? ORDER BY `day`"
-      : "SELECT DATE_FORMAT(`day`, '%Y-%m') AS k, SUM(`energy_kwh`) AS e, MAX(`peak_power_kw`) AS pk, SUM(`irradiation_kwh_m2`) AS h FROM `telemetry_daily` WHERE `organization_id` = ? AND `site_id` = ? AND `day` BETWEEN ? AND ? GROUP BY k ORDER BY k";
+      ? "SELECT to_char(day, 'YYYY-MM-DD') AS k, energy_kwh AS e, peak_power_kw AS pk, irradiation_kwh_m2 AS h FROM telemetry_daily WHERE organization_id = $1 AND site_id = $2 AND day BETWEEN $3 AND $4 ORDER BY day"
+      : "SELECT to_char(day, 'YYYY-MM') AS k, SUM(energy_kwh) AS e, MAX(peak_power_kw) AS pk, SUM(irradiation_kwh_m2) AS h FROM telemetry_daily WHERE organization_id = $1 AND site_id = $2 AND day BETWEEN $3 AND $4 GROUP BY k ORDER BY k";
     const rows = await this.q<{ k: string; e: string; pk: string; h: string }>(sql, [c.org, c.siteId, p.from, p.to]);
     const points: MonitoringPoint[] = rows.map((r) => {
       const at = localDayStart(p.range === 'month' ? r.k : `${r.k}-01`);
@@ -183,7 +184,7 @@ export class MonitoringService extends TenantCrudService<Site> {
         powerKw: round(n(r.pk), 2), energyKwh: round(n(r.e), 2), irradianceWm2: null, prPercent: roundOrNull(performanceRatioPercent(n(r.e), c.cap, n(r.h)), 1),
       };
     });
-    const totals = (await this.q<{ e: string | null; h: string | null }>('SELECT SUM(`energy_kwh`) AS e, SUM(`irradiation_kwh_m2`) AS h FROM `telemetry_daily` WHERE `organization_id` = ? AND `site_id` = ? AND `day` BETWEEN ? AND ?', [c.org, c.siteId, p.from, p.to]))[0];
+    const totals = (await this.q<{ e: string | null; h: string | null }>('SELECT SUM(energy_kwh) AS e, SUM(irradiation_kwh_m2) AS h FROM telemetry_daily WHERE organization_id = $1 AND site_id = $2 AND day BETWEEN $3 AND $4', [c.org, c.siteId, p.from, p.to]))[0];
     const energy = n(totals?.e);
     const irradiation = n(totals?.h);
     const pr = performanceRatioPercent(energy, c.cap, irradiation);
@@ -192,12 +193,12 @@ export class MonitoringService extends TenantCrudService<Site> {
     let prevEnergy = 0;
     let prevPr: number | null = null;
     if (prev) {
-      const r = (await this.q<{ e: string | null; h: string | null }>('SELECT SUM(`energy_kwh`) AS e, SUM(`irradiation_kwh_m2`) AS h FROM `telemetry_daily` WHERE `organization_id` = ? AND `site_id` = ? AND `day` BETWEEN ? AND ?', [c.org, c.siteId, prev.from, prev.to]))[0];
+      const r = (await this.q<{ e: string | null; h: string | null }>('SELECT SUM(energy_kwh) AS e, SUM(irradiation_kwh_m2) AS h FROM telemetry_daily WHERE organization_id = $1 AND site_id = $2 AND day BETWEEN $3 AND $4', [c.org, c.siteId, prev.from, prev.to]))[0];
       prevEnergy = n(r?.e);
       prevPr = performanceRatioPercent(prevEnergy, c.cap, n(r?.h));
     }
-    const lt = (await this.q<{ t: Date }>('SELECT `recorded_at` AS t FROM `telemetry_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` <= ? ORDER BY `recorded_at` DESC LIMIT 1', [c.org, c.siteId, sqlDateTime(c.now)]))[0]?.t; // index (site_id, recorded_at): one row
-    const live = lt ? (await this.q<{ p: string }>(INVERTER_SLOTS_SQL, [c.org, c.org, c.siteId, sqlDateTime(new Date(lt)), sqlDateTime(new Date(lt))]))[0] : undefined;
+    const lt = (await this.q<{ t: Date }>('SELECT recorded_at AS t FROM telemetry_samples WHERE organization_id = $1 AND site_id = $2 AND recorded_at <= $3 ORDER BY recorded_at DESC LIMIT 1', [c.org, c.siteId, sqlDateTime(c.now)]))[0]?.t; // index (site_id, recorded_at): one row
+    const live = lt ? (await this.q<{ p: string }>(INVERTER_SLOTS_SQL, [c.org, c.siteId, sqlDateTime(new Date(lt)), sqlDateTime(new Date(lt))]))[0] : undefined;
     return {
       points,
       kpis: {
@@ -213,7 +214,7 @@ export class MonitoringService extends TenantCrudService<Site> {
 
   private async weatherAt(c: Ctx, at: Date): Promise<MonitoringWeather | null> {
     const r = (await this.q<{ t: Date; irr: string; tmp: string; hum: string; wind: string; cloud: string }>(
-      'SELECT `recorded_at` AS t, `irradiance_wm2` AS irr, `ambient_temp_c` AS tmp, `humidity_pct` AS hum, `wind_ms` AS wind, `cloud_pct` AS cloud FROM `site_weather_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` <= ? ORDER BY `recorded_at` DESC LIMIT 1',
+      'SELECT recorded_at AS t, irradiance_wm2 AS irr, ambient_temp_c AS tmp, humidity_pct AS hum, wind_ms AS wind, cloud_pct AS cloud FROM site_weather_samples WHERE organization_id = $1 AND site_id = $2 AND recorded_at <= $3 ORDER BY recorded_at DESC LIMIT 1',
       [c.org, c.siteId, sqlDateTime(at)],
     ))[0];
     if (!r) return null;
@@ -226,16 +227,16 @@ export class MonitoringService extends TenantCrudService<Site> {
    */
   private async invertersAt(c: Ctx, p: Period, at: Date | null): Promise<MonitoringInverter[]> {
     const devs = await this.q<{ id: string; serial: string; model: string | null; vendor: ConnectorVendor; status: 'online' | 'offline' | 'warning' }>(
-      "SELECT `id`, `serial`, `model`, `vendor`, `status` FROM `devices` WHERE `organization_id` = ? AND `site_id` = ? AND `type` = 'inverter' AND `deleted_at` IS NULL ORDER BY `id`", [c.org, c.siteId]);
+      "SELECT id, serial, model, vendor, status FROM devices WHERE organization_id = $1 AND site_id = $2 AND type = 'inverter' AND deleted_at IS NULL ORDER BY id", [c.org, c.siteId]);
     if (!devs.length) return [];
     const ids = devs.map((d) => d.id);
     // ONE bounded query: latest sample of each inverter within the 24 h before `at` (no scan of the 30-day history)
     const latest = at ? await this.q<{ device_id: string; p: string; v: string | null; a: string | null; t: string | null }>(
-      'SELECT d.`id` AS device_id, l.p, l.v, l.a, l.t FROM `devices` d JOIN LATERAL (SELECT s.`power_kw` AS p, s.`voltage_v` AS v, s.`current_a` AS a, s.`temperature_c` AS t FROM `telemetry_samples` s WHERE s.`device_id` = d.`id` AND s.`recorded_at` <= ? AND s.`recorded_at` > ? ORDER BY s.`recorded_at` DESC LIMIT 1) l WHERE d.`organization_id` = ? AND d.`site_id` = ? AND d.`id` IN (?)',
+      'SELECT d.id AS device_id, l.p, l.v, l.a, l.t FROM devices d JOIN LATERAL (SELECT s.power_kw AS p, s.voltage_v AS v, s.current_a AS a, s.temperature_c AS t FROM telemetry_samples s WHERE s.device_id = d.id AND s.recorded_at <= $1 AND s.recorded_at > $2 ORDER BY s.recorded_at DESC LIMIT 1) l ON TRUE WHERE d.organization_id = $3 AND d.site_id = $4 AND ' + inList('d.id', 5),
       [sqlDateTime(at), sqlDateTime(new Date(at.getTime() - 86_400_000)), c.org, c.siteId, ids]) : [];
     // per-inverter period energy comes from the persisted daily aggregates (any age); no rows = unknown (null), never a false 0
     const energy = await this.q<{ device_id: string; e: string }>(
-      'SELECT `device_id`, SUM(`energy_kwh`) AS e FROM `telemetry_device_daily` WHERE `organization_id` = ? AND `site_id` = ? AND `device_id` IN (?) AND `day` BETWEEN ? AND ? GROUP BY `device_id`',
+      'SELECT device_id, SUM(energy_kwh) AS e FROM telemetry_device_daily WHERE organization_id = $1 AND site_id = $2 AND ' + inList('device_id', 3) + ' AND day BETWEEN $4 AND $5 GROUP BY device_id',
       [c.org, c.siteId, ids, p.from, p.to]);
     const lm = new Map(latest.map((l) => [String(l.device_id), l]));
     const em = new Map(energy.map((e) => [String(e.device_id), n(e.e)]));
@@ -254,12 +255,12 @@ export class MonitoringService extends TenantCrudService<Site> {
     const end = new Date(Math.min(start.getTime() + 86_400_000, c.now.getTime() + 1000)); // capped at org now
     const out: MonitoringEvent[] = [];
     const first = (await this.q<{ t: Date; p: string }>(
-      `SELECT x.t, x.p FROM (SELECT s.\`recorded_at\` AS t, SUM(s.\`power_kw\`) AS p FROM \`telemetry_samples\` s JOIN \`devices\` d ON d.\`id\` = s.\`device_id\` AND d.\`organization_id\` = ? AND d.\`type\` = 'inverter' AND d.\`deleted_at\` IS NULL WHERE s.\`organization_id\` = ? AND s.\`site_id\` = ? AND s.\`recorded_at\` >= ? AND s.\`recorded_at\` < ? GROUP BY s.\`recorded_at\`) x WHERE x.p > 0 ORDER BY x.t LIMIT 1`,
-      [c.org, c.org, c.siteId, sqlDateTime(start), sqlDateTime(end)]))[0];
+      `SELECT x.t, x.p FROM (SELECT s.recorded_at AS t, SUM(s.power_kw) AS p FROM telemetry_samples s JOIN devices d ON d.id = s.device_id AND d.organization_id = $1 AND d.type = 'inverter' AND d.deleted_at IS NULL WHERE s.organization_id = $1 AND s.site_id = $2 AND s.recorded_at >= $3 AND s.recorded_at < $4 GROUP BY s.recorded_at) x WHERE x.p > 0 ORDER BY x.t LIMIT 1`,
+      [c.org, c.siteId, sqlDateTime(start), sqlDateTime(end)]))[0];
     if (first) out.push({ at: new Date(first.t).toISOString(), type: 'generation_start', severity: 'success', title: 'Bắt đầu phát điện', detail: `Hệ thống bắt đầu phát điện lúc ${localHHmm(new Date(first.t))}, công suất ${round(n(first.p), 1)} kW.` });
     const hot = await this.q<{ id: string; serial: string; t: Date; m: string }>(
-      "SELECT d.`id`, d.`serial`, MIN(CASE WHEN s.`temperature_c` >= ? THEN s.`recorded_at` END) AS t, MAX(s.`temperature_c`) AS m FROM `telemetry_samples` s JOIN `devices` d ON d.`id` = s.`device_id` AND d.`organization_id` = ? AND d.`type` = 'inverter' AND d.`deleted_at` IS NULL WHERE s.`organization_id` = ? AND s.`site_id` = ? AND s.`recorded_at` >= ? AND s.`recorded_at` < ? GROUP BY d.`id`, d.`serial` HAVING t IS NOT NULL",
-      [TEMP_HIGH_C, c.org, c.org, c.siteId, sqlDateTime(start), sqlDateTime(end)]);
+      "SELECT d.id, d.serial, MIN(CASE WHEN s.temperature_c >= $1 THEN s.recorded_at END) AS t, MAX(s.temperature_c) AS m FROM telemetry_samples s JOIN devices d ON d.id = s.device_id AND d.organization_id = $2 AND d.type = 'inverter' AND d.deleted_at IS NULL WHERE s.organization_id = $2 AND s.site_id = $3 AND s.recorded_at >= $4 AND s.recorded_at < $5 GROUP BY d.id, d.serial HAVING MIN(CASE WHEN s.temperature_c >= $1 THEN s.recorded_at END) IS NOT NULL",
+      [TEMP_HIGH_C, c.org, c.siteId, sqlDateTime(start), sqlDateTime(end)]);
     for (const h of hot) {
       const code = inverters.find((i) => i.deviceId === String(h.id))?.code ?? /INV-\d+$/i.exec(h.serial)?.[0].toUpperCase() ?? h.serial; // the inverter's display code, never the vendor serial
       out.push({ at: new Date(h.t).toISOString(), type: 'temperature_high', severity: 'warning', title: 'Nhiệt độ inverter cao', detail: `${code}: ${round(n(h.m), 0)} °C (ngưỡng theo dõi ${TEMP_HIGH_C} °C).` });
@@ -366,11 +367,11 @@ export class MonitoringService extends TenantCrudService<Site> {
     if (site.telemetrySource === 'vendor') return this.vendor!.devices(u.organizationId, siteId, q);
     const { page, pageSize } = resolvePage(q);
     const org = u.organizationId;
-    const where = "`organization_id` = ? AND `site_id` = ? AND `type` = 'inverter' AND `deleted_at` IS NULL";
-    const total = n((await this.q<{ c: string }>(`SELECT COUNT(*) AS c FROM \`devices\` WHERE ${where}`, [org, site.id]))[0]?.c);
+    const where = "organization_id = $1 AND site_id = $2 AND type = 'inverter' AND deleted_at IS NULL";
+    const total = n((await this.q<{ c: string }>(`SELECT COUNT(*) AS c FROM devices WHERE ${where}`, [org, site.id]))[0]?.c);
     const rows = await this.q<{ id: string; serial: string; model: string | null; vendor: ConnectorVendor; status: 'online' | 'offline' | 'warning'; v: string | null; a: string | null; t: string | null; p: string | null; at: Date | null }>(
-      `SELECT d.\`id\`, d.\`serial\`, d.\`model\`, d.\`vendor\`, d.\`status\`, l.v, l.a, l.t, l.p, l.at FROM \`devices\` d LEFT JOIN LATERAL (SELECT s.\`voltage_v\` AS v, s.\`current_a\` AS a, s.\`temperature_c\` AS t, s.\`power_kw\` AS p, s.\`recorded_at\` AS at FROM \`telemetry_samples\` s WHERE s.\`device_id\` = d.\`id\` AND s.\`recorded_at\` <= ? ORDER BY s.\`recorded_at\` DESC LIMIT 1) l ON TRUE WHERE d.\`organization_id\` = ? AND d.\`site_id\` = ? AND d.\`type\` = 'inverter' AND d.\`deleted_at\` IS NULL ORDER BY d.\`serial\`, d.\`id\` LIMIT ? OFFSET ?`,
-      [sqlDateTime(now), org, site.id, pageSize, (page - 1) * pageSize]);
+      `SELECT d.id, d.serial, d.model, d.vendor, d.status, l.v, l.a, l.t, l.p, l.at FROM devices d LEFT JOIN LATERAL (SELECT s.voltage_v AS v, s.current_a AS a, s.temperature_c AS t, s.power_kw AS p, s.recorded_at AS at FROM telemetry_samples s WHERE s.device_id = d.id AND s.recorded_at <= $3 ORDER BY s.recorded_at DESC LIMIT 1) l ON TRUE WHERE d.organization_id = $1 AND d.site_id = $2 AND d.type = 'inverter' AND d.deleted_at IS NULL ORDER BY d.serial, d.id LIMIT $4 OFFSET $5`,
+      [org, site.id, sqlDateTime(now), pageSize, (page - 1) * pageSize]);
     const health: Record<string, DeviceHealth> = { online: 'healthy', warning: 'minor_warning', offline: 'offline' };
     const items = rows.map((d, i): SiteDeviceDto => {
       const code = /INV-(\d+)$/i.exec(d.serial);
@@ -399,5 +400,5 @@ export function prDeltaPoints(pr: number | null, prevPr: number | null): number 
   return pr !== null && prevPr !== null ? round(round(pr, 1) - round(prevPr, 1), 1) : null;
 }
 
-/** Site power/energy per slot, INVERTERS ONLY (meters read the same energy again; dataloggers have no samples). Params: org, org, site, from, to. */
-const INVERTER_SLOTS_SQL = "SELECT s.`recorded_at` AS t, SUM(s.`power_kw`) AS p, SUM(s.`energy_interval_kwh`) AS e FROM `telemetry_samples` s JOIN `devices` d ON d.`id` = s.`device_id` AND d.`organization_id` = ? AND d.`type` = 'inverter' AND d.`deleted_at` IS NULL WHERE s.`organization_id` = ? AND s.`site_id` = ? AND s.`recorded_at` >= ? AND s.`recorded_at` <= ? GROUP BY s.`recorded_at` ORDER BY s.`recorded_at`";
+/** Site power/energy per slot, INVERTERS ONLY (meters read the same energy again; dataloggers have no samples). Params: org, site, from, to. */
+const INVERTER_SLOTS_SQL = "SELECT s.recorded_at AS t, SUM(s.power_kw) AS p, SUM(s.energy_interval_kwh) AS e FROM telemetry_samples s JOIN devices d ON d.id = s.device_id AND d.organization_id = $1 AND d.type = 'inverter' AND d.deleted_at IS NULL WHERE s.organization_id = $1 AND s.site_id = $2 AND s.recorded_at >= $3 AND s.recorded_at <= $4 GROUP BY s.recorded_at ORDER BY s.recorded_at";

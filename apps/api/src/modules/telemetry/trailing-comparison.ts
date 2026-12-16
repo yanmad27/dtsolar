@@ -69,10 +69,10 @@ export async function inverterTrailingComparison(m: EntityManager, organizationI
   const from = localDayStart(addDays(date, -SIM_TRAILING_DAYS));
   const to = new Date(localDayStart(date).getTime() + 86_400_000);
   const rows: { t: Date; e: string }[] = await m.query(
-    'SELECT `recorded_at` AS t, `energy_interval_kwh` AS e FROM `telemetry_samples` WHERE `organization_id` = ? AND `device_id` = ? AND `recorded_at` >= ? AND `recorded_at` < ? ORDER BY `recorded_at`',
+    'SELECT recorded_at AS t, energy_interval_kwh AS e FROM telemetry_samples WHERE organization_id = $1 AND device_id = $2 AND recorded_at >= $3 AND recorded_at < $4 ORDER BY recorded_at',
     [organizationId, deviceId, sqlDateTime(from), sqlDateTime(to)],
   );
-  const pending = (await m.query("SELECT 1 AS x FROM `site_simulations` sm JOIN `devices` d ON d.`site_id` = sm.`site_id` AND d.`organization_id` = sm.`organization_id` WHERE d.`id` = ? AND sm.`organization_id` = ? AND sm.`generation_status` = 'pending'", [deviceId, organizationId])).length > 0;
+  const pending = (await m.query("SELECT 1 AS x FROM site_simulations sm JOIN devices d ON d.site_id = sm.site_id AND d.organization_id = sm.organization_id WHERE d.id = $1 AND sm.organization_id = $2 AND sm.generation_status = 'pending'", [deviceId, organizationId])).length > 0;
   if (pending) return { date, status: 'unavailable', reason: 'regenerating', currentKwh: 0, trailingAvgKwh: 0, changePercent: null, expectedSlots: 0, currentSlots: 0, baselineDays: 0 }; // a regeneration is in flight: stored values may be mixed
   return compareWithTrailing(rows.map((r) => ({ at: new Date(r.t), kwh: Number(r.e) })), date, localDateOf(now) > date ? to : now);
 }

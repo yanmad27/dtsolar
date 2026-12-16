@@ -4,8 +4,9 @@ import {
   LOGS_DEFAULT_WINDOW_HOURS, LOGS_MAX_LIMIT, LOGS_MAX_QUERY_LENGTH, LOGS_MAX_RANGE_DAYS,
   type LogEntryDto, type LogLevel, type LogListQuery, type LogListResponse, type LogSource,
 } from '@dt/shared';
+import { isDecimalId } from '../../core/validators';
 import { AppLog } from '../../database/entities/app-log.entity';
-import { likeContains } from '../../core/pagination';
+import { ciLike, likeContains } from '../../core/pagination';
 
 const DAY = 86_400_000;
 
@@ -45,13 +46,13 @@ export class LogQueryService {
     const qb = this.base().where('l.organization_id = :org', { org: organizationId }).andWhere('l.ts >= :from AND l.ts <= :to', { from, to });
     if (q.traceId) qb.andWhere('l.trace_id = :t', { t: q.traceId });
     if (q.sessionId) qb.andWhere('l.session_id = :s', { s: q.sessionId });
-    if (q.userId && /^\d{1,20}$/.test(q.userId)) qb.andWhere('l.user_id = :u', { u: q.userId });
+    if (q.userId && isDecimalId(q.userId)) qb.andWhere('l.user_id = :u', { u: q.userId });
     else if (q.userId) return { items: [], nextCursor: null };
     if (q.level) qb.andWhere('l.level = :lv', { lv: q.level });
-    if (term) qb.andWhere("l.message LIKE :term ESCAPE '\\\\'", { term: likeContains(term) });
+    if (term) qb.andWhere(ciLike('l.message', ':term'), { term: likeContains(term) });
     if (q.cursor) {
       const m = /^(\d{1,15})\.(\d{1,20})$/.exec(q.cursor);
-      if (!m) throw new BadRequestException('Con trỏ không hợp lệ');
+      if (!m || !isDecimalId(m[2])) throw new BadRequestException('Con trỏ không hợp lệ');
       qb.andWhere('(l.ts < :cts OR (l.ts = :cts AND l.id < :cid))', { cts: new Date(Number(m[1])), cid: m[2] });
     }
     const rows = await qb.orderBy('l.ts', 'DESC').addOrderBy('l.id', 'DESC').take(limit + 1).getMany();

@@ -27,16 +27,16 @@ export class VendorMonitoringService {
       SELECT day, CASE WHEN COUNT(energy) = COUNT(*) THEN SUM(energy) ELSE NULL END AS energy FROM (
         SELECT site_id, day, CASE WHEN COUNT(e) = COUNT(*) AND COUNT(*) = (
           SELECT COUNT(DISTINCT r2.device_id) FROM vendor_readings r2 JOIN devices d2 ON d2.id = r2.device_id AND d2.organization_id = r2.organization_id AND d2.deleted_at IS NULL
-          WHERE r2.organization_id = ? AND r2.connection_id = ranked.connection_id
+          WHERE r2.organization_id = $1 AND r2.connection_id = ranked.connection_id
         ) THEN SUM(e) ELSE NULL END AS energy FROM (
-          SELECT r.connection_id, r.site_id, DATE_FORMAT(DATE_ADD(r.recorded_at, INTERVAL 7 HOUR), '%Y-%m-%d') AS day,
-            CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.metrics, '$.energyTodayKwh')), 'null') AS DECIMAL(20,4)) AS e,
-            ROW_NUMBER() OVER (PARTITION BY r.connection_id, r.device_id, DATE(DATE_ADD(r.recorded_at, INTERVAL 7 HOUR)) ORDER BY r.recorded_at DESC, r.id DESC) AS rn
+          SELECT r.connection_id, r.site_id, to_char(r.recorded_at + interval '7 hours', 'YYYY-MM-DD') AS day,
+            NULLIF(r.metrics->>'energyTodayKwh', 'null')::numeric(20,4) AS e,
+            ROW_NUMBER() OVER (PARTITION BY r.connection_id, r.device_id, (r.recorded_at + interval '7 hours')::date ORDER BY r.recorded_at DESC) /* PK (connection_id, device_id, recorded_at) makes recorded_at unique per partition */ AS rn
           FROM vendor_readings r JOIN vendor_connections c ON c.id = r.connection_id AND c.organization_id = r.organization_id AND c.deleted_at IS NULL
           JOIN sites s ON s.id = r.site_id AND s.organization_id = r.organization_id AND s.deleted_at IS NULL AND s.telemetry_source = 'vendor'
           JOIN devices d ON d.id = r.device_id AND d.organization_id = r.organization_id AND d.deleted_at IS NULL
-          WHERE r.organization_id = ? AND r.recorded_at >= ? AND r.recorded_at < ? AND r.recorded_at <= UTC_TIMESTAMP()
-          ${siteId ? 'AND r.site_id = ?' : ''}
+          WHERE r.organization_id = $2 AND r.recorded_at >= $3 AND r.recorded_at < $4 AND r.recorded_at <= now()
+          ${siteId ? 'AND r.site_id = $5' : ''}
         ) ranked WHERE rn = 1 GROUP BY connection_id, site_id, day
       ) sites GROUP BY day ORDER BY day`, [org, org, sqlDateTime(localDayStart(from)), sqlDateTime(localDayStart(addDays(to, 1))), ...(siteId ? [siteId] : [])]);
     return rows.map((r) => ({ day: r.day, energy: nn(r.energy) }));
@@ -45,10 +45,10 @@ export class VendorMonitoringService {
   async latest(org: string, siteId: string, at = new Date()): Promise<{ rows: VendorReading[]; devices: Device[]; connection: VendorConnection | null }> {
     const c = await this.connection(org, siteId);
     if (!c) return { rows: [], devices: [], connection: null };
-    const ids: { id: string }[] = await this.ds.query(`SELECT r.id FROM vendor_readings r JOIN (
-      SELECT device_id, MAX(recorded_at) AS t FROM vendor_readings WHERE organization_id = ? AND connection_id = ? AND recorded_at <= ? GROUP BY device_id
-    ) l ON l.device_id = r.device_id AND l.t = r.recorded_at WHERE r.organization_id = ? AND r.connection_id = ?`, [org, c.id, sqlDateTime(at), org, c.id]);
-    const rows = ids.length ? await this.ds.getRepository(VendorReading).findBy({ organizationId: org, id: In(ids.map((i) => String(i.id))) }) : [];
+    // latest reading per device at/before `at`; the PK (connection_id, device_id, recorded_at) makes the pick unambiguous
+    const ids: { device_id: string; recorded_at: Date }[] = await this.ds.query(`SELECT DISTINCT ON (device_id) device_id, recorded_at FROM vendor_readings
+      WHERE organization_id = $1 AND connection_id = $2 AND recorded_at <= $3 ORDER BY device_id, recorded_at DESC`, [org, c.id, sqlDateTime(at)]);
+    const rows = ids.length ? await this.ds.getRepository(VendorReading).findBy(ids.map((i) => ({ organizationId: org, connectionId: c.id, deviceId: String(i.device_id), recordedAt: i.recorded_at }))) : [];
     const devices = rows.length ? await this.ds.getRepository(Device).find({ where: { organizationId: org, siteId, id: In(rows.map((r) => r.deviceId)) }, order: { serial: 'ASC', id: 'ASC' } }) : [];
     return { rows: rows.filter((r) => devices.some((d) => d.id === r.deviceId)), devices, connection: c };
   }
@@ -69,12 +69,12 @@ export class VendorMonitoringService {
     let points: MonitoringPoint[] = [];
     if (period.range === 'day' && connection) {
       const curve: { t: string; p: string | null }[] = await this.ds.query(`
-        SELECT bucket AS t, CASE WHEN COUNT(p) = COUNT(*) AND COUNT(*) = ? THEN SUM(p) ELSE NULL END AS p FROM (
-          SELECT FLOOR(UNIX_TIMESTAMP(r.recorded_at) / 300) * 300 AS bucket,
-            CASE WHEN r.status = 'offline' THEN NULL ELSE CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.metrics, '$.powerKw')), 'null') AS DECIMAL(20,4)) END AS p,
-            ROW_NUMBER() OVER (PARTITION BY r.device_id, FLOOR(UNIX_TIMESTAMP(r.recorded_at) / 300) ORDER BY r.recorded_at DESC, r.id DESC) AS rn
+        SELECT bucket AS t, CASE WHEN COUNT(p) = COUNT(*) AND COUNT(*) = $1 THEN SUM(p) ELSE NULL END AS p FROM (
+          SELECT floor(extract(epoch from r.recorded_at) / 300) * 300 AS bucket,
+            CASE WHEN r.status = 'offline' THEN NULL ELSE NULLIF(r.metrics->>'powerKw', 'null')::numeric(20,4) END AS p,
+            ROW_NUMBER() OVER (PARTITION BY r.device_id, floor(extract(epoch from r.recorded_at) / 300) ORDER BY r.recorded_at DESC) AS rn
           FROM vendor_readings r JOIN devices d ON d.id = r.device_id AND d.organization_id = r.organization_id AND d.deleted_at IS NULL
-          WHERE r.organization_id = ? AND r.connection_id = ? AND r.recorded_at >= ? AND r.recorded_at < ? AND r.recorded_at <= UTC_TIMESTAMP()
+          WHERE r.organization_id = $2 AND r.connection_id = $3 AND r.recorded_at >= $4 AND r.recorded_at < $5 AND r.recorded_at <= now()
         ) ranked WHERE rn = 1 GROUP BY bucket ORDER BY bucket`, [devices.length, org, connection.id, sqlDateTime(localDayStart(period.key)), sqlDateTime(localDayStart(addDays(period.key, 1)))]);
       points = curve.map((r) => ({ at: new Date(Number(r.t) * 1000).toISOString(), label: localHHmm(new Date(Number(r.t) * 1000)), powerKw: nn(r.p), energyKwh: null, irradianceWm2: null, prPercent: null }));
     } else {

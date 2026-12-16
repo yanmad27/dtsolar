@@ -13,7 +13,7 @@ import { Organization } from '../src/database/entities/organization.entity';
 import { Role } from '../src/database/entities/role.entity';
 import { User } from '../src/database/entities/user.entity';
 
-/** Runs against the docker MySQL/Redis (`npm run db:up && npm run db:migrate`). */
+/** Runs against the docker PostgreSQL/Redis (`npm run db:up && npm run db:migrate`). */
 loadEnv();
 let app: INestApplication;
 let http: ReturnType<typeof request>;
@@ -155,7 +155,7 @@ describe('health, dashboard, AI', () => {
   it('an org WITHOUT demo_now with seeded telemetry still gets 6..7 production days', async () => {
     const ds = app.get(DataSource);
     const code = `PD${Date.now().toString(36)}`.toUpperCase();
-    const org = async () => String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
+    const org = async () => String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
     try {
       const t = (await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty PD', organizationCode: code, fullName: 'Chủ', email: 'o@pd.vn', password: 'matkhau123' }).expect(201)).body.accessToken as string;
       const customer = (await http.post('/api/v1/customers').set(auth(t)).send({ name: 'KH pd' }).expect(201)).body.id as string;
@@ -170,7 +170,7 @@ describe('health, dashboard, AI', () => {
       expect(new Set(days).size).toBe(days.length);
     } finally {
       for (const tbl of ['telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'devices', 'sites', 'customers']) {
-        await ds.query(`DELETE FROM ${tbl} WHERE organization_id = (SELECT id FROM organizations WHERE code = ?)`, [code]).catch(() => undefined);
+        await ds.query(`DELETE FROM ${tbl} WHERE organization_id = (SELECT id FROM organizations WHERE code = $1)`, [code]).catch(() => undefined);
       }
     }
   });
@@ -235,8 +235,8 @@ describe('user without an active role', () => {
       const list = await http.get('/api/v1/users').set(auth(t)).expect(200);
       expect(list.body.map((u: { email: string }) => u.email)).toEqual(['admin@demo2.vn']);
     } finally {
-      await ds.query('DELETE t FROM refresh_tokens t JOIN users u ON u.id = t.user_id WHERE u.email = ?', ['norole@demo2.vn']);
-      await ds.query('DELETE f FROM refresh_token_families f JOIN users u ON u.id = f.user_id WHERE u.email = ?', ['norole@demo2.vn']);
+      await ds.query('DELETE FROM refresh_tokens t USING users u WHERE u.id = t.user_id AND u.email = $1', ['norole@demo2.vn']);
+      await ds.query('DELETE FROM refresh_token_families f USING users u WHERE u.id = f.user_id AND u.email = $1', ['norole@demo2.vn']);
       await ds.getRepository(User).delete({ organizationId: org.id, email: 'norole@demo2.vn' });
       await ds.getRepository(Role).delete({ id: role.id });
     }

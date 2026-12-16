@@ -33,7 +33,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   const ds = app.get(DataSource);
-  for (const code of created) await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+  for (const code of created) await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   await app.close();
 });
 
@@ -66,7 +66,7 @@ describe('signup', () => {
     const code = uniq(); created.push(code);
     await http.post('/api/v1/auth/signup').send(body(code)).expect(201);
     const org = await app.get(DataSource).getRepository(Organization).findOneByOrFail({ code });
-    const rows = await app.get(DataSource).query('SELECT code FROM roles WHERE organization_id = ? ORDER BY code', [org.id]);
+    const rows = await app.get(DataSource).query('SELECT code FROM roles WHERE organization_id = $1 ORDER BY code', [org.id]);
     expect(rows.map((r: { code: string }) => r.code)).toEqual(['MANAGER', 'OWNER', 'TECHNICIAN', 'VIEWER']);
   });
 
@@ -114,7 +114,7 @@ describe('reserved codes and demo flag', () => {
   it('a signed-up org never gets is_demo, even through a lookalike claim', async () => {
     const code = uniq(); created.push(code);
     const res = await http.post('/api/v1/auth/signup').send(body(code, { isDemo: true })).expect(201);
-    const [row] = await app.get(DataSource).query('SELECT is_demo FROM organizations WHERE code = ?', [code]);
+    const [row] = await app.get(DataSource).query('SELECT is_demo FROM organizations WHERE code = $1', [code]);
     expect(Number(row.is_demo)).toBe(0);
     const d = (await http.get('/api/v1/dashboard').set(auth(res.body.accessToken)).expect(200)).body;
     expect(d.simulated).toBe(false);
@@ -122,11 +122,11 @@ describe('reserved codes and demo flag', () => {
 
   it('seed refuses to add demo users into a non-demo org holding a seed code', async () => {
     const ds = app.get(DataSource);
-    await ds.query("UPDATE organizations SET is_demo = 0 WHERE code = 'DEMO2'");
+    await ds.query("UPDATE organizations SET is_demo = false WHERE code = 'DEMO2'");
     try {
       await expect(runSeed(ds)).rejects.toThrow(/Seed refused/);
     } finally {
-      await ds.query("UPDATE organizations SET is_demo = 1 WHERE code = 'DEMO2'");
+      await ds.query("UPDATE organizations SET is_demo = true WHERE code = 'DEMO2'");
     }
     await runSeed(ds);
   });

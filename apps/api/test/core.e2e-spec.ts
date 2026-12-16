@@ -5,6 +5,7 @@ import { InjectRepository, TypeOrmModule } from '@nestjs/typeorm';
 import { Brackets, DataSource, Repository, type SelectQueryBuilder } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { loadEnv } from '../src/config/env';
+import { ciLike, likeContains } from '../src/core/pagination';
 import { TenantCrudService } from '../src/core/tenant-crud.service';
 import { Organization } from '../src/database/entities/organization.entity';
 import { Customer } from '../src/database/entities/customer.entity';
@@ -61,7 +62,7 @@ describe('core write helpers (DB)', () => {
       await only((qb) => qb.where('1=1').orWhere('1=1'));
       await only((qb) => qb.where('1=1 OR 2=2'));
       const [sql] = svc.q({ organizationId: orgA }, (qb) => qb.where('a = 1').orWhere('b = 2')).getQueryAndParameters();
-      expect(sql).toContain('WHERE ( (a = 1 OR b = 2) AND `e`.`organization_id` = ? )');
+      expect(sql).toContain('WHERE ( (a = 1 OR b = 2) AND "e"."organization_id" = $1 )');
     });
     it('a) setParameter / setParameters / andWhere with :org cannot override the tenant parameter', async () => {
       await only((qb) => qb.andWhere('e.organization_id = :org', { org: orgB }), false);
@@ -102,7 +103,7 @@ describe('core write helpers (DB)', () => {
       expect(await svc.q(uA(), (qb) => qb.where({ code: 'OBJ-B' }).orWhere({ name: 'Obj shared' })).getMany().then((r) => r.map((x) => x.code))).toEqual(['OBJ-A']);
       expect(await svc.q(uA(), (qb) => qb.where({ code: 'OBJ-A' }).orWhere({ organizationId: orgB } as never)).getMany().then((r) => r.every((x) => x.organizationId === orgA))).toBe(true);
       const [sql] = svc.q(uA(), (qb) => qb.where({ code: 'OBJ-A' }).orWhere({ name: 'z' })).getQueryAndParameters();
-      expect(sql).toMatch(/AND `e`\.`organization_id` = \?/);
+      expect(sql).toMatch(/AND "e"."organization_id" = \$\d+/);
     });
     it('soft-deleted rows stay hidden; withDeleted() shows only the caller org\'s own deleted rows', async () => {
       const a = await svc.create(uA(), { code: 'SD-A', name: 'Soft A' });
@@ -113,7 +114,7 @@ describe('core write helpers (DB)', () => {
       const withDel = await svc.q(uA(), (qb) => qb.withDeleted().where('e.code IN (:...c)', { c: ['SD-A', 'SD-B'] })).getMany();
       expect(withDel.map((r) => r.code)).toEqual(['SD-A']); // never SD-B of the other tenant
       expect(await svc.q(uA(), (qb) => qb.withDeleted().where({ code: 'SD-B' }).orWhere('1=1')).getMany().then((r) => r.every((x) => x.organizationId === orgA))).toBe(true);
-      expect(await svc.q(uA(), (qb) => qb.where('e.code LIKE :p', { p: 'SD-%' })).getCount()).toBe(0);
+      expect(await svc.q(uA(), (qb) => qb.where(ciLike('e.code', ':p'), { p: likeContains('SD-') })).getCount()).toBe(0);
     });
   });
 
@@ -121,13 +122,13 @@ describe('core write helpers (DB)', () => {
     const qr = ds.createQueryRunner();
     const [role] = await ds.query("SELECT id, permissions FROM roles WHERE code = 'VIEWER' LIMIT 1");
     const orig = typeof role.permissions === 'string' ? JSON.parse(role.permissions) : role.permissions;
-    await ds.query('UPDATE roles SET permissions = ? WHERE id = ?', [JSON.stringify([...orig, 'site_a:read', 'siteXa:read']), role.id]);
+    await ds.query('UPDATE roles SET permissions = $1 WHERE id = $2', [JSON.stringify([...orig, 'site_a:read', 'siteXa:read']), role.id]);
     await revokePermissions(qr, { VIEWER: ['site_a:read'] });
-    const [after] = await ds.query('SELECT permissions FROM roles WHERE id = ?', [role.id]);
+    const [after] = await ds.query('SELECT permissions FROM roles WHERE id = $1', [role.id]);
     const perms: string[] = typeof after.permissions === 'string' ? JSON.parse(after.permissions) : after.permissions;
     expect(perms).toContain('siteXa:read');
     expect(perms).not.toContain('site_a:read');
-    await ds.query('UPDATE roles SET permissions = ? WHERE id = ?', [JSON.stringify(orig), role.id]);
+    await ds.query('UPDATE roles SET permissions = $1 WHERE id = $2', [JSON.stringify(orig), role.id]);
     await qr.release();
   });
 });

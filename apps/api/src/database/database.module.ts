@@ -25,12 +25,13 @@ import { TelemetryDeviceDaily } from './entities/telemetry-device-daily.entity';
 import { TelemetryDaily } from './entities/telemetry-daily.entity';
 import { TelemetrySample } from './entities/telemetry-sample.entity';
 import { TicketEvent } from './entities/ticket-event.entity';
+import { TicketSequence } from './entities/ticket-sequence.entity';
 import { Ticket } from './entities/ticket.entity';
 import { User } from './entities/user.entity';
 import { VendorConnection } from './entities/vendor-connection.entity';
 import { VendorReading } from './entities/vendor-reading.entity';
 
-const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation, Alert, AlertAnalysis, AlertSeenState, DemoScreenSummary, Ticket, TicketEvent, AppLog, OnboardingProgress, SupportReport, VendorConnection, VendorReading, SiteStageHistory, CustomerActivity, ImpactSurveyItem];
+const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation, Alert, AlertAnalysis, AlertSeenState, DemoScreenSummary, Ticket, TicketEvent, TicketSequence, AppLog, OnboardingProgress, SupportReport, VendorConnection, VendorReading, SiteStageHistory, CustomerActivity, ImpactSurveyItem];
 
 @Global()
 @Module({

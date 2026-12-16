@@ -19,7 +19,7 @@ export function loadEnv(): void {
 export interface AppEnv {
   nodeEnv: string;
   port: number;
-  db: { host: string; port: number; name: string; user: string; password: string };
+  db: { host: string; port: number; name: string; user: string; password: string; poolMax: number; ssl: false | true | 'no-verify' };
   /** Redis must stay on a private network; `password`/`tls` are for managed or shared Redis. */
   redis: { host: string; port: number; password?: string; tls: boolean };
   /** BullMQ key prefix and realtime channel suffix; isolates processes that share one Redis but use different databases. */
@@ -38,8 +38,6 @@ export interface AppEnv {
   trustProxy: boolean | number | string;
   corsOrigin: string[];
   cookieSecure: boolean;
-  /** mysql2 caching_sha2 key retrieval over plain TCP; opt-in in production for a private container network. */
-  dbAllowPublicKeyRetrieval: boolean;
   /** Absolute root for uploaded files; must be outside the source tree. */
   storageRoot: string;
   purgeRetentionDays: number;
@@ -140,6 +138,14 @@ function parseLogLevel(v: string | undefined): AppEnv['logLevel'] {
   if (!t) return 'log';
   if (!(LOG_LEVELS as readonly string[]).includes(t)) throw new Error(`LOG_LEVEL must be one of ${LOG_LEVELS.join('|')}, got "${v}"`);
   return t as AppEnv['logLevel'];
+}
+
+function parseDbSsl(v: string | undefined): false | true | 'no-verify' {
+  const t = v?.trim().toLowerCase();
+  if (!t || t === 'false') return false;
+  if (t === 'true') return true;
+  if (t === 'no-verify') return 'no-verify';
+  throw new Error(`DB_SSL must be true, false or no-verify, got "${v}"`);
 }
 
 function parseQueuePrefix(v: string | undefined, dbName: string): string {
@@ -276,8 +282,9 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     nodeEnv,
     port: Number(e.PORT ?? 3001),
     db: {
-      host: e.DB_HOST ?? '127.0.0.1', port: Number(e.DB_PORT ?? 3306),
+      host: e.DB_HOST ?? '127.0.0.1', port: Number(e.DB_PORT ?? 5432),
       name: need('DB_NAME'), user: need('DB_USER'), password: need('DB_PASSWORD'),
+      poolMax: boundedInt(e, 'DB_POOL_MAX', 10, 1, 200), ssl: parseDbSsl(e.DB_SSL),
     },
     redis: {
       host: e.REDIS_HOST ?? '127.0.0.1', port: Number(e.REDIS_PORT ?? 6379),
@@ -304,7 +311,6 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     support: parseSupportEnv(e),
     integrationsKey,
     solaxRedirectUri,
-    dbAllowPublicKeyRetrieval: (e.DB_ALLOW_PUBLIC_KEY_RETRIEVAL ?? 'false').trim() === 'true',
     cookieSecure: (e.COOKIE_SECURE ?? String(nodeEnv === 'production')) === 'true',
     fileSweepDryRun: !['false', '0', 'no', 'off'].includes(e.FILE_SWEEP_DRY_RUN?.trim().toLowerCase() ?? ''),
     fileSweepGraceHours: lenientInt(e.FILE_SWEEP_GRACE_HOURS, 24, 1, 24 * 365),

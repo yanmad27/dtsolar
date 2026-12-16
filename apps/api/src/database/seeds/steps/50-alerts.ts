@@ -1,4 +1,6 @@
 import type { SeedStep } from '../seed-step';
+import { keepUpdatedAt } from '../seed-sql';
+import { phs, quoteId } from '../../../core/sql';
 import { LAST_DETECTION_AT, buildAlerts } from '../dtsolar-alerts';
 
 const COLS = ['site_id', 'device_id', 'type', 'severity', 'status', 'title', 'description', 'detail', 'window_date', 'window_end', 'detected_at', 'last_detected_at', 'drop_pct',
@@ -13,11 +15,11 @@ const COLS = ['site_id', 'device_id', 'type', 'severity', 'status', 'title', 'de
 const step: SeedStep = {
   name: 'alerts',
   async run({ ds, organizationId }) {
-    const sites = new Map(((await ds.query('SELECT id, slug FROM `sites` WHERE `organization_id` = ? AND `telemetry_source` = \'simulated\' AND `deleted_at` IS NULL', [organizationId])) as { id: string; slug: string }[]).map((s) => [s.slug, s.id]));
-    const devices = new Map(((await ds.query('SELECT id, serial FROM `devices` WHERE `organization_id` = ? AND `deleted_at` IS NULL', [organizationId])) as { id: string; serial: string }[]).map((d) => [d.serial, d.id]));
+    const sites = new Map(((await ds.query('SELECT id, slug FROM sites WHERE organization_id = $1 AND telemetry_source = \'simulated\' AND deleted_at IS NULL', [organizationId])) as { id: string; slug: string }[]).map((s) => [s.slug, s.id]));
+    const devices = new Map(((await ds.query('SELECT id, serial FROM devices WHERE organization_id = $1 AND deleted_at IS NULL', [organizationId])) as { id: string; serial: string }[]).map((d) => [d.serial, d.id]));
     // Authored alerts carry the site simulation's CURRENT revision (the telemetry step ran first), exactly as a detection run on this data would
     // stamp it. A hard-coded -1 never matched, so the first analysis 409'd until detect ran (#193). No simulation row = -1 (detection's own convention).
-    const revisions = new Map(((await ds.query('SELECT site_id AS s, revision AS r FROM `site_simulations` WHERE `organization_id` = ? AND `deleted_at` IS NULL', [organizationId])) as { s: string; r: number }[]).map((r) => [String(r.s), Number(r.r)]));
+    const revisions = new Map(((await ds.query('SELECT site_id AS s, revision AS r FROM site_simulations WHERE organization_id = $1 AND deleted_at IS NULL', [organizationId])) as { s: string; r: number }[]).map((r) => [String(r.s), Number(r.r)]));
     for (const a of buildAlerts()) {
       const siteId = sites.get(a.siteSlug);
       const deviceId = a.device ? devices.get(`${a.siteSlug.toUpperCase()}-${a.device}`) : null;
@@ -25,12 +27,16 @@ const step: SeedStep = {
       const windowDate = new Date(a.detectedAt.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
       const drop = a.type === 'output_drop';
       const vals: unknown[] = [siteId, deviceId ?? null, a.type, a.severity, a.status, a.title, a.description, JSON.stringify(a.detail), windowDate, a.detectedAt, a.detectedAt, a.detectedAt,
-        a.dropPct.toFixed(2), drop ? '100.000' : '0.000', drop ? (100 - a.dropPct).toFixed(3) : '0.000', 'kWh', '15.00', 288, 288, 7, a.key, a.seenAt, revisions.get(String(siteId)) ?? -1, 1,
+        a.dropPct.toFixed(2), drop ? '100.000' : '0.000', drop ? (100 - a.dropPct).toFixed(3) : '0.000', 'kWh', '15.00', 288, 288, 7, a.key, a.seenAt, revisions.get(String(siteId)) ?? -1, true,
         a.detectedAt, a.seenAt && a.seenAt > a.detectedAt ? a.seenAt : a.detectedAt];
-      await ds.query(`INSERT INTO \`alerts\` (\`organization_id\`, ${COLS.map((c) => `\`${c}\``).join(', ')}) VALUES (?${', ?'.repeat(COLS.length)})
-        ON DUPLICATE KEY UPDATE ${COLS.map((c) => `\`${c}\` = VALUES(\`${c}\`)`).join(', ')}`, [organizationId, ...vals]);
+      // `detail` is jsonb. The upsert rewrites only rows whose values differ (IS DISTINCT FROM), so a no-op re-run neither writes nor bumps updated_at.
+      // A clash on the SECOND unique key (uq_alerts_dedup) now raises 23505; MySQL's ON DUPLICATE KEY silently overwrote whichever row matched first.
+      const cols = ['organization_id', ...COLS];
+      await keepUpdatedAt(ds, `INSERT INTO alerts (${cols.map(quoteId).join(', ')}) VALUES (${phs(cols.length).split(', ').map((p, i) => (cols[i] === 'detail' ? `${p}::jsonb` : p)).join(', ')})
+        ON CONFLICT (organization_id, fixture_key) DO UPDATE SET ${COLS.map((c) => `${quoteId(c)} = EXCLUDED.${quoteId(c)}`).join(', ')}
+        WHERE ${COLS.map((c) => `alerts.${quoteId(c)} IS DISTINCT FROM EXCLUDED.${quoteId(c)}`).join(' OR ')}`, [organizationId, ...vals]);
     }
-    await ds.query('UPDATE `organizations` SET `last_detection_at` = ? WHERE `id` = ? AND (`last_detection_at` IS NULL OR `last_detection_at` <> ?)', [LAST_DETECTION_AT, organizationId, LAST_DETECTION_AT]);
+    await ds.query('UPDATE organizations SET last_detection_at = $1 WHERE id = $2 AND last_detection_at IS DISTINCT FROM $1', [LAST_DETECTION_AT, organizationId]);
   },
 };
 export default step;

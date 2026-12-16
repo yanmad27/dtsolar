@@ -75,7 +75,7 @@ async function main() {
   try {
     await runSeed(ds);
     const [o, u, r] = await Promise.all([ds.getRepository(Organization).count(), ds.getRepository(User).count(), ds.getRepository(Role).count()]);
-    const [[smp], [dly], [wx]] = await Promise.all(['telemetry_samples', 'telemetry_daily', 'site_weather_samples'].map((t) => ds.query(`SELECT COUNT(*) AS n FROM \`${t}\``) as Promise<{ n: string }[]>));
+    const [[smp], [dly], [wx]] = await Promise.all(['telemetry_samples', 'telemetry_daily', 'site_weather_samples'].map((t) => ds.query(`SELECT COUNT(*) AS n FROM "${t}"`) as Promise<{ n: string }[]>));
     console.log(`Seed OK: organizations=${o} roles=${r} users=${u} telemetry_samples=${smp.n} telemetry_daily=${dly.n} weather_samples=${wx.n}`);
   } finally {
     await ds.destroy();
