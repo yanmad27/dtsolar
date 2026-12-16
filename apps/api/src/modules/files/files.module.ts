@@ -3,11 +3,12 @@ import { FileLinkRegistry, FileLinkService } from '../../core/file-links';
 import { Customer } from '../../database/entities/customer.entity';
 import { FileStorageService } from './file-storage.service';
 import { FilesController } from './files.controller';
+import { StreamingUploadInterceptor } from './upload-multer';
 
 @Global()
 @Module({
   controllers: [FilesController],
-  providers: [FileStorageService, FileLinkRegistry, FileLinkService],
+  providers: [StreamingUploadInterceptor, FileStorageService, FileLinkRegistry, FileLinkService],
   exports: [FileStorageService, FileLinkRegistry, FileLinkService],
 })
 export class FilesModule implements OnModuleInit {

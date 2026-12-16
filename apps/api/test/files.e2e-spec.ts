@@ -71,6 +71,9 @@ const upload = (token: string, name = 'báo cáo.PDF', fields: Record<string, st
   return r.attach('file', Buffer.from('hello dtsolar'), { filename: name, contentType: 'application/pdf' });
 };
 
+const STAGING = join(STORAGE, '.tmp-uploads');
+const staged = (): string[] => (existsSync(STAGING) ? readdirSync(STAGING) : []);
+
 describe('files', () => {
   it('uploads outside the repo under organizations/{org}/{module}/yyyy/mm/uuid.ext and downloads it', async () => {
     const up = await upload(mine.token, 'báo cáo.PDF', { entityType: 'customer', entityId: mine.customerId }).expect(201);
@@ -82,6 +85,7 @@ describe('files', () => {
     expect(existsSync(abs)).toBe(true);
     expect(readFileSync(abs, 'utf8')).toBe('hello dtsolar');
     expect(abs.startsWith(process.cwd())).toBe(false);
+    expect(staged()).toEqual([]); // moved out of the staging dir, not copied
 
     const dl = await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(mine.token)).expect(200);
     expect(dl.body.toString()).toBe('hello dtsolar');
@@ -145,6 +149,65 @@ describe('files', () => {
     const r = await request(app.getHttpServer()).post('/api/v1/files').set(bearer(owner))
       .field('module', 'documents').field('entityType', 'p').attach('file', big, { filename: 'big.bin' });
     expect(r.status).toBe(413);
+    expect(staged()).toEqual([]); // the partial upload is not left behind
+  });
+
+  it('a validation failure after the bytes were received leaves no staged file', async () => {
+    await upload(owner, 'a.txt', { module: '../../etc' }).expect(400);
+    await upload(mine.token, 'a.pdf', { entityType: 'customer', entityId: foreign.customerId }).expect(404);
+    await upload(owner, 'a.txt', { entityType: 'spaceship' }).expect(400);
+    expect(staged()).toEqual([]);
+  });
+
+  it('streams a larger upload to disk with the exact bytes', async () => {
+    const big = Buffer.alloc(6 * 1024 * 1024, 'abc');
+    const up = await request(app.getHttpServer()).post('/api/v1/files').set(bearer(owner))
+      .field('module', 'documents').field('entityType', 'customer').attach('file', big, { filename: 'big.bin' }).expect(201);
+    expect(up.body.fileSize).toBe(String(big.length));
+    const row = await app.get<Repository<File>>(getRepositoryToken(File)).findOneByOrFail({ id: up.body.id });
+    expect(readFileSync(join(STORAGE, row.relativePath)).equals(big)).toBe(true);
+    expect(staged()).toEqual([]);
+  });
+});
+
+describe('DELETE /files/:id removes the blob', () => {
+  const rowOf = (id: string) => app.get<Repository<File>>(getRepositoryToken(File)).findOneOrFail({ where: { id }, withDeleted: true });
+  const del = (token: string, id: string) => request(app.getHttpServer()).delete(`/api/v1/files/${id}`).set(bearer(token));
+
+  it('soft-deletes the row, unlinks the blob and the download is then 404', async () => {
+    const up = await upload(mine.token, 'a.pdf', { entityType: 'customer', entityId: mine.customerId }).expect(201);
+    const row = await rowOf(up.body.id);
+    const abs = join(STORAGE, row.relativePath);
+    expect(existsSync(abs)).toBe(true);
+    await del(mine.token, up.body.id).expect(204);
+    expect(existsSync(abs)).toBe(false);
+    expect((await rowOf(up.body.id)).deletedAt).not.toBeNull();
+    await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(mine.token)).expect(404);
+    await del(mine.token, up.body.id).expect(404); // already gone
+  });
+
+  it("another org's delete is 404 and the blob stays", async () => {
+    const up = await upload(mine.token, 'a.pdf', { entityType: 'customer', entityId: mine.customerId }).expect(201);
+    const abs = join(STORAGE, (await rowOf(up.body.id)).relativePath);
+    await del(foreign.token, up.body.id).expect(404);
+    expect(existsSync(abs)).toBe(true);
+    expect((await rowOf(up.body.id)).deletedAt).toBeNull();
+    await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(mine.token)).expect(200);
+  });
+
+  it('needs files:write (viewer 403, anonymous 401) and leaves the blob', async () => {
+    const up = await upload(owner).expect(201);
+    const abs = join(STORAGE, (await rowOf(up.body.id)).relativePath);
+    await del(viewer, up.body.id).expect(403);
+    await request(app.getHttpServer()).delete(`/api/v1/files/${up.body.id}`).expect(401);
+    expect(existsSync(abs)).toBe(true);
+  });
+
+  it('succeeds when the blob is already missing', async () => {
+    const up = await upload(owner).expect(201);
+    rmSync(join(STORAGE, (await rowOf(up.body.id)).relativePath));
+    await del(owner, up.body.id).expect(204);
+    expect((await rowOf(up.body.id)).deletedAt).not.toBeNull();
   });
 });
 
