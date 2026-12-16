@@ -1,10 +1,10 @@
 {
- "total": "39.6",
+ "total": "38.3",
  "res": [
   {
    "step": 1,
    "name": "login",
-   "sec": 5.1,
+   "sec": 4.5,
    "err": null,
    "console": []
   },
@@ -25,7 +25,7 @@
   {
    "step": 4,
    "name": "alert-la1-output-drop",
-   "sec": 6.1,
+   "sec": 5.8,
    "err": null,
    "console": []
   },
@@ -39,7 +39,7 @@
   {
    "step": 6,
    "name": "ticket-and-technician",
-   "sec": 11.1,
+   "sec": 10.8,
    "err": null,
    "console": []
   },

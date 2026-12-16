@@ -1,5 +1,5 @@
 import {open,login,BASE} from './lib.mjs';
-const {b,p,logs}=await open(); await login(p,'DTSOLAR','admin@dtsolar.vn','E2E_PASSWORD_PLACEHOLDER');
+const {b,p,logs}=await open(); await login(p,'DTSOLAR','admin@dtsolar.vn','E2E_DTSOLAR_PASSWORD_PLACEHOLDER');
 await p.goto(BASE+'/monitoring'); await p.waitForTimeout(3000);
 const inp=await p.evaluate(()=>[...document.querySelectorAll('main input')].map(e=>e.placeholder||e.type));
 console.log('inputs',inp);

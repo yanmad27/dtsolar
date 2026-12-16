@@ -1,5 +1,5 @@
 import {open,login,BASE} from './lib.mjs';
-const {b,p,logs}=await open(); await login(p,'DTSOLAR','admin@dtsolar.vn','E2E_PASSWORD_PLACEHOLDER');
+const {b,p,logs}=await open(); await login(p,'DTSOLAR','admin@dtsolar.vn','E2E_DTSOLAR_PASSWORD_PLACEHOLDER');
 await p.goto(BASE+'/settings'); await p.waitForTimeout(2500);
 const o=await p.evaluate(()=>[...document.querySelectorAll('#demo-site option')].map(x=>x.value+'|'+x.textContent.trim()));
 console.log('options',o.length,'has site1:',o.filter(x=>x.startsWith('1|')),'last',o.at(-1));

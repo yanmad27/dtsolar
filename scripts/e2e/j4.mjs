@@ -1,5 +1,5 @@
-import {app,shot,BASE} from './lib.mjs';
-const {b,p,logs}=await app(1); await p.goto(BASE+'/sites/159/monitoring'); await p.waitForTimeout(3000);
+import {app,shot,BASE,ids} from './lib.mjs';
+const {b,p,logs}=await app(1); await p.goto(BASE+`/sites/${ids().site}/monitoring`); await p.waitForTimeout(3000);
 await p.reload(); await p.waitForTimeout(3000); await shot(p,'new-org-07-monitoring-day-today-after-reload');
 await p.getByRole('button',{name:'Ngày trước'}).click(); await p.waitForTimeout(2500); await shot(p,'new-org-08-monitoring-day-yesterday');
 console.log((await p.locator('main').innerText()).slice(0,350));

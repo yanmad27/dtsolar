@@ -1,42 +1,50 @@
-# Command provenance — final #12 run (2026-12-10)
-# Format: label | command | exit | duration. Source: /tmp/e2ef/run.sh wrapper (scripts/e2e/run.sh).
-# Environment: macOS 26.6 arm64, Node v26.10.0, npm 11.19.1, Docker compose project `helio-e2efinal`
-#   (MySQL 8 127.0.0.1:3326 DB helio_e2efinal, Redis 7 127.0.0.1:6396), API :4601, worker, web (next dev) :4602.
-#   .env (gitignored): PORT=4601, DB_PORT=3326, REDIS_PORT=6396, CORS_ORIGIN=http://localhost:4602, AUTH_THROTTLE_LIMIT=1000
-#   (raised from 10 for the scripted logins), STORAGE_ROOT=/tmp/e2ef/storage. All other values = .env.example.
-# Pass 1 (labels without suffix, -2) at app SHA bcf93a134bb09abf8adbe2ba8f6d1e972a3c071c (new-org journey, isolation, duplicates).
-# Pass 2 (after the marker line) at app SHA f642447b835c9e1a8ac6a1da3ab1c53cb9e19869 (PR #167): typecheck/lint/build/test, DTSOLAR rehearsal, copy audit.
-# Not run as commands: servers (`npm run start:dev -w @dt/api`, `npm run dev:worker -w @dt/api`, `next dev -p 4602` with API_ORIGIN=http://localhost:4601),
-#   because `npm run dev` hard-codes web port 3000 (#156). Playwright scripts: scripts/e2e/ (exit 0 unless noted below).
-# Notes: test | npm test (bcf93a1) ran on the freshly seeded DB. test-2 (f642447) exit=1: 6 API seed-invariant tests failed because the DB still held
-#   my new-org and DTSOLAR run data; test-3 re-ran on a freshly seeded DB: exit=0, 503/503 API, 467/467 web. The DB was dropped (`down -v` of my project) before every pass.
-compose-up | env DB_PORT=3326 REDIS_PORT=6396 DB_NAME=helio_e2efinal docker compose -p helio-e2efinal up -d --wait | exit=0 | 6s
-npm-ci | npm ci | exit=0 | 7s
+# Command provenance — final #12 run on PostgreSQL (2026-12-17)
+# Format: label | command | exit | duration. Source: wrapper scripts (scripts/e2e/run.sh style) writing /tmp/e2ef/commands.txt.
+# App SHA 67ef435ae1c49a8e7c73eaf5c67633a42a090be9 (origin/main), fresh clone /tmp/e2ef/repo.
+# Environment: macOS 26.6 arm64, Node v26.10.0, npm 11.19.1, Docker 29.8.2, compose project `dtsolar-e2efinal`
+#   (timescale/timescaledb:2.32.3-pg17 127.0.0.1:5447, redis:7 127.0.0.1:6399), API :4601, worker, web (next dev) :4602.
+#   .env (gitignored) = .env.example with PORT=4601, WEB_PORT=4602, DB_PORT=5447, REDIS_PORT=6399,
+#   CORS_ORIGIN=http://localhost:4602, AUTH_THROTTLE_LIMIT=1000 (raised from the default 10 for scripted logins), STORAGE_ROOT=/tmp/e2ef/storage.
+# Bootstrap (first block): npm ci, migrate, seed, typecheck, lint, build, `npm test` on a fresh DB
+#   (API 73 suites / 1041 tests, web 73 files / 812 tests). Then the DB was recreated (down -v, up, migrate, seed) and
+#   `WEB_PORT=4602 npm run dev` was started as ONE command (api + worker + web via concurrently); health {"status":"ok","db":"up","redis":"up","realtime":"ok"}.
+# Second block: e2e-<script> = the Playwright scripts in scripts/e2e (e2e-j2 failed twice before the lib.mjs fixes noted in REPORT.md §1).
+compose-up | docker compose -p dtsolar-e2efinal up -d --wait | exit=0 | 6s
+npm-ci | npm ci | exit=0 | 6s
 db-migrate | npm run db:migrate | exit=0 | 4s
 db-seed | npm run db:seed | exit=0 | 4s
-typecheck | npm run typecheck | exit=0 | 5s
-lint | npm run lint | exit=0 | 3s
-build | npm run build | exit=0 | 16s
-test | npm test | exit=0 | 133s
-compose-up-2 | docker compose -p helio-e2efinal up -d --wait | exit=0 | 11s
-db-migrate-2 | npm run db:migrate | exit=0 | 3s
-db-seed-2 | npm run db:seed | exit=0 | 4s
---- pinned SHA now f642447 ---
-npm-ci-2 | npm ci | exit=0 | 9s
-typecheck-2 | npm run typecheck | exit=0 | 5s
-lint-2 | npm run lint | exit=0 | 3s
-build-2 | npm run build | exit=0 | 12s
-test-2 | npm test | exit=1 | 131s
-compose-up-3 | docker compose -p helio-e2efinal up -d --wait | exit=0 | 10s
-db-migrate-3 | npm run db:migrate | exit=0 | 4s
-db-seed-3 | npm run db:seed | exit=0 | 3s
-test-3 | npm test | exit=0 | 128s
-compose-up-4 | docker compose -p helio-e2efinal up -d --wait | exit=0 | 10s
-db-migrate-4 | npm run db:migrate | exit=0 | 4s
-db-seed-4 | npm run db:seed | exit=0 | 3s
-# Round-2 re-capture of dtsolar-step-5 at f642447 (fresh DB, same compose project, torn down afterwards with `docker compose -p helio-e2efinal down -v`):
-compose-up-5 | docker compose -p helio-e2efinal up -d --wait | exit=0 | 10s
-db-migrate-5 | npm run db:migrate | exit=0 | 4s
-db-seed-5 | npm run db:seed | exit=0 | 3s
-s5 | node s5.mjs (scripts/e2e/s5.mjs, viewport 1440x1500) | exit=0 | n/a
-lint-final | npm run lint (after removing unused variables in scripts/e2e) | exit=0 | n/a
+typecheck | npm run typecheck | exit=0 | 6s
+lint | npm run lint | exit=0 | 4s
+build | npm run build | exit=0 | 17s
+test | npm test | exit=0 | 210s
+compose-down | docker compose -p dtsolar-e2efinal down -v | exit=0 | 0s
+compose-up2 | docker compose -p dtsolar-e2efinal up -d --wait | exit=0 | 6s
+db-migrate2 | npm run db:migrate | exit=0 | 3s
+db-seed2 | npm run db:seed | exit=0 | 3s
+e2e-j2 | node scripts/e2e/j2.mjs | exit=1 | 32s
+e2e-j2 | node scripts/e2e/j2.mjs | exit=1 | 35s
+e2e-j2 | node scripts/e2e/j2.mjs | exit=0 | 13s
+e2e-j3 | node scripts/e2e/j3.mjs | exit=0 | 10s
+e2e-ids | node scripts/e2e/ids.mjs | exit=0 | 0s
+e2e-j4 | node scripts/e2e/j4.mjs | exit=0 | 23s
+e2e-j5 | node scripts/e2e/j5.mjs | exit=0 | 14s
+e2e-ids | node scripts/e2e/ids.mjs | exit=0 | 0s
+e2e-j6 | node scripts/e2e/j6.mjs | exit=0 | 26s
+e2e-k1 | node scripts/e2e/k1.mjs | exit=0 | 10s
+e2e-ids | node scripts/e2e/ids.mjs | exit=0 | 0s
+e2e-x11 | node scripts/e2e/x11.mjs | exit=0 | 10s
+e2e-j7 | node scripts/e2e/j7.mjs | exit=0 | 10s
+e2e-ids | node scripts/e2e/ids.mjs | exit=0 | 0s
+e2e-j8 | node scripts/e2e/j8.mjs | exit=0 | 7s
+e2e-j9 | node scripts/e2e/j9.mjs | exit=0 | 20s
+e2e-k2 | node scripts/e2e/k2.mjs | exit=0 | 14s
+e2e-j10 | node scripts/e2e/j10.mjs | exit=0 | 25s
+e2e-iso | node scripts/e2e/iso.mjs | exit=0 | 1s
+e2e-dts | node scripts/e2e/dts.mjs | exit=0 | 39s
+e2e-rearm2 | node scripts/e2e/rearm2.mjs | exit=0 | 7s
+e2e-rearm | node scripts/e2e/rearm.mjs | exit=0 | 13s
+e2e-rearm | node scripts/e2e/rearm.mjs | exit=0 | 9s
+e2e-rearm | node scripts/e2e/rearm.mjs | exit=0 | 13s
+e2e-audit | node scripts/e2e/audit.mjs | exit=0 | 92s
+e2e-audit | node scripts/e2e/audit.mjs | exit=0 | 89s
+e2e-m1 | node scripts/e2e/m1.mjs | exit=0 | 8s
