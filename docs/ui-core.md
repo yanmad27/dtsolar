@@ -150,6 +150,7 @@ useShellSearch({
 - Keys: ArrowDown/ArrowUp move (wrapping) and open, Enter selects the active option, Escape closes; typing opens; blur outside closes. Focus stays on the input (options use `mousedown.preventDefault`).
 - Anchoring: the popover is `absolute top-full` inside a `relative` wrapper around the input, so it scrolls with the page (no `position: fixed`).
 - `results` may be built inline, but memoise it on hot pages (it re-registers on every render of the caller). A component that consumes the shell search config must not itself call `useShellSearch` with inline `results`.
+- `results.autoHighlightFirst` (opt-in, default off): while the list is open the first option is active, so Enter alone selects it; it returns to the first option after each results change unless the user arrowed to a key that still exists.
 - IME composition keys (`isComposing`/keyCode 229) are ignored, so Telex/VNI input is never hijacked. The active option is tracked by `key` (survives result refreshes) and scrolled into view; option ids are `useId` + index.
 - Exports: `ShellSearchResults`, `ShellSearchOption` from `@/core`. Tests: `core/searchSlot115.test.tsx`.
 

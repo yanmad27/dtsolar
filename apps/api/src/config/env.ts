@@ -57,6 +57,11 @@ export interface AppEnv {
   integrationsKey?: string;
   /** SolaX OAuth2 redirect URI registered on the SolaX developer app; identical in authorize and token exchange. */
   solaxRedirectUri: string;
+  /** Orphan-file sweep (#16). Fail-safe: dry-run unless explicitly false/0/no/off; bad numbers fall back to defaults. */
+  fileSweepDryRun: boolean;
+  fileSweepGraceHours: number;
+  fileSweepMaxSample: number;
+  fileSweepMaxDelete: number;
 }
 
 export interface GithubAppEnv {
@@ -246,6 +251,12 @@ function parseBool(e: NodeJS.ProcessEnv, key: string, dflt: boolean): boolean {
   return t === 'true';
 }
 
+/** Never throws: unset/invalid/out-of-range values fall back to the default. */
+function lenientInt(v: string | undefined, def: number, min: number, max: number): number {
+  const n = v === undefined || v.trim() === '' ? NaN : Number(v);
+  return Number.isInteger(n) && n >= min && n <= max ? n : def;
+}
+
 export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
   const integrationsKey = e.INTEGRATIONS_ENCRYPTION_KEY?.trim() || undefined;
   const solaxRedirectUri = parseSolaxRedirectUri(e);
@@ -295,5 +306,9 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     solaxRedirectUri,
     dbAllowPublicKeyRetrieval: (e.DB_ALLOW_PUBLIC_KEY_RETRIEVAL ?? 'false').trim() === 'true',
     cookieSecure: (e.COOKIE_SECURE ?? String(nodeEnv === 'production')) === 'true',
+    fileSweepDryRun: !['false', '0', 'no', 'off'].includes(e.FILE_SWEEP_DRY_RUN?.trim().toLowerCase() ?? ''),
+    fileSweepGraceHours: lenientInt(e.FILE_SWEEP_GRACE_HOURS, 24, 1, 24 * 365),
+    fileSweepMaxSample: lenientInt(e.FILE_SWEEP_MAX_SAMPLE, 20, 0, 200),
+    fileSweepMaxDelete: lenientInt(e.FILE_SWEEP_MAX_DELETE, 1000, 0, 100_000),
   };
 }
