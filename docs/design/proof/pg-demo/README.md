@@ -74,6 +74,8 @@ DTSOLAR counts: before reset (after the rehearsal had resolved an alert and comp
 | telemetry_samples | 30131 | 30131 | 30131 |
 | alert_analyses | 12 | 12 | 12 |
 
+Screenshots 12–14 are separate post-reset captures (second dts run) that are byte-identical to 08–10 because the demo clock is frozen at 20/01/2025 and the reset restores identical data; the reset evidence is the count table above.
+
 After the reset, `alert-la1-output-drop` is open again and the dts rehearsal passes unchanged.
 
 ## Search spec

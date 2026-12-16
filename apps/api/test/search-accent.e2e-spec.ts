@@ -69,15 +69,19 @@ beforeAll(async () => {
   }
 });
 
+const TENANT_TABLES = ['vendor_readings', 'vendor_connections', 'alert_seen_states', 'ticket_events', 'tickets', 'ticket_sequences', 'alert_analyses', 'alerts', 'customer_activities', 'onboarding_progress', 'impact_survey_items', 'support_reports', 'telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'site_stage_history', 'files', 'devices', 'sites', 'customers', 'refresh_tokens', 'refresh_token_families', 'users', 'roles'];
+async function dropOrg(orgCode: string): Promise<void> {
+  for (const t of TENANT_TABLES) await ds.query(`DELETE FROM ${t} WHERE organization_id = (SELECT id FROM organizations WHERE code = $1)`, [orgCode]).catch(() => undefined);
+  await ds.query('DELETE FROM organizations WHERE code = $1', [orgCode]); // not swallowed: an FK left behind must fail loudly
+  expect(Number((await ds.query('SELECT count(*) AS n FROM organizations WHERE code = $1', [orgCode]))[0].n)).toBe(0);
+}
+
 afterAll(async () => {
-  if (code) {
-    const org = '(SELECT id FROM organizations WHERE code = $1)';
-    for (const t of ['alert_seen_states', 'ticket_events', 'tickets', 'ticket_sequences', 'alert_analyses', 'alerts', 'telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'site_stage_history', 'devices', 'sites', 'customers', 'refresh_tokens', 'refresh_token_families', 'files', 'users', 'roles']) {
-      await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
-    }
-    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
+  try {
+    if (code) await dropOrg(code);
+  } finally {
+    await app?.close();
   }
-  await app?.close();
 });
 
 describe('accent/case-insensitive search (PostgreSQL unaccent + lower)', () => {
@@ -105,6 +109,8 @@ describe('accent/case-insensitive search (PostgreSQL unaccent + lower)', () => {
     expect(await globalHits(nfd)).toEqual({ customers: [names.hanoiC], sites: [names.hanoiS] });
     const nfdUpper = 'ĐÀ NẴNG'.normalize('NFD');
     expect(await customerNames(nfdUpper)).toEqual([names.danangC]);
+    expect(await siteNames(nfdUpper)).toEqual([names.danangS]);
+    expect(await globalHits(nfdUpper)).toEqual({ customers: [names.danangC], sites: [names.danangS] });
   });
 
   it('% and _ in the query are literal, not wildcards (customers, sites, global)', async () => {
@@ -122,11 +128,16 @@ describe('accent/case-insensitive search (PostgreSQL unaccent + lower)', () => {
   it('does not leak: a query that only matches after folding stays inside the caller org', async () => {
     const other = `SB${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
     const res = await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty Khác', organizationCode: other, fullName: 'Chủ', email: 'o2@tk.vn', password: PASSWORD }).expect(201);
+    const t2 = res.body.accessToken as string;
     try {
-      expect(await http.get('/api/v1/customers').query({ q: 'ha noi' }).set(bearer(res.body.accessToken as string)).expect(200).then((r) => r.body.items)).toEqual([]);
+      for (const q of ['ha noi', 'da nang']) {
+        expect((await http.get('/api/v1/customers').query({ q }).set(bearer(t2)).expect(200)).body.items).toEqual([]);
+        expect((await http.get('/api/v1/sites').query({ q }).set(bearer(t2)).expect(200)).body.items).toEqual([]);
+        const g = (await http.get('/api/v1/search').query({ q }).set(bearer(t2)).expect(200)).body as SearchResponse;
+        expect(g).toMatchObject({ customers: [], sites: [], devices: [], tickets: [] });
+      }
     } finally {
-      for (const t of ['refresh_tokens', 'refresh_token_families', 'users', 'roles']) await ds.query(`DELETE FROM ${t} WHERE organization_id = (SELECT id FROM organizations WHERE code = $1)`, [other]).catch(() => undefined);
-      await ds.query('DELETE FROM organizations WHERE code = $1', [other]).catch(() => undefined);
+      await dropOrg(other);
     }
   });
 });
@@ -138,7 +149,7 @@ describe('organization code login is case-insensitive', () => {
     for (const c of [code, code.toLowerCase(), code.slice(0, 2).toLowerCase() + code.slice(2), `  ${code.toLowerCase()}  `]) {
       const res = await login(c).expect(200);
       expect(res.body.accessToken).toEqual(expect.any(String));
-      expect(String(res.body.user?.organizationId ?? orgId)).toBe(orgId);
+      expect(String(res.body.user.organizationId)).toBe(orgId);
     }
   });
 
@@ -147,10 +158,9 @@ describe('organization code login is case-insensitive', () => {
     await login(`${code.toLowerCase()}x`).expect(401);
   });
 
-  it('the seeded demo org logs in as lowercase `dtsolar` when present', async () => {
-    const exists = (await ds.query("SELECT 1 FROM organizations WHERE code = 'DTSOLAR'")).length > 0;
-    if (!exists) return; // fresh DB without the demo seed: nothing to assert
-    const res = await http.post('/api/v1/auth/login').send({ organizationCode: 'dtsolar', email: 'admin@dtsolar.vn', password: 'demo123' });
-    expect(res.status).toBe(200);
+  it('the seeded demo org logs in as lowercase `dtsolar` (the suite assumes the demo seed, as signup/auth-grace do)', async () => {
+    const res = await http.post('/api/v1/auth/login').send({ organizationCode: 'dtsolar', email: 'admin@dtsolar.vn', password: 'demo123' }).expect(200);
+    const [row] = await ds.query("SELECT id FROM organizations WHERE code = 'DTSOLAR'");
+    expect(String(res.body.user.organizationId)).toBe(String(row.id));
   });
 });
