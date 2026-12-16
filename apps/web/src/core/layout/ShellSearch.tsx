@@ -9,6 +9,8 @@ export interface ShellSearchOption {
   key: string;
   /** Plain-text label (default rendering, accessible name). */
   label: string;
+  /** Optional group heading. Consecutive options with the same `group` form one `role="group"` named by that heading (not an option; arrow keys skip it). Options without `group` render ungrouped. */
+  group?: string;
 }
 
 /** Results slot: the shell renders an anchored listbox under the input and wires the combobox ARIA. */
@@ -20,6 +22,10 @@ export interface ShellSearchResults {
   renderOption?: (option: ShellSearchOption, state: { active: boolean }) => ReactNode;
   /** Shown instead of the list when `options` is empty (e.g. "Không có kết quả"); nothing opens when omitted. */
   emptyText?: string;
+  /** Shown instead of `emptyText` when `options` is empty and the search failed (e.g. "Không thể tìm kiếm lúc này"). Keeps the popover open like `emptyText`. */
+  errorText?: string;
+  /** Live-region role of `errorText`: `'alert'` (assertive) or `'status'` (polite). Default `'status'`. `emptyText` is always `status`. */
+  errorRole?: 'alert' | 'status';
   /** Accessible name of the listbox; default "Kết quả tìm kiếm". */
   listLabel?: string;
   /** Opt-in: while the list is open the first option is active by default (Enter alone selects it). Resets to the first option after results change unless the user arrowed to a key that still exists. */
@@ -96,16 +102,30 @@ function ComboboxField({ icon, c, results, controlled }: { icon: ReactNode; c: S
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const { options } = results;
   const hasList = options.length > 0;
-  const expanded = open && (hasList || !!results.emptyText);
+  const message = hasList ? undefined : results.errorText ?? results.emptyText;
+  const expanded = open && (hasList || !!message);
   const tracked = expanded && activeKey !== null ? options.findIndex((o) => o.key === activeKey) : -1;
   const active = tracked >= 0 ? tracked : expanded && hasList && results.autoHighlightFirst ? 0 : -1;
   const setActive = (i: number) => setActiveKey(i >= 0 && i < options.length ? options[i].key : null);
   const select = (o: ShellSearchOption) => { setOpen(false); setActive(-1); results.onSelect(o); };
-  const listRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
-    const el = active >= 0 ? listRef.current?.children[active] : undefined;
+    const el = active >= 0 ? document.getElementById(optId(active)) : null;
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
   }, [active]);
+  const optionEl = (o: ShellSearchOption, i: number) => (
+    <li key={o.key} id={optId(i)} role="option" aria-selected={i === active}
+      onMouseMove={() => setActive(i)} onClick={() => select(o)}
+      className={cn('cursor-pointer px-4 py-2 text-sm text-ink', i === active && 'bg-slate-100')}>
+      {results.renderOption ? results.renderOption(o, { active: i === active }) : o.label}
+    </li>
+  );
+  // consecutive options sharing a `group` form one segment; ungrouped options are single segments
+  const segments: { group?: string; items: number[] }[] = [];
+  options.forEach((o, i) => {
+    const last = segments[segments.length - 1];
+    if (o.group !== undefined && last && last.group === o.group) last.items.push(i);
+    else segments.push({ group: o.group, items: [i] });
+  });
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return; // IME composition (Telex/VNI) owns these keys
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -138,16 +158,15 @@ function ComboboxField({ icon, c, results, controlled }: { icon: ReactNode; c: S
       {expanded && (
         <div data-testid="shell-search-results" onMouseDown={(e) => e.preventDefault()} className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-auto rounded-card border border-line bg-surface py-1 shadow-lg">
           {hasList ? (
-            <ul ref={listRef} id={listId} role="listbox" aria-label={results.listLabel ?? 'Kết quả tìm kiếm'}>
-              {options.map((o, i) => (
-                <li key={o.key} id={optId(i)} role="option" aria-selected={i === active}
-                  onMouseMove={() => setActive(i)} onClick={() => select(o)}
-                  className={cn('cursor-pointer px-4 py-2 text-sm text-ink', i === active && 'bg-slate-100')}>
-                  {results.renderOption ? results.renderOption(o, { active: i === active }) : o.label}
+            <ul id={listId} role="listbox" aria-label={results.listLabel ?? 'Kết quả tìm kiếm'}>
+              {segments.map((seg) => seg.group === undefined ? optionEl(options[seg.items[0]], seg.items[0]) : (
+                <li key={`g-${options[seg.items[0]].key}`} role="group" aria-labelledby={`${uid}-grp-${seg.items[0]}`}>
+                  <div id={`${uid}-grp-${seg.items[0]}`} role="presentation" className="px-4 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted">{seg.group}</div>
+                  <ul role="presentation">{seg.items.map((i) => optionEl(options[i], i))}</ul>
                 </li>
               ))}
             </ul>
-          ) : <p role="status" className="px-4 py-2 text-sm text-muted">{results.emptyText}</p>}
+          ) : <p role={!hasList && results.errorText ? (results.errorRole ?? 'status') : 'status'} className="px-4 py-2 text-sm text-muted">{message}</p>}
         </div>
       )}
     </div>

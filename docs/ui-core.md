@@ -151,8 +151,10 @@ useShellSearch({
 - Anchoring: the popover is `absolute top-full` inside a `relative` wrapper around the input, so it scrolls with the page (no `position: fixed`).
 - `results` may be built inline, but memoise it on hot pages (it re-registers on every render of the caller). A component that consumes the shell search config must not itself call `useShellSearch` with inline `results`.
 - `results.autoHighlightFirst` (opt-in, default off): while the list is open the first option is active, so Enter alone selects it; it returns to the first option after each results change unless the user arrowed to a key that still exists.
+- `ShellSearchOption.group?: string` (#337): consecutive options with the same `group` render as one `role="group"` (`<li>` with `aria-labelledby` → a `role="presentation"` heading). The heading is not an option and not in the arrow-key order; keyboard navigation, `aria-activedescendant` and option ids stay linear over all options. Options without `group` render ungrouped; with no group at all the markup is unchanged. Repeating a group name non-consecutively starts a new group; order options so groups are contiguous.
+- `results.errorText` + `results.errorRole?: 'alert' | 'status'` (#337, default `'status'`): when `options` is empty, `errorText` replaces `emptyText` (popover opens like `emptyText`) and is rendered with the given role; `emptyText` is always `status`. Copy stays with the consumer.
 - IME composition keys (`isComposing`/keyCode 229) are ignored, so Telex/VNI input is never hijacked. The active option is tracked by `key` (survives result refreshes) and scrolled into view; option ids are `useId` + index.
-- Exports: `ShellSearchResults`, `ShellSearchOption` from `@/core`. Tests: `core/searchSlot115.test.tsx`.
+- Exports: `ShellSearchResults`, `ShellSearchOption` from `@/core`. Tests: `core/searchSlot115.test.tsx`, `core/searchSlot337.test.tsx`.
 
 ## Files: upload and attachment list (`core/files`)
 Imported from `@/core`. All strings Vietnamese. Network goes through the API client's token/refresh (`lib/api/client`); there is never a raw link to `/api/v1/files/...` in the DOM.
