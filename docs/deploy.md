@@ -1,14 +1,26 @@
 # Deploy (Dokploy, Docker Compose)
 
-Production stack: `docker-compose.dokploy.yml` + `Dockerfile` (targets `api`, `web`). Services: `mysql:8`, `redis:7`, `migrate` (one-shot), `api`, `worker`, `web`.
-Production runs MySQL until the #304 cutover; see the cutover runbook on #304.
-Named volumes: `mysql_data`, `redis_data`, `storage_data` (uploaded files, mounted at `/data/storage` in api and worker).
+Production stack: `docker-compose.dokploy.yml` + `Dockerfile` (targets `api`, `web`). Services: `postgres` (`timescale/timescaledb:2.32.3-pg17`), `redis:7`, `migrate` (one-shot), `api`, `worker`, `web`.
+Production runs this PostgreSQL stack once armed (set `POSTGRES_PASSWORD`, see [PostgreSQL cutover](#postgresql-cutover-304-p4)); until then main's compose fails closed at interpolation.
+Named volumes: `pg_data`, `redis_data`, `storage_data` (uploaded files, mounted at `/data/storage` in api and worker). `mysql_data` is still declared but unused: it is the #304 rollback data, never remove or prune it until the rollback window closes.
 The `worker` must run as a single instance (one container, PM2 fork with `instances: 1`): the `support` queue relies on one consumer for the ≥ 1 s spacing of GitHub writes and the `attempt_epoch` re-enqueue safety.
+
+## PostgreSQL cutover (#304, P4)
+The compose file is inert until `POSTGRES_PASSWORD` is set, so merging #304 to `main` cannot switch production by itself; the owner arms it in Dokploy. Backup commands: [backup.md](backup.md) (§1 MySQL, §1b PostgreSQL).
+1. Merge. The auto-deploy fails at compose interpolation ("set POSTGRES_PASSWORD") and the old MySQL stack keeps running (Dokploy behaviour unverified: check it).
+2. Take and keep a MySQL backup per backup.md §1, plus a copy of `storage_data`.
+3. In Dokploy only, set `POSTGRES_PASSWORD`: strong, generated, never in the repo, issues or logs. Keep `DB_NAME` and `DB_USER`.
+4. Clear `DEMO_RESET_TOKEN`; `SEED_DEMO` must not be `false` (the new database needs the seed).
+5. BullMQ: flush the Redis queues or set a new `QUEUE_PREFIX`; old jobs carry MySQL ids.
+6. Redeploy. `migrate` runs the PG baseline and the seed; the app is down meanwhile, all users are logged out, and uploads in `storage_data` become orphans (no rows reference them).
+7. Verify: `GET /api/v1/health` (db up) and the demo flow (login, site, alert, ticket).
+8. After cutover: an admin re-authorizes SolaX (`solax_oauth_enabled`); re-create non-demo tenants if needed.
+9. Rollback: revert the merge and redeploy. The `mysql` service returns on the intact `mysql_data`; data created on PostgreSQL after the cutover is lost. Flush or re-prefix Redis again. Never drop `mysql_data` or the MySQL database during the rollback window.
 
 ## Routing
 One Dokploy domain (Traefik, HTTPS) → service `web`, port `3000`, path `/`. No path rules needed: `web` proxies `/api/*` and `/socket.io/*`
 (including the websocket upgrade) to `api:3001` through the rewrites in `apps/web/next.config.mjs` (`API_ORIGIN` is baked at build, default `http://api:3001`).
-Only `web` is exposed; api, mysql and redis stay on the private compose network.
+Only `web` is exposed; api, postgres and redis stay on the private compose network.
 
 ## Migrations and seed
 The `migrate` service runs on every deploy: `migration:run` then the demo seed. Both are idempotent (re-run verified: "No migrations are pending", seed OK), so no
@@ -17,9 +29,9 @@ The `migrate` service runs on every deploy: `migration:run` then the demo seed. 
 **`SEED_DEMO`** (default `true`; `false` runs migrations only). Redeploying with `SEED_DEMO=true` **restores the seed-owned demo fields**: role names and permissions of the demo orgs, demo users' full name and role, and the seeded demo sites' fields (and re-creates any missing seeded rows/attachment files). User-created records and all passwords (existing hashes are never touched) are kept. Set `SEED_DEMO=false` after the first deploy if the demo data will be edited by hand. `api` and `worker` start only after `migrate` completes successfully.
 
 ## Environment (set in the Dokploy app, never in the repo)
-Required: `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET` (random, ≥32 chars), `CORS_ORIGIN` (the public origin, e.g. `https://<host>`).
+Required: `POSTGRES_PASSWORD` (the database and app password; new, no default), `REDIS_PASSWORD`, `JWT_SECRET` (random, ≥32 chars), `CORS_ORIGIN` (the public origin, e.g. `https://<host>`).
 Optional: `DB_NAME` (default `dtsolar`), `DB_USER` (default `dtsolar`), `QUEUE_PREFIX` (default `dtsolar-<DB_NAME>`), `COOKIE_SECURE` (default `true`; set `false` only for plain-http testing), `TRUST_PROXY` (default `2`, see below).
-Compose fixes `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true` (mysql2 needs it for MySQL 8 auth over the private network's plain TCP).
+`DB_USER` becomes the PostgreSQL superuser of the `postgres` service (the baseline runs `CREATE EXTENSION timescaledb/unaccent`). Legacy `DB_PASSWORD` and `MYSQL_ROOT_PASSWORD` are no longer read by the PG stack; keep them in the Dokploy env until the rollback window closes (the MySQL stack needs them).
 
 ### Vendor connections
 
@@ -115,7 +127,7 @@ Production keeps its original physical DB name, DB user, queue prefix and compos
   - `CANONICAL_ORIGIN=https://energy-ai.dtsolar.vn`
   - `REDIRECT_FROM_HOSTS=dtsolar.rsrm.dev,helio-hub.rsrm.dev`
   - `CORS_ORIGIN=https://energy-ai.dtsolar.vn,https://dtsolar.rsrm.dev,https://helio-hub.rsrm.dev`
-  - Secrets, set only in Dokploy (names only here): `JWT_SECRET`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`, `GITHUB_ISSUES_TOKEN`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `LLM_API_KEY`, `INTEGRATIONS_ENCRYPTION_KEY`, and the other secret keys listed under Environment above.
+  - Secrets, set only in Dokploy (names only here): `JWT_SECRET`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `GITHUB_ISSUES_TOKEN`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `LLM_API_KEY`, `INTEGRATIONS_ENCRYPTION_KEY`, and the other secret keys listed under Environment above.
 - Env and domain changes take effect only after **Redeploy** (UI button, or API `compose.redeploy`). If the first clone failed, `compose.redeploy` fails with "Compose file not found": use `compose.deploy` instead.
 - Legacy hosts must stay in `CORS_ORIGIN` while their `/api` and `/socket.io` are used. Retire a host from `REDIRECT_FROM_HOSTS`, `CORS_ORIGIN` and Dokploy Domains together.
 

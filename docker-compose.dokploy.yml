@@ -3,13 +3,12 @@
 # One-shot `migrate` runs migrations, the opt-in one-shot demo reset (DEMO_RESET_TOKEN), then the idempotent demo seed on every deploy (SEED_DEMO=false skips the seed); api and worker wait for it.
 x-api-env: &api-env
   NODE_ENV: production
-  DB_HOST: mysql
-  DB_PORT: "3306"
-  # mysql is only reachable on the private compose network; allow caching_sha2 key retrieval over plain TCP.
-  DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+  DB_HOST: postgres
+  DB_PORT: "5432"
   DB_NAME: ${DB_NAME:-dtsolar}
   DB_USER: ${DB_USER:-dtsolar}
-  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+  # The app password comes from the NEW POSTGRES_PASSWORD, not the legacy DB_PASSWORD: until it is set in Dokploy this file fails closed (#304 cutover).
+  DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
   # Empty = default dtsolar-<DB_NAME>. Pin it in the Dokploy env on an existing deployment so the queue keys do not move.
   QUEUE_PREFIX: ${QUEUE_PREFIX:-}
   REDIS_HOST: redis
@@ -49,20 +48,19 @@ x-api-env: &api-env
   INTEGRATIONS_ENCRYPTION_KEY: ${INTEGRATIONS_ENCRYPTION_KEY:-}
 
 services:
-  mysql:
-    image: mysql:8
+  # PostgreSQL 17 + TimescaleDB, private network only (no published ports). POSTGRES_USER becomes the superuser the baseline needs for CREATE EXTENSION timescaledb/unaccent.
+  postgres:
+    image: timescale/timescaledb:2.32.3-pg17
     restart: unless-stopped
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=+00:00
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${DB_NAME:-dtsolar}
-      MYSQL_USER: ${DB_USER:-dtsolar}
-      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME:-dtsolar}
+      POSTGRES_USER: ${DB_USER:-dtsolar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       TZ: UTC
     volumes:
-      - mysql_data:/var/lib/mysql
+      - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -101,7 +99,7 @@ services:
     volumes:
       - storage_data:/data/storage
     depends_on:
-      mysql: { condition: service_healthy }
+      postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
 
   api:
@@ -149,6 +147,8 @@ services:
       api: { condition: service_healthy }
 
 volumes:
+  pg_data:
+  # Kept for the #304 rollback window (revert + redeploy brings the mysql service back onto it); never remove/prune until it closes.
   mysql_data:
   redis_data:
   storage_data:
