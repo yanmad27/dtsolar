@@ -6,6 +6,14 @@ Updated: 2026-12-16. Audience: someone new who must run, demo, redeploy and own 
 
 Start with the root [README](../README.md). Earlier sections below are the historical MVP handoff; this section records subsequent changes.
 
+### PostgreSQL migration freeze (#304, from 16/12/2026)
+
+- **What is happening:** the stack moves from MySQL 8 to PostgreSQL + TimescaleDB. The work lands on integration branch `issue-304-postgres`. Production stays on MySQL until a human-approved cutover. Plan and sub-PR list: [#304](https://github.com/yanmad27/dtsolar/issues/304).
+- **Soft-freeze file areas on `main`:** entities, migrations, raw SQL (`.query(`), seeds, `ci.yml`, compose and `.env.example`, `docs/{deploy,stack,backup,api-contract}.md`, `CLAUDE.md`, and MySQL-specific tests. Web-only, Redis-only and pure-service changes proceed.
+- **Hotfix-migration rule:** schema hotfixes during the hard freeze go on `main` only if production is down. Otherwise they wait. A hotfix that goes ahead is a MySQL migration on `main` and a mirrored change to the PG baseline on the integration branch, synced before the final merge.
+- **Blocked** (label `blocked:pg-freeze`): #15, #22, #14, #21 wait for the PG port. #41, #105, #18 and #12 are redone on PG after the merge or cutover.
+- **Obsolete:** #19 (tinyint noise). It closes with #304.
+
 ### Impact metrics /reports (16/12/2026)
 
 - **Shipped (#11):** `GET /api/v1/reports/impact` (`reports:read`, granted to OWNER/MANAGER/VIEWER) and the `/reports` page with "mô phỏng" chips, a "Cách tính" card, the survey table, and an empty state.
