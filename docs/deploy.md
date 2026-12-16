@@ -1,5 +1,7 @@
 # Deploy (Dokploy, Docker Compose)
 
+This is the production deploy path. PM2 + host Nginx (`ecosystem.config.cjs`, `deploy/nginx/*`, `docs/stack.md` Deploy) is the alternative self-hosted path.
+
 Production stack: `docker-compose.dokploy.yml` + `Dockerfile` (targets `api`, `web`). Services: `postgres` (`timescale/timescaledb:2.32.3-pg17`), `redis:7`, `migrate` (one-shot), `api`, `worker`, `web`.
 Production runs this PostgreSQL stack once the #304 cutover is done; it is armed in Dokploy (`POSTGRES_PASSWORD`) before the final merge, see [PostgreSQL cutover](#postgresql-cutover-304-p4).
 Named volumes: `pg_data`, `redis_data`, `storage_data` (uploaded files, mounted at `/data/storage` in api and worker). `mysql_data` is still declared but unused: it is the #304 rollback data, never remove or prune it until the rollback window closes.

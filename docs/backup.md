@@ -84,6 +84,23 @@ Test restores: restore the latest dump into a scratch database
 monthly, and check the same counts and file paths as §4. An untested backup is
 not a backup.
 
+### Restore drill log
+
+| Date (UTC) | Stack | Result |
+|---|---|---|
+| 2026-12-17 | LOCAL only (compose project `issue-backlog`, port 5437), not production. PostgreSQL 17.12, TimescaleDB 2.32.3 (`timescale/timescaledb:2.32.3-pg17`) | PASS |
+
+Commands (container `issue-backlog-postgres-1`, user `dtsolar`; `docker exec` stands in for `docker compose exec`):
+`pg_dump -Fc -d dtsolar > drill.dump`; `CREATE DATABASE dtsolar_restore_test`; `CREATE EXTENSION IF NOT EXISTS timescaledb` (already present in the new database, notice only); `timescaledb_pre_restore()`; `pg_restore --no-owner -Fc -d dtsolar_restore_test < drill.dump`; `timescaledb_post_restore()` and `ANALYZE`. The dev database was only read; the scratch database was dropped afterwards.
+
+- Duration: dump 1 s, restore + post-restore + ANALYZE about 2 s. Dump file 2.2 MB; restored database 37 MB (source dev DB 104 MB, includes bloat the dump does not carry).
+- Counts source = restore: organizations 271, sites 169, telemetry_samples 36279, tickets 96, users 192.
+- timescaledb 2.32.3 in both; hypertables `site_weather_samples`, `telemetry_samples`, `vendor_readings` in both, chunk counts 25 / 27 / 1 in both.
+- `pg_dump` printed a warning about circular foreign keys on the TimescaleDB catalog table `continuous_agg`; the restore finished with exit 0 and no errors.
+- Not covered: storage directory restore, app start against the restored DB, the production host (nothing was run there).
+- The MySQL commands in §3/§4 below are stale for the PostgreSQL stack; use §1b.
+- Evidence: `/tmp/pg-plan/18-proof/drill.log` (local, not in the repo).
+
 ## 2. Storage directory
 
 ```sh
