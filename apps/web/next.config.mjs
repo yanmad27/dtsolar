@@ -7,6 +7,10 @@ const nextConfig = {
   // `/socket.io` breaks polling/upgrade. Global switch (no per-path option in Next 15): `/x/` stops redirecting to `/x`.
   skipTrailingSlashRedirect: true,
   eslint: { ignoreDuringBuilds: true },
+  // Next clones the request body for rewrites and caps the clone at 10 MB by default, so a larger upload through the /api
+  // proxy fails with a 500 before it reaches the API. '60mb' parses to 60 MiB and must stay >= FILE_MAX_BYTES (50 MiB, @dt/shared) plus
+  // multipart overhead; the headroom also lets an over-limit upload (e.g. 55 MiB) reach the API and get its normal 413.
+  experimental: { middlewareClientMaxBodySize: '60mb' },
   // Same-origin proxy so the httpOnly refresh cookie (Path=/api/v1/auth) works in dev.
   async rewrites() {
     return [
