@@ -129,6 +129,28 @@ Screens never call `new Date()` for business time. `useOrgNow()` (`lib/api/hooks
 - **Bell slot**: `bell={{count?, panel?, label?}}` — red badge when `count > 0` (hidden at 0, "9+" above 9; #136: 20 px circle, 12 px bold white digit, centred on the bell icon's top-right corner (`-right-0.5 -top-0.5` on the 40 px button); measured at 6× zoom on designs 02/04/05, previously 18 px / 11 px; aria-label `Thông báo (N chưa đọc)` unchanged); `panel` (node or `(close) => node`) is the Popover dropdown content (the feed belongs to P0 #77). With no `panel` the bell is a plain button.
 - **Tenant chip**: building icon + org code + chevron opens a Popover with the user name, org name, optional `tenantExtra` line (renders nothing by default; the R5 "mô phỏng" marker goes here) and "Đăng xuất". No user name or logout is visible in the bar itself.
 - K2b review additions: `NavItem.match?: string[]` aliases (e.g. Giám sát matches `/sites/*`; sub-routes like `/projects/add` already match); `useShellSearch` registers per caller (`useId`): the latest registration is shown and an unmount removes only its own; search max width 672px (measured in design 07: x 291→962 at 1448); `AppShell({simulated?})` shows an org-level "Dữ liệu mô phỏng" line in the tenant dropdown (off by default, P0 wires it from the demo clock); `ToolsIcon` crossed tools; page token `--color-page` is `#f3f6f4`.
+### Search results slot (`useShellSearch({results})`, #115)
+
+Opt-in; without `results` the plain top-bar field renders exactly as before. The slot is per `AppShell` (provider-scoped, no DOM selectors) and implements the WAI-ARIA combobox pattern:
+
+```tsx
+useShellSearch({
+  value: q, onChange: setQ,                       // control the field
+  results: {
+    options: hits.map((h) => ({ key: h.id, label: h.name })),   // key unique; used in option ids
+    onSelect: (o) => router.push(`/customers/${o.key}`),
+    renderOption: (o, { active }) => <b>{o.label}</b>,          // optional
+    emptyText: 'Không có kết quả',                              // optional; nothing opens when empty and omitted
+    listLabel: 'Kết quả tìm kiếm',                              // optional
+  },
+});
+```
+
+- Input: `role=combobox`, `aria-autocomplete=list`, `aria-expanded`, `aria-controls` (listbox id, only while the list is shown), `aria-activedescendant` (active option id). Options: `role=option`, `aria-selected`. Ids come from `useId`, so they are unique per AppShell.
+- Keys: ArrowDown/ArrowUp move (wrapping) and open, Enter selects the active option, Escape closes; typing opens; blur outside closes. Focus stays on the input (options use `mousedown.preventDefault`).
+- Anchoring: the popover is `absolute top-full` inside a `relative` wrapper around the input, so it scrolls with the page (no `position: fixed`).
+- Exports: `ShellSearchResults`, `ShellSearchOption` from `@/core`. Tests: `core/searchSlot115.test.tsx`.
+
 ## Files: upload and attachment list (`core/files`)
 Imported from `@/core`. All strings Vietnamese. Network goes through the API client's token/refresh (`lib/api/client`); there is never a raw link to `/api/v1/files/...` in the DOM.
 

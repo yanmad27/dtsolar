@@ -1,9 +1,32 @@
 'use client';
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { cn } from '../cn';
 
 export const DEFAULT_SEARCH_PLACEHOLDER = 'Tìm kiếm khách hàng, công trình, thiết bị…';
 
+export interface ShellSearchOption {
+  /** Stable key, unique within `options`; used to build the option's DOM id. */
+  key: string;
+  /** Plain-text label (default rendering, accessible name). */
+  label: string;
+}
+
+/** Results slot: the shell renders an anchored listbox under the input and wires the combobox ARIA. */
+export interface ShellSearchResults {
+  options: ShellSearchOption[];
+  /** Called on Enter over the active option or a click. The popover closes afterwards. */
+  onSelect: (option: ShellSearchOption) => void;
+  /** Custom option content; default is the label. `active` is true for the keyboard/hover-highlighted option. */
+  renderOption?: (option: ShellSearchOption, state: { active: boolean }) => ReactNode;
+  /** Shown instead of the list when `options` is empty (e.g. "Không có kết quả"); nothing opens when omitted. */
+  emptyText?: string;
+  /** Accessible name of the listbox; default "Kết quả tìm kiếm". */
+  listLabel?: string;
+}
+
 export interface ShellSearchConfig {
+  /** Optional results popover with WAI-ARIA combobox semantics (see docs/ui-core.md). Absent → the plain field renders. */
+  results?: ShellSearchResults;
   placeholder?: string;
   /** Provide `value` + `onChange` to control the field; omit both to keep it uncontrolled. */
   value?: string;
@@ -39,22 +62,84 @@ export function useShellSearch(config: ShellSearchConfig): void {
   const latest = useRef(config.onChange);
   latest.current = config.onChange;
   const hasChange = config.onChange !== undefined;
-  const { placeholder, value, label } = config;
+  const { placeholder, value, label, results } = config;
   useEffect(() => {
-    registry?.set(owner, { placeholder, value, label, onChange: hasChange ? (v) => latest.current?.(v) : undefined });
-  }, [registry, owner, placeholder, value, label, hasChange]);
+    registry?.set(owner, { placeholder, value, label, results, onChange: hasChange ? (v) => latest.current?.(v) : undefined });
+  }, [registry, owner, placeholder, value, label, results, hasChange]);
   useEffect(() => () => registry?.remove(owner), [registry, owner]);
 }
+
+const fieldClass = 'flex h-11 w-full max-w-[672px] items-center gap-2.5 rounded-control border border-line bg-surface px-3.5 text-muted shadow-sm focus-within:ring-2 focus-within:ring-brand-600';
+const inputClass = 'w-full bg-transparent text-base text-ink outline-none placeholder:text-muted';
 
 /** The bordered search field; reads the page override from context. */
 export function ShellSearchInput({ icon }: { icon: ReactNode }) {
   const c = useContext(ConfigCtx);
   const controlled = c?.value !== undefined && c.onChange !== undefined;
   const bind = useMemo(() => (controlled ? { value: c!.value, onChange: (e: ChangeEvent<HTMLInputElement>) => c!.onChange!(e.target.value) } : {}), [controlled, c]);
+  if (c?.results) return <ComboboxField icon={icon} c={c} results={c.results} controlled={controlled} />;
   return (
-    <label className="flex h-11 w-full max-w-[672px] items-center gap-2.5 rounded-control border border-line bg-surface px-3.5 text-muted shadow-sm focus-within:ring-2 focus-within:ring-brand-600">
+    <label className={fieldClass}>
       {icon}
-      <input key={controlled ? "c" : "u"} type="search" aria-label={c?.label ?? 'Tìm kiếm'} className="w-full bg-transparent text-base text-ink outline-none placeholder:text-muted" placeholder={c?.placeholder ?? DEFAULT_SEARCH_PLACEHOLDER} {...bind} />
+      <input key={controlled ? "c" : "u"} type="search" aria-label={c?.label ?? 'Tìm kiếm'} className={inputClass} placeholder={c?.placeholder ?? DEFAULT_SEARCH_PLACEHOLDER} {...bind} />
     </label>
+  );
+}
+
+function ComboboxField({ icon, c, results, controlled }: { icon: ReactNode; c: ShellSearchConfig; results: ShellSearchResults; controlled: boolean }) {
+  const uid = useId();
+  const listId = `${uid}-listbox`;
+  const optId = (key: string) => `${uid}-opt-${key}`;
+  const [open, setOpen] = useState(false);
+  const [raw, setActive] = useState(-1);
+  const { options } = results;
+  const hasList = options.length > 0;
+  const expanded = open && (hasList || !!results.emptyText);
+  const active = expanded && raw >= 0 && raw < options.length ? raw : -1;
+  const select = (o: ShellSearchOption) => { setOpen(false); setActive(-1); results.onSelect(o); };
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!hasList) return;
+      e.preventDefault();
+      setOpen(true);
+      const n = options.length;
+      setActive(e.key === 'ArrowDown' ? (active + 1) % n : (active <= 0 ? n - 1 : active - 1));
+    } else if (e.key === 'Enter') {
+      if (active >= 0) { e.preventDefault(); select(options[active]); }
+    } else if (e.key === 'Escape') {
+      if (expanded) { e.preventDefault(); setOpen(false); setActive(-1); }
+    }
+  };
+  return (
+    <div className="relative w-full max-w-[672px]" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setOpen(false); setActive(-1); } }}>
+      <label className={cn(fieldClass, 'max-w-none')}>
+        {icon}
+        <input
+          key={controlled ? 'c' : 'u'} type="search" role="combobox" aria-autocomplete="list" aria-haspopup="listbox"
+          aria-expanded={expanded} aria-controls={expanded && hasList ? listId : undefined}
+          aria-activedescendant={active >= 0 ? optId(options[active].key) : undefined}
+          aria-label={c.label ?? 'Tìm kiếm'} className={inputClass} placeholder={c.placeholder ?? DEFAULT_SEARCH_PLACEHOLDER}
+          {...(controlled ? { value: c.value } : {})}
+          onChange={(e) => { setOpen(true); setActive(-1); if (controlled) c.onChange!(e.target.value); }}
+          onFocus={() => { if (hasList) setOpen(true); }}
+          onKeyDown={onKeyDown}
+        />
+      </label>
+      {expanded && (
+        <div data-testid="shell-search-results" className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-auto rounded-card border border-line bg-surface py-1 shadow-lg">
+          {hasList ? (
+            <ul id={listId} role="listbox" aria-label={results.listLabel ?? 'Kết quả tìm kiếm'}>
+              {options.map((o, i) => (
+                <li key={o.key} id={optId(o.key)} role="option" aria-selected={i === active}
+                  onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => select(o)}
+                  className={cn('cursor-pointer px-4 py-2 text-sm text-ink', i === active && 'bg-slate-100')}>
+                  {results.renderOption ? results.renderOption(o, { active: i === active }) : o.label}
+                </li>
+              ))}
+            </ul>
+          ) : <p role="status" className="px-4 py-2 text-sm text-muted">{results.emptyText}</p>}
+        </div>
+      )}
+    </div>
   );
 }
