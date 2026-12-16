@@ -82,3 +82,22 @@ describe('IntegrationsService.due (the worker poll query)', () => {
     });
   });
 });
+
+describe('IntegrationsService.expireStale (per-minute poll, runs first)', () => {
+  const status = async () => (await ds.query('SELECT connection_status s FROM sites WHERE id = $1', [siteId]))[0].s;
+  const setSample = (ago: number | null, enabled = true) => ds.query("UPDATE vendor_connections SET last_sample_at = $1, enabled = $2 WHERE id = $3", [ago === null ? null : new Date(Date.now() - ago), enabled, connId]);
+  beforeEach(async () => { await ds.query("UPDATE sites SET connection_status = 'da_ket_noi' WHERE id = $1", [siteId]); });
+  afterAll(async () => { await setSample(null); });
+  it('flips a connected vendor site whose enabled connection last sampled over 20 minutes ago', async () => {
+    await setSample(21 * 60_000);
+    await app.get(IntegrationsService).expireStale();
+    expect(await status()).toBe('mat_ket_noi');
+  });
+  it('leaves a fresh sample, a never-sampled connection and a disabled connection alone', async () => {
+    for (const [ago, enabled] of [[5 * 60_000, true], [null, true], [60 * 60_000, false]] as const) {
+      await setSample(ago, enabled);
+      await app.get(IntegrationsService).expireStale();
+      expect(await status()).toBe('da_ket_noi');
+    }
+  });
+});

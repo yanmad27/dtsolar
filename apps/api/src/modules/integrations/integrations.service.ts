@@ -147,7 +147,7 @@ export class IntegrationsService {
   }
 
   async expireStale(): Promise<void> {
-    await this.ds.query("UPDATE sites s JOIN vendor_connections c ON c.site_id = s.id AND c.organization_id = s.organization_id SET s.connection_status = 'mat_ket_noi' WHERE s.telemetry_source = 'vendor' AND s.deleted_at IS NULL AND c.deleted_at IS NULL AND c.enabled = true AND c.last_sample_at IS NOT NULL AND c.last_sample_at < ? AND s.connection_status = 'da_ket_noi'", [new Date(Date.now() - 20 * 60_000)]);
+    await this.ds.query("UPDATE sites s SET connection_status = 'mat_ket_noi' FROM vendor_connections c WHERE c.site_id = s.id AND c.organization_id = s.organization_id AND s.telemetry_source = 'vendor' AND s.deleted_at IS NULL AND c.deleted_at IS NULL AND c.enabled = true AND c.last_sample_at IS NOT NULL AND c.last_sample_at < $1 AND s.connection_status = 'da_ket_noi'", [new Date(Date.now() - 20 * 60_000)]);
   }
 
   async due(): Promise<{ id: string; organizationId: string }[]> {

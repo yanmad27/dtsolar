@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // CI guards for the PostgreSQL migration (#304).
 //   ratchet       (alias: no-ignore) fail if apps/api/jest.config.js ignores anything beyond jest's default ['/node_modules/'], or any trace of the old
-//                 PG_PENDING list/machinery is back, or a spec is skipped/focused (it.skip, describe.only, xit, ...): every spec must run. BASE_REF is accepted and unused.
+//                 PG_PENDING list/machinery is back, or a spec is skipped/focused (it.skip, describe.only, xit, ...): every spec must run. BASE_REF is no longer used.
 //   migrate-step  once a *PostgresBaseline* migration exists, fail unless ci.yml has an unconditional `npm run db:migrate` step
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -15,7 +15,10 @@ const walk = (dir) => readdirSync(dir).flatMap((f) => {
   const p = join(dir, f);
   return statSync(p).isDirectory() ? (f === 'node_modules' || f === 'dist' ? [] : walk(p)) : /\.(spec|e2e-spec)\.ts$/.test(f) ? [p] : [];
 });
-const SKIP = /\b(?:it|test|describe)\.(?:skip|only|todo|failing)\b|\b(?:xit|xtest|xdescribe|fit|fdescribe)\s*\(/;
+// it.skip, it.concurrent.only, it.each([...]).skip, it.each`...`.only, describe.skip.each(...), xit, fit ... (also .failing / .todo)
+const SKIP = /\b(?:it|test|describe)(?:\.\w+)*(?:\((?:[^()\n]|\([^()\n]*\))*\)|`[^`\n]*`)?(?:\.\w+)*\.(?:skip|only|todo|failing)\b|\b(?:xit|xtest|xdescribe|fit|fdescribe)\s*\(/;
+// jest flags that narrow or hide specs, in any package.json test script
+const FLAGS = /(?:^|\s)(?:--testPathIgnorePatterns|--testPathPattern|--testPathPatterns|--selectProjects|--ignoreProjects|--testNamePattern|--findRelatedTests|--onlyChanged|--changedSince|--shard|--bail|--lastCommit|--onlyFailures|-t|-o|-b)(?=[\s=]|$)/;
 
 function ratchet() {
   const fail = (m) => { console.error(`::error::${m}`); return 1; };
@@ -30,6 +33,12 @@ function ratchet() {
     if (k in cfg && !allowed) bad += fail(`${JEST}: option \`${k}\` can hide specs and is not allowed`);
   }
   if (cfg.testRegex !== '(test/.*\\.e2e-spec|src/.*\\.spec)\\.ts$') bad += fail(`${JEST}: testRegex changed (${cfg.testRegex}); it must keep matching every e2e-spec and spec`);
+  for (const pj of ['package.json', 'apps/api/package.json']) {
+    const scripts = JSON.parse(readFileSync(join(root, pj), 'utf8')).scripts ?? {};
+    for (const [name, cmd] of Object.entries(scripts)) {
+      if (/\bjest\b/.test(cmd) || /^test/.test(name)) if (FLAGS.test(` ${cmd}`)) bad += fail(`${pj} script "${name}" passes a jest selection/ignore flag: ${cmd}`);
+    }
+  }
   const specs = ['apps/api/test', 'apps/api/src'].flatMap((d) => walk(join(root, d)));
   for (const f of specs) if (SKIP.test(readFileSync(f, 'utf8'))) bad += fail(`${f.slice(root.length + 1)} skips or focuses a test (skip/only/todo/xit/fit)`);
   console.log(`no-ignore guard: ${specs.length} spec files scanned, jest ignores ${JSON.stringify(ignore)}`);
