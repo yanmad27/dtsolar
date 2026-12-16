@@ -15,6 +15,8 @@ vi.mock('@/lib/api/hooks', () => ({
   useSiteEvents: () => ({ data: undefined, isPending: true }),
   useSiteMonitoring: () => ({ isPending: true }),
 }));
+vi.mock('@/components/monitoring/DayView', async (orig) => ({ ...(await orig<object>()), DayCurveCard: () => null, DayKpis: () => null, EventsCard: () => null, WeatherCard: () => null }));
+vi.mock('@/components/monitoring/SiteHeaderCard', () => ({ SiteHeaderCard: () => null }));
 const viewed = vi.fn();
 vi.mock('@/lib/api/onboarding-hooks', () => ({ useReportMonitoringViewed: () => viewed() }));
 afterEach(() => { cleanup(); search = ''; daySummary.mockReset(); viewed.mockReset(); });
@@ -43,5 +45,20 @@ describe('site monitoring page', () => {
     render(<Suspense fallback={null}><Devices params={params} /></Suspense>);
     expect(await screen.findByText('Hãng')).toBeTruthy();
     expect(screen.getByText('Growatt')).toBeTruthy();
+  });
+  const summary = (source?: object) => ({ isPending: false, error: null, refetch: vi.fn(), data: { source, simulated: !source, date: '2025-01-20', today: '2025-01-20', capacityKwp: { value: 50 }, site: { id: '1', name: 'S' } } });
+  it('labels a simulated site "mô phỏng" and not as real data', async () => {
+    daySummary.mockReturnValue(summary());
+    const { default: Page } = await import('./page');
+    render(<Suspense fallback={null}><Page params={params} /></Suspense>);
+    expect(await screen.findByText('Dữ liệu mô phỏng')).toBeTruthy();
+    expect(screen.queryByText(/Dữ liệu thật/)).toBeNull();
+  });
+  it('does not label a vendor site "mô phỏng"', async () => {
+    daySummary.mockReturnValue(summary({ kind: 'vendor', stale: false, lastSampleAt: null }));
+    const { default: Page } = await import('./page');
+    render(<Suspense fallback={null}><Page params={params} /></Suspense>);
+    expect(await screen.findByText(/Dữ liệu thật/)).toBeTruthy();
+    expect(screen.queryByText(/mô phỏng/)).toBeNull();
   });
 });

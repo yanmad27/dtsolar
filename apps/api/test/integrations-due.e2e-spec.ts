@@ -57,4 +57,28 @@ describe('IntegrationsService.due (the worker poll query)', () => {
     await ds.query('UPDATE vendor_connections SET locked_until = ? WHERE id = ?', [new Date(Date.now() + 60_000), connId]);
     expect(await ids()).not.toContain(connId);
   });
+  describe('exclusions', () => {
+    beforeEach(async () => { await ds.query('UPDATE vendor_connections SET last_attempt_at = NULL, locked_until = NULL WHERE id = ?', [connId]); });
+    afterEach(async () => {
+      await ds.query('UPDATE vendor_connections SET enabled = 1, organization_id = ?, last_attempt_at = NULL, locked_until = NULL WHERE id = ?', [orgId, connId]);
+    });
+    it('baseline: picked up', async () => { expect(await ids()).toContain(connId); });
+    it('skips a connection on a draft site (ban_nhap)', async () => {
+      const prev = (await ds.query('SELECT status s FROM sites WHERE id = ?', [siteId]))[0].s;
+      try {
+        await ds.query("UPDATE sites SET status = 'ban_nhap' WHERE id = ?", [siteId]);
+        expect(await ids()).not.toContain(connId);
+      } finally { await ds.query('UPDATE sites SET status = ? WHERE id = ?', [prev, siteId]); }
+      expect(await ids()).toContain(connId);
+    });
+    it('skips a disabled connection (enabled = 0)', async () => {
+      await ds.query('UPDATE vendor_connections SET enabled = 0 WHERE id = ?', [connId]);
+      expect(await ids()).not.toContain(connId);
+    });
+    it('skips a connection whose organization differs from its site', async () => {
+      const other = (await ds.query('SELECT id FROM organizations WHERE id <> ? LIMIT 1', [orgId]))[0].id;
+      await ds.query('UPDATE vendor_connections SET organization_id = ? WHERE id = ?', [other, connId]);
+      expect(await ids()).not.toContain(connId);
+    });
+  });
 });
