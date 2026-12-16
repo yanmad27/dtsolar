@@ -318,3 +318,34 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     fileSweepMaxDelete: lenientInt(e.FILE_SWEEP_MAX_DELETE, 1000, 0, 100_000),
   };
 }
+
+/** Observability (#302). Never throws: a bad value falls back to its default so telemetry can never stop the app from booting. */
+export interface ObservabilityEnv {
+  enabled: boolean;
+  /** OTLP/HTTP base (VictoriaTraces: `<host>:10428/insert/opentelemetry`); `/v1/traces` is appended. */
+  otlpEndpoint: string;
+  /** VictoriaLogs base URL; the JSON-lines path `/insert/jsonline` is appended. */
+  victoriaLogsUrl: string;
+  /** Base service name; the process role is appended (`dtsolar-api`, `dtsolar-worker`). */
+  serviceName: string;
+  /** Per-request timeout for every export (ms). */
+  exportTimeoutMs: number;
+  /** Max spans / log records held in memory per exporter; the oldest are dropped beyond it. */
+  queueMax: number;
+}
+
+export function readObservabilityEnv(e: NodeJS.ProcessEnv = process.env): ObservabilityEnv {
+  const url = (k: string, dflt: string): string => {
+    const v = e[k]?.trim().replace(/\/+$/, '');
+    if (!v) return dflt;
+    try { const u = new URL(v); return u.protocol === 'http:' || u.protocol === 'https:' ? v : dflt; } catch { return dflt; }
+  };
+  return {
+    enabled: ['true', '1', 'yes', 'on'].includes(e.OBSERVABILITY_ENABLED?.trim().toLowerCase() ?? ''),
+    otlpEndpoint: url('OTEL_EXPORTER_OTLP_ENDPOINT', 'http://127.0.0.1:10428/insert/opentelemetry'),
+    victoriaLogsUrl: url('VICTORIALOGS_URL', 'http://127.0.0.1:9428'),
+    serviceName: /^[\w.-]{1,60}$/.test(e.OTEL_SERVICE_NAME?.trim() ?? '') ? (e.OTEL_SERVICE_NAME as string).trim() : 'dtsolar',
+    exportTimeoutMs: lenientInt(e.OTEL_EXPORT_TIMEOUT_MS, 2000, 100, 30_000),
+    queueMax: lenientInt(e.OTEL_QUEUE_MAX, 2048, 16, 100_000),
+  };
+}

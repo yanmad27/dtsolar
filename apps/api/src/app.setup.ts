@@ -6,6 +6,7 @@ import { AllExceptionsFilter, BAD_BODY_MESSAGE } from './common/http-exception.f
 import { readEnv } from './config/env';
 import { AppLogger, requestContextMiddleware } from './core/logging';
 import { logBuffer } from './modules/logs/log-buffer';
+import { combineHooks, observabilityLogHook } from './observability/log-sink';
 import { AppIoAdapter } from './realtime/socket-io.adapter';
 
 /** Shared by main.ts and e2e tests so both run the same pipeline. */
@@ -13,7 +14,7 @@ export function setupApp(app: INestApplication): void {
   const env = readEnv();
   // req.ip honours X-Forwarded-For only through the trusted proxy (default: off).
   app.getHttpAdapter().getInstance().set('trust proxy', env.trustProxy);
-  const logger = new AppLogger({ format: env.logFormat, level: env.logLevel, onRecord: env.logPersist ? logBuffer.hook('api') : undefined });
+  const logger = new AppLogger({ format: env.logFormat, level: env.logLevel, onRecord: combineHooks(env.logPersist ? logBuffer.hook('api') : undefined, observabilityLogHook()) });
   app.useLogger(logger);
   app.use(requestContextMiddleware(logger));
   // Larger JSON limit for POST /support/reports only. Registered before Nest's default parser (added on init), which then skips an already-parsed body (`req._body`).

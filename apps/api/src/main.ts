@@ -1,3 +1,4 @@
+import './instrumentation'; // must stay first: patches http/pg/ioredis before Nest loads them (no-op unless OBSERVABILITY_ENABLED)
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
