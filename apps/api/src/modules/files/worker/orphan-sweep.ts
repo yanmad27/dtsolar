@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { lstat, readdir, unlink } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import type { DataSource } from 'typeorm';
@@ -38,7 +39,7 @@ export function readSweepConfig(env: NodeJS.ProcessEnv = process.env): SweepConf
 export interface SweepResult {
   dryRun: boolean;
   cutoff: string;
-  /** Regular files seen under the swept subtree, and how many were past the grace period. */
+  /** Regular files seen under the swept subtree (any age). */
   blobsScanned: number;
   /** Blobs older than the grace period with no `files` row (soft-deleted rows count as a row). */
   orphanBlobs: number;
@@ -51,17 +52,21 @@ export interface SweepResult {
   deletedRows: number;
   /** Row direction skipped because the storage subtree is unreadable (avoids "everything is missing"). */
   rowScanSkipped: boolean;
+  /** Directories the walk could not read; any > 0 suppresses row deletion. */
+  scanErrors: number;
+  /** Why row deletion was withheld although dryRun is false (reporting continues). */
+  rowDeleteSuppressed?: 'no-blobs-seen' | 'scan-errors' | 'majority-missing';
 }
 
 const posix = (p: string) => p.split(sep).join('/');
 
 /** Walks `dir` without following symlinks; yields regular files only. */
-async function* walk(dir: string): AsyncGenerator<{ abs: string; mtimeMs: number }> {
+async function* walk(dir: string, errors: { n: number }): AsyncGenerator<{ abs: string; mtimeMs: number }> {
   const stack = [dir];
   while (stack.length) {
     const d = stack.pop() as string;
     let entries;
-    try { entries = await readdir(d, { withFileTypes: true }); } catch { continue; }
+    try { entries = await readdir(d, { withFileTypes: true }); } catch { errors.n++; continue; }
     for (const e of entries) {
       const abs = join(d, e.name);
       if (e.isSymbolicLink()) continue;
@@ -93,8 +98,9 @@ export async function sweepOrphanFiles(ds: DataSource, storage: FileStorageServi
   const repo = ds.getRepository(File);
   const res: SweepResult = {
     dryRun: cfg.dryRun, cutoff: cutoff.toISOString(), blobsScanned: 0, orphanBlobs: 0, orphanBlobSample: [], rowsChecked: 0, orphanRows: 0,
-    orphanRowSample: [], deletedBlobs: 0, deletedRows: 0, rowScanSkipped: false,
+    orphanRowSample: [], deletedBlobs: 0, deletedRows: 0, rowScanSkipped: false, scanErrors: 0,
   };
+  const walkErrors = { n: 0 };
   if (onlyOrganizationId !== undefined && !/^\d+$/.test(onlyOrganizationId)) throw new Error('invalid organization id');
   const base = onlyOrganizationId ? `${SWEEP_SUBTREE}/${onlyOrganizationId}` : SWEEP_SUBTREE;
   const subtree = contained(storage, base);
@@ -122,16 +128,18 @@ export async function sweepOrphanFiles(ds: DataSource, storage: FileStorageServi
     }
     batch = [];
   };
-  for await (const f of walk(subtree)) {
+  for await (const f of walk(subtree, walkErrors)) {
     res.blobsScanned++;
     if (f.mtimeMs >= cutoffMs) continue;
     batch.push({ abs: f.abs, rel: `${base}/${posix(relative(subtree, f.abs))}` });
     if (batch.length >= BATCH) await flushBlobs();
   }
   await flushBlobs();
+  res.scanErrors = walkErrors.n;
 
   // Direction 2: live row without blob (keyset pagination by id).
   if (!subtreeReadable) { res.rowScanSkipped = true; return res; }
+  const toDelete: Array<{ id: string; abs: string }> = [];
   let lastId = '0';
   for (;;) {
     const qb = repo.createQueryBuilder('f').select(['f.id', 'f.relativePath', 'f.createdAt'])
@@ -148,9 +156,22 @@ export async function sweepOrphanFiles(ds: DataSource, storage: FileStorageServi
       if (await lstat(abs).then(() => true, (e: NodeJS.ErrnoException) => e.code !== 'ENOENT' && e.code !== 'ENOTDIR')) continue;
       res.orphanRows++;
       if (res.orphanRowSample.length < cfg.maxSample) res.orphanRowSample.push({ id: r.id, path: r.relativePath });
-      if (!cfg.dryRun && res.deletedRows < cfg.maxDelete) {
+      if (!cfg.dryRun && toDelete.length < cfg.maxDelete) toDelete.push({ id: r.id, abs });
+    }
+  }
+
+  // Deletion guards: a wrong/empty/remounted storage root or a partial walk makes live rows look orphaned.
+  if (!cfg.dryRun && toDelete.length) {
+    if (res.scanErrors > 0) res.rowDeleteSuppressed = 'scan-errors';
+    else if (res.blobsScanned === 0 && res.rowsChecked > 0) res.rowDeleteSuppressed = 'no-blobs-seen';
+    else if (res.rowsChecked >= 10 && res.orphanRows / res.rowsChecked > 0.5) res.rowDeleteSuppressed = 'majority-missing';
+    if (res.rowDeleteSuppressed) {
+      Logger.warn(`files.orphan-sweep: row deletion suppressed (${res.rowDeleteSuppressed}); ${res.orphanRows}/${res.rowsChecked} rows missing, ${res.blobsScanned} blobs seen, ${res.scanErrors} scan errors. Check STORAGE_ROOT.`, 'OrphanSweep');
+    } else {
+      for (const d of toDelete) {
+        if (await lstat(d.abs).then(() => true, () => false)) continue; // reappeared
         const del = await repo.createQueryBuilder().delete().from(File)
-          .where('id = :id', { id: r.id }).andWhere('createdAt < :cutoff', { cutoff }).andWhere('deletedAt IS NULL').execute();
+          .where('id = :id', { id: d.id }).andWhere('createdAt < :cutoff', { cutoff }).andWhere('deletedAt IS NULL').execute();
         res.deletedRows += del.affected ?? 0;
       }
     }

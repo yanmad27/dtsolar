@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Test } from '@nestjs/testing';
@@ -95,9 +95,11 @@ describe('files.orphan-sweep', () => {
   });
 
   it('with deletion enabled only old orphans go; fresh items, matched pairs and soft-deleted rows stay', async () => {
+    const softBlobPath = rel('d-soft-blob');
     const orphanBlobAbs = blob(rel('d-orphan-blob'), 30);
     const freshBlobAbs = blob(rel('d-fresh-blob'), 2);
     const okPath = rel('d-ok'); const okAbs = blob(okPath, 30); const okId = await row(okPath, 30);
+    const softBlobAbs = blob(softBlobPath, 30); await row(softBlobPath, 30, true); // soft-deleted row owns an old blob
     const orphanRowId = await row(rel('d-orphan-row'), 30);
     const freshRowId = await row(rel('d-fresh-row'), 2);
     const softMissingId = await row(rel('d-soft-missing'), 30, true);
@@ -107,6 +109,7 @@ describe('files.orphan-sweep', () => {
     expect(existsSync(orphanBlobAbs)).toBe(false);
     expect(existsSync(freshBlobAbs)).toBe(true);
     expect(existsSync(okAbs)).toBe(true);
+    expect(existsSync(softBlobAbs)).toBe(true);
     expect(await rowExists(orphanRowId)).toBe(false);
     for (const id of [freshRowId, okId, softMissingId]) expect(await rowExists(id)).toBe(true);
     // idempotent
@@ -139,6 +142,53 @@ describe('files.orphan-sweep', () => {
     expect(existsSync(outsideFile)).toBe(true);
     expect(await rowExists(linkRowId)).toBe(true);
     expect(await rowExists(escapeId)).toBe(true);
+  });
+
+  it('guard: empty storage subtree with old live rows reports but deletes no rows', async () => {
+    const o = (await ds.getRepository(Organization).save({ code: `SE${Date.now().toString(36)}`.toUpperCase(), name: 'empty' })).id;
+    const saved = orgId; orgId = o;
+    try {
+      const ids = [await row(rel('e1'), 30), await row(rel('e2'), 30)];
+      mkdirSync(storage.resolveContained(`organizations/${o}`), { recursive: true }); // exists, but empty
+      const r = await run({ dryRun: false });
+      expect(r.orphanRows).toBe(2);
+      expect(r.deletedRows).toBe(0);
+      expect(r.rowDeleteSuppressed).toBe('no-blobs-seen');
+      for (const id of ids) expect(await rowExists(id)).toBe(true);
+    } finally { await ds.query('DELETE FROM files WHERE organization_id = ?', [o]); await ds.query('DELETE FROM organizations WHERE id = ?', [o]); orgId = saved; }
+  });
+
+  it('guard: majority of checked rows missing (>=10 checked) deletes no rows', async () => {
+    const o = (await ds.getRepository(Organization).save({ code: `SM${Date.now().toString(36)}`.toUpperCase(), name: 'maj' })).id;
+    const saved = orgId; orgId = o;
+    try {
+      const ids: string[] = [];
+      for (let i = 0; i < 12; i++) ids.push(await row(rel(`mm${i}`), 30));
+      for (let i = 0; i < 2; i++) { const p = rel(`mk${i}`); blob(p, 30); ids.push(await row(p, 30)); }
+      const r = await run({ dryRun: false });
+      expect(r.rowsChecked).toBe(14);
+      expect(r.orphanRows).toBe(12);
+      expect(r.deletedRows).toBe(0);
+      expect(r.rowDeleteSuppressed).toBe('majority-missing');
+      for (const id of ids) expect(await rowExists(id)).toBe(true);
+    } finally { await ds.query('DELETE FROM files WHERE organization_id = ?', [o]); await ds.query('DELETE FROM organizations WHERE id = ?', [o]); orgId = saved; }
+  });
+
+  it('guard: an unreadable directory is counted in scanErrors and suppresses row deletion', async () => {
+    const o = (await ds.getRepository(Organization).save({ code: `SR${Date.now().toString(36)}`.toUpperCase(), name: 'err' })).id;
+    const saved = orgId; orgId = o;
+    const locked = storage.resolveContained(`organizations/${o}/locked`);
+    try {
+      blob(rel('keep'), 30);
+      mkdirSync(locked, { recursive: true });
+      const id = await row(rel('gone'), 30);
+      chmodSync(locked, 0o000);
+      const r = await run({ dryRun: false });
+      if (r.scanErrors === 0) return; // running as root: chmod does not block readdir
+      expect(r.rowDeleteSuppressed).toBe('scan-errors');
+      expect(r.deletedRows).toBe(0);
+      expect(await rowExists(id)).toBe(true);
+    } finally { chmodSync(locked, 0o700); await ds.query('DELETE FROM files WHERE organization_id = ?', [o]); await ds.query('DELETE FROM organizations WHERE id = ?', [o]); orgId = saved; }
   });
 
   it('skips the row direction when the storage subtree is unreadable', async () => {
