@@ -43,11 +43,15 @@ const row = async (relativePath: string, ageH: number, deleted = false) => {
     organizationId: orgId, module: 'documents', entityType: 'customer', entityId: null, originalName: 'SECRET-NAME.pdf',
     storedName: 's.pdf', mimeType: 'application/pdf', fileSize: '1', relativePath, uploadedBy: '1',
   });
-  await ds.query('UPDATE files SET created_at = ?, deleted_at = ? WHERE id = ?', [new Date(Date.now() - ageH * H), deleted ? new Date() : null, f.id]);
+  await ds.getRepository(File).update(f.id, { createdAt: new Date(Date.now() - ageH * H), deletedAt: deleted ? new Date() : null });
   return f.id;
 };
 const run = (over: Partial<SweepConfig> = {}) => sweepOrphanFiles(ds, storage, cfg(over), Date.now(), orgId);
-const rowExists = async (id: string) => ((await ds.query('SELECT id FROM files WHERE id = ?', [id])) as unknown[]).length === 1;
+const rowExists = async (id: string) => (await ds.getRepository(File).count({ where: { id }, withDeleted: true })) === 1;
+const cleanupOrg = async (id: string) => {
+  await ds.getRepository(File).delete({ organizationId: id });
+  await ds.getRepository(Organization).delete({ id });
+};
 
 beforeAll(async () => {
   const { AppModule } = await import('../src/app.module');
@@ -60,8 +64,7 @@ beforeAll(async () => {
   orgId = (await ds.getRepository(Organization).save({ code, name: code })).id;
 });
 afterAll(async () => {
-  await ds.query('DELETE FROM files WHERE organization_id = ?', [orgId]);
-  await ds.query('DELETE FROM organizations WHERE id = ?', [orgId]);
+  await cleanupOrg(orgId);
   await close();
   rmSync(STORAGE, { recursive: true, force: true });
   rmSync(OUTSIDE, { recursive: true, force: true });
@@ -160,7 +163,7 @@ describe('files.orphan-sweep', () => {
       expect(r.deletedRows).toBe(0);
       expect(r.rowDeleteSuppressed).toBe('no-blobs-seen');
       for (const id of ids) expect(await rowExists(id)).toBe(true);
-    } finally { await ds.query('DELETE FROM files WHERE organization_id = ?', [o]); await ds.query('DELETE FROM organizations WHERE id = ?', [o]); orgId = saved; }
+    } finally { await cleanupOrg(o); orgId = saved; }
   });
 
   it('guard: majority of checked rows missing (>=10 checked) deletes no rows', async () => {
@@ -176,7 +179,7 @@ describe('files.orphan-sweep', () => {
       expect(r.deletedRows).toBe(0);
       expect(r.rowDeleteSuppressed).toBe('majority-missing');
       for (const id of ids) expect(await rowExists(id)).toBe(true);
-    } finally { await ds.query('DELETE FROM files WHERE organization_id = ?', [o]); await ds.query('DELETE FROM organizations WHERE id = ?', [o]); orgId = saved; }
+    } finally { await cleanupOrg(o); orgId = saved; }
   });
 
   it('guard: an unreadable directory is counted in scanErrors and suppresses row deletion', async () => {
@@ -194,7 +197,7 @@ describe('files.orphan-sweep', () => {
       expect(r.rowDeleteSuppressed).toBe('scan-errors');
       expect(r.deletedRows).toBe(0);
       expect(await rowExists(id)).toBe(true);
-    } finally { chmodSync(locked, 0o700); await ds.query('DELETE FROM files WHERE organization_id = ?', [o]); await ds.query('DELETE FROM organizations WHERE id = ?', [o]); orgId = saved; }
+    } finally { chmodSync(locked, 0o700); await cleanupOrg(o); orgId = saved; }
   });
 
   it('skips the row direction when the storage subtree is unreadable', async () => {
