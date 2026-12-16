@@ -25,15 +25,10 @@ const periodText = (m: ImpactMetric) => `${formatDate(vnDateOf(new Date(m.period
 
 interface MetricDef { label: string; metric: ImpactMetric; snapshot?: boolean }
 
-function MetricCard({ label, metric, snapshot }: MetricDef) {
-  const simulated = metric.source !== 'measured';
-  return (
-    <div className="flex flex-col gap-1">
-      <StatCard label={label} value={formatImpact(metric.value, metric.unit)} simulated={simulated} valueSize={metric.value === null ? 18 : undefined} />
-      <p className="px-1 text-xs text-muted">{snapshot ? `Tính đến ${formatDate(periodEnd(metric))}` : `Kỳ ${periodText(metric)}`}</p>
-      {metric.formula && <p className="px-1 text-xs text-muted" title={metric.formula}>Công thức: {metric.formula}</p>}
-    </div>
-  );
+const periodEndOf = (m: ImpactMetric) => formatDate(periodEnd(m));
+
+function MetricCard({ label, metric }: MetricDef) {
+  return <StatCard label={label} value={formatImpact(metric.value, metric.unit)} simulated={metric.source !== 'measured'} valueSize={metric.value === null ? 18 : undefined} />;
 }
 
 const surveyColumns: Column<ImpactSurveyItem>[] = [
@@ -76,6 +71,12 @@ export default function ReportsPage() {
           {metrics.map((m) => <MetricCard key={m.label} {...m} />)}
         </div>
       </div>
+      <Card title="Cách tính">
+        <ul className="list-disc space-y-1 pl-5 text-sm text-ink">
+          {metrics.filter((m) => m.metric.formula).map((m) => <li key={m.label}>{m.metric.formula}</li>)}
+          <li>Công trình quản lý, công trình mô phỏng và nền tảng thay thế là số liệu tại thời điểm {periodEndOf(data.sitesManaged)}; các chỉ số còn lại tính trong kỳ báo cáo.</li>
+        </ul>
+      </Card>
       <Card title="Khảo sát doanh nghiệp và điểm đau">
         <DataTable columns={surveyColumns} rows={data.survey} rowKey={(r) => r.key} caption="Khảo sát doanh nghiệp và điểm đau" emptyTitle={NO_DATA} emptyDescription="Chưa có dữ liệu khảo sát cho tổ chức này." />
       </Card>

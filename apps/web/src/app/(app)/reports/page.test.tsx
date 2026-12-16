@@ -26,7 +26,8 @@ describe('/reports', () => {
     expect(screen.getAllByText('mô phỏng').length).toBe(5); // simulatedSites + 3 estimated + 1 survey row
     expect(screen.getByText('98.760.000 ₫')).toBeTruthy();
     expect(screen.getByText('1.234,5 giờ')).toBeTruthy();
-    expect(screen.getByText('Công thức: giờ × 80.000 ₫')).toBeTruthy();
+    expect(screen.getByText('giờ × 80.000 ₫')).toBeTruthy();
+    expect(screen.getByText('Cách tính')).toBeTruthy();
     expect(screen.getByText('Quản lý nhiều nền tảng')).toBeTruthy();
     expect(screen.getAllByText(/22\/12\/2024 – 20\/01\/2025/).length).toBeGreaterThan(0);
   });

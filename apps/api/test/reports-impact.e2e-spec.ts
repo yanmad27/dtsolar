@@ -82,7 +82,7 @@ describe('GET /reports/impact', () => {
     expect(r.platformsReplaced).toMatchObject({ value: 1, source: 'estimated' }); // solis only: growatt site is simulated, sma is stopped
     // site-days: simulated site 30 + Site 2 10 (created mid-window) + stopped 0 = 40 -> 40 x 0.1h + 2 incidents x 0.5h = 5h ; x 80.000 = 400.000
     expect(r.staffHoursSaved).toMatchObject({ value: 5, source: 'estimated' });
-    expect(r.staffHoursSaved.formula).toContain('0.1');
+    expect(r.staffHoursSaved.formula).toContain('0,1');
     expect(r.costSavedVnd).toMatchObject({ value: 400000, unit: 'vnd', source: 'estimated' });
     expect(r.survey).toEqual([
       { key: 'businesses_surveyed', label: 'Doanh nghiệp được khảo sát', value: 40, unit: 'business', source: 'mock', sampleSize: null },
