@@ -17,6 +17,24 @@ const { IntegrationSettings } = await import('./IntegrationSettings');
 const conn = (locked: boolean) => ({ id: '9', siteId: '1', siteName: 'Site 1', vendor: 'solax', mode: 'native', externalPlantId: '1', config: {}, hasCredentials: true, enabled: true, status: 'connected', statusMessage: null, lastAttemptAt: null, lastSuccessAt: null, lastSampleAt: null, stale: false, locked });
 afterEach(() => { cleanup(); state.demo = true; state.allow = false; state.list = []; });
 
+describe('SolaX sign-in outcome copy', () => {
+  it.each([
+    ['oauth_completed', /đã hoàn tất ủy quyền OAuth/],
+    ['connection_busy', /đang đồng bộ dữ liệu/],
+    ['oauth_disabled', /đang tắt cho tổ chức demo/],
+    ['something_new', /Không thể hoàn tất ủy quyền SolaX/],
+  ])('shows Vietnamese copy for reason %s', (reason, re) => {
+    window.history.replaceState(null, '', `/settings?solax=error&reason=${reason}`);
+    render(<IntegrationSettings />);
+    expect(screen.getByRole('alert').textContent).toMatch(re);
+    window.history.replaceState(null, '', '/settings');
+  });
+  it('covers every reason the API can emit', async () => {
+    const { SOLAX_REASON_COPY } = await import('./solax-reasons');
+    expect(Object.keys(SOLAX_REASON_COPY).sort()).toEqual(['connection_busy', 'connection_unavailable', 'denied', 'exchange_failed', 'invalid_request', 'invalid_state', 'oauth_completed', 'oauth_disabled', 'unavailable']);
+  });
+});
+
 describe('IntegrationSettings in a demo org', () => {
   it('disables saving without the allowance and names SolaX in the intro', () => {
     render(<IntegrationSettings />);

@@ -1,11 +1,12 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { SitePermission, type ConnectorVendor, type IntegrationDto, type IntegrationMode } from '@dt/shared';
 import { Badge, Button, Can, Card, ErrorState, Input, LoadingSkeleton, Select, Text, useToast } from '@/core';
 import { useAllSites, useAllowRealConnections, useIsDemoOrg } from '@/lib/api/hooks';
 import { useIntegrationActions, useIntegrationBrands, useIntegrations } from '@/lib/api/integrations-hooks';
 import { toastError } from '@/lib/api/errors';
+import { solaxReasonCopy } from './solax-reasons';
 
 const when = (v: string | null) => v ? new Date(v).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : 'Chưa có';
 const statusLabel = { pending: 'Chờ dữ liệu', connected: 'Đã nhận dữ liệu', error: 'Lỗi kết nối', paused: 'Tạm dừng' };
@@ -16,6 +17,8 @@ export function IntegrationSettings() {
   const brands = useIntegrationBrands(); const list = useIntegrations(); const sites = useAllSites(); const action = useIntegrationActions(); const { toast } = useToast();
   const [siteId, setSiteId] = useState(''); const [vendor, setVendor] = useState<ConnectorVendor>('deye'); const [mode, setMode] = useState<IntegrationMode>('native');
   const [plantId, setPlantId] = useState(''); const [config, setConfig] = useState<Record<string, string>>({}); const [credentials, setCredentials] = useState<Record<string, string>>({});
+  const [solaxMsg, setSolaxMsg] = useState<string | null>(null);
+  useEffect(() => { const p = new URLSearchParams(window.location.search); if (p.get('solax') === 'error') setSolaxMsg(solaxReasonCopy(p.get('reason') ?? 'unavailable')); }, []);
   const [editing, setEditing] = useState<IntegrationDto | null>(null);
   const brand = brands.data?.find((b) => b.vendor === vendor);
   const run = (v: Parameters<typeof action.mutate>[0], title: string, clear = false) => action.mutate(v, {
@@ -29,6 +32,7 @@ export function IntegrationSettings() {
     <div className="space-y-4">
       <Card title="Kết nối inverter">
         <Text variant="muted">Kết nối dữ liệu thật theo công trình. Deye, Solis và SolaX có adapter API trực tiếp (đang chờ kiểm chứng với tài khoản thật); các hãng còn lại nhận dữ liệu từ bridge qua API có xác thực.</Text>
+        {solaxMsg && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{solaxMsg}</p>}
         {demoOrg && allowReal && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">Tổ chức demo được phép có đúng một kết nối dữ liệu thật (SolaX). Kết nối này bị khóa, không thể sửa hoặc đổi xác thực từ giao diện; vẫn có thể đồng bộ.</p>}
         {demo && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">Bạn đang xem giao diện kết nối trong môi trường demo. Để lưu kết nối và thông tin xác thực thật, hãy dùng tổ chức riêng.</p>}
         <Can permission={SitePermission.WRITE}>
