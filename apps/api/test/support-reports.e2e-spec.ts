@@ -142,13 +142,13 @@ describe('POST /support/reports', () => {
   });
 
   it('enforces the per-user and per-org daily caps (429)', async () => {
-    const [{ n: userBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE organization_id = 1 AND user_id = $1 AND created_at >= CURRENT_DATE', [await userId('viewer@dtsolar.vn')]);
+    const [{ n: userBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE organization_id = 1 AND user_id = $1 AND created_at >= (now() AT TIME ZONE \'UTC\')::date', [await userId('viewer@dtsolar.vn')]);
     env.support.reportsPerUserDay = Number(userBase) + 1;
     await post(tokB, { description: `${D} ${rnd()} cap-1` }).expect(202);
     const over = await post(tokB, { description: `${D} ${rnd()} cap-2` }).expect(429);
     expect(over.body.message).toMatch(/quá nhiều/);
     env.support.reportsPerUserDay = 100000;
-    const [{ n: orgBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE organization_id = 1 AND created_at >= CURRENT_DATE');
+    const [{ n: orgBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE organization_id = 1 AND created_at >= (now() AT TIME ZONE \'UTC\')::date');
     env.support.reportsPerOrgDay = Number(orgBase) + 1;
     await post(tokB, { description: `${D} ${rnd()} cap-3` }).expect(202);
     await post(tokA, { description: `${D} ${rnd()} cap-4` }).expect(429);
@@ -552,8 +552,8 @@ describe('state machine', () => {
   }, 60000);
 
   it('global and demo-org GitHub caps keep the report pending until the next UTC midnight', async () => {
-    const [{ n: globalBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE issue_number IS NOT NULL AND issue_created_at >= CURRENT_DATE');
-    const [{ n: orgBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE organization_id = 1 AND issue_number IS NOT NULL AND issue_created_at >= CURRENT_DATE');
+    const [{ n: globalBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE issue_number IS NOT NULL AND issue_created_at >= (now() AT TIME ZONE \'UTC\')::date');
+    const [{ n: orgBase }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE organization_id = 1 AND issue_number IS NOT NULL AND issue_created_at >= (now() AT TIME ZONE \'UTC\')::date');
     const ids = [await report(tokA, { includeDiagnostics: false }), await report(tokA, { includeDiagnostics: false }), await report(tokA, { includeDiagnostics: false })];
     setToken(TOKEN);
     env.support.demoReportsPerOrgDay = Number(orgBase) + 1;
@@ -607,7 +607,7 @@ describe('state machine', () => {
   });
 
   it('a report held since yesterday and released today counts toward today\'s GitHub caps (counted by issue creation time)', async () => {
-    const [{ n: base }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE issue_number IS NOT NULL AND issue_created_at >= CURRENT_DATE');
+    const [{ n: base }] = await ds.query('SELECT COUNT(*) n FROM support_reports WHERE issue_number IS NOT NULL AND issue_created_at >= (now() AT TIME ZONE \'UTC\')::date');
     const a = await report(tokA, { includeDiagnostics: false });
     const b = await report(tokA, { includeDiagnostics: false });
     await ds.query('UPDATE support_reports SET created_at = created_at - make_interval(days => 2) WHERE id = $1', [a]);

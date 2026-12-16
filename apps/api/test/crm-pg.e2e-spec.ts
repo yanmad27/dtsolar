@@ -15,6 +15,7 @@ let http: ReturnType<typeof request>;
 let ds: DataSource;
 let orgCode = '';
 let token = '';
+const orgExtra: string[] = [];
 
 beforeAll(async () => {
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -30,6 +31,11 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   const [org] = await ds.query('SELECT id FROM organizations WHERE code = $1', [orgCode]);
+  for (const id of orgExtra) {
+    const tables = (await ds.query("SELECT DISTINCT table_name AS t FROM information_schema.columns WHERE table_schema = current_schema() AND column_name = 'organization_id'")) as { t: string }[];
+    for (let pass = 0; pass < 3; pass++) for (const { t } of tables) await ds.query(`DELETE FROM "${t}" WHERE organization_id = $1`, [id]).catch(() => null);
+    await ds.query('DELETE FROM organizations WHERE id = $1', [id]).catch(() => null);
+  }
   if (org) {
     const tables = (await ds.query("SELECT DISTINCT table_name AS t FROM information_schema.columns WHERE table_schema = current_schema() AND column_name = 'organization_id'")) as { t: string }[];
     for (let pass = 0; pass < 3; pass++) for (const { t } of tables) await ds.query(`DELETE FROM "${t}" WHERE organization_id = $1`, [org.id]).catch(() => null);
@@ -71,5 +77,35 @@ describe('CRM search and duplicates on PostgreSQL', () => {
     expect(code.body.message).toBe('Mã công trình đã tồn tại');
     const slug = await site({ name: 'D', slug: 'dup-a', code: 'DUP-D' }).expect(409);
     expect(slug.body.message).toBe('Slug công trình đã tồn tại');
+  });
+
+  it('sorts names in Vietnamese order (vi_icu), case-insensitively, in customers, sites and technicians', async () => {
+    const t = await http.post('/api/v1/auth/signup').send({ organizationName: 'Sắp xếp', organizationCode: `${orgCode}S`, fullName: 'Chủ', email: 'o@sx.vn', password: 'matkhau123' }).expect(201);
+    const tk = t.body.accessToken as string;
+    for (const n of ['dung', 'Đức', 'Bình', 'Ánh', 'an']) await http.post('/api/v1/customers').set(bearer(tk)).send({ name: n }).expect(201);
+    const sorted = async (o: string) => ((await http.get(`/api/v1/customers?sort=name:${o}&pageSize=50`).set(bearer(tk)).expect(200)).body.items as { name: string }[]).map((i) => i.name);
+    // observed on the vi_icu image: Vietnamese alphabet order a < ă < â … d < đ, tone marks are secondary, case is tertiary
+    expect(await sorted('asc')).toEqual(['an', 'Ánh', 'Bình', 'dung', 'Đức']);
+    expect(await sorted('desc')).toEqual(['Đức', 'dung', 'Bình', 'Ánh', 'an']);
+    const cust = (await http.get('/api/v1/customers?pageSize=1').set(bearer(tk)).expect(200)).body.items[0].id as string;
+    for (const n of ['dung', 'Đức', 'Bình', 'Ánh', 'an']) await http.post('/api/v1/sites').set(bearer(tk)).send({ customerId: cust, name: n, capacityKwp: 1 }).expect(201);
+    expect(((await http.get('/api/v1/sites?sort=name&order=asc&pageSize=50').set(bearer(tk)).expect(200)).body.items as { name: string }[]).map((i) => i.name)).toEqual(['an', 'Ánh', 'Bình', 'dung', 'Đức']);
+    const org = (await ds.query('SELECT id FROM organizations WHERE code = $1', [`${orgCode}S`]))[0];
+    orgExtra.push(org.id);
+  });
+
+  it('province sort keeps MySQL NULL order: ASC nulls first, DESC nulls last', async () => {
+    await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'Tỉnh A', province: 'An Giang' }).expect(201);
+    await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'Tỉnh B' }).expect(201);
+    const prov = async (o: string) => ((await http.get(`/api/v1/customers?sort=province:${o}&pageSize=50`).set(bearer(token)).expect(200)).body.items as { province: string | null }[]).map((i) => i.province);
+    const asc = await prov('asc'); const desc = await prov('desc');
+    expect(asc[0]).toBeNull(); expect(asc[asc.length - 1]).not.toBeNull();
+    expect(desc[0]).not.toBeNull(); expect(desc[desc.length - 1]).toBeNull();
+  });
+
+  it('next customer code counts a manual lower-case kh-0050 (case-insensitive like MySQL)', async () => {
+    await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'Mã thường', code: 'kh-0050' }).expect(201);
+    const next = await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'Mã kế' }).expect(201);
+    expect(next.body.code).toBe('KH-0051');
   });
 });

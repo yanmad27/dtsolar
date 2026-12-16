@@ -62,12 +62,12 @@ export class CustomersService extends TenantCrudService<Customer> {
       if (q.province) qb.andWhere('c.province = :province', { province: q.province });
     };
     const sortExpr: Record<CustomerSortKey, string> = {
-      name: 'c.name', type: 'c.type', province: 'c.province', createdAt: 'c.created_at', siteCount: 'COALESCE(st.n, 0)', capacity: 'COALESCE(st.kwp, 0)',
+      name: 'c.name COLLATE "vi_icu"', type: 'c.type', province: 'c.province', createdAt: 'c.created_at', siteCount: 'COALESCE(st.n, 0)', capacity: 'COALESCE(st.kwp, 0)',
     };
     const total = await this.queryOwned(u, build).getCount();
     const ids = await this.queryOwned(u, (qb) => {
       build(qb);
-      qb.select('c.id', 'id').orderBy(sortExpr[key], dir === 'desc' ? 'DESC' : 'ASC').addOrderBy('c.id', 'DESC').offset((page - 1) * pageSize).limit(pageSize);
+      qb.select('c.id', 'id').orderBy(sortExpr[key], dir === 'desc' ? 'DESC' : 'ASC', dir === 'desc' ? 'NULLS LAST' : 'NULLS FIRST').addOrderBy('c.id', 'DESC').offset((page - 1) * pageSize).limit(pageSize);
     }).getRawMany<{ id: string }>();
     const order = ids.map((r) => String(r.id));
     const found = order.length ? await this.queryOwned(u, (qb) => qb.andWhere('c.id IN (:...ids)', { ids: order })).getMany() : [];
@@ -166,7 +166,7 @@ export class CustomersService extends TenantCrudService<Customer> {
   /** KH-<max numeric suffix + 1>, soft-deleted rows included so a code is never reused; manual or hard-deleted codes cannot make the count drift into a collision. */
   private async nextCode(organizationId: string): Promise<string> {
     const [row] = await this.repo.query(
-      `SELECT MAX(SUBSTRING(code FROM 4)::bigint) AS n FROM customers WHERE organization_id = ${ph(1)} AND code COLLATE "C" ~ '^KH-[0-9]{1,9}$'`, [organizationId]) as { n: string | number | null }[];
+      `SELECT MAX(SUBSTRING(code FROM 4)::bigint) AS n FROM customers WHERE organization_id = ${ph(1)} AND code COLLATE "C" ~* '^KH-[0-9]{1,9}$'`, [organizationId]) as { n: string | number | null }[];
     return `KH-${String(Number(row?.n ?? 0) + 1).padStart(4, '0')}`;
   }
 

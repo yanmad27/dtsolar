@@ -55,7 +55,7 @@ export class SitesService extends TenantCrudService<Site> {
       if (q.connectorVendor) qb.andWhere('s.connector_vendor = :vendor', { vendor: q.connectorVendor });
       if (q.customerId) qb.andWhere('s.customer_id = :customerId', { customerId: q.customerId });
       if (q.province) qb.andWhere('s.province = :province', { province: q.province });
-    }).getPage(q, { sortable: { name: 's.name', capacityKwp: 's.capacity_kwp', status: 's.status', createdAt: 's.created_at' }, defaultSort: 'name' });
+    }).getPage(q, { sortable: { name: 's.name COLLATE "vi_icu"', capacityKwp: 's.capacity_kwp', status: 's.status', createdAt: 's.created_at' }, defaultSort: 'name' });
     const names = await this.customerNames(u, rows.map((r) => r.customerId));
     const counts = await this.deviceCounts(u, rows.map((r) => r.id));
     const vendors = await this.deviceVendors(u, rows.map((r) => r.id));
