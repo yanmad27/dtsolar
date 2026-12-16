@@ -10,10 +10,12 @@ import { ActivitiesService } from './activities.service';
 import { CustomersController } from './customers.controller';
 import { CustomersService } from './customers.service';
 import { JourneyService } from './journey.service';
+import { JourneySuggestionsController } from './journey-suggestions.controller';
+import { JourneySuggestionsService } from './journey-suggestions.service';
 
 @Module({
-  imports: [DemoSummariesModule, SitesModule], controllers: [CustomersController, ActivitiesController],
-  providers: [CustomersService, ActivitiesService, JourneyService, Clock], exports: [CustomersService],
+  imports: [DemoSummariesModule, SitesModule], controllers: [CustomersController, ActivitiesController, JourneySuggestionsController],
+  providers: [CustomersService, ActivitiesService, JourneyService, JourneySuggestionsService, Clock], exports: [CustomersService],
 })
 export class CustomersModule implements OnModuleInit {
   constructor(private readonly links: FileLinkRegistry) {}

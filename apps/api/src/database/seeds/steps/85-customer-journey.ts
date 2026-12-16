@@ -25,6 +25,18 @@ const ACTIVITIES = [
   { type: 'goi_dien', d: 260, h: 9, site: true, note: 'Khách gọi báo sản lượng inverter INV-02 thấp bất thường, chuyển bộ phận bảo trì xử lý.' },
 ] as const;
 
+/**
+ * Pre-operation demo site for the lifecycle suggestions (#272): the named site KCN Đà Nẵng - Giai đoạn 1 (KH-0008) is "under installation" while its
+ * simulated telemetry already runs, so the suggestions endpoint proposes `van_hanh` and reminds KH-0008 (no activity). Offsets in days from commissioning.
+ */
+const PRE_OP_SITE = 'kcn-da-nang';
+const PRE_OP_STAGES = [
+  { to: 'tu_van', d: -85, note: 'Tiếp nhận nhu cầu, tư vấn sơ bộ.' },
+  { to: 'khao_sat', d: -70, note: 'Khảo sát hiện trạng mặt bằng.' },
+  { to: 'bao_gia', d: -54, note: 'Gửi báo giá và phương án kỹ thuật.' },
+  { to: 'lap_dat', d: -37, note: 'Ký hợp đồng, bắt đầu thi công lắp đặt.' },
+] as const;
+
 const at = (ymd: string, d: number, h: number): Date => new Date(Date.parse(`${ymd}T00:00:00Z`) + d * DAY + (h - 7) * 3_600_000);
 
 /**
@@ -33,9 +45,34 @@ const at = (ymd: string, d: number, h: number): Date => new Date(Date.parse(`${y
  * stays deleted) with the same natural key exists. Never updates or deletes anything and never touches `sites.lifecycle_stage`, so manual
  * stage changes or activities made later survive every re-run (the seed runs on each deploy).
  */
+/**
+ * Puts PRE_OP_SITE in `lap_dat` with demo history, only while nobody changed its stage (no non-demo history row) and it is not a draft.
+ * Seed step 30 resets `lifecycle_stage` to the fixture value (van_hanh) just before this step on every run; this step then sets it again (keeping `updated_at`, so a second run changes nothing).
+ */
+async function preOperationSite(ds: import('typeorm').DataSource, org: string): Promise<void> {
+  const [site] = (await ds.query('SELECT id, lifecycle_stage AS stage, DATE_FORMAT(commissioning_date, \'%Y-%m-%d\') AS c FROM `sites` WHERE `organization_id` = ? AND `slug` = ? AND `status` <> \'ban_nhap\' AND `deleted_at` IS NULL', [org, PRE_OP_SITE])) as { id: string; stage: string; c: string | null }[];
+  if (!site?.c) return;
+  const [manual] = (await ds.query('SELECT id FROM `site_stage_history` WHERE `organization_id` = ? AND `site_id` = ? AND `source` <> \'demo\' LIMIT 1', [org, site.id])) as { id: string }[];
+  if (manual) return;
+  const [actor] = (await ds.query('SELECT id FROM `users` WHERE `organization_id` = ? AND `email` = ? AND `deleted_at` IS NULL', [org, 'manager@dtsolar.vn'])) as { id: string }[];
+  const by = actor?.id ?? null;
+  let prev: string | null = null;
+  for (const st of PRE_OP_STAGES) {
+    const from = prev;
+    prev = st.to;
+    const [hit] = (await ds.query('SELECT id FROM `site_stage_history` WHERE `organization_id` = ? AND `site_id` = ? AND `to_stage` = ? AND `source` = \'demo\' LIMIT 1', [org, site.id, st.to])) as { id: string }[];
+    if (hit) continue;
+    const when = at(site.c, st.d, 9);
+    await ds.query('INSERT INTO `site_stage_history` (`organization_id`, `created_by`, `updated_by`, `site_id`, `from_stage`, `to_stage`, `entered_at`, `note`, `source`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, \'demo\', ?, ?)',
+      [org, by, by, site.id, from, st.to, when, st.note, when, when]);
+  }
+  if (site.stage !== 'lap_dat') await ds.query('UPDATE `sites` SET `lifecycle_stage` = \'lap_dat\', `updated_at` = `updated_at` WHERE `id` = ?', [site.id]);
+}
+
 const step: SeedStep = {
   name: 'customer-journey',
   async run({ ds, organizationId: org }) {
+    await preOperationSite(ds, org);
     const [cust] = (await ds.query('SELECT id FROM `customers` WHERE `organization_id` = ? AND `code` = ? AND `deleted_at` IS NULL', [org, CUSTOMER])) as { id: string }[];
     if (!cust) return;
     const [site] = (await ds.query('SELECT id, DATE_FORMAT(commissioning_date, \'%Y-%m-%d\') AS c FROM `sites` WHERE `organization_id` = ? AND `customer_id` = ? AND `slug` = ? AND `deleted_at` IS NULL', [org, cust.id, SITE])) as { id: string; c: string | null }[];

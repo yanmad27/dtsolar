@@ -15,3 +15,4 @@ export * from './logs';
 export * from './support';
 export * from './integrations';
 export * from './customer-journey';
+export * from './journey-suggestions';
