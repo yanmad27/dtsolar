@@ -19,6 +19,22 @@ export interface LoggerOptions {
   onRecord?: (rec: LogRecord) => void | Promise<unknown>;
 }
 
+/** Trace context of the active span (OpenTelemetry or other), added to log lines as `traceId`/`spanId`. */
+export interface LogTraceContext { traceId?: string; spanId?: string }
+export type LogTraceProvider = () => LogTraceContext | undefined;
+let traceProvider: LogTraceProvider | undefined;
+/** Register (or clear with `undefined`) the provider read on every log call. Default: none, output unchanged. */
+export const setLogTraceProvider = (p: LogTraceProvider | undefined): void => { traceProvider = p; };
+const currentTrace = (): LogTraceContext | undefined => {
+  if (!traceProvider) return undefined;
+  try {
+    const t = traceProvider();
+    const traceId = typeof t?.traceId === 'string' && t.traceId ? t.traceId : undefined;
+    const spanId = typeof t?.spanId === 'string' && t.spanId ? t.spanId : undefined;
+    return traceId || spanId ? { traceId, spanId } : undefined;
+  } catch { return undefined; } // a provider must never break logging
+};
+
 const STACK_MAX = 8000;
 /** Set while a hook runs (and in its async continuations) so log calls made by the hook are not re-emitted to it. */
 const inHookStore = new AsyncLocalStorage<true>();
@@ -60,14 +76,17 @@ export class AppLogger implements LoggerService {
     const fields = rawFields ? (redactValue(rawFields) as Record<string, unknown>) : undefined;
     const c: RequestContext = currentContext() ?? {};
     const ts = new Date().toISOString();
+    const tr = currentTrace();
     if (this.opts.format === 'json') {
       const line: Record<string, unknown> = { ts, level, context, msg };
       for (const k of ['requestId', 'sessionId', 'organizationId', 'userId', 'jobId', 'jobName'] as const) if (c[k]) line[k] = c[k];
+      if (tr?.traceId) line.traceId = tr.traceId;
+      if (tr?.spanId) line.spanId = tr.spanId;
       if (fields) line.fields = fields;
       if (err) line.stack = err;
       this.sink(JSON.stringify(line));
     } else {
-      const tags = [c.requestId && `req=${c.requestId}`, c.organizationId && `org=${c.organizationId}`, c.jobId && `job=${c.jobId}`].filter(Boolean).join(' ');
+      const tags = [c.requestId && `req=${c.requestId}`, c.organizationId && `org=${c.organizationId}`, c.jobId && `job=${c.jobId}`, tr?.traceId && `trace=${tr.traceId}`, tr?.spanId && `span=${tr.spanId}`].filter(Boolean).join(' ');
       this.sink(`${ts} ${level.toUpperCase().padEnd(7)} [${context ?? '-'}] ${msg}${tags ? ` (${tags})` : ''}${fields ? ` ${JSON.stringify(fields)}` : ''}${err ? `\n${err}` : ''}`);
     }
     this.emitRecord({ ts, level, context, msg, requestId: c.requestId, sessionId: c.sessionId, organizationId: c.organizationId, userId: c.userId, jobId: c.jobId, jobName: c.jobName, fields, stack: err });

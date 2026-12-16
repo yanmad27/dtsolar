@@ -2,8 +2,8 @@ import 'reflect-metadata';
 import { readEnv } from '../config/env';
 import { Logger } from '@nestjs/common';
 import { HttpException } from '@nestjs/common';
-import { AppLogger, requestContextMiddleware, type LogRecord } from './logging';
-import { QueueProcessor, QueueProducer, type JobHandler } from './queue';
+import { AppLogger, requestContextMiddleware, setLogTraceProvider, type LogRecord } from './logging';
+import { QueueProcessor, QueueProducer, setJobContextPropagator, type JobHandler } from './queue';
 import { AllExceptionsFilter } from '../common/http-exception.filter';
 import { currentContext } from './request-context';
 import { runWithContext, setContext } from './request-context';
@@ -228,5 +228,94 @@ describe('tracing: queue round trip, failed-job log, exception filter', () => {
     const status = jest.fn();
     f.catch(new Error('late'), { getType: () => 'http', switchToHttp: () => ({ getResponse: () => ({ headersSent: true, status }) }) } as never);
     expect(status).not.toHaveBeenCalled();
+  });
+});
+
+describe('trace-context hooks (#305)', () => {
+  afterEach(() => { setLogTraceProvider(undefined); setJobContextPropagator(undefined); });
+  const make = (format: 'json' | 'pretty' = 'json') => {
+    const lines: string[] = [];
+    return { lines, log: new AppLogger({ format, level: 'log', sink: (l) => lines.push(l) }) };
+  };
+
+  it('logging: default output has no traceId/spanId', () => {
+    const { lines, log } = make();
+    log.log('hi', { a: 1 }, 'C');
+    expect(Object.keys(JSON.parse(lines[0])).sort()).toEqual(['context', 'fields', 'level', 'msg', 'ts']);
+  });
+  it('logging: provider values are added in json and pretty; undefined/empty adds nothing', () => {
+    const { lines, log } = make();
+    let v: { traceId?: string; spanId?: string } | undefined = { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) };
+    setLogTraceProvider(() => v);
+    log.log('hi', 'C');
+    expect(JSON.parse(lines[0])).toMatchObject({ traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), msg: 'hi' });
+    v = undefined; log.log('x', 'C'); v = {}; log.log('y', 'C');
+    expect(JSON.parse(lines[1])).not.toHaveProperty('traceId');
+    expect(JSON.parse(lines[2])).not.toHaveProperty('spanId');
+    const p = make('pretty'); v = { traceId: 't1', spanId: 's1' };
+    p.log.log('hi', 'C');
+    expect(p.lines[0]).toContain('trace=t1 span=s1');
+  });
+  it('logging: requestId stays and onRecord is unchanged; a throwing provider never breaks logging', () => {
+    const recs: LogRecord[] = []; const lines: string[] = [];
+    const log = new AppLogger({ format: 'json', level: 'log', sink: (l) => lines.push(l), onRecord: (r) => { recs.push(r); } });
+    setLogTraceProvider(() => ({ traceId: 'tt' }));
+    runWithContext({ requestId: 'req-12345678' }, () => log.log('hi', 'C'));
+    expect(JSON.parse(lines[0])).toMatchObject({ requestId: 'req-12345678', traceId: 'tt' });
+    expect(recs[0]).toMatchObject({ requestId: 'req-12345678' });
+    expect(recs[0]).not.toHaveProperty('traceId');
+    setLogTraceProvider(() => { throw new Error('boom'); });
+    log.log('still', 'C');
+    expect(JSON.parse(lines[1])).toMatchObject({ msg: 'still' });
+    expect(JSON.parse(lines[1])).not.toHaveProperty('traceId');
+  });
+
+  class P extends QueueProducer { constructor() { super('x', { redis: {}, queuePrefix: 'p' } as never); } }
+  const enqueue = async (): Promise<Record<string, unknown>> => {
+    let data: Record<string, unknown> = {};
+    const p = Object.create(P.prototype) as { queue: unknown; enqueue: (n: string, d: object, o?: object) => Promise<string> };
+    p.queue = { add: async (_n: string, d: Record<string, unknown>) => { data = d; return { id: 5 }; } };
+    await p.enqueue('t', { x: 1 });
+    return data;
+  };
+  class W extends QueueProcessor {
+    protected readonly queueName = 'x';
+    protected readonly handlers: Record<string, JobHandler<never, unknown>> = {};
+    constructor() { super({ redis: {}, queuePrefix: 'p' } as never); }
+  }
+  const worker = (fn: () => unknown) => {
+    const w = Object.create(W.prototype) as W;
+    (w as unknown as { handlers: unknown }).handlers = { t: async () => fn() };
+    return w;
+  };
+
+  it('queue: default adds no traceCarrier and the job runs', async () => {
+    expect(await enqueue()).not.toHaveProperty('traceCarrier');
+    let ran = false;
+    await worker(() => { ran = true; }).run({ id: 5, name: 't', data: { traceCarrier: { a: 'b' } } } as never);
+    expect(ran).toBe(true);
+  });
+  it('queue: carrier injected on enqueue and extract wraps the job handler', async () => {
+    const calls: string[] = [];
+    let active = '';
+    setJobContextPropagator({ inject: () => ({ traceparent: 'tp-1' }), extract: (c, run) => { calls.push(c.traceparent); active = c.traceparent; try { return run(); } finally { active = ''; } } });
+    const data = await enqueue();
+    expect(data).toMatchObject({ x: 1, traceCarrier: { traceparent: 'tp-1' } });
+    let seenInside = '';
+    await worker(() => { seenInside = active; }).run({ id: 5, name: 't', data } as never);
+    expect(calls).toEqual(['tp-1']);
+    expect(seenInside).toBe('tp-1');
+  });
+  it('queue: throwing/non-running propagator never breaks enqueue or the job; handler errors still propagate', async () => {
+    setJobContextPropagator({ inject: () => { throw new Error('i'); }, extract: () => { throw new Error('e'); } });
+    expect(await enqueue()).not.toHaveProperty('traceCarrier');
+    let n = 0;
+    await worker(() => { n++; }).run({ id: 5, name: 't', data: { traceCarrier: { a: 'b' } } } as never);
+    expect(n).toBe(1);
+    setJobContextPropagator({ inject: () => undefined, extract: () => undefined as never });
+    await worker(() => { n++; }).run({ id: 5, name: 't', data: { traceCarrier: { a: 'b' } } } as never);
+    expect(n).toBe(2);
+    setJobContextPropagator({ inject: () => undefined, extract: (_c, run) => run() });
+    await expect(worker(() => { throw new Error('handler'); }).run({ id: 5, name: 't', data: { traceCarrier: { a: 'b' } } } as never)).rejects.toThrow('handler');
   });
 });
