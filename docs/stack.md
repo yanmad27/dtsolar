@@ -29,9 +29,9 @@ Status: **accepted, in progress on `issue-304-postgres`**. Tracking issue: #304.
 - **D1** MySQL is dropped after cutover (no second supported database; `mysql2` removed).
 - **D2** Option B: integration branch + sub-PRs + single cutover (above).
 - **D3** Search and uniqueness stay accent- and case-insensitive ("ha noi" finds "Hà Nội"): `unaccent` + ICU collation (not `citext`).
-- **D4** Pinned `timescale/timescaledb:<2.x>-pg17` (ICU-capable; Debian HA image as fallback); Timescale community features, free to self-host inside our SaaS.
+- **D4** Pinned `timescale/timescaledb:<2.x>-pg17` (ICU support verified in sub-PR 2; Debian HA image as fallback); Timescale community features, free to self-host inside our SaaS.
 - **D5** Telemetry scope: `telemetry_samples` and `vendor_readings` stay separate; existing daily tables remain the day/month/year source; typed vendor columns and continuous aggregates are post-merge follow-ups.
-- **D6** One new PG baseline migration replaces the 31 MySQL migrations (history stays in git); `migration:generate` must yield no diff.
+- **D6** One new PG baseline migration replaces all existing MySQL migrations (32 on main at the freeze; history stays in git); `migration:generate` must yield no diff.
 - **D7** Simulated telemetry is regenerated on PG, not copied.
 - **D8** Production topology (managed vs self-hosted, WAL/PITR) deferred.
 - **D9** CLAUDE.md edits limited to lines the stack change makes false (sub-PR 9).
