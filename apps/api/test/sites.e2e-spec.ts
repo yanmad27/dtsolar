@@ -157,7 +157,7 @@ describe('sites CRUD', () => {
 
   it('create is transactional: a duplicate serial in the body or in the DB rolls the whole site back', async () => {
     const ds = app.get(DataSource);
-    const count = async () => Number((await ds.query('SELECT COUNT(*) n FROM sites WHERE slug = $1', ['tx-site']))[0].n);
+    const count = async () => Number((await ds.query('SELECT COUNT(*) n FROM sites WHERE slug = $1 AND organization_id = (SELECT organization_id FROM customers WHERE id = $2)', ['tx-site', cust]))[0].n);
     const dup = serial();
     await postSite(owner, site({ slug: 'tx-seed', devices: [{ type: 'inverter', vendor: 'deye', serial: dup }] })).expect(201);
     // bad device is the second one: the site and the first device must not survive
