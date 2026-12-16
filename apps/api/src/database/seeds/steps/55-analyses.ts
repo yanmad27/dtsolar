@@ -1,4 +1,5 @@
 import type { SeedStep } from '../seed-step';
+import { keepUpdatedAt } from '../seed-sql';
 import { phs, quoteId } from '../../../core/sql';
 import { FIXTURE_ANALYZER, buildAnalyses } from '../dtsolar-alerts';
 
@@ -22,7 +23,7 @@ const step: SeedStep = {
       const cols = ['organization_id', ...COLS];
       const JSONB = ['evidence', 'recommendations', 'window', 'coverage'];
       const upd = COLS.filter((c) => c !== 'alert_id' && c !== 'version');
-      await ds.query(`INSERT INTO alert_analyses (${cols.map(quoteId).join(', ')}) VALUES (${phs(cols.length).split(', ').map((p, i) => (JSONB.includes(cols[i]) ? `${p}::jsonb` : p)).join(', ')})
+      await keepUpdatedAt(ds, `INSERT INTO alert_analyses (${cols.map(quoteId).join(', ')}) VALUES (${phs(cols.length).split(', ').map((p, i) => (JSONB.includes(cols[i]) ? `${p}::jsonb` : p)).join(', ')})
         ON CONFLICT (organization_id, alert_id, version) DO UPDATE SET ${upd.map((c) => `${quoteId(c)} = EXCLUDED.${quoteId(c)}`).join(', ')}
         WHERE ${upd.filter((c) => c !== 'updated_at').map((c) => `alert_analyses.${quoteId(c)} IS DISTINCT FROM EXCLUDED.${quoteId(c)}`).join(' OR ')}`, [organizationId, ...vals]);
     }

@@ -17,7 +17,7 @@ export class PostgresBaseline1798000000000 implements MigrationInterface {
     await q.query(`CREATE OR REPLACE FUNCTION public.f_unaccent(text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT AS $$ SELECT public.unaccent('public.unaccent'::regdictionary, $1) $$`);
     await q.query(`CREATE COLLATION IF NOT EXISTS ci_ai (provider = icu, locale = 'und-u-ks-level1', deterministic = false)`);
     await q.query(`CREATE COLLATION IF NOT EXISTS vi_icu (provider = icu, locale = 'vi')`);
-    await q.query(`CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.updated_at IS NOT DISTINCT FROM OLD.updated_at THEN NEW.updated_at := clock_timestamp(); END IF; RETURN NEW; END $$`);
+    await q.query(`CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.updated_at IS NOT DISTINCT FROM OLD.updated_at AND coalesce(current_setting('app.keep_updated_at', true), '') <> 'on' THEN NEW.updated_at := clock_timestamp(); END IF; RETURN NEW; END $$`);
 
 
     // Tables

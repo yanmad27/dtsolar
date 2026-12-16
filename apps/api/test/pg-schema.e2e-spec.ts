@@ -56,4 +56,21 @@ describe('PostgreSQL baseline schema', () => {
       // Known limit: SET updated_at = updated_at (MySQL: suppresses the bump) is indistinguishable from not naming the column, so it bumps.
     } finally { await qr.rollbackTransaction(); await qr.release(); }
   });
+
+  it('updated_at: the transaction-local app.keep_updated_at opt-out keeps an unchanged value, otherwise it bumps', async () => {
+    const qr = ds.createQueryRunner();
+    await qr.startTransaction();
+    try {
+      await qr.query("INSERT INTO organizations (code, name, created_at, updated_at) VALUES ('PGKEEP', 'a', '2020-01-01T00:00:00Z', '2020-01-01T00:00:00Z')");
+      const ts = async () => new Date((await qr.query("SELECT updated_at FROM organizations WHERE code = 'PGKEEP'"))[0].updated_at).toISOString();
+      await qr.query("UPDATE organizations SET name = 'b', updated_at = '2020-01-01T00:00:00Z' WHERE code = 'PGKEEP'");
+      expect(new Date(await ts()).getUTCFullYear()).toBeGreaterThanOrEqual(2026); // without the setting: bumps
+      await qr.query("UPDATE organizations SET updated_at = '2020-01-01T00:00:00Z' WHERE code = 'PGKEEP'");
+      await qr.query("SELECT set_config('app.keep_updated_at', 'on', true)");
+      await qr.query("UPDATE organizations SET name = 'c', updated_at = '2020-01-01T00:00:00Z' WHERE code = 'PGKEEP'");
+      expect(await ts()).toBe('2020-01-01T00:00:00.000Z'); // with it: kept
+    } finally { await qr.rollbackTransaction(); await qr.release(); }
+    const [{ v }] = await ds.query("SELECT coalesce(current_setting('app.keep_updated_at', true), '') AS v");
+    expect(v).not.toBe('on'); // transaction-local: gone after the rollback
+  });
 });

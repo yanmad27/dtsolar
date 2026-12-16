@@ -1,6 +1,6 @@
 import type { SeedStep } from '../seed-step';
 import { phs } from '../../../core/sql';
-import { updateKeepingUpdatedAt } from '../seed-sql';
+import { keepUpdatedAt } from '../seed-sql';
 import { buildCustomers, buildSites, DEVICE_STATUS } from '../dtsolar-fixture';
 
 const MODELS: Record<string, string> = { huawei_fusionsolar: 'SUN2000-100KTL', growatt: 'MAX 100KTL3 LV', deye: 'SUN-100K-G', sungrow: 'SG110CX' };
@@ -43,11 +43,7 @@ const step: SeedStep = {
       if (!diff.length) continue;
       const set = [...diff, 'updated_at'];
       const sets = set.map((k, i) => `${k} = $${i + 1}${k === 'connector_config' ? '::jsonb' : ''}`).join(', ');
-      // An explicit updated_at equal to the stored one would be bumped by the trigger (MySQL kept it): suppress the trigger for that case.
-      const params = [...set.map((k) => want[k]), cur.id];
-      const sql = `UPDATE sites SET ${sets} WHERE id = $${set.length + 1}`;
-      if ((cur.updated_at as Date).getTime() === s.createdAt.getTime()) await updateKeepingUpdatedAt(ds, 'sites', sql, params);
-      else await ds.query(sql, params);
+      await keepUpdatedAt(ds, `UPDATE sites SET ${sets} WHERE id = $${set.length + 1}`, [...set.map((k) => want[k]), cur.id]); // explicit updated_at: keep it even when unchanged
     }
     for (let i = 0; i < toInsert.length; i += 100) {
       const part = toInsert.slice(i, i + 100);
@@ -78,7 +74,7 @@ const step: SeedStep = {
           // Backdating (spec 0) converges too: created_at = updated_at = the site's, written only when something differs (no-op re-run).
           const ts = (cur.created_at as Date).getTime() !== s.createdAt.getTime() || (cur.updated_at as Date).getTime() !== s.createdAt.getTime();
           if (ts || cur.vendor !== s.vendor || cur.model !== model || (isInv && Number(cur.rated_kw) !== Number(rated))) {
-            await ds.query('UPDATE devices SET vendor = $1, model = $2, rated_kw = $3, created_at = $4, updated_at = $5 WHERE id = $6', [s.vendor, model, rated, s.createdAt, s.createdAt, cur.id]);
+            await keepUpdatedAt(ds, 'UPDATE devices SET vendor = $1, model = $2, rated_kw = $3, created_at = $4, updated_at = $5 WHERE id = $6', [s.vendor, model, rated, s.createdAt, s.createdAt, cur.id]);
           }
         }
       }

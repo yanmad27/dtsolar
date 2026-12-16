@@ -1,5 +1,6 @@
 import type { SeedStep } from '../seed-step';
 import { phs } from '../../../core/sql';
+import { keepUpdatedAt } from '../seed-sql';
 import { buildCustomers } from '../dtsolar-fixture';
 
 const COLS = ['code', 'name', 'type', 'status', 'province', 'contact_name', 'contact_salutation', 'contact_title', 'phone', 'email', 'created_at', 'updated_at'] as const;
@@ -26,7 +27,7 @@ const step: SeedStep = {
       const diff = cols.filter((k) => (k === 'created_at' ? (cur[k] as Date).getTime() !== (want[k] as Date).getTime() : (cur[k] ?? null) !== want[k]));
       if (!diff.length) continue;
       const set = [...new Set([...diff, 'updated_at'])];
-      await ds.query(`UPDATE customers SET ${set.map((k, i) => `${k} = $${i + 1}`).join(', ')} WHERE organization_id = $${set.length + 1} AND code = $${set.length + 2}`,
+      await keepUpdatedAt(ds, `UPDATE customers SET ${set.map((k, i) => `${k} = $${i + 1}`).join(', ')} WHERE organization_id = $${set.length + 1} AND code = $${set.length + 2}`,
         [...set.map((k) => (k === 'updated_at' ? c.createdAt : want[k])), organizationId, c.code]);
     }
     for (let i = 0; i < insert.length; i += 100) {

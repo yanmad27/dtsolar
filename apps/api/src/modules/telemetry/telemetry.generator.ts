@@ -4,7 +4,7 @@ import { Device } from '../../database/entities/device.entity';
 import { SiteSimulation } from '../../database/entities/site-simulation.entity';
 import { Site } from '../../database/entities/site.entity';
 import { createSimulator, DEFAULT_DROP_PERCENT, SIM_EPOCH, type SimSite } from './sim-model';
-import { phs } from '../../core/sql';
+import { phs, quoteId } from '../../core/sql';
 import { addDays, daysBetween, localDateOf, slotsOfDay, SLOTS_PER_DAY, sqlDateTime } from './time';
 
 /** Raw samples are kept for the last 30 local days, daily aggregates for the last 365 (and never before SIM_EPOCH). */
@@ -61,15 +61,21 @@ function dedupe(rows: unknown[][], keyIdx: number[]): unknown[][] {
   return [...byKey.values()];
 }
 
-/** Multi-row upsert in BATCH-sized statements (PG allows 65535 parameters per statement; widest table here is 10 columns x 1000 rows). */
-async function flush(m: EntityManager, table: string, cols: string[], conflict: string[], keyIdx: number[], rows: unknown[][]): Promise<void> {
+/**
+ * Multi-row upsert in BATCH-sized statements (PG allows 65535 parameters per statement; widest table here is 10 columns x 1000 rows).
+ * `value` columns are the non-key ones: a row is rewritten only when one of them differs, so regenerating identical values neither rewrites
+ * hypertable rows nor bumps `updated_at` (trigger) on the daily tables.
+ */
+async function flush(m: EntityManager, table: string, cols: string[], conflict: string[], keyIdx: number[], valueCols: string[], rows: unknown[][]): Promise<void> {
   const unique = dedupe(rows, keyIdx);
   const w = cols.length;
-  const update = cols.filter((c) => !conflict.includes(c) && c !== 'organization_id' && c !== 'site_id' && c !== 'device_id' && c !== 'day' && c !== 'recorded_at').map((c) => `${c} = EXCLUDED.${c}`).join(', ');
+  const t = quoteId(table);
+  const set = valueCols.map((c) => `${quoteId(c)} = EXCLUDED.${quoteId(c)}`).join(', ');
+  const differs = `(${valueCols.map((c) => `${t}.${quoteId(c)}`).join(', ')}) IS DISTINCT FROM (${valueCols.map((c) => `EXCLUDED.${quoteId(c)}`).join(', ')})`;
   for (let i = 0; i < unique.length; i += BATCH) {
     const chunk = unique.slice(i, i + BATCH);
     const values = chunk.map((_, r) => `(${phs(w, r * w + 1)})`).join(',');
-    await m.query(`INSERT INTO ${table} (${cols.join(',')}) VALUES ${values} ON CONFLICT (${conflict.join(',')}) DO UPDATE SET ${update}`, chunk.flat());
+    await m.query(`INSERT INTO ${t} (${cols.map(quoteId).join(',')}) VALUES ${values} ON CONFLICT (${conflict.map(quoteId).join(',')}) DO UPDATE SET ${set} WHERE ${differs}`, chunk.flat());
   }
 }
 
@@ -149,10 +155,10 @@ export async function generateSite(ds: DataSource, organizationId: string, siteI
           simulator.deviceDay(dev, date, upTo).forEach((p, s) => samples.push([organizationId, siteId, dev.id, sqlDateTime(slots[s]), p.powerKw, p.energyIntervalKwh, p.energyTotalKwh, p.voltageV, p.currentA, p.temperatureC]));
         }
       }
-      await flush(m, 'telemetry_samples', SAMPLE_COLS, ['device_id', 'recorded_at'], [2, 3], samples);
-      await flush(m, 'site_weather_samples', WEATHER_COLS, ['site_id', 'recorded_at'], [1, 2], weather);
-      await flush(m, 'telemetry_daily', DAILY_COLS, ['site_id', 'day'], [1, 2], daily);
-      await flush(m, 'telemetry_device_daily', DEVICE_DAILY_COLS, ['device_id', 'day'], [2, 3], deviceDaily);
+      await flush(m, 'telemetry_samples', SAMPLE_COLS, ['device_id', 'recorded_at'], [2, 3], SAMPLE_COLS.slice(4), samples);
+      await flush(m, 'site_weather_samples', WEATHER_COLS, ['site_id', 'recorded_at'], [1, 2], WEATHER_COLS.slice(3), weather);
+      await flush(m, 'telemetry_daily', DAILY_COLS, ['site_id', 'day'], [1, 2], DAILY_COLS.slice(3), daily);
+      await flush(m, 'telemetry_device_daily', DEVICE_DAILY_COLS, ['device_id', 'day'], [2, 3], DEVICE_DAILY_COLS.slice(4), deviceDaily);
       out.samples += samples.length; out.weather += weather.length; out.daily += daily.length;
       // the run that reaches today clears `pending` when it covered pending_from and no newer re-arm happened meanwhile
       if (lastChunk(chunkStart) && sim.generationStatus === 'pending' && sim.revision === revision && (!sim.pendingFrom || dailyFrom <= (String(sim.pendingFrom).slice(0, 10) > floor ? String(sim.pendingFrom).slice(0, 10) : floor))) {

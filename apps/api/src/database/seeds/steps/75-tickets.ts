@@ -1,4 +1,5 @@
 import type { SeedStep } from '../seed-step';
+import { keepUpdatedAt } from '../seed-sql';
 import { phs, quoteId } from '../../../core/sql';
 import { buildTickets } from '../dtsolar-tickets';
 
@@ -32,10 +33,11 @@ const step: SeedStep = {
       const alertId = t.alertKey ? alerts.get(t.alertKey) ?? null : null;
       const vals = [t.code, siteId, alertId, alertId && t.status !== 'hoan_thanh' ? alertId : null, alertId ? analyses.get(alertId) ?? null : null, t.title, t.issue, t.priority, t.status, assigneeId, t.dueDate,
         t.notes, JSON.stringify(t.checklist), t.completedAt, t.createdAt, t.updatedAt];
+      // A clash on the SECOND unique key (uq_tickets_org_open_alert) now raises 23505; MySQL's ON DUPLICATE KEY silently overwrote the first match.
       const cols = ['organization_id', ...COLS];
       const upd = COLS.filter((c) => c !== 'code');
       // Rewrites only a ticket whose values differ (IS DISTINCT FROM): a no-op re-run neither writes nor bumps updated_at (trigger).
-      await ds.query(`INSERT INTO tickets (${cols.map(quoteId).join(', ')}) VALUES (${phs(cols.length).split(', ').map((p, i) => (cols[i] === 'checklist' ? `${p}::jsonb` : p)).join(', ')})
+      await keepUpdatedAt(ds, `INSERT INTO tickets (${cols.map(quoteId).join(', ')}) VALUES (${phs(cols.length).split(', ').map((p, i) => (cols[i] === 'checklist' ? `${p}::jsonb` : p)).join(', ')})
         ON CONFLICT (organization_id, code) DO UPDATE SET ${upd.map((c) => `${quoteId(c)} = EXCLUDED.${quoteId(c)}`).join(', ')}
         WHERE ${upd.filter((c) => c !== 'updated_at').map((c) => `tickets.${quoteId(c)} IS DISTINCT FROM EXCLUDED.${quoteId(c)}`).join(' OR ')}`, [org, ...vals]);
     }

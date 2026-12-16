@@ -3,6 +3,7 @@ import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import type { SeedStep } from '../seed-step';
 import { readEnv } from '../../../config/env';
 import { vn } from '../dtsolar-fixture';
+import { keepUpdatedAt } from '../seed-sql';
 import { DRAWER_ATTACHMENTS, DRAWER_TICKET } from '../dtsolar-tickets';
 
 // A valid 8x8 JPEG (SOI..EOI), stands in for the on-site photo.
@@ -41,7 +42,7 @@ const step: SeedStep = {
         await writeFile(abs, bytes);
       }
       if (row) {
-        if (row.mime_type !== att.mime || Number(row.file_size) !== bytes.length) await ds.query('UPDATE files SET mime_type = $1, file_size = $2, updated_at = created_at WHERE id = $3', [att.mime, bytes.length, row.id]);
+        if (row.mime_type !== att.mime || Number(row.file_size) !== bytes.length) await keepUpdatedAt(ds, 'UPDATE files SET mime_type = $1, file_size = $2, updated_at = created_at WHERE id = $3', [att.mime, bytes.length, row.id]);
         continue;
       }
       await ds.query('INSERT INTO files (organization_id, module, entity_type, entity_id, original_name, stored_name, mime_type, file_size, relative_path, uploaded_by, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)',

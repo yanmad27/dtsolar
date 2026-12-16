@@ -1,5 +1,5 @@
 import type { SeedStep } from '../seed-step';
-import { updateKeepingUpdatedAt } from '../seed-sql';
+import { keepUpdatedAt } from '../seed-sql';
 
 const DAY = 86_400_000;
 const CUSTOMER = 'KH-0009';
@@ -67,7 +67,7 @@ async function preOperationSite(ds: import('typeorm').DataSource, org: string): 
     await ds.query('INSERT INTO site_stage_history (organization_id, created_by, updated_by, site_id, from_stage, to_stage, entered_at, note, source, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, \'demo\', $9, $10)',
       [org, by, by, site.id, from, st.to, when, st.note, when, when]);
   }
-  if (site.stage !== 'lap_dat') await updateKeepingUpdatedAt(ds, 'sites', 'UPDATE sites SET lifecycle_stage = \'lap_dat\' WHERE id = $1', [site.id]);
+  if (site.stage !== 'lap_dat') await keepUpdatedAt(ds, 'UPDATE sites SET lifecycle_stage = \'lap_dat\', updated_at = updated_at WHERE id = $1', [site.id]);
 }
 
 const step: SeedStep = {

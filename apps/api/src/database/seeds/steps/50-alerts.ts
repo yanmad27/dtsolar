@@ -1,4 +1,5 @@
 import type { SeedStep } from '../seed-step';
+import { keepUpdatedAt } from '../seed-sql';
 import { phs, quoteId } from '../../../core/sql';
 import { LAST_DETECTION_AT, buildAlerts } from '../dtsolar-alerts';
 
@@ -29,9 +30,10 @@ const step: SeedStep = {
         a.dropPct.toFixed(2), drop ? '100.000' : '0.000', drop ? (100 - a.dropPct).toFixed(3) : '0.000', 'kWh', '15.00', 288, 288, 7, a.key, a.seenAt, revisions.get(String(siteId)) ?? -1, true,
         a.detectedAt, a.seenAt && a.seenAt > a.detectedAt ? a.seenAt : a.detectedAt];
       // `detail` is jsonb. The upsert rewrites only rows whose values differ (IS DISTINCT FROM), so a no-op re-run neither writes nor bumps updated_at.
+      // A clash on the SECOND unique key (uq_alerts_dedup) now raises 23505; MySQL's ON DUPLICATE KEY silently overwrote whichever row matched first.
       const cols = ['organization_id', ...COLS];
       const updatable = COLS.filter((c) => c !== 'updated_at');
-      await ds.query(`INSERT INTO alerts (${cols.map(quoteId).join(', ')}) VALUES (${phs(cols.length).split(', ').map((p, i) => (cols[i] === 'detail' ? `${p}::jsonb` : p)).join(', ')})
+      await keepUpdatedAt(ds, `INSERT INTO alerts (${cols.map(quoteId).join(', ')}) VALUES (${phs(cols.length).split(', ').map((p, i) => (cols[i] === 'detail' ? `${p}::jsonb` : p)).join(', ')})
         ON CONFLICT (organization_id, fixture_key) DO UPDATE SET ${COLS.map((c) => `${quoteId(c)} = EXCLUDED.${quoteId(c)}`).join(', ')}
         WHERE ${updatable.map((c) => `alerts.${quoteId(c)} IS DISTINCT FROM EXCLUDED.${quoteId(c)}`).join(' OR ')}`, [organizationId, ...vals]);
     }
