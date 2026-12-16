@@ -1,9 +1,10 @@
 'use client';
 import { useState, type ReactNode } from 'react';
-import { SITE_LIFECYCLE_LABELS, SITE_LIFECYCLE_STAGES, SiteStagePermission, type SiteLifecycleStage, type SiteStageDates, type SiteStageTransitionInput } from '@dt/shared';
+import { SITE_LIFECYCLE_LABELS, SITE_LIFECYCLE_STAGES, SiteStagePermission, type SiteLifecycleStage, type SiteStageDates, type SiteStageTransitionWithActivityInput } from '@dt/shared';
 import { Button, Can, DatePicker, formatVnDate, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useStageTransition } from '@/lib/api/hooks';
+import { LogActivityCheckbox, recordedToast, useLogActivity } from './LogActivityOption';
 import { StageTransitionDialog } from './StageTransitionDialog';
 import { dayToIso, latestStageEntry, realToday } from './journeyLogic';
 
@@ -30,7 +31,7 @@ export interface QuickAdvanceProps {
   stageDates?: SiteStageDates | null;
   isDraft?: boolean;
   /** Final say on the request body (add fields later without touching the form). */
-  buildPayload?: (base: SiteStageTransitionInput) => SiteStageTransitionInput;
+  buildPayload?: (base: SiteStageTransitionWithActivityInput) => SiteStageTransitionWithActivityInput;
   /** Extra fields rendered inside the confirm panel, above the buttons. */
   extra?: ReactNode;
   /** Called after a successful transition. */
@@ -47,6 +48,7 @@ export function QuickAdvance({ siteId, siteName, current, stageDates, isDraft, b
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const next = nextLifecycleStage(current);
+  const log = useLogActivity(next);
   if (isDraft) return null;
   const day = date ?? realToday();
   const latest = latestStageEntry(stageDates);
@@ -60,10 +62,10 @@ export function QuickAdvance({ siteId, siteName, current, stageDates, isDraft, b
     setError(null);
     if (!day) { setError('Vui lòng nhập ngày hợp lệ (dd/MM/yyyy).'); return; }
     if (minDay && day < minDay) { setError(`Ngày chuyển không được trước ${formatVnDate(minDay)} (mốc giai đoạn gần nhất).`); return; }
-    const base: SiteStageTransitionInput = { toStage: next, enteredAt: latest && day === latest.day ? latest.iso : dayToIso(day), note: note.trim() || null };
+    const base: SiteStageTransitionWithActivityInput = { toStage: next, enteredAt: latest && day === latest.day ? latest.iso : dayToIso(day), note: note.trim() || null, ...(log.activity ? { activity: log.activity } : {}) };
     try {
       await mutation.mutateAsync(buildPayload ? buildPayload(base) : base);
-      toast({ title: `Đã chuyển sang giai đoạn ${SITE_LIFECYCLE_LABELS[next]}`, tone: 'success' });
+      toast({ title: recordedToast(SITE_LIFECYCLE_LABELS[next], !!base.activity), tone: 'success' });
       close();
       onDone?.();
     } catch (err) {
@@ -93,6 +95,7 @@ export function QuickAdvance({ siteId, siteName, current, stageDates, isDraft, b
                 {templates.map((t) => <button key={t} type="button" onClick={() => setNote(t)} className="rounded-full border border-line px-3 py-1 text-xs text-ink hover:border-brand-600 hover:bg-brand-50">{t}</button>)}
               </div>
             )}
+            <LogActivityCheckbox id={`quick-log-${siteId}`} stage={next} checked={log.checked} onChange={log.setChecked} allowed={log.allowed} />
             {extra}
             {error && <p role="alert" className="text-sm text-sev-high">{error}</p>}
             <div className="flex gap-2">

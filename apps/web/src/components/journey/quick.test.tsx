@@ -23,15 +23,15 @@ const body = (url: string) => { const c = api.mock.calls.find((x) => x[0] === ur
 const dates = (over: Record<string, unknown> = {}) => ({ tu_van: null, khao_sat: null, bao_gia: null, lap_dat: null, van_hanh: null, bao_tri: null, ...over });
 
 describe('QuickAdvance', () => {
-  it('advances to the next stage in 2 clicks with today and no note', async () => {
+  it('advances to the next stage in 2 clicks with today, no note and the default log activity', async () => {
     const { QuickAdvance } = await import('./QuickAdvance');
     wrap(<QuickAdvance siteId="7" siteName="NM" current="lap_dat" stageDates={dates({ lap_dat: { enteredAt: '2026-12-01T00:00:00.000Z', estimated: false } })} />);
     fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang Vận hành' }));
     expect((screen.getByLabelText(/^Ngày chuyển/) as HTMLInputElement).value).toBe('14/12/2026');
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
     await waitFor(() => expect(api).toHaveBeenCalledWith('/sites/7/stage-transitions', expect.objectContaining({ method: 'POST' })));
-    expect(body('/sites/7/stage-transitions')).toEqual({ toStage: 'van_hanh', enteredAt: '2026-12-13T17:00:00.000Z', note: null });
-    expect(await screen.findByText('Đã chuyển sang giai đoạn Vận hành')).toBeTruthy();
+    expect(body('/sites/7/stage-transitions')).toEqual({ toStage: 'van_hanh', enteredAt: '2026-12-13T17:00:00.000Z', note: null, activity: { type: 'ghi_chu' } });
+    expect(await screen.findByText('Đã chuyển sang giai đoạn Vận hành và ghi nhật ký hoạt động')).toBeTruthy();
   });
 
   it('a note template fills the note and is sent', async () => {
@@ -106,12 +106,12 @@ describe('QuickActivity', () => {
 });
 
 describe('PR #279 follow-ups', () => {
-  it('NeedsUpdateBadge marks partial counts', async () => {
+  it('NeedsUpdateBadge keeps the count and puts the partial note in the tooltip', async () => {
     const { NeedsUpdateBadge } = await import('./NeedsUpdateBadge');
     render(<NeedsUpdateBadge count={3} partial />);
     const el = screen.getByTestId('needs-update');
-    expect(el.textContent).toBe('3+');
-    expect(el.getAttribute('title')).toMatch(/tối đa 100 đề xuất/);
+    expect(el.textContent).toBe('3');
+    expect(el.getAttribute('title')).toMatch(/giới hạn 100 đề xuất/);
   });
 
   it('SuggestionsList hideWhenEmpty renders nothing on error', async () => {

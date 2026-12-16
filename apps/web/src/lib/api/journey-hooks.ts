@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CustomerPermission, SitePermission } from '@dt/shared';
-import type { JourneySuggestionsQuery, JourneySuggestionsResponse, CustomerActivityDto, CustomerActivityInput, CustomerJourneyDto, SiteStageHistoryDto, SiteStageTransitionInput, UpdateCustomerActivityInput } from '@dt/shared';
+import type { JourneySuggestionsQuery, JourneySuggestionsResponse, CustomerActivityDto, CustomerActivityInput, CustomerJourneyDto, SiteStageHistoryDto, SiteStageTransitionWithActivityInput, BulkStageTransitionInput, UpdateCustomerActivityInput } from '@dt/shared';
 import { usePermission } from '@/core';
 import { api } from './client';
 
@@ -46,7 +46,20 @@ export const useDeleteActivity = (customerId: string) => {
 export const useStageTransition = (siteId: string) => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: SiteStageTransitionInput) => api<SiteStageHistoryDto>(`/sites/${siteId}/stage-transitions`, json('POST', v)),
+    mutationFn: (v: SiteStageTransitionWithActivityInput) => api<SiteStageHistoryDto>(`/sites/${siteId}/stage-transitions`, json('POST', v)),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['sites'] });
+      void qc.invalidateQueries({ queryKey: ['journey'] });
+      void qc.invalidateQueries({ queryKey: ['customers'] });
+    },
+  });
+};
+
+/** Bulk stage change for several sites of one customer (all-or-nothing). Refreshes journey, sites and customers. */
+export const useBulkStageTransition = (customerId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: BulkStageTransitionInput) => api<unknown>(`/customers/${customerId}/stage-transitions`, json('POST', v)),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['sites'] });
       void qc.invalidateQueries({ queryKey: ['journey'] });

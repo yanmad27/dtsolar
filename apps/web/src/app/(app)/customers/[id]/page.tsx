@@ -3,10 +3,11 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, Pencil } from 'lucide-react';
-import { CONNECTOR_VENDOR_LABELS, CustomerPermission, SITE_LIFECYCLE_LABELS, SITE_STATUS_LABELS, type ConnectorVendor, type SiteLifecycleStage, type SiteStatus } from '@dt/shared';
+import { BULK_STAGE_MAX_SITES, CONNECTOR_VENDOR_LABELS, CustomerPermission, SiteStagePermission, SITE_LIFECYCLE_LABELS, SITE_STATUS_LABELS, type ConnectorVendor, type SiteLifecycleStage, type SiteStatus } from '@dt/shared';
 import { Badge, Button, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, PageHeader, formatMWp, formatNumber, usePermission, type Column } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useCustomer } from '@/lib/api/hooks';
+import { BulkStageBar } from '@/components/journey/BulkStageBar';
 import { SuggestionsList } from '@/components/journey/SuggestionsList';
 import { JourneySection } from '@/components/journey/JourneySection';
 import { CustomerForm } from '@/components/customers/CustomerForm';
@@ -25,6 +26,8 @@ export default function CustomerDetailPage() {
   const canWrite = usePermission(CustomerPermission.WRITE);
   const { data: c, isPending, error, refetch } = useCustomer(id ?? null);
   const [editing, setEditing] = useState(false);
+  const canBulk = usePermission(SiteStagePermission.WRITE);
+  const [sel, setSel] = useState<string[]>([]);
   const back = <Link href="/customers" className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline"><ArrowLeft size={16} /> Danh sách khách hàng</Link>;
 
   if (isPending) return <div className="space-y-4">{back}<LoadingSkeleton lines={6} /></div>;
@@ -32,7 +35,11 @@ export default function CustomerDetailPage() {
   if (error || !c) return <div className="space-y-4">{back}<ErrorState message="Không tải được thông tin khách hàng." {...errorStateProps(error)} onRetry={() => void refetch()} /></div>;
 
   const contact = contactDisplay(c);
+  const bulk = canBulk && c.sites.items.length >= 2;
+  const allIds = c.sites.items.slice(0, BULK_STAGE_MAX_SITES).map((s) => s.id);
+  const toggle = (sid: string) => setSel((cur) => (cur.includes(sid) ? cur.filter((x) => x !== sid) : cur.length >= BULK_STAGE_MAX_SITES ? cur : [...cur, sid]));
   const columns: Column<SiteRow>[] = [
+    ...(bulk ? [{ key: 'select', header: 'Chọn', className: 'w-10', cell: (s: SiteRow) => <input type="checkbox" aria-label={`Chọn ${s.name}`} className="size-4 accent-brand-600" checked={sel.includes(s.id)} onChange={() => toggle(s.id)} /> }] : []),
     { key: 'name', header: 'Tên công trình', cell: (s) => <Link href={`/projects/${s.id}`} className="font-medium text-brand-700 hover:underline">{s.name}</Link> },
     { key: 'capacityKwp', header: 'Công suất', align: 'right', cell: (s) => formatMWp(s.capacityKwp / 1000) },
     { key: 'connectorVendor', header: 'Nhà cung cấp', cell: (s) => (s.connectorVendor ? CONNECTOR_VENDOR_LABELS[s.connectorVendor as ConnectorVendor] ?? s.connectorVendor : '—') },
@@ -56,6 +63,18 @@ export default function CustomerDetailPage() {
         </dl>
       </Card>
       <Card title={`Công trình (${formatNumber(c.sites.total)} · ${formatMWp(c.sites.capacityMwp)})`}>
+        {bulk && (
+          <div className="mb-3 space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-sm text-ink">
+                <input type="checkbox" className="size-4 accent-brand-600" checked={sel.length > 0 && sel.length === allIds.length} ref={(el) => { if (el) el.indeterminate = sel.length > 0 && sel.length < allIds.length; }}
+                  onChange={(e) => setSel(e.target.checked ? allIds : [])} />Chọn tất cả công trình
+              </label>
+              {c.sites.items.length > BULK_STAGE_MAX_SITES && <span className="text-xs text-muted">Chỉ chọn tối đa {BULK_STAGE_MAX_SITES} công trình mỗi lần.</span>}
+            </div>
+            {sel.length > 0 && <BulkStageBar customerId={c.id} selected={c.sites.items.filter((s) => sel.includes(s.id))} onDone={() => setSel([])} />}
+          </div>
+        )}
         <DataTable caption="Công trình của khách hàng" columns={columns} rows={c.sites.items} rowKey={(s) => s.id} emptyTitle="Khách hàng chưa có công trình." />
       </Card>
       <SuggestionsList customerId={c.id} hideWhenEmpty showCustomer={false} />

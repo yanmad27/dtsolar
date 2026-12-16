@@ -8,6 +8,7 @@ import { errorStateProps } from '@/lib/api/errors';
 import { HttpError } from '@/lib/api/client';
 import { useJourneySuggestions, useStageTransition } from '@/lib/api/hooks';
 import { ActivityDialog } from './ActivityDialog';
+import { activityTypeForStage, useLogActivity } from './LogActivityOption';
 import { StageTransitionDialog } from './StageTransitionDialog';
 import { dayToIso, realToday } from './journeyLogic';
 
@@ -20,12 +21,13 @@ export function SuggestionCard({ s, showCustomer = true }: { s: JourneySuggestio
   const transition = useStageTransition(s.siteId ?? '');
   const { toast } = useToast();
   const next = nextStage(s.currentStage);
+  const log = useLogActivity(s.suggestedStage);
   const subject = [showCustomer ? s.customerName : null, s.siteName].filter(Boolean).join(' · ');
 
   async function confirm() {
     if (!s.siteId || !s.suggestedStage) return;
     try {
-      await transition.mutateAsync({ toStage: s.suggestedStage, enteredAt: dayToIso(realToday()), note: s.reason.slice(0, NOTE_MAX) });
+      await transition.mutateAsync({ toStage: s.suggestedStage, enteredAt: dayToIso(realToday()), note: s.reason.slice(0, NOTE_MAX), ...(log.activity ? { activity: log.activity } : {}) });
       toast({ title: `Đã chuyển ${s.siteName ?? 'công trình'} sang giai đoạn ${stageLabel(s.suggestedStage)}`, tone: 'success' });
     } catch (err) {
       toast({ title: 'Không chuyển được giai đoạn', description: err instanceof HttpError ? err.message : 'Vui lòng thử lại.', tone: 'error' });
@@ -51,7 +53,10 @@ export function SuggestionCard({ s, showCustomer = true }: { s: JourneySuggestio
         <div className="flex shrink-0 items-center gap-2">
           {s.kind === 'stage' && (
             <>
-              <Can permission={SiteStagePermission.WRITE}><Button size="sm" loading={transition.isPending} onClick={() => void confirm()}>Xác nhận</Button></Can>
+              <Can permission={SiteStagePermission.WRITE}>
+                {log.allowed && s.suggestedStage && <label className="flex items-center gap-1 text-xs text-muted" title={`Ghi nhật ký: ${CUSTOMER_ACTIVITY_LABELS[activityTypeForStage(s.suggestedStage)]}`}><input type="checkbox" className="size-3.5 accent-brand-600" checked={log.checked} onChange={(e) => log.setChecked(e.target.checked)} />+ ghi nhật ký</label>}
+                <Button size="sm" loading={transition.isPending} onClick={() => void confirm()}>Xác nhận</Button>
+              </Can>
               {s.siteId && <Link href={`/projects/${s.siteId}`} className="text-sm font-medium text-brand-700 hover:underline">Chi tiết</Link>}
             </>
           )}
