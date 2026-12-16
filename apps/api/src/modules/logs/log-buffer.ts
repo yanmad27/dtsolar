@@ -1,4 +1,5 @@
 import { APP_LOG_LIMITS, type LogSource } from '@dt/shared';
+import { isDecimalId } from '../../core/validators';
 import type { LogRecord } from '../../core/logging';
 
 /** Row shape written to `app_logs` (camelCase props of the AppLog entity, minus id). */
@@ -43,8 +44,8 @@ export function toRow(rec: LogRecord, source: LogSource): LogRow | null {
     ts: Number.isNaN(ts.getTime()) ? new Date() : ts, level: rec.level.slice(0, APP_LOG_LIMITS.level), source,
     context: cut(rec.context, APP_LOG_LIMITS.context), message: cut(rec.msg, APP_LOG_LIMITS.message) ?? '',
     traceId: cut(rec.requestId, APP_LOG_LIMITS.traceId), sessionId: cut(rec.sessionId, APP_LOG_LIMITS.sessionId),
-    organizationId: /^\d{1,20}$/.test(rec.organizationId ?? '') ? rec.organizationId! : null,
-    userId: /^\d{1,20}$/.test(rec.userId ?? '') ? rec.userId! : null,
+    organizationId: isDecimalId(rec.organizationId) ? rec.organizationId : null,
+    userId: isDecimalId(rec.userId) ? rec.userId : null,
     method: cut(typeof f.method === 'string' ? f.method : null, APP_LOG_LIMITS.method),
     path: cut(path, APP_LOG_LIMITS.path),
     status: status !== null && Number.isFinite(status) ? Math.trunc(status) : null,

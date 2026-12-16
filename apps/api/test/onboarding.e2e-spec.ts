@@ -24,7 +24,7 @@ interface Tenant { token: string; code: string; org: string }
 async function signup(): Promise<Tenant> {
   const code = uniq(); created.push(code);
   const res = await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty hướng dẫn', organizationCode: code, fullName: 'Chủ', email: 'o@ob.vn', password: 'matkhau123' }).expect(201);
-  const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
+  const org = String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
   return { token: res.body.accessToken, code, org };
 }
 const mkCustomer = async (t: Tenant) => (await http.post('/api/v1/customers').set(bearer(t.token)).send({ name: 'KH', contactName: 'Anh Ba', phone: '0901234567' }).expect(201)).body.id as string;
@@ -35,8 +35,8 @@ const mkSite = async (t: Tenant, customerId: string, over: object = {}) =>
   }).expect(201)).body as { id: string };
 async function mkUser(t: Tenant, role: RoleCode): Promise<string> {
   const email = `${role.toLowerCase()}-${Math.random().toString(36).slice(2, 8)}@ob.vn`;
-  const [r] = await ds.query('SELECT id FROM roles WHERE organization_id = ? AND code = ?', [t.org, role]);
-  await ds.query('INSERT INTO users (organization_id, email, password_hash, full_name, role_id, is_active) VALUES (?, ?, ?, ?, ?, 1)', [t.org, email, await bcrypt.hash('demo123', 4), email, r.id]);
+  const [r] = await ds.query('SELECT id FROM roles WHERE organization_id = $1 AND code = $2', [t.org, role]);
+  await ds.query('INSERT INTO users (organization_id, email, password_hash, full_name, role_id, is_active) VALUES ($1, $2, $3, $4, $5, true)', [t.org, email, await bcrypt.hash('demo123', 4), email, r.id]);
   return loginToken(app, t.code, email);
 }
 const get = async (t: string) => (await http.get('/api/v1/onboarding').set(bearer(t)).expect(200)).body as OnboardingDto;
@@ -54,7 +54,7 @@ beforeAll(async () => {
   http = request(app.getHttpServer());
 });
 afterAll(async () => {
-  for (const code of created) await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+  for (const code of created) await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   await app.close();
 });
 
@@ -72,7 +72,7 @@ describe('onboarding', () => {
     expect(fresh.checklist).toMatchObject({ dismissed: false, done: 0, total: 5 });
     expect(fresh.checklist.items.map((i) => i.key)).toEqual([K.CREATE_CUSTOMER, K.ADD_SITE, K.VIEW_MONITORING, K.TRY_AI_ANALYSIS, K.CREATE_TICKET]);
     expect(fresh.checklist.items.every((i) => !i.done && i.doneAt === null)).toBe(true);
-    expect(await ds.query('SELECT COUNT(*) n FROM onboarding_progress WHERE organization_id = ?', [t.org])).toEqual([{ n: '1' }]); // lazily one row
+    expect(await ds.query('SELECT COUNT(*) n FROM onboarding_progress WHERE organization_id = $1', [t.org])).toEqual([{ n: '1' }]); // lazily one row
 
     const customerId = await mkCustomer(t);
     const afterCustomer = await get(t.token);
@@ -84,11 +84,11 @@ describe('onboarding', () => {
 
     // a site without a connector does not count
     const bare = await mkSite(t, customerId);
-    await ds.query('UPDATE sites SET connector_vendor = NULL WHERE id = ?', [bare.id]);
+    await ds.query('UPDATE sites SET connector_vendor = NULL WHERE id = $1', [bare.id]);
     expect(item(await get(t.token), K.ADD_SITE)!.done).toBe(false);
     // the normal add-site form request: connector vendor, no device rows (inverter details are optional)
     const site = await mkSite(t, customerId, { devices: undefined });
-    expect((await ds.query('SELECT COUNT(*) n FROM devices WHERE site_id = ?', [site.id]))[0].n).toBe('0');
+    expect((await ds.query('SELECT COUNT(*) n FROM devices WHERE site_id = $1', [site.id]))[0].n).toBe('0');
     expect(item(await get(t.token), K.ADD_SITE)!.done).toBe(true);
 
     expect(item(await get(t.token), K.CREATE_TICKET)!.done).toBe(false);
@@ -98,15 +98,15 @@ describe('onboarding', () => {
     // monitoring event: idempotent, flips view_monitoring
     expect(item(await get(t.token), K.VIEW_MONITORING)!.done).toBe(false);
     await http.post('/api/v1/onboarding/events').set(bearer(t.token)).send({ event: 'monitoring_viewed' }).expect(204);
-    const first = (await ds.query('SELECT events FROM onboarding_progress WHERE organization_id = ?', [t.org]))[0].events;
+    const first = (await ds.query('SELECT events FROM onboarding_progress WHERE organization_id = $1', [t.org]))[0].events;
     await http.post('/api/v1/onboarding/events').set(bearer(t.token)).send({ event: 'monitoring_viewed' }).expect(204);
-    const second = (await ds.query('SELECT events FROM onboarding_progress WHERE organization_id = ?', [t.org]))[0].events;
+    const second = (await ds.query('SELECT events FROM onboarding_progress WHERE organization_id = $1', [t.org]))[0].events;
     expect(second).toEqual(first);
     expect(item(await get(t.token), K.VIEW_MONITORING)!.done).toBe(true);
     await http.post('/api/v1/onboarding/events').set(bearer(t.token)).send({ event: 'nope' }).expect(400);
 
     // sticky: deleting the data does not regress the tick or move its stamp
-    await ds.query('UPDATE customers SET deleted_at = NOW() WHERE organization_id = ?', [t.org]);
+    await ds.query('UPDATE customers SET deleted_at = now() WHERE organization_id = $1', [t.org]);
     const after = await get(t.token);
     expect(item(after, K.CREATE_CUSTOMER)).toMatchObject({ done: true, doneAt: stamp });
     expect(after.checklist.done).toBe(4);
@@ -115,11 +115,11 @@ describe('onboarding', () => {
   it('soft-deleted data never counts, and TRY_AI_ANALYSIS follows alert_analyses of the org', async () => {
     const t = await signup();
     const c = await mkCustomer(t);
-    await ds.query('UPDATE customers SET deleted_at = NOW() WHERE id = ?', [c]);
+    await ds.query('UPDATE customers SET deleted_at = now() WHERE id = $1', [c]);
     expect(item(await get(t.token), K.CREATE_CUSTOMER)!.done).toBe(false);
     const c2 = await mkCustomer(t);
     const site = await mkSite(t, c2);
-    await ds.query('UPDATE sites SET deleted_at = NOW() WHERE id = ?', [site.id]);
+    await ds.query('UPDATE sites SET deleted_at = now() WHERE id = $1', [site.id]);
     expect(item(await get(t.token), K.ADD_SITE)!.done).toBe(false);
     expect(item(await get(t.token), K.TRY_AI_ANALYSIS)!.done).toBe(false);
     const live = await mkSite(t, c2);
@@ -156,7 +156,7 @@ describe('onboarding', () => {
     await http.patch('/api/v1/onboarding').set(bearer(t.token)).send({ checklistDismissed: 'yes' }).expect(400);
     // ids in the body are stripped by the whitelist: the row stays the caller's own
     await http.patch('/api/v1/onboarding').set(bearer(t.token)).send({ organizationId: '1', userId: '1', checklistDismissed: true }).expect(200);
-    expect(await ds.query('SELECT COUNT(*) n FROM onboarding_progress WHERE organization_id = ?', [t.org])).toEqual([{ n: '1' }]);
+    expect(await ds.query('SELECT COUNT(*) n FROM onboarding_progress WHERE organization_id = $1', [t.org])).toEqual([{ n: '1' }]);
   });
 
   it('VIEWER only sees items it can do; progress is per user', async () => {
@@ -187,9 +187,9 @@ describe('onboarding', () => {
 
   it('migration backfill: existing non-demo users are skipped, demo users are not', async () => {
     const t = await signup();
-    await ds.query('DELETE FROM onboarding_progress WHERE organization_id = ?', [t.org]); // as if the user predates the feature
-    // same statement as 1797400000001-CreateOnboardingProgress, scoped to this org
-    await ds.query("INSERT INTO `onboarding_progress` (`organization_id`, `user_id`, `tour_status`) SELECT u.`organization_id`, u.`id`, 'skipped' FROM `users` u JOIN `organizations` o ON o.`id` = u.`organization_id` WHERE o.`is_demo` = 0 AND u.`deleted_at` IS NULL AND u.`organization_id` = ? AND NOT EXISTS (SELECT 1 FROM `onboarding_progress` p WHERE p.`organization_id` = u.`organization_id` AND p.`user_id` = u.`id`)", [t.org]);
+    await ds.query('DELETE FROM onboarding_progress WHERE organization_id = $1', [t.org]); // as if the user predates the feature
+    // same statement as the original CreateOnboardingProgress backfill (MySQL), in PG syntax, scoped to this org
+    await ds.query(`INSERT INTO "onboarding_progress" ("organization_id", "user_id", "tour_status") SELECT u."organization_id", u."id", 'skipped' FROM "users" u JOIN "organizations" o ON o."id" = u."organization_id" WHERE o."is_demo" = false AND u."deleted_at" IS NULL AND u."organization_id" = $1 AND NOT EXISTS (SELECT 1 FROM "onboarding_progress" p WHERE p."organization_id" = u."organization_id" AND p."user_id" = u."id")`, [t.org]);
     const d = await get(t.token);
     expect(d.tour).toEqual({ status: 'skipped', step: 0, shouldAutoStart: false });
   });

@@ -3,14 +3,10 @@
 // fails if it is non-empty. CI ratchet: scripts/ci/pg-guards.mjs ratchet (list may never grow vs. the base branch).
 // Keep one path per line, relative to apps/api.
 const PG_PENDING = [
-  'test/clock.e2e-spec.ts',
   'test/core.e2e-spec.ts',
   'test/demo-reset.e2e-spec.ts',
   'test/integrations-demo-allowance.e2e-spec.ts',
   'test/integrations-due.e2e-spec.ts',
-  'test/logs.e2e-spec.ts',
-  'test/onboarding.e2e-spec.ts',
-  'test/worker.e2e-spec.ts',
 ];
 
 module.exports = {
