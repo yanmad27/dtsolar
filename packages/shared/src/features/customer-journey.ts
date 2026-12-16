@@ -1,7 +1,7 @@
 import { definePermissions } from '../core/permissions';
 import type { ListResponse } from '../core/pagination';
 import type { Severity } from './domain';
-import type { SiteLifecycleStage, SiteStageDates } from './sites';
+import type { SiteLifecycleStage, SiteStageDates, SiteStageTransitionInput } from './sites';
 
 /** Customer lifecycle story (docs/api-contract.md): activity log + journey. Read follows `customers:read`. */
 export const CustomerActivityPermission = definePermissions(
@@ -41,6 +41,20 @@ export interface CustomerActivityInput {
   note?: string | null;
 }
 export type UpdateCustomerActivityInput = Partial<CustomerActivityInput>;
+
+/** Activity logged together with a stage change (occurredAt = the transition's enteredAt, siteId = the site; note defaults to the transition note). */
+export interface StageChangeActivityInput { type: CustomerActivityType; note?: string | null }
+/** `POST /sites/:id/stage-transitions`: `activity` additionally needs `customers:activity_write` (403 otherwise). */
+export interface SiteStageTransitionWithActivityInput extends SiteStageTransitionInput { activity?: StageChangeActivityInput }
+export const BULK_STAGE_MAX_SITES = 50;
+/** `POST /customers/:id/stage-transitions`: one transition for several sites of one customer; `logActivity` writes one activity per site. */
+export interface BulkStageTransitionInput {
+  siteIds: string[];
+  toStage: SiteLifecycleStage;
+  enteredAt?: string;
+  note?: string | null;
+  logActivity?: StageChangeActivityInput;
+}
 
 export const JOURNEY_EVENT_KINDS = ['site_created', 'stage_changed', 'commissioned', 'alert', 'ticket', 'activity'] as const;
 export type JourneyEventKind = (typeof JOURNEY_EVENT_KINDS)[number];
