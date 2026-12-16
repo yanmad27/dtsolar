@@ -1,6 +1,6 @@
 # Stack decision record
 
-Status: accepted. **Official stack set by the product owner**, replacing the earlier hackathon choice (Vite + Fastify + in-memory, a former shared domain package). Binding API contract: `docs/api-contract.md`.
+Status: accepted (database moving to PostgreSQL + TimescaleDB: see ADR below). **Official stack set by the product owner**, replacing the earlier hackathon choice (Vite + Fastify + in-memory, a former shared domain package). Binding API contract: `docs/api-contract.md`.
 
 | Area | Choice |
 |---|---|
@@ -16,6 +16,31 @@ Status: accepted. **Official stack set by the product owner**, replacing the ear
 | AI | Stub behind `RootCauseAnalyzer` in Nest now; Python service later |
 
 History: Vite + Fastify + in-memory seed (hackathon prototype) was superseded by the product owner's stack above.
+
+## ADR: PostgreSQL + TimescaleDB replaces MySQL 8 (#304)
+
+Status: **accepted, in progress on `issue-304-postgres`**. Tracking issue: #304. The table above still describes `main` until the final PR lands (CLAUDE.md and the table are updated in the docs sub-PR 9, not here).
+
+**Decision.** PostgreSQL + TimescaleDB becomes the single database for business data and telemetry (one instance). TypeORM stays; DTO IDs stay decimal strings. No Kafka/ClickHouse/microservices.
+
+**Rollout: Option B (D2).** Long-lived integration branch `issue-304-postgres` cut from `main`; ~10 small sub-PRs (`Refs #304`, base = the integration branch, CI green on PG only); one final PR to `main` (`Closes #304`). No dual-driver code, no `DB_TYPE`, no per-dialect SQL. `main` keeps the demo flow working and stays on MySQL until the final merge; a narrow soft feature freeze applies (entities, migrations, raw SQL, seeds, CI/compose/env, MySQL-specific tests), tracked in `docs/STATUS.md` and the label `blocked:pg-freeze`.
+
+**Decisions D1–D13**
+- **D1** MySQL is dropped after cutover (no second supported database; `mysql2` removed).
+- **D2** Option B: integration branch + sub-PRs + single cutover (above).
+- **D3** Search and uniqueness stay accent- and case-insensitive ("ha noi" finds "Hà Nội"): `unaccent` + ICU collation (not `citext`).
+- **D4** Pinned `timescale/timescaledb:<2.x>-pg17` (ICU support verified in sub-PR 2; Debian HA image as fallback); Timescale community features, free to self-host inside our SaaS.
+- **D5** Telemetry scope: `telemetry_samples` and `vendor_readings` stay separate; existing daily tables remain the day/month/year source; typed vendor columns and continuous aggregates are post-merge follow-ups.
+- **D6** One new PG baseline migration replaces all existing MySQL migrations (32 on main at the freeze; history stays in git); `migration:generate` must yield no diff.
+- **D7** Simulated telemetry is regenerated on PG, not copied.
+- **D8** Production topology (managed vs self-hosted, WAL/PITR) deferred.
+- **D9** CLAUDE.md edits limited to lines the stack change makes false (sub-PR 9).
+- **D10** Demo-clock-safe retention: no wall-clock compression/retention policy in the baseline; retention later as a per-org `Clock.now` job (#41).
+- **D11** Production treated as demo data + fresh PG baseline and seed, subject to D13.
+- **D12** Production stays on MySQL until a human-approved cutover (production auto-deploys `main`); `docker-compose.dokploy.yml` changes only in the final sub-PR.
+- **D13** Production cutover (answered by the product owner on #304): the real SolaX connection (site 477), any real tenants and uploads are **not copied; losing them is accepted, no copy script**. After cutover an admin re-authorizes SolaX (sets `solax_oauth_enabled` again) and re-creates tenants if needed (goes into the cutover runbook). Mechanism **P4 "inert merge"**: the PG production compose requires a new `POSTGRES_PASSWORD` with no default, so merging fails closed and the MySQL stack keeps running; setting it in Dokploy and redeploying is the cutover. The room may execute it under conditions: only already-configured production access (no credential search/creation), runbook posted on #304 before any production change, MySQL backup per `docs/backup.md` and the MySQL DB/volume never dropped, cutover only after all sub-PRs are merged, final PR CI green plus independent review and the demo flow passed end to end on PG locally; then `/api/v1/health` and a demo-flow walk on production, rollback per runbook on failure; `POSTGRES_PASSWORD` strong, generated, stored only in Dokploy. Accepted effects: downtime during `migrate`, all users logged out, orphaned uploads, data created on PG lost on rollback.
+
+**Consequences.** `core` files change in sub-PR 3 (separate `core` issue). Until the final merge, `main` and this document's table describe MySQL.
 
 ## Conventions
 Tables snake_case, entities PascalCase, props camelCase; PK BIGINT UNSIGNED AUTO_INCREMENT (strings in DTOs); `TenantEntity` base for business tables; tenant indexes start with `organization_id`; telemetry indexes `(device_id, recorded_at)`, `(site_id, recorded_at)`, `(organization_id, recorded_at)`.

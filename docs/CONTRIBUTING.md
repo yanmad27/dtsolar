@@ -6,6 +6,9 @@
 - Merge: CI green + review, then `gh pr merge <pr> --squash --delete-branch`.
 - Core (`apps/api/src/core`, `apps/api/src/common`, `apps/api/src/database/migrations/helpers`, `apps/web/src/core`, `packages/shared/src/core`): changed only by issues/PRs labelled `core`; features never touch it.
 
+## PostgreSQL migration (#304)
+While #304 is in progress, its sub-PRs target the integration branch `issue-304-postgres` (not `main`) and say `Refs #304`; only the final PR targets `main` and uses `Closes #304` (this exception ends when #304 merges); see the ADR in `docs/stack.md` and the freeze list in `docs/STATUS.md`.
+
 ## Run CI checks locally
 ```
 cp .env.example .env && npm run db:up
