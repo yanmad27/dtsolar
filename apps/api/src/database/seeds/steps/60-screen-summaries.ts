@@ -10,7 +10,7 @@ const step: SeedStep = {
   async run({ ds, organizationId }) {
     const [org] = (await ds.query('SELECT demo_now FROM `organizations` WHERE `id` = ?', [organizationId])) as { demo_now: Date | null }[];
     if (!org?.demo_now) return;
-    const [site] = (await ds.query('SELECT id FROM `sites` WHERE `organization_id` = ? AND `slug` = ? AND `deleted_at` IS NULL', [organizationId, SUMMARY_SITE_SLUG])) as { id: string }[];
+    const [site] = (await ds.query('SELECT id FROM `sites` WHERE `organization_id` = ? AND `telemetry_source` = \'simulated\' AND `slug` = ? AND `deleted_at` IS NULL', [organizationId, SUMMARY_SITE_SLUG])) as { id: string }[];
     if (site) await ds.query('DELETE FROM `demo_screen_summaries` WHERE `organization_id` = ? AND `screen` = \'monitoring\' AND `scope_key` = ? AND `range_key` = \'D20\' AND `metric_key` IN (?)', [organizationId, String(site.id), RETIRED_SITE_METRIC_KEYS]);
     for (const r of SUMMARY_ROWS) {
       if (r.scope === 'site' && !site) continue;

@@ -13,7 +13,7 @@ const COLS = ['site_id', 'device_id', 'type', 'severity', 'status', 'title', 'de
 const step: SeedStep = {
   name: 'alerts',
   async run({ ds, organizationId }) {
-    const sites = new Map(((await ds.query('SELECT id, slug FROM `sites` WHERE `organization_id` = ? AND `deleted_at` IS NULL', [organizationId])) as { id: string; slug: string }[]).map((s) => [s.slug, s.id]));
+    const sites = new Map(((await ds.query('SELECT id, slug FROM `sites` WHERE `organization_id` = ? AND `telemetry_source` = \'simulated\' AND `deleted_at` IS NULL', [organizationId])) as { id: string; slug: string }[]).map((s) => [s.slug, s.id]));
     const devices = new Map(((await ds.query('SELECT id, serial FROM `devices` WHERE `organization_id` = ? AND `deleted_at` IS NULL', [organizationId])) as { id: string; serial: string }[]).map((d) => [d.serial, d.id]));
     // Authored alerts carry the site simulation's CURRENT revision (the telemetry step ran first), exactly as a detection run on this data would
     // stamp it. A hard-coded -1 never matched, so the first analysis 409'd until detect ran (#193). No simulation row = -1 (detection's own convention).

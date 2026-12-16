@@ -215,6 +215,7 @@ async function runLocked(ds: DataSource, opts: DemoResetOptions, token: string, 
       const r = (await m.query(`DELETE FROM ${esc(t)} WHERE organization_id IN (${marks})${kc.sql}`, [...ids, ...kc.params])) as { affectedRows: number };
       rows += r.affectedRows;
     }
+    if (keep.sites.length) await settlePreserved(m, keep, log);
     await opts.beforeCommit?.(m);
     return 'ok' as const;
   });
@@ -232,6 +233,28 @@ export const PRESERVED_TABLES = ['sites', 'customers', 'devices', 'vendor_connec
 async function preservedSet(m: EntityManager, ids: string[], marks: string): Promise<{ sites: string[]; customers: string[] }> {
   const rows = (await m.query(`SELECT s.id AS id, s.customer_id AS customerId FROM \`sites\` s JOIN \`organizations\` o ON o.id = s.organization_id WHERE s.organization_id IN (${marks}) AND o.allow_real_connections = 1 AND s.telemetry_source = 'vendor' AND s.deleted_at IS NULL`, ids)) as { id: string; customerId: string }[];
   return { sites: rows.map((r) => String(r.id)), customers: [...new Set(rows.map((r) => String(r.customerId)))] };
+}
+
+function keptWhere(t: string, keep: { sites: string[]; customers: string[] }): { sql: string; params: string[] } {
+  const list = t === 'customers' ? keep.customers : keep.sites;
+  const col = t === 'sites' || t === 'customers' ? 'id' : 'site_id';
+  return { sql: `\`${col}\` IN (${list.map(() => '?').join(',')})`, params: list };
+}
+
+/**
+ * Users are wiped and re-seeded with new ids, so `created_by`/`updated_by` of a preserved row would point at an unrelated (or missing) user: they carry no FK, and are
+ * nulled where nullable. Logs kept row counts per table (no values).
+ */
+async function settlePreserved(m: EntityManager, keep: { sites: string[]; customers: string[] }, log: (l: string) => void): Promise<void> {
+  const counts: string[] = [];
+  for (const t of PRESERVED_TABLES) {
+    const w = keptWhere(t, keep);
+    const cols = ((await m.query("SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN ('created_by', 'updated_by') AND IS_NULLABLE = 'YES'", [t])) as { c: string }[]).map((r) => r.c);
+    if (cols.length) await m.query(`UPDATE \`${t}\` SET ${cols.map((c) => `\`${c}\` = NULL`).join(', ')} WHERE ${w.sql}`, w.params);
+    const [n] = (await m.query(`SELECT COUNT(*) AS n FROM \`${t}\` WHERE ${w.sql}`, w.params)) as { n: string }[];
+    counts.push(`${t}=${n.n}`);
+  }
+  log(`demo reset: kept rows ${counts.join(' ')}`);
 }
 
 /** `AND NOT (...)` clause for DELETE/UPDATE of table `t` (empty when nothing is preserved there). */

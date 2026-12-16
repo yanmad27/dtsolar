@@ -16,12 +16,15 @@ const step: SeedStep = {
   async run({ ds, organizationId: org }) {
     const idOf = async (sql: string) => new Map(((await ds.query(sql, [org])) as { k: string; id: string }[]).map((r) => [r.k, r.id]));
     const users = await idOf('SELECT email k, id FROM `users` WHERE `organization_id` = ? AND `deleted_at` IS NULL');
-    const sites = await idOf('SELECT slug k, id FROM `sites` WHERE `organization_id` = ? AND `deleted_at` IS NULL');
+    const sites = await idOf('SELECT slug k, id FROM `sites` WHERE `organization_id` = ? AND `telemetry_source` = \'simulated\' AND `deleted_at` IS NULL');
     const alerts = await idOf('SELECT fixture_key k, id FROM `alerts` WHERE `organization_id` = ? AND `deleted_at` IS NULL AND `fixture_key` IS NOT NULL');
     const analyses = new Map(((await ds.query('SELECT alert_id k, id FROM `alert_analyses` WHERE `organization_id` = ? AND `version` = 1', [org])) as { k: string; id: string }[]).map((r) => [r.k, r.id]));
     const actor = users.get('manager@dtsolar.vn') ?? null;
     const fx = buildTickets();
+    // A seeded slug whose site is now connected to real data (demo allowance) is skipped, never simulated.
+    const vendor = new Set(((await ds.query('SELECT slug FROM `sites` WHERE `organization_id` = ? AND `telemetry_source` = \'vendor\' AND `deleted_at` IS NULL', [org])) as { slug: string }[]).map((r) => r.slug));
     for (const t of fx) {
+      if (vendor.has(t.siteSlug)) continue;
       const siteId = sites.get(t.siteSlug);
       const assigneeId = users.get(t.assigneeEmail);
       if (!siteId || !assigneeId) throw new Error(`Seed: ticket ${t.code} needs site ${t.siteSlug} and technician ${t.assigneeEmail} (run the sites and technicians steps first)`);

@@ -14,6 +14,7 @@ import { Device } from '../../database/entities/device.entity';
 import { VendorConnection } from '../../database/entities/vendor-connection.entity';
 import { VendorReading } from '../../database/entities/vendor-reading.entity';
 import { INTEGRATION_BRANDS } from './brands';
+import { DEMO_CAP_MESSAGE, DEMO_LOCK_MESSAGE, DEMO_NATIVE_ONLY_MESSAGE, isFlaggedDemoOrg } from './demo-allowance';
 import { CredentialVault } from './credential-vault';
 import { NativeAdapters } from './native-adapters';
 import { ReadingDto } from './integrations.dto';
@@ -25,8 +26,7 @@ const POLL_MS = 5 * 60_000;
 const METRICS = ['powerKw', 'energyTodayKwh', 'energyTotalKwh', 'voltageV', 'currentA', 'temperatureC', 'batterySocPercent', 'batteryPowerKw', 'gridPowerKw', 'loadPowerKw'] as const;
 const iso = (v: Date | null) => v ? new Date(v).toISOString() : null;
 
-export const DEMO_CAP_MESSAGE = 'Tổ chức demo chỉ được có một kết nối dữ liệu thật';
-export const DEMO_LOCK_MESSAGE = 'Kết nối thật trong tổ chức demo đã được khóa; liên hệ quản trị viên để thay đổi';
+export { DEMO_CAP_MESSAGE, DEMO_LOCK_MESSAGE };
 
 @Injectable()
 export class IntegrationsService {
@@ -68,13 +68,17 @@ export class IntegrationsService {
     if (dto.mode === 'native' && dto.vendor === 'deye' && !['eu', 'us'].includes(dto.config.region)) throw appError('VALIDATION', 'Máy chủ Deye phải là eu hoặc us');
     if (dto.mode === 'native') this.nativeRules(dto.vendor, dto.externalPlantId, dto.config);
     const encryptedCredentials = dto.mode === 'native' ? this.vault.seal(dto.credentials, u.organizationId, dto.siteId) : null;
+    // Flag read without a lock first; only a flagged demo org then takes the org row lock, BEFORE the site lock (same order as demo-reset: organizations, then sites).
+    const org = await this.ds.getRepository(Organization).findOneBy({ id: u.organizationId });
+    const flagged = !!org && org.isDemo && org.allowRealConnections;
     return this.ds.transaction(async (m) => {
+      if (flagged) await m.getRepository(Organization).createQueryBuilder('o').setLock('pessimistic_write').where('o.id = :id', { id: u.organizationId }).getOneOrFail();
       const site = await lockOwned(m, Site, dto.siteId, u.organizationId, 'Không tìm thấy công trình');
       if (site.status === 'ban_nhap') throw appError('CONFLICT', 'Cần xuất bản công trình trước khi kết nối');
-      // Demo orgs may hold ONE real connection only when the org row carries the migration-set allowance; every other demo org keeps the 409.
-      const org = await m.getRepository(Organization).createQueryBuilder('o').setLock('pessimistic_write').where('o.id = :id', { id: u.organizationId }).getOneOrFail();
-      if (u.isDemo || org.isDemo) {
-        if (!org.allowRealConnections) throw appError('CONFLICT', 'Hãy dùng tổ chức riêng để kết nối dữ liệu thật');
+      // Demo orgs may hold ONE real connection only when the org row carries the migration/seed-set allowance; every other demo org keeps the 409.
+      if (u.isDemo || org?.isDemo) {
+        if (!flagged) throw appError('CONFLICT', 'Hãy dùng tổ chức riêng để kết nối dữ liệu thật');
+        if (dto.mode !== 'native') throw appError('CONFLICT', DEMO_NATIVE_ONLY_MESSAGE); // bridge ingestion would target the real slot
         if (await m.getRepository(VendorConnection).countBy({ organizationId: u.organizationId })) throw appError('CONFLICT', DEMO_CAP_MESSAGE);
       }
       if (await m.getRepository(VendorConnection).findOneBy({ organizationId: u.organizationId, siteId: site.id })) throw appError('CONFLICT', 'Công trình đã có kết nối; cập nhật xác thực hoặc tạm dừng kết nối hiện có');
@@ -97,8 +101,7 @@ export class IntegrationsService {
 
   /** The one real connection of an allowed demo org is read-only for every user (the demo login is public): rotation is an operator DB step. Sync and authorize stay open. */
   private async assertNotLocked(organizationId: string): Promise<void> {
-    const org = await this.ds.getRepository(Organization).findOneBy({ id: organizationId });
-    if (org?.isDemo && org.allowRealConnections) throw appError('CONFLICT', DEMO_LOCK_MESSAGE);
+    if (await isFlaggedDemoOrg(this.ds, organizationId)) throw appError('CONFLICT', DEMO_LOCK_MESSAGE);
   }
 
   async setEnabled(u: AuthUser, id: string, enabled: boolean): Promise<void> {

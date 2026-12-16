@@ -13,7 +13,7 @@ const step: SeedStep = {
   async run({ ds, organizationId }) {
     const [org] = (await ds.query('SELECT demo_now FROM `organizations` WHERE `id` = ?', [organizationId])) as { demo_now: Date | null }[];
     if (!org?.demo_now) return;
-    const [site] = (await ds.query('SELECT id, capacity_kwp FROM `sites` WHERE `organization_id` = ? AND `slug` = ? AND `deleted_at` IS NULL', [organizationId, SUMMARY_SITE_SLUG])) as { id: string; capacity_kwp: string }[];
+    const [site] = (await ds.query('SELECT id, capacity_kwp FROM `sites` WHERE `organization_id` = ? AND `telemetry_source` = \'simulated\' AND `slug` = ? AND `deleted_at` IS NULL', [organizationId, SUMMARY_SITE_SLUG])) as { id: string; capacity_kwp: string }[];
     if (!site) return;
     const kwp = Number(site.capacity_kwp);
 
