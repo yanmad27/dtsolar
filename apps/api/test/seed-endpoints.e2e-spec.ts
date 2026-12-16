@@ -89,6 +89,7 @@ describe('F4c spec figures through the endpoints (DTSOLAR default ranges, admin@
     expect(s.energy).toMatchObject({ authored: false, deltaLabel: 'so với hôm qua' });
     expect(s.energy.value).toBeLessThan(60000); // a 5,2 MWp site, not the org-wide 405,8 MWh
     expect(s.pr).toEqual({ percent: 78.4, previousPercent: 77.1, deltaPoints: 1.3, authored: false });
+    expect(s.pr.deltaPoints).toBeCloseTo(Math.round((s.pr.percent - s.pr.previousPercent) * 10) / 10, 10); // #283: the shown delta is the difference of the shown values, whatever the site id
     expect(s.inverterTemp.meanC).toBe(52.6);
     expect(s.inverterTemp.authored).toBe(false);
     expect(s.curve.authored).toBe(false);

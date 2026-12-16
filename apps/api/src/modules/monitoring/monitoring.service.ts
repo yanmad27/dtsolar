@@ -163,7 +163,7 @@ export class MonitoringService extends TenantCrudService<Site> {
         energyKwh: round(energy, 2),
         energyChangePercent: roundOrNull(changePercent(energy, prevEnergy), 1),
         prPercent: roundOrNull(pr, 1),
-        prChangePoints: pr !== null && prevPr !== null ? round(pr - prevPr, 1) : null,
+        prChangePoints: prDeltaPoints(pr, prevPr),
       } as Omit<MonitoringKpis, 'inverterTempC' | 'inverterTempMaxC'>,
     };
   }
@@ -203,7 +203,7 @@ export class MonitoringService extends TenantCrudService<Site> {
         energyKwh: round(energy, 2),
         energyChangePercent: roundOrNull(changePercent(energy, prevEnergy), 1),
         prPercent: roundOrNull(pr, 1),
-        prChangePoints: pr !== null && prevPr !== null ? round(pr - prevPr, 1) : null,
+        prChangePoints: prDeltaPoints(pr, prevPr),
       } as Omit<MonitoringKpis, 'inverterTempC' | 'inverterTempMaxC'>,
     };
   }
@@ -387,6 +387,14 @@ export const dayRangeKey = (day: string): string => `D${day.slice(8, 10)}`;
 
 interface Ctx { org: string; siteId: string; cap: number; now: Date; today: string }
 const roundOrNull = (v: number | null, p: number): number | null => (v === null ? null : round(v, p));
+
+/**
+ * PR change in points, from the SAME 1-decimal values the summary shows (percent / previousPercent): the figure on screen is always
+ * `percent - previousPercent`, never a delta of the unrounded ratios (those can round to 78,4 - 77,1 = +1,4 while showing 1,3).
+ */
+export function prDeltaPoints(pr: number | null, prevPr: number | null): number | null {
+  return pr !== null && prevPr !== null ? round(round(pr, 1) - round(prevPr, 1), 1) : null;
+}
 
 /** Site power/energy per slot, INVERTERS ONLY (meters read the same energy again; dataloggers have no samples). Params: org, org, site, from, to. */
 const INVERTER_SLOTS_SQL = "SELECT s.`recorded_at` AS t, SUM(s.`power_kw`) AS p, SUM(s.`energy_interval_kwh`) AS e FROM `telemetry_samples` s JOIN `devices` d ON d.`id` = s.`device_id` AND d.`organization_id` = ? AND d.`type` = 'inverter' AND d.`deleted_at` IS NULL WHERE s.`organization_id` = ? AND s.`site_id` = ? AND s.`recorded_at` >= ? AND s.`recorded_at` <= ? GROUP BY s.`recorded_at` ORDER BY s.`recorded_at`";
