@@ -71,6 +71,7 @@ export class RealtimeClient {
     s.on('connect_error', (err: Error) => {
       this.setConnected(false);
       if (err.message === 'unauthorized' && this.socket === s) this.scheduleRecovery(s);
+      else if (this.gaveUp && this.socket === s) this.armSlowRetry(s); // a probe failed for a non-auth reason: keep probing
     });
     s.onAny((event: string, payload: unknown) => this.dispatch(event, payload));
   }

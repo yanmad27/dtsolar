@@ -27,7 +27,7 @@ export interface RealtimeProviderProps {
 
 /**
  * Mount once inside AuthProvider + QueryClientProvider. Connects while `enabled`, reconnects when `sessionKey`
- * (the session / access token) changes, disconnects on logout/unmount. Without a socket nothing else changes:
+ * (the session identity, e.g. the user id; not the token) changes, disconnects on logout/unmount. Without a socket nothing else changes:
  * queries keep their normal refetch behaviour.
  */
 export function RealtimeProvider({ children, invalidations, enabled, sessionKey, getToken, onUnauthorized, onGiveUp, client: injected }: RealtimeProviderProps) {

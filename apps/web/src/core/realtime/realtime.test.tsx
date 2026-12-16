@@ -162,6 +162,22 @@ describe('RealtimeClient', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
+  it('keeps probing when a probe ends in a non-unauthorized connect_error (e.g. a gateway error)', async () => {
+    vi.useFakeTimers();
+    const onUnauthorized = vi.fn().mockResolvedValue(undefined);
+    const c = mk({ onUnauthorized }); c.connect();
+    for (let n = 0; n <= MAX_RECOVERY_ATTEMPTS; n++) {
+      sockets[0].active = false; sockets[0].fire('connect_error', new Error('unauthorized'));
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
+    expect(c.down).toBe(true);
+    await vi.advanceTimersByTimeAsync(GIVE_UP_RETRY_MS); // probe 1
+    const calls = onUnauthorized.mock.calls.length;
+    sockets[0].fire('connect_error', new Error('websocket error')); // gateway error, not auth
+    await vi.advanceTimersByTimeAsync(GIVE_UP_RETRY_MS);
+    expect(onUnauthorized).toHaveBeenCalledTimes(calls + 1); // probe 2 still fires
+    expect(c.down).toBe(true);
+  });
   it('recoveryDelay grows exponentially with jitter, capped at 30s', () => {
     expect(recoveryDelay(1, () => 1)).toBe(1000); expect(recoveryDelay(1, () => 0)).toBe(500);
     expect(recoveryDelay(3, () => 1)).toBe(4000); expect(recoveryDelay(10, () => 1)).toBe(30_000);
@@ -214,6 +230,23 @@ describe('RealtimeProvider', () => {
     expect(c.down).toBe(true);
     r.rerender(wrap(c, qc, null, { sessionKey: 2 }));
     expect(c.down).toBe(false);
+  });
+  it('no probe runs after the session is disabled following give-up', async () => {
+    vi.useFakeTimers();
+    const onUnauthorized = vi.fn().mockResolvedValue(undefined);
+    const c = mk({ onUnauthorized }); const qc = new QueryClient();
+    const r = render(wrap(c, qc, null, { sessionKey: 1 }));
+    for (let n = 0; n < MAX_RECOVERY_ATTEMPTS + 1; n++) {
+      const s = sockets[sockets.length - 1]; s.active = false;
+      act(() => s.fire('connect_error', new Error('unauthorized')));
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    }
+    expect(c.down).toBe(true);
+    const calls = onUnauthorized.mock.calls.length; const count = sockets.length; const conns = sockets[count - 1].connect.mock.calls.length;
+    r.rerender(wrap(c, qc, null, { enabled: false, sessionKey: 1 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3 * GIVE_UP_RETRY_MS); });
+    expect(onUnauthorized).toHaveBeenCalledTimes(calls);
+    expect(sockets).toHaveLength(count); expect(sockets[count - 1].connect).toHaveBeenCalledTimes(conns);
   });
   it('does not connect while disabled', () => {
     render(wrap(mk(), new QueryClient(), null, { enabled: false })); expect(sockets).toHaveLength(0);
