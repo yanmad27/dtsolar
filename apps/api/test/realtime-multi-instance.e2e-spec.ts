@@ -67,4 +67,29 @@ describe('realtime across API instances (#17)', () => {
     expect(gotA).toEqual([{ message: 'relayed' }]);
     expect(gotB).toEqual([{ message: 'relayed' }]);
   }, 60_000);
+
+  it('with Redis unreachable: emit does not throw or queue, local sockets still receive, shutdown is prompt', async () => {
+    const saved = { host: process.env.REDIS_HOST, port: process.env.REDIS_PORT };
+    process.env.REDIS_HOST = '127.0.0.1';
+    process.env.REDIS_PORT = '1'; // nothing listens here
+    try {
+      const A = await boot();
+      const { RealtimeService } = await import('../src/realtime/realtime.service');
+      const token = await A.app.get(JwtService).signAsync({ sub: '1', org: '8888', orgCode: 'X', role: 'OWNER', perms: [] });
+      const s = io(`${A.url}/realtime`, { auth: { token }, transports: ['websocket'], reconnection: false });
+      await new Promise<void>((res, rej) => { s.on('connect', () => res()); s.on('connect_error', rej); });
+      const got: unknown[] = [];
+      s.on('realtime.ping', (m) => got.push(m));
+      const t0 = Date.now();
+      expect(() => A.app.get(RealtimeService).emitToOrg('8888', 'realtime.ping', { message: 'local' } as never)).not.toThrow();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(got).toEqual([{ message: 'local' }]);
+      s.close();
+      await A.app.close();
+      expect(Date.now() - t0).toBeLessThan(5000);
+    } finally {
+      process.env.REDIS_HOST = saved.host ?? '127.0.0.1';
+      process.env.REDIS_PORT = saved.port ?? '6379';
+    }
+  }, 30_000);
 });
