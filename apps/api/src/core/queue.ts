@@ -28,8 +28,42 @@ export interface JobMeta {
   userId?: string;
   /** Client session label of the enqueuing request (X-Session-Id); a label only. */
   sessionId?: string;
+  /** Opaque trace-context carrier written by the registered `JobContextPropagator` (absent when none). */
+  traceCarrier?: Record<string, string>;
 }
 export type JobData<T extends object = object> = T & JobMeta;
+
+/** Hook for trace-context propagation across the queue. Default: none (no-op). Both methods are called defensively. */
+export interface JobContextPropagator {
+  /** Producer side: snapshot the active trace context into a string carrier. */
+  inject(): Record<string, string> | undefined;
+  /** Worker side: run `run` inside the context described by `carrier`. */
+  extract<T>(carrier: Record<string, string>, run: () => T): T;
+}
+let propagator: JobContextPropagator | undefined;
+/** Register (or clear with `undefined`) the propagator. */
+export const setJobContextPropagator = (p: JobContextPropagator | undefined): void => { propagator = p; };
+const injectCarrier = (): Record<string, string> | undefined => {
+  if (!propagator) return undefined;
+  try {
+    const c = propagator.inject();
+    return c && typeof c === 'object' && Object.keys(c).length ? c : undefined;
+  } catch { return undefined; }
+};
+/** Runs `run` inside the job's trace context; if the propagator throws before running it, `run` still runs once (outside). */
+function withExtracted<T>(job: Job<JobData> | undefined, run: () => T): T {
+  const carrier = job?.data?.traceCarrier;
+  if (!propagator || !carrier || typeof carrier !== 'object') return run();
+  let started = false;
+  const once = () => { started = true; return run(); };
+  try {
+    const r = propagator.extract(carrier, once);
+    return started ? r : run(); // an extract that never invoked `run` must not swallow the job
+  } catch (e) {
+    if (started) throw e; // the handler itself failed: propagate
+    return run();
+  }
+}
 
 export const DEFAULT_JOB_OPTIONS: JobsOptions = {
   attempts: 3,
@@ -59,6 +93,8 @@ export abstract class QueueProducer implements OnModuleDestroy {
     if (user && !isDecimalId(user.organizationId)) throw new Error('enqueue: user.organizationId must be a decimal id');
     const ctx = currentContext();
     const payload: JobData<T> = { ...data, organizationId: user?.organizationId, requestId: ctx?.requestId, userId: ctx?.userId, sessionId: ctx?.sessionId };
+    const traceCarrier = injectCarrier();
+    if (traceCarrier) payload.traceCarrier = traceCarrier;
     const job = await this.queue.add(jobName, payload, jobOpts);
     return String(job.id);
   }
@@ -124,11 +160,11 @@ export abstract class QueueProcessor implements OnModuleInit, OnModuleDestroy {
 
   /** Listener bodies run inside the job's context so their log lines carry requestId/jobId/etc. */
   logCompleted(j: Job<JobData>): void {
-    runWithContext(contextOfJob(j), () => this.log.log(`job ${j.name}#${j.id} completed`));
+    withExtracted(j, () => runWithContext(contextOfJob(j), () => this.log.log(`job ${j.name}#${j.id} completed`)));
   }
   logFailed(j: Job<JobData> | undefined, e: Error): void {
-    runWithContext(j ? contextOfJob(j) : {}, () =>
-      this.log.error(`job ${j?.name}#${j?.id} failed (attempt ${j?.attemptsMade}/${j?.opts.attempts ?? 1}): ${e.message}`));
+    withExtracted(j, () => runWithContext(j ? contextOfJob(j) : {}, () =>
+      this.log.error(`job ${j?.name}#${j?.id} failed (attempt ${j?.attemptsMade}/${j?.opts.attempts ?? 1}): ${e.message}`)));
   }
 
   /** Public so tests can run a job without Redis round-trips. */
@@ -144,7 +180,7 @@ export abstract class QueueProcessor implements OnModuleInit, OnModuleDestroy {
         return organizationId;
       },
     };
-    return runWithContext(contextOfJob(job), () => handler(ctx));
+    return withExtracted(job, () => runWithContext(contextOfJob(job), () => handler(ctx)));
   }
 
   async onModuleDestroy() {
