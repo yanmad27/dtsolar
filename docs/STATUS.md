@@ -162,7 +162,7 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 - Very large KPI values can overflow cards (demo data fits).
 - GitHub Actions warns that Node 20 is deprecated for checkout/setup-node.
 - Customer codes are max(KH-####)+1 per org with unique-index retry (#199); KH-0127 on two environments was a per-org count, not a duplicate.
-- Older residuals: auth throttle storage is in-memory (#13); two tabs refreshing together log the user out (#14); uploads are buffered in memory with a 50 MB cap, no scan, no delete endpoint (#15, #16); socket.io is now multi-instance safe via the Redis adapter (#17, see "socket.io across instances" under the current handoff); known follow-ups #18-#22, #156-#158, #169, #170.
+- Older residuals: auth/integrations throttle counters now live in the shared Redis (`<QUEUE_PREFIX>:throttle:*`, #13) and fail OPEN: if Redis is unreachable requests are not rate-limited and one rate-limited warning per minute is logged; two tabs refreshing together log the user out (#14); uploads are buffered in memory with a 50 MB cap, no scan, no delete endpoint (#15, #16); socket.io is now multi-instance safe via the Redis adapter (#17, see "socket.io across instances" under the current handoff); known follow-ups #18-#22, #156-#158, #169, #170.
 #197 resolved by #199.
 
 ## 8. Open risks / decisions
@@ -180,7 +180,7 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 - Backups for the Dokploy volumes.
 - Restrict the origin to Cloudflare; rate-limit on the real client IP.
 - Expose version/SHA on the site (no version endpoint today).
-- Replace remaining transitional in-memory demo data; Redis-backed throttle and socket.io adapter.
+- Replace remaining transitional in-memory demo data; socket.io adapter (Redis-backed throttle done, #13).
 - Resolve decision 7 and close the #133 minor visual differences if desired.
 
 ## Appendix: history (compact)
