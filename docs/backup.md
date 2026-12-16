@@ -61,6 +61,7 @@ calls wrap `pg_restore`):
 ```sh
 # 1. Stop the app (pm2 stop, or stop the api/worker/web containers).
 # 2. Create the empty target database if it does not exist, then enable TimescaleDB:
+docker compose exec -T postgres psql -U "$DB_USER" -d postgres -c "CREATE DATABASE \"$DB_NAME\";"
 docker compose exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" \
   -c "CREATE EXTENSION IF NOT EXISTS timescaledb;"
 # 3. Stop TimescaleDB background workers before the restore:
@@ -88,7 +89,7 @@ not a backup.
 
 | Date (UTC) | Stack | Result |
 |---|---|---|
-| 2026-12-17 | LOCAL only (compose project `issue-backlog`, port 5437), not production. PostgreSQL 17.12, TimescaleDB 2.32.3 (`timescale/timescaledb:2.32.3-pg17`) | PASS |
+| 2026-12-16 (UTC) | LOCAL only (compose project `issue-backlog`, port 5437), not production. PostgreSQL 17.12, TimescaleDB 2.32.3 (`timescale/timescaledb:2.32.3-pg17`) | PASS |
 
 Commands (container `issue-backlog-postgres-1`, user `dtsolar`; `docker exec` stands in for `docker compose exec`):
 `pg_dump -Fc -d dtsolar > drill.dump`; `CREATE DATABASE dtsolar_restore_test`; `CREATE EXTENSION IF NOT EXISTS timescaledb` (already present in the new database, notice only); `timescaledb_pre_restore()`; `pg_restore --no-owner -Fc -d dtsolar_restore_test < drill.dump`; `timescaledb_post_restore()` and `ANALYZE`. The dev database was only read; the scratch database was dropped afterwards.
