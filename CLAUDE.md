@@ -63,3 +63,4 @@ Tagline: "Một nền tảng – Quản lý toàn bộ vòng đời công trình
 
 ## Where things are
 `docs/api-contract.md` (contract + known limits) · `docs/stack.md` (decisions, deploy) · `docs/product-spec.md` (per-screen spec) · `docs/STATUS.md` (status, next work) · `docs/backup.md` · `docs/design/` (01 projects-add, 02 alerts-analysis, 03 demo script, 04 customers, 05 maintenance kanban, 06 site monitoring, 07 dashboard).
+Agent working rules (read before starting work): `docs/WORKSPACE_PROTOCOL.md`.
