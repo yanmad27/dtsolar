@@ -17,6 +17,7 @@ import { CredentialVault } from './credential-vault';
 import { NativeAdapters } from './native-adapters';
 import { ReadingDto } from './integrations.dto';
 import { VendorError } from './vendor-http';
+import { SOLAX_PLANT_ID, solaxBusinessType, solaxHost } from './solax-api';
 
 const POLL_MS = 5 * 60_000;
 const METRICS = ['powerKw', 'energyTodayKwh', 'energyTotalKwh', 'voltageV', 'currentA', 'temperatureC', 'batterySocPercent', 'batteryPowerKw', 'gridPowerKw', 'loadPowerKw'] as const;
@@ -44,13 +45,21 @@ export class IntegrationsService {
     if (fields.some((f) => f.required && !values[f.key]?.trim())) throw appError('VALIDATION', 'Thiếu thông tin cấu hình hoặc xác thực bắt buộc');
   }
 
+  /** Vendor-specific plant id and config rules for native connections. Deye/Solis keep the positive-integer rule. */
+  private nativeRules(vendor: string, externalPlantId: string, config: Record<string, string>): void {
+    if (vendor === 'solax') {
+      if (!SOLAX_PLANT_ID.test(externalPlantId)) throw appError('VALIDATION', 'Mã trạm SolaX phải là chuỗi số (tối đa 30 chữ số)');
+      try { solaxHost(config); solaxBusinessType(config); } catch (e) { throw appError('VALIDATION', e instanceof VendorError ? e.message : 'Cấu hình SolaX không hợp lệ'); }
+    } else if (!/^[1-9]\d*$/.test(externalPlantId)) throw appError('VALIDATION', 'Mã trạm trực tiếp phải là số nguyên dương');
+  }
+
   async create(u: AuthUser, dto: IntegrationInput): Promise<{ id: string }> {
     const brand = INTEGRATION_BRANDS.find((b) => b.vendor === dto.vendor);
     if (!brand || (dto.mode === 'native' && !brand.native)) throw appError('VALIDATION', 'Hãng này chưa có adapter trực tiếp; chọn bridge');
     this.fields(dto.config, dto.mode === 'native' ? brand.configFields : []);
     this.fields(dto.credentials, dto.mode === 'native' ? brand.credentialFields : []);
     if (dto.mode === 'native' && dto.vendor === 'deye' && !['eu', 'us'].includes(dto.config.region)) throw appError('VALIDATION', 'Máy chủ Deye phải là eu hoặc us');
-    if (dto.mode === 'native' && !/^[1-9]\d*$/.test(dto.externalPlantId)) throw appError('VALIDATION', 'Mã trạm trực tiếp phải là số nguyên dương');
+    if (dto.mode === 'native') this.nativeRules(dto.vendor, dto.externalPlantId, dto.config);
     const encryptedCredentials = dto.mode === 'native' ? this.vault.seal(dto.credentials, u.organizationId, dto.siteId) : null;
     return this.ds.transaction(async (m) => {
       const site = await lockOwned(m, Site, dto.siteId, u.organizationId, 'Không tìm thấy công trình');
@@ -101,7 +110,7 @@ export class IntegrationsService {
   async configure(u: AuthUser, id: string, config: Record<string, string>, externalPlantId: string): Promise<void> {
     const c = await this.owned(u.organizationId, id);
     this.fields(config, c.mode === 'native' ? INTEGRATION_BRANDS.find((b) => b.vendor === c.vendor)!.configFields : []);
-    if (c.mode === 'native' && !/^[1-9]\d*$/.test(externalPlantId)) throw appError('VALIDATION', 'Mã trạm trực tiếp phải là số nguyên dương');
+    if (c.mode === 'native') this.nativeRules(c.vendor, externalPlantId, config);
     if (c.vendor === 'deye' && c.mode === 'native' && !['eu', 'us'].includes(config.region)) throw appError('VALIDATION', 'Máy chủ Deye phải là eu hoặc us');
     await this.ds.transaction(async (m) => {
       await lockOwned(m, Site, c.siteId, u.organizationId, 'Không tìm thấy công trình');
@@ -139,7 +148,14 @@ export class IntegrationsService {
       // Re-read secrets after acquiring the lease: a credential update may have committed before the lease.
       const c = await this.owned(org, id, true);
       if (!c.encryptedCredentials) throw new VendorError('Kết nối chưa có thông tin xác thực');
-      const readings = await this.adapters.pull(c, this.vault.open(c.encryptedCredentials, org, c.siteId));
+      const opened = this.vault.open(c.encryptedCredentials, org, c.siteId);
+      // Cached tokens are re-sealed into the connection's own credentials; the lease guards against concurrent writers.
+      const persist = async (patch: Record<string, string>) => {
+        Object.assign(opened, patch);
+        const r = await this.ds.getRepository(VendorConnection).update({ id, organizationId: org, leaseId }, { encryptedCredentials: this.vault.seal(opened, org, c.siteId) });
+        if (!r.affected) throw new VendorError('Phiên đồng bộ đã hết hạn');
+      };
+      const readings = await this.adapters.pull(c, { ...opened }, persist);
       return await this.ingest(org, id, readings, leaseId);
     } catch (e) {
       const message = e instanceof VendorError ? e.message : 'Đồng bộ thất bại; kiểm tra cấu hình, khóa mã hóa và quyền truy cập';

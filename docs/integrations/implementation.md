@@ -118,3 +118,14 @@ Endpoint đã có, nhưng chưa có adapter native SolaX nên trên prod chỉ c
   - State không gắn với trình duyệt/cookie của người khởi tạo, nên một link authorize bị chuyển cho người khác (consent phishing) vẫn hoàn tất được nếu người đó đăng nhập SolaX và đồng ý; bù lại state chỉ dùng một lần, sống 10 phút và người khởi tạo được kiểm tra lại quyền ở callback.
   - Throttle của callback là bộ nhớ trong từng tiến trình (`ThrottlerModule` mặc định), không chia sẻ giữa các worker PM2/replica.
   - Access log của proxy/CDN/Nginx phía host có thể ghi query string của callback (chứa code và state). Code chỉ dùng được một lần trong 10 phút và state đã bị tiêu thụ; access log của app chỉ ghi path.
+
+## SolaX native snapshot adapter (#278)
+
+SolaX Cloud là hãng native thứ ba (cùng Deye, Solis). Hiển thị là dữ liệu hãng (SolaX Cloud / API trực tiếp), không phải "mô phỏng".
+
+- Kết nối: Client ID/Secret của ứng dụng SolaX developer (cùng khóa `clientId`/`clientSecret` mà OAuth callback dùng), `region` (`eu`/`cn`/`in`, mặc định `eu`), `businessType` (`1` hộ gia đình mặc định, `4` C&I) và mã trạm = SolaX plantId (chuỗi số, tối đa 30 chữ số; quy tắc Deye/Solis không đổi). Chủ trạm phải ủy quyền thiết bị/trạm cho ứng dụng.
+- Luồng đồng bộ (dưới lease đồng bộ hiện có): lấy app token (`client_credentials`) → `GET /openapi/v2/device/page_device_info` (phân trang theo `pages`) → `GET /openapi/v2/device/realtime_data` theo lô ≤10 SN. Công suất = tổng `acPower1..3` (fallback `totalActivePower`), đơn vị W với businessType 1 (chia 1000) và kW với 4; sản lượng ngày/tổng = `dailyYield`/`totalYield` (fallback `dailyACOutput`/`totalACOutput`); nhiệt độ = `inverterTemperature`. Bản ghi không có `dataTime` hợp lệ bị bỏ qua, không bao giờ tự đặt thời gian. Trạng thái: 102 và các chế độ chờ/vận hành = online, 103/104 = warning, `onlineStatus` 0 = offline, mã lạ = warning (không lỗi).
+- Token ứng dụng (khoảng 30 ngày) được cache đã mã hóa ngay trong credential của kết nối (`appAccessToken`, `appAccessTokenExpiresAt`), dùng lại cho tới khi còn <1 ngày; gặp mã 10400/10402 thì cấp lại đúng 1 lần và thử lại 1 lần. Lưu ý token theo ứng dụng, mỗi kết nối giữ token riêng; chưa kiểm chứng việc cấp token mới có vô hiệu hóa token đang giữ ở nơi khác hay không (nhiều kết nối dùng chung một ứng dụng).
+- Duy trì quan hệ OAuth: nếu kết nối có `refreshToken` (do callback lưu) và access token đã hết hạn hoặc còn <2 giờ, đồng bộ sẽ làm mới theo `refresh_token` (Basic auth) và mã hóa lại. Lỗi chỉ ghi log cố định, không làm hỏng snapshot.
+- Giới hạn gói: 100 lượt gọi/phút (1.000.000/ngày). Adapter nghỉ ~0,7 giây giữa các lần gọi và dừng sau 85 giây. Mã 10406/11500 hoãn 2 phút, 10405 hoãn 1 giờ.
+- Chưa kiểm chứng trên thiết bị thật trên production; pull chỉ lấy snapshot mới nhất, không backfill lịch sử.

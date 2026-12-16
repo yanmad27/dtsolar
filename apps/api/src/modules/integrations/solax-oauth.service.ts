@@ -14,11 +14,11 @@ import { User } from '../../database/entities/user.entity';
 import { VendorConnection } from '../../database/entities/vendor-connection.entity';
 import { CredentialVault } from './credential-vault';
 import { IntegrationsService } from './integrations.service';
-import { objectOf, vendorPost } from './vendor-http';
+import { objectOf, vendorForm } from './vendor-http';
+import { solaxHost } from './solax-api';
 
 export const SOLAX_STATE_TTL_S = 600;
 export const SOLAX_PARAM_MAX = 512;
-const HOSTS: Record<string, string> = { eu: 'https://openapi-eu.solaxcloud.com', cn: 'https://openapi-cn.solaxcloud.com', in: 'https://openapi-in.solaxcloud.com' };
 const STATE_RE = /^[A-Za-z0-9_-]{43}$/;
 /** Fixed, non-secret failure reasons: the only thing the callback ever reports to the browser. */
 export type SolaxOauthReason = 'invalid_request' | 'invalid_state' | 'denied' | 'connection_busy' | 'connection_unavailable' | 'exchange_failed' | 'unavailable';
@@ -68,9 +68,7 @@ export class SolaxOauthService implements OnModuleDestroy {
 
   /** Own-property lookup only: a region such as `__proto__` or `constructor` must not resolve. */
   private host(c: VendorConnection): string {
-    const region = c.config?.region ?? 'eu';
-    if (typeof region !== 'string' || !Object.hasOwn(HOSTS, region)) throw appError('VALIDATION', 'Máy chủ SolaX phải là eu, cn hoặc in');
-    return HOSTS[region];
+    try { return solaxHost(c.config); } catch { throw appError('VALIDATION', 'Máy chủ SolaX phải là eu, cn hoặc in'); }
   }
 
   /** Returns the relative web path to redirect to. Never throws; never echoes request values. */
@@ -119,8 +117,7 @@ export class SolaxOauthService implements OnModuleDestroy {
 
     let tokens: Record<string, string>;
     try {
-      const body = new URLSearchParams({ client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'authorization_code', code, redirect_uri: this.env.solaxRedirectUri });
-      const res = await vendorPost(`${this.host(conn)}/openapi/auth/oauth/token`, body.toString(), { 'Content-Type': 'application/x-www-form-urlencoded' });
+      const res = await vendorForm(`${this.host(conn)}/openapi/auth/oauth/token`, { client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'authorization_code', code, redirect_uri: this.env.solaxRedirectUri });
       const r = objectOf(res.result);
       const ttl = Number(r.expires_in);
       if (Number(res.code) !== 0 || typeof r.access_token !== 'string' || typeof r.refresh_token !== 'string' || !r.access_token || !r.refresh_token
