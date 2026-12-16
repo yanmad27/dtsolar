@@ -102,7 +102,7 @@ export class AlertDetectionService {
     const written = await this.ds.transaction(async (m) => {
       const w = await this.persist(m, actor, siteId, candidates, threshold, now, before.revision);
       // The org's "Cập nhật" time, in the same transaction as the alerts: the run's clock time, never moved backwards.
-      if (!w.stale && !stateRejected) await m.query('UPDATE `organizations` SET `last_detection_at` = ? WHERE `id` = ? AND (`last_detection_at` IS NULL OR `last_detection_at` < ?)', [now, org, now]);
+      if (!w.stale && !stateRejected) await m.query('UPDATE organizations SET last_detection_at = $1 WHERE id = $2 AND (last_detection_at IS NULL OR last_detection_at < $1)', [now, org]);
       return w;
     });
     const rejected = written.stale || stateRejected;
@@ -121,7 +121,7 @@ export class AlertDetectionService {
 
   /** Generation state of the site's simulation (no row = nothing was ever generated = `ready`, revision -1; the comparison is then unavailable). */
   async state(m: EntityManager, org: string, siteId: string): Promise<GenerationState> {
-    const rows: { s: string; r: number }[] = await m.query('SELECT `generation_status` AS s, `revision` AS r FROM `site_simulations` WHERE `organization_id` = ? AND `site_id` = ? AND `deleted_at` IS NULL', [org, siteId]);
+    const rows: { s: string; r: number }[] = await m.query('SELECT generation_status AS s, revision AS r FROM site_simulations WHERE organization_id = $1 AND site_id = $2 AND deleted_at IS NULL', [org, siteId]);
     return rows.length ? { ready: rows[0].s === 'ready', revision: Number(rows[0].r) } : { ready: true, revision: -1 };
   }
 

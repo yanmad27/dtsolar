@@ -5,6 +5,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Response } from 'express';
 import { Repository } from 'typeorm';
+import { isDecimalId } from '../../core/validators';
 import { FILE_MAX_BYTES, PermissionCode, type FileDto } from '@dt/shared';
 import { CurrentUser, RequirePermissions, type AuthUser } from '../../common/decorators';
 import { FileLinkService } from '../../core/file-links';
@@ -82,7 +83,7 @@ export class FilesController {
   @HttpCode(204)
   @RequirePermissions(PermissionCode.FILES_WRITE)
   async remove(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<void> {
-    if (!/^\d{1,20}$/.test(id)) throw new NotFoundException('Không tìm thấy tệp');
+    if (!isDecimalId(id)) throw new NotFoundException('Không tìm thấy tệp');
     const f = await this.repo.findOne({ where: { id, organizationId: user.organizationId } });
     if (!f) throw new NotFoundException('Không tìm thấy tệp');
     // Unlinked files: only the uploader. Linked files: any files:write user of the org, subject to the entity's canAccess
@@ -97,7 +98,7 @@ export class FilesController {
   @Get(':id/download')
   @RequirePermissions(PermissionCode.FILES_READ)
   async download(@CurrentUser() user: AuthUser, @Param('id') id: string, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
-    if (!/^\d{1,20}$/.test(id)) throw new NotFoundException('Không tìm thấy tệp');
+    if (!isDecimalId(id)) throw new NotFoundException('Không tìm thấy tệp');
     const f = await this.repo.findOne({ where: { id, organizationId: user.organizationId } });
     if (!f) throw new NotFoundException('Không tìm thấy tệp');
     if (f.entityId) await this.links.assertAccess(user, f.entityType, f.entityId);

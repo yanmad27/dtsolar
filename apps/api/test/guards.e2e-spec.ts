@@ -114,7 +114,7 @@ describe('F2: guards are ws-aware (socket message handlers)', () => {
     const viewer = await connect(await loginToken(app, 'DTSOLAR', 'viewer@dtsolar.vn'));
     const other = await connect(await loginToken(app, 'DEMO2', 'admin@demo2.vn'));
     const ds = app.get(DataSource);
-    const idOf = async (code: string) => String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
+    const idOf = async (code: string) => String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
 
     const ok = await call(owner, 'test.write', { n: 7 });
     expect(ok.ack).toEqual({ org: await idOf('DTSOLAR'), n: 7 }); // tenant from the verified token, not from the message

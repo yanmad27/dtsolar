@@ -11,15 +11,15 @@ const DEMO_PASSWORD = 'demo123';
 const step: SeedStep = {
   name: 'technicians',
   async run({ ds, organizationId }) {
-    const have = new Set(((await ds.query('SELECT email FROM `users` WHERE `organization_id` = ?', [organizationId])) as { email: string }[]).map((u) => u.email));
+    const have = new Set(((await ds.query('SELECT email FROM users WHERE organization_id = $1', [organizationId])) as { email: string }[]).map((u) => u.email));
     const missing = TECHNICIANS.filter((t) => !have.has(t.email));
     if (!missing.length) return;
-    const [role] = (await ds.query('SELECT id FROM `roles` WHERE `organization_id` = ? AND `code` = ? AND `deleted_at` IS NULL', [organizationId, RoleCode.TECHNICIAN])) as { id: string }[];
+    const [role] = (await ds.query('SELECT id FROM roles WHERE organization_id = $1 AND code = $2 AND deleted_at IS NULL', [organizationId, RoleCode.TECHNICIAN])) as { id: string }[];
     if (!role) throw new Error('Seed: TECHNICIAN role missing for DTSOLAR');
     const hash = await bcrypt.hash(DEMO_PASSWORD, 10);
     const at = vn(2025, 1, 2, 9, 0);
     for (const t of missing) {
-      await ds.query('INSERT INTO `users` (`organization_id`, `email`, `password_hash`, `full_name`, `role_id`, `is_active`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
+      await ds.query('INSERT INTO users (organization_id, email, password_hash, full_name, role_id, is_active, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, true, $6, $7)',
         [organizationId, t.email, hash, t.fullName, role.id, at, at]);
     }
   },

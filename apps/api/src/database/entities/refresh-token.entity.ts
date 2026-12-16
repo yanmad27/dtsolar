@@ -5,15 +5,15 @@ import { RefreshTokenFamily } from './refresh-token-family.entity';
 @Index('idx_refresh_family', ['familyId'])
 @Index('idx_refresh_user', ['organizationId', 'userId'])
 export class RefreshToken {
-  @PrimaryGeneratedColumn({ type: 'bigint', unsigned: true }) id: string;
-  @Column({ type: 'bigint', unsigned: true }) organizationId: string;
-  @Column({ type: 'bigint', unsigned: true }) userId: string;
-  @Column({ type: 'bigint', unsigned: true }) familyId: string;
+  @PrimaryGeneratedColumn('identity', { type: 'bigint', generatedIdentity: 'BY DEFAULT' }) id: string;
+  @Column({ type: 'bigint' }) organizationId: string;
+  @Column({ type: 'bigint' }) userId: string;
+  @Column({ type: 'bigint' }) familyId: string;
   @ManyToOne(() => RefreshTokenFamily, { nullable: false, onDelete: 'CASCADE' })
   @JoinColumn({ name: 'family_id', foreignKeyConstraintName: 'fk_refresh_family' })
   family?: RefreshTokenFamily;
   @Column({ type: 'char', length: 64, unique: true }) tokenHash: string;
-  @Column({ type: 'datetime', precision: 3 }) expiresAt: Date;
-  @Column({ type: 'datetime', precision: 3, nullable: true }) revokedAt: Date | null;
-  @CreateDateColumn() createdAt: Date;
+  @Column({ type: 'timestamptz', precision: 3 }) expiresAt: Date;
+  @Column({ type: 'timestamptz', precision: 3, nullable: true }) revokedAt: Date | null;
+  @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
 }

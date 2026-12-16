@@ -35,8 +35,8 @@ const mkCustomer = async (name: string) => (await api().post('/api/v1/customers'
 /** Creates a site, then replaces its history with ONE row: `stage` entered `days` before the frozen clock. */
 const mkSite = async (customerId: string, name: string, stage: string, days: number | null, extra: object = {}): Promise<string> => {
   const id = (await api().post('/api/v1/sites').set(bearer(owner)).send({ customerId, name: `${name} ${uniq}`, capacityKwp: 100, lifecycleStage: stage, ...extra }).expect(201)).body.id as string;
-  await ds.query('DELETE FROM site_stage_history WHERE site_id = ?', [id]);
-  if (days !== null) await ds.query('INSERT INTO site_stage_history (organization_id, site_id, to_stage, entered_at, source, created_at, updated_at) VALUES (?, ?, ?, ?, \'manual\', NOW(6), NOW(6))', [orgA, id, stage, ago(days)]);
+  await ds.query('DELETE FROM site_stage_history WHERE site_id = $1', [id]);
+  if (days !== null) await ds.query('INSERT INTO site_stage_history (organization_id, site_id, to_stage, entered_at, source, created_at, updated_at) VALUES ($1, $2, $3, $4, \'manual\', NOW(), NOW())', [orgA, id, stage, ago(days)]);
   return id;
 };
 const activity = (customerId: string, type: string, days: number, siteId?: string) =>
@@ -69,18 +69,18 @@ beforeAll(async () => {
   };
   const a = await mkOrg('A');
   orgA = orgIds[0];
-  await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', [FROZEN, orgA]);
-  ownerUser = ((await ds.query('SELECT id, organization_id AS org FROM users WHERE organization_id = ? AND email LIKE ?', [orgA, 'owner@%'])) as { id: string; org: string }[])[0];
+  await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2', [FROZEN, orgA]);
+  ownerUser = ((await ds.query('SELECT id, organization_id AS org FROM users WHERE organization_id = $1 AND email COLLATE "C" LIKE $2', [orgA, 'owner@%'])) as { id: string; org: string }[])[0];
   owner = a.OWNER; viewer = a.VIEWER;
   other = (await mkOrg('B')).OWNER;
   dt = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
 });
 afterAll(async () => {
-  const tables = ((await ds.query("SELECT DISTINCT TABLE_NAME t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'organization_id'")) as { t: string }[]).map((r) => r.t);
+  const tables = ((await ds.query("SELECT DISTINCT table_name AS t FROM information_schema.columns WHERE table_schema = current_schema() AND column_name = 'organization_id'")) as { t: string }[]).map((r) => r.t);
   for (const id of orgIds) {
     for (let pass = 0; pass < 6; pass++) {
-      for (const t of tables) await ds.query(`DELETE FROM \`${t}\` WHERE organization_id = ?`, [id]).catch(() => null);
-      await ds.query('DELETE FROM organizations WHERE id = ?', [id]).catch(() => null);
+      for (const t of tables) await ds.query(`DELETE FROM "${t}" WHERE organization_id = $1`, [id]).catch(() => null);
+      await ds.query('DELETE FROM organizations WHERE id = $1', [id]).catch(() => null);
     }
   }
   await app?.close();
@@ -92,7 +92,7 @@ describe('stage suggestions', () => {
     const live = await mkSite(c, 'Live', 'lap_dat', 3);
     const stale = await mkSite(c, 'Stale', 'lap_dat', 3);
     await activity(c, 'ghi_chu', 1);
-    await ds.query('INSERT INTO telemetry_samples (organization_id, site_id, device_id, recorded_at, power_kw, energy_interval_kwh, energy_total_kwh) VALUES (?, ?, 900001, ?, 10, 2.5, 100), (?, ?, 900002, ?, 10, 2.5, 100)', [orgA, live, ago(1), orgA, stale, ago(8)]);
+    await ds.query('INSERT INTO telemetry_samples (organization_id, site_id, device_id, recorded_at, power_kw, energy_interval_kwh, energy_total_kwh) VALUES ($1, $2, 900001, $3, 10, 2.5, 100), ($4, $5, 900002, $6, 10, 2.5, 100)', [orgA, live, ago(1), orgA, stale, ago(8)]);
     const r = await suggest(`?customerId=${c}`);
     expect(ids(r)).toEqual([`stage:${live}:van_hanh`]);
     expect(r.items[0]).toMatchObject({ kind: 'stage', currentStage: 'lap_dat', suggestedStage: 'van_hanh', customerId: c, siteId: live, simulated: true });
@@ -106,8 +106,8 @@ describe('stage suggestions', () => {
     await activity(c, 'ghi_chu', 1);
     const fresh = await mkSite(c, 'VFresh', 'lap_dat', 3, { telemetrySource: 'vendor' });
     const old = await mkSite(c, 'VOld', 'lap_dat', 3, { telemetrySource: 'vendor' });
-    await ds.query('UPDATE sites SET telemetry_source = \'vendor\' WHERE id IN (?, ?)', [fresh, old]);
-    const ins = (site: string, at: Date) => ds.query('INSERT INTO vendor_connections (organization_id, site_id, vendor, mode, external_plant_id, config, enabled, status, last_sample_at) VALUES (?, ?, \'deye\', \'native\', ?, \'{}\', 1, \'connected\', ?)', [orgA, site, `P${site}`, at]);
+    await ds.query('UPDATE sites SET telemetry_source = \'vendor\' WHERE id IN ($1, $2)', [fresh, old]);
+    const ins = (site: string, at: Date) => ds.query('INSERT INTO vendor_connections (organization_id, site_id, vendor, mode, external_plant_id, config, enabled, status, last_sample_at) VALUES ($1, $2, \'deye\', \'native\', $3, \'{}\', true, \'connected\', $4)', [orgA, site, `P${site}`, at]);
     await ins(fresh, new Date(Date.now() - 3_600_000));
     await ins(old, ago(1)); // recent next to the frozen demo clock, a year old on the wall clock
     const r = await suggest(`?customerId=${c}`);
@@ -119,7 +119,7 @@ describe('stage suggestions', () => {
     const c = await mkCustomer('Ticket KH');
     const open = await mkSite(c, 'Open', 'van_hanh', 100);
     const done = await mkSite(c, 'Done', 'van_hanh', 100);
-    const ins = (site: string, code: string, status: string) => ds.query('INSERT INTO tickets (organization_id, code, site_id, title, priority, status, created_at, updated_at) VALUES (?, ?, ?, ?, \'cao\', ?, ?, ?)', [orgA, code, site, `Inverter lỗi ${code}`, status, ago(2), ago(2)]);
+    const ins = (site: string, code: string, status: string) => ds.query('INSERT INTO tickets (organization_id, code, site_id, title, priority, status, created_at, updated_at) VALUES ($1, $2, $3, $4, \'cao\', $5, $6, $7)', [orgA, code, site, `Inverter lỗi ${code}`, status, ago(2), ago(2)]);
     await ins(open, `JS-${uniq}-1`, 'dang_xu_ly'); await ins(done, `JS-${uniq}-2`, 'hoan_thanh');
     const r = await suggest(`?customerId=${c}`);
     expect(ids(r)).toEqual([`stage:${open}:bao_tri`]);
@@ -149,9 +149,9 @@ describe('connection status is not live data', () => {
     await activity(c, 'ghi_chu', 1);
     const vend = await mkSite(c, 'ConnV', 'lap_dat', 3, { telemetrySource: 'vendor' });
     const sim = await mkSite(c, 'ConnS', 'lap_dat', 3);
-    await ds.query("UPDATE sites SET telemetry_source = 'vendor', connection_status = 'da_ket_noi' WHERE id = ?", [vend]);
-    await ds.query("UPDATE sites SET connection_status = 'da_ket_noi' WHERE id = ?", [sim]);
-    await ds.query("INSERT INTO vendor_connections (organization_id, site_id, vendor, mode, external_plant_id, config, enabled, status, last_sample_at) VALUES (?, ?, 'deye', 'native', ?, '{}', 1, 'connected', ?)", [orgA, vend, `P${vend}`, new Date(Date.now() - 30 * 86_400_000)]);
+    await ds.query("UPDATE sites SET telemetry_source = 'vendor', connection_status = 'da_ket_noi' WHERE id = $1", [vend]);
+    await ds.query("UPDATE sites SET connection_status = 'da_ket_noi' WHERE id = $1", [sim]);
+    await ds.query("INSERT INTO vendor_connections (organization_id, site_id, vendor, mode, external_plant_id, config, enabled, status, last_sample_at) VALUES ($1, $2, 'deye', 'native', $3, '{}', true, 'connected', $4)", [orgA, vend, `P${vend}`, new Date(Date.now() - 30 * 86_400_000)]);
     expect((await suggest(`?customerId=${c}`)).items.filter((i) => i.kind === 'stage')).toEqual([]);
   });
 });
@@ -205,8 +205,8 @@ describe('scope, drafts and read-only', () => {
   it('draft sites never produce suggestions or reminders', async () => {
     const c = await mkCustomer('Draft KH');
     const d = (await api().post('/api/v1/sites').set(bearer(owner)).send({ customerId: c, name: `Draft ${uniq}`, status: 'ban_nhap' }).expect(201)).body.id as string;
-    await ds.query('UPDATE sites SET lifecycle_stage = \'lap_dat\', connection_status = \'da_ket_noi\' WHERE id = ?', [d]);
-    await ds.query('DELETE FROM site_stage_history WHERE site_id = ?', [d]);
+    await ds.query('UPDATE sites SET lifecycle_stage = \'lap_dat\', connection_status = \'da_ket_noi\' WHERE id = $1', [d]);
+    await ds.query('DELETE FROM site_stage_history WHERE site_id = $1', [d]);
     expect(await suggest(`?customerId=${c}`)).toEqual({ items: [], total: 0 });
     expect(await suggest(`?siteId=${d}`)).toEqual({ items: [], total: 0 });
   });
@@ -237,7 +237,7 @@ describe('scope, drafts and read-only', () => {
   });
 
   it('never writes: row counts are unchanged by calls', async () => {
-    const count = async () => (await ds.query('SELECT (SELECT COUNT(*) FROM site_stage_history WHERE organization_id = ?) a, (SELECT COUNT(*) FROM customer_activities WHERE organization_id = ?) b, (SELECT COUNT(*) FROM sites WHERE organization_id = ? AND updated_at > ?) c', [orgA, orgA, orgA, new Date(Date.now() - 1000)]))[0];
+    const count = async () => (await ds.query('SELECT (SELECT COUNT(*) FROM site_stage_history WHERE organization_id = $1) a, (SELECT COUNT(*) FROM customer_activities WHERE organization_id = $2) b, (SELECT COUNT(*) FROM sites WHERE organization_id = $3 AND updated_at > $4) c', [orgA, orgA, orgA, new Date(Date.now() - 1000)]))[0];
     const before = await count();
     await suggest(''); await suggest('?limit=5');
     expect(await count()).toEqual(before);

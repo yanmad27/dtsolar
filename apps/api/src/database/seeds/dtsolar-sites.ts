@@ -15,7 +15,7 @@ export const FIXTURE_DROP_PERCENT: Record<string, number> = { 'long-an-1': 18.7 
 export async function seedDtsolarTelemetry(ds: DataSource, organizationId: string, now = new Date()): Promise<void> {
   const sites = (await ds.getRepository(Site).find({ where: { organizationId, telemetrySource: 'simulated' }, select: { id: true, slug: true }, order: { id: 'ASC' } })).filter((s) => NAMED_SITE_SLUGS.includes(s.slug));
   for (const s of sites) {
-    const done = Number((await ds.query('SELECT COUNT(*) AS n FROM `telemetry_daily` WHERE `site_id` = ?', [s.id]))[0].n) > 0;
+    const done = Number((await ds.query('SELECT COUNT(*) AS n FROM telemetry_daily WHERE site_id = $1', [s.id]))[0].n) > 0;
     const fromDate = done ? addDays(localDateOf(now), -1) : undefined;
     const dropPercent = FIXTURE_DROP_PERCENT[s.slug];
     await generateSite(ds, organizationId, s.id, { now, fromDate }, { profile: 'output_drop', dropPercent });

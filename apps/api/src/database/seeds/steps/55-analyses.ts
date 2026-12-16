@@ -1,4 +1,6 @@
 import type { SeedStep } from '../seed-step';
+import { keepUpdatedAt } from '../seed-sql';
+import { phs, quoteId } from '../../../core/sql';
 import { FIXTURE_ANALYZER, buildAnalyses } from '../dtsolar-alerts';
 
 const COLS = ['alert_id', 'version', 'cause_code', 'cause', 'confidence', 'evidence', 'explanation', 'evidence_summary', 'recommendations', 'window', 'coverage', 'analyzer_version', 'input_hash', 'simulated', 'created_at', 'updated_at'] as const;
@@ -12,14 +14,18 @@ const COLS = ['alert_id', 'version', 'cause_code', 'cause', 'confidence', 'evide
 const step: SeedStep = {
   name: 'analyses',
   async run({ ds, organizationId }) {
-    const alerts = new Map(((await ds.query('SELECT id, fixture_key FROM `alerts` WHERE `organization_id` = ? AND `deleted_at` IS NULL AND `fixture_key` IS NOT NULL', [organizationId])) as { id: string; fixture_key: string }[]).map((a) => [a.fixture_key, a.id]));
+    const alerts = new Map(((await ds.query('SELECT id, fixture_key FROM alerts WHERE organization_id = $1 AND deleted_at IS NULL AND fixture_key IS NOT NULL', [organizationId])) as { id: string; fixture_key: string }[]).map((a) => [a.fixture_key, a.id]));
     for (const x of buildAnalyses()) {
       const alertId = alerts.get(x.alertKey);
       if (!alertId) continue;
       const vals = [alertId, 1, x.causeCode, x.cause, x.confidence, JSON.stringify(x.evidence), x.explanation, x.evidenceSummary, JSON.stringify(x.recommendations),
-        JSON.stringify(x.window), JSON.stringify(x.coverage), FIXTURE_ANALYZER, `${FIXTURE_ANALYZER}:${x.alertKey}`, 1, x.createdAt, x.createdAt];
-      await ds.query(`INSERT INTO \`alert_analyses\` (\`organization_id\`, ${COLS.map((c) => `\`${c}\``).join(', ')}) VALUES (?${', ?'.repeat(COLS.length)})
-        ON DUPLICATE KEY UPDATE ${COLS.filter((c) => c !== 'alert_id' && c !== 'version').map((c) => `\`${c}\` = VALUES(\`${c}\`)`).join(', ')}`, [organizationId, ...vals]);
+        JSON.stringify(x.window), JSON.stringify(x.coverage), FIXTURE_ANALYZER, `${FIXTURE_ANALYZER}:${x.alertKey}`, true, x.createdAt, x.createdAt];
+      const cols = ['organization_id', ...COLS];
+      const JSONB = ['evidence', 'recommendations', 'window', 'coverage'];
+      const upd = COLS.filter((c) => c !== 'alert_id' && c !== 'version');
+      await keepUpdatedAt(ds, `INSERT INTO alert_analyses (${cols.map(quoteId).join(', ')}) VALUES (${phs(cols.length).split(', ').map((p, i) => (JSONB.includes(cols[i]) ? `${p}::jsonb` : p)).join(', ')})
+        ON CONFLICT (organization_id, alert_id, version) DO UPDATE SET ${upd.map((c) => `${quoteId(c)} = EXCLUDED.${quoteId(c)}`).join(', ')}
+        WHERE ${upd.map((c) => `alert_analyses.${quoteId(c)} IS DISTINCT FROM EXCLUDED.${quoteId(c)}`).join(' OR ')}`, [organizationId, ...vals]);
     }
   },
 };

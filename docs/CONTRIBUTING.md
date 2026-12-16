@@ -6,12 +6,15 @@
 - Merge: CI green + review, then `gh pr merge <pr> --squash --delete-branch`.
 - Core (`apps/api/src/core`, `apps/api/src/common`, `apps/api/src/database/migrations/helpers`, `apps/web/src/core`, `packages/shared/src/core`): changed only by issues/PRs labelled `core`; features never touch it.
 
+## PostgreSQL migration (#304)
+While #304 is in progress, its sub-PRs target the integration branch `issue-304-postgres` (not `main`) and say `Refs #304`; only the final PR targets `main` and uses `Closes #304` (this exception ends when #304 merges); see the ADR in `docs/stack.md` and the freeze list in `docs/STATUS.md`.
+
 ## Run CI checks locally
 ```
 cp .env.example .env && npm run db:up
 npm ci && npm run lint && npm run typecheck && npm run db:migrate && npm test && npm run build
 ```
-Do not set `NODE_ENV` for `npm run build` (Next.js breaks on non-standard values). CI mirrors this against mysql:8 + redis:7 service containers.
+Do not set `NODE_ENV` for `npm run build` (Next.js breaks on non-standard values). CI mirrors this against the timescale/timescaledb:2.32.3-pg17 and redis:7 service containers.
 
 ## Core vs features: how it is enforced
 - **Lint (`npm run lint`)**: deny-by-default. A file in a core path may import only other core paths, Node built-ins and npm packages, `@dt/shared` (public entry only) and a short file-level infrastructure allowlist (`ALLOWLIST` in `tools/eslint-core-boundary.js`, each entry commented). Everything else is an error: feature dirs, new directories, cross-workspace relative imports, `@/` or `src/` paths that resolve outside core, and computed dynamic `import()`/`require()` (use string literals). Features may import core freely. `tools/lint-fixtures/check-boundaries.mjs` (run by `npm run lint`) proves violations are flagged, legal imports pass, and parse errors never count as clean. Extending the allowlist is a core change: open a `core` issue first.

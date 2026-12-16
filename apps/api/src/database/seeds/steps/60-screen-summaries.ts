@@ -8,14 +8,14 @@ import { RETIRED_SITE_METRIC_KEYS, SUMMARY_ROWS, SUMMARY_SITE_SLUG } from '../dt
 const step: SeedStep = {
   name: 'screen-summaries',
   async run({ ds, organizationId }) {
-    const [org] = (await ds.query('SELECT demo_now FROM `organizations` WHERE `id` = ?', [organizationId])) as { demo_now: Date | null }[];
+    const [org] = (await ds.query('SELECT demo_now FROM organizations WHERE id = $1', [organizationId])) as { demo_now: Date | null }[];
     if (!org?.demo_now) return;
-    const [site] = (await ds.query('SELECT id FROM `sites` WHERE `organization_id` = ? AND `telemetry_source` = \'simulated\' AND `slug` = ? AND `deleted_at` IS NULL', [organizationId, SUMMARY_SITE_SLUG])) as { id: string }[];
-    if (site) await ds.query('DELETE FROM `demo_screen_summaries` WHERE `organization_id` = ? AND `screen` = \'monitoring\' AND `scope_key` = ? AND `range_key` = \'D20\' AND `metric_key` IN (?)', [organizationId, String(site.id), RETIRED_SITE_METRIC_KEYS]);
+    const [site] = (await ds.query('SELECT id FROM sites WHERE organization_id = $1 AND telemetry_source = \'simulated\' AND slug = $2 AND deleted_at IS NULL', [organizationId, SUMMARY_SITE_SLUG])) as { id: string }[];
+    if (site) await ds.query('DELETE FROM demo_screen_summaries WHERE organization_id = $1 AND screen = \'monitoring\' AND scope_key = $2 AND range_key = \'D20\' AND metric_key = ANY($3::text[])', [organizationId, String(site.id), [...RETIRED_SITE_METRIC_KEYS]]);
     for (const r of SUMMARY_ROWS) {
       if (r.scope === 'site' && !site) continue;
       await ds.query(
-        'INSERT INTO `demo_screen_summaries` (`organization_id`, `screen`, `metric_key`, `scope_key`, `range_key`, `value`) VALUES (?, ?, ?, ?, ?, CAST(? AS JSON)) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)',
+        'INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, "value") VALUES ($1, $2, $3, $4, $5, $6::jsonb) ON CONFLICT (organization_id, screen, metric_key, scope_key, range_key) DO UPDATE SET "value" = EXCLUDED."value" WHERE demo_screen_summaries."value" IS DISTINCT FROM EXCLUDED."value"',
         [organizationId, r.screen, r.metricKey, r.scope === 'org' ? 'org' : String(site.id), r.rangeKey, JSON.stringify(r.value)]);
     }
   },

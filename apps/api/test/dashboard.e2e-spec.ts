@@ -22,8 +22,8 @@ interface Tenant { token: string; org: string; customer: string; site: string }
 async function mk(demoNow: string | null): Promise<Tenant> {
   const code = uniq(); created.push(code);
   const token = (await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty bảng điều khiển', organizationCode: code, fullName: 'Chủ', email: 'o@db.vn', password: 'matkhau123' }).expect(201)).body.accessToken as string;
-  const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
-  if (demoNow) await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', [demoNow, org]);
+  const org = String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
+  if (demoNow) await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2', [demoNow, org]);
   const customer = (await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'KH 1', contactName: 'Ba', phone: '0901234567' }).expect(201)).body.id as string;
   const site = (await http.post('/api/v1/sites').set(bearer(token)).send({
     customerId: customer, name: 'Site 1', capacityKwp: 300, connectorVendor: 'growatt', simulationProfile: 'output_drop',
@@ -35,12 +35,12 @@ async function mk(demoNow: string | null): Promise<Tenant> {
 const sql = (q: string, p: unknown[] = []) => ds.query(q, p);
 async function addAlert(org: string, site: string, detectedAt: string, status = 'mo', title = 'Cảnh báo'): Promise<void> {
   await sql(
-    "INSERT INTO alerts (organization_id, site_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, threshold_pct, expected_slots, current_slots, baseline_days) VALUES (?, ?, 'output_drop', 'cao', ?, ?, 'Mô tả', '2025-01-19', ?, ?, ?, 20, 100, 80, 15, 10, 10, 7)",
+    "INSERT INTO alerts (organization_id, site_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, threshold_pct, expected_slots, current_slots, baseline_days) VALUES ($1, $2, 'output_drop', 'cao', $3, $4, 'Mô tả', '2025-01-19', $5, $6, $7, 20, 100, 80, 15, 10, 10, 7)",
     [org, site, status, title, detectedAt, detectedAt, detectedAt],
   );
 }
-const day = (org: string, site: string, d: string, kwh: number) => sql('INSERT INTO telemetry_daily (organization_id, site_id, day, energy_kwh, peak_power_kw, irradiation_kwh_m2) VALUES (?, ?, ?, ?, 100, 5)', [org, site, d, kwh]);
-const putSummary = (org: string, metric: string, value: unknown) => sql("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'dashboard', ?, 'org', 'W7', ?)", [org, metric, JSON.stringify(value)]);
+const day = (org: string, site: string, d: string, kwh: number) => sql('INSERT INTO telemetry_daily (organization_id, site_id, day, energy_kwh, peak_power_kw, irradiation_kwh_m2) VALUES ($1, $2, $3, $4, 100, 5)', [org, site, d, kwh]);
+const putSummary = (org: string, metric: string, value: unknown) => sql("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES ($1, 'dashboard', $2, 'org', 'W7', $3)", [org, metric, JSON.stringify(value)]);
 const dash = async (t: Tenant, qs = '') => (await http.get(`/api/v1/dashboard${qs}`).set(bearer(t.token)).expect(200)).body;
 
 let A: Tenant; // demo org
@@ -57,12 +57,12 @@ beforeAll(async () => {
   B = await mk(null);
 
   // A: customer c1 (01/01), c2 (18/01); site s1 300 kWp (01/01), s2 200 kWp giam_hieu_suat (18/01), s3 100 kWp deleted on 16/01
-  await sql('UPDATE customers SET created_at = ? WHERE organization_id = ?', ['2025-01-01 00:00:00', A.org]);
-  await sql('UPDATE sites SET created_at = ? WHERE id = ?', ['2025-01-01 00:00:00', A.site]);
-  await sql("INSERT INTO customers (organization_id, code, name, type, status, created_at) VALUES (?, 'KH-9001', 'KH 2', 'doanh_nghiep', 'active', '2025-01-18 00:00:00')", [A.org]);
+  await sql('UPDATE customers SET created_at = $1 WHERE organization_id = $2', ['2025-01-01 00:00:00', A.org]);
+  await sql('UPDATE sites SET created_at = $1 WHERE id = $2', ['2025-01-01 00:00:00', A.site]);
+  await sql("INSERT INTO customers (organization_id, code, name, type, status, created_at) VALUES ($1, 'KH-9001', 'KH 2', 'doanh_nghiep', 'active', '2025-01-18 00:00:00')", [A.org]);
   const insSite = async (name: string, kwp: number, status: string, createdAt: string, deletedAt: string | null) => {
-    const r = await sql('INSERT INTO sites (organization_id, customer_id, name, slug, capacity_kwp, connector_vendor, status, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [A.org, A.customer, name, `${name}-${A.org}`.toLowerCase().replace(/\s/g, '-'), kwp, 'growatt', status, createdAt, deletedAt]);
-    return String(r.insertId);
+    const r = await sql('INSERT INTO sites (organization_id, customer_id, name, slug, capacity_kwp, connector_vendor, status, created_at, deleted_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id', [A.org, A.customer, name, `${name}-${A.org}`.toLowerCase().replace(/\s/g, '-'), kwp, 'growatt', status, createdAt, deletedAt]);
+    return String(r[0].id);
   };
   await insSite('Site 2', 200, 'giam_hieu_suat', '2025-01-18 00:00:00', null);
   await insSite('Site 3', 100, 'dang_hoat_dong', '2025-01-01 00:00:00', '2025-01-16 00:00:00');
@@ -70,7 +70,7 @@ beforeAll(async () => {
   await addAlert(A.org, A.site, '2025-01-19 02:00:00', 'mo', 'A2');
   await addAlert(A.org, A.site, '2025-01-20 03:00:00', 'mo', 'A3 mới nhất');
   await addAlert(A.org, A.site, '2025-01-18 02:00:00', 'da_xu_ly', 'A4 đã xử lý');
-  await sql('DELETE FROM telemetry_daily WHERE organization_id = ?', [A.org]);
+  await sql('DELETE FROM telemetry_daily WHERE organization_id = $1', [A.org]);
   // flows: previous window [06/01 17Z, 13/01 17Z) -> VN days 07..13/01; current VN days 14..20/01; 21/01 is after org now
   await day(A.org, A.site, '2025-01-10', 450); await day(A.org, A.site, '2025-01-13', 150);
   await day(A.org, A.site, '2025-01-14', 900); await day(A.org, A.site, '2025-01-20', 600); await day(A.org, A.site, '2025-01-21', 777);
@@ -78,11 +78,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const code of created) {
-    const org = '(SELECT id FROM organizations WHERE code = ?)';
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
     for (const t of ['demo_screen_summaries', 'ticket_events', 'tickets', 'ticket_sequences', 'alert_analyses', 'alerts', 'telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'devices', 'sites', 'customers', 'refresh_tokens', 'refresh_token_families', 'files', 'users', 'roles']) {
       await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
     }
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app?.close();
 });
@@ -130,8 +130,8 @@ describe('GET /dashboard range', () => {
     await addAlert(A.org, A.site, '2025-01-10 03:00:00', 'mo', 'A6 đã xóa');
     await addAlert(A.org, A.site, '2025-01-19 03:00:00', 'mo', 'A7 đã xóa');
     await addAlert(A.org, A.site, '2025-01-10 04:00:00', 'mo', 'A8 đã xóa');
-    await sql("UPDATE alerts SET deleted_at = '2025-01-19 04:00:00' WHERE organization_id = ? AND title IN ('A6 đã xóa', 'A7 đã xóa')", [A.org]);
-    await sql("UPDATE alerts SET deleted_at = '2025-01-11 04:00:00' WHERE organization_id = ? AND title = 'A8 đã xóa'", [A.org]);
+    await sql("UPDATE alerts SET deleted_at = '2025-01-19 04:00:00' WHERE organization_id = $1 AND title IN ('A6 đã xóa', 'A7 đã xóa')", [A.org]);
+    await sql("UPDATE alerts SET deleted_at = '2025-01-11 04:00:00' WHERE organization_id = $1 AND title = 'A8 đã xóa'", [A.org]);
     const d = await dash(A);
     expect(d.kpis.openIncidents).toBe(3);
     expect(d.previous.kpis.openIncidents).toBe(2); // A1 + A6 (deleted 19/01, after the previous snapshot); A8 was deleted 11/01, before it
@@ -142,7 +142,7 @@ describe('GET /dashboard range', () => {
     // previous window 20/01 only (cap at org today)
     const f2 = await dash(A, '?from=2025-01-21&to=2025-01-22');
     expect(f2.totalEnergyPrevMwh).toBe(0.6); // previous = 20/01 only
-    await sql("DELETE FROM alerts WHERE organization_id = ? AND title LIKE '%đã xóa'", [A.org]);
+    await sql("DELETE FROM alerts WHERE organization_id = $1 AND title LIKE '%đã xóa'", [A.org]);
   });
 
   it('donut counts and computed percent labels (vi-VN comma)', async () => {
@@ -217,13 +217,13 @@ describe('authored summaries (R2)', () => {
   });
 
   it('S4 without an open alert on its site falls back to the domain suggestion', async () => {
-    await sql("UPDATE alerts SET status = 'da_xu_ly' WHERE organization_id = ?", [A.org]);
+    await sql("UPDATE alerts SET status = 'da_xu_ly' WHERE organization_id = $1", [A.org]);
     try {
       const d = await dash(A);
       expect(d.authored.aiSuggestion).toBe(false);
       expect(d.aiSuggestion).toBeNull();
       expect(d.authored.production).toBe(true);
-    } finally { await sql("UPDATE alerts SET status = 'mo' WHERE organization_id = ? AND title <> 'A4 đã xử lý'", [A.org]); }
+    } finally { await sql("UPDATE alerts SET status = 'mo' WHERE organization_id = $1 AND title <> 'A4 đã xử lý'", [A.org]); }
   });
 
   it('org without demo_now: rows are ignored (domain, authored false)', async () => {

@@ -6,10 +6,10 @@ import { TenantEntity } from '../../core/tenant.entity';
 @Entity('onboarding_progress')
 @Index('uq_onboarding_org_user', ['organizationId', 'userId'], { unique: true })
 export class OnboardingProgress extends TenantEntity {
-  @Column({ type: 'bigint', unsigned: true }) userId: string;
+  @Column({ type: 'bigint' }) userId: string;
   @Column({ type: 'varchar', length: 12, default: 'pending' }) tourStatus: TourStatus;
   @Column({ type: 'smallint', default: 0 }) tourStep: number;
-  @Column({ type: 'tinyint', width: 1, default: 0, transformer: { to: (v: boolean) => (v ? 1 : 0), from: (v: number) => !!v } }) checklistDismissed: boolean;
-  @Column({ type: 'json', nullable: true }) events: Record<string, string> | null;
-  @Column({ type: 'json', nullable: true }) doneAt: Partial<Record<OnboardingItemKey, string>> | null;
+  @Column({ type: 'boolean', default: false }) checklistDismissed: boolean;
+  @Column({ type: 'jsonb', nullable: true }) events: Record<string, string> | null;
+  @Column({ type: 'jsonb', nullable: true }) doneAt: Partial<Record<OnboardingItemKey, string>> | null;
 }

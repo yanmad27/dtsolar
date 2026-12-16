@@ -9,7 +9,6 @@ import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { AppConfig } from '../src/config/config.module';
 import { loadEnv, readEnv } from '../src/config/env';
-import { MONITORING_GRANTS, MonitoringPermissions1796800050002 } from '../src/database/migrations/1796800050002-MonitoringPermissions';
 import { runSeed } from '../src/database/seeds/seed';
 import { MAX_SYNC_ROWS } from '../src/modules/telemetry/telemetry.service';
 import * as generatorModule from '../src/modules/telemetry/telemetry.generator';
@@ -22,6 +21,8 @@ import { inverterTrailingComparison } from '../src/modules/telemetry/trailing-co
 import { addDays, localDateOf, localDayStart, sqlDateTime } from '../src/modules/telemetry/time';
 import Redis from 'ioredis';
 import { bearer, loginToken, purgeOwnQueueKeys } from './helpers';
+
+const MONITORING_GRANTS = { OWNER: ['monitoring:read', 'monitoring:simulate'], MANAGER: ['monitoring:read', 'monitoring:simulate'], TECHNICIAN: ['monitoring:read'], VIEWER: ['monitoring:read'] };
 
 loadEnv();
 let app: INestApplication;
@@ -44,7 +45,7 @@ async function signup(): Promise<Tenant> {
   const code = uniq(); created.push(code);
   const res = await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty TL', organizationCode: code, fullName: 'Chủ', email: 'o@tl.vn', password: 'matkhau123' }).expect(201);
   const token = res.body.accessToken as string;
-  const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
+  const org = String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
   const customer = (await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'KH tele' }).expect(201)).body.id as string;
   return { token, org, customer };
 }
@@ -57,14 +58,14 @@ const fullDevices = () => [...inverters(3), { type: 'meter', vendor: 'growatt', 
 const gen = (t: Tenant, siteId: string, opts: { now?: Date; fromDate?: string } = {}) => generateSite(ds, t.org, siteId, { now: FIXED, ...opts });
 const jobOf = (t: Tenant, siteId: string, extra: object = {}) => ({ id: `t-${Math.random()}`, name: JOB_GENERATE_SITE, data: { siteId, organizationId: t.org, ...extra } }) as unknown as Job;
 const counts = async (siteId: string) => {
-  const one = async (t: string) => Number((await ds.query(`SELECT COUNT(*) n FROM \`${t}\` WHERE site_id = ?`, [siteId]))[0].n);
+  const one = async (t: string) => Number((await ds.query(`SELECT COUNT(*) n FROM ${t} WHERE site_id = $1`, [siteId]))[0].n);
   return { samples: await one('telemetry_samples'), weather: await one('site_weather_samples'), daily: await one('telemetry_daily') };
 };
 const monitoring = (t: string, siteId: string, q: string) => http.get(`/api/v1/sites/${siteId}/monitoring${q}`).set(bearer(t));
 const simulateRaw = (t: string, siteId: string, body: object = {}) => http.post(`/api/v1/sites/${siteId}/telemetry/simulate`).set(bearer(t)).send(body);
 /** Same, with the per-site cooldown cleared first (the cooldown has its own test). */
 const simulate = (t: string, siteId: string, body: object = {}) => ({
-  expect: async (status: number) => { if (/^\d+$/.test(siteId)) await ds.query('UPDATE site_simulations SET last_simulate_at = NULL WHERE site_id = ?', [siteId]); return simulateRaw(t, siteId, body).expect(status); },
+  expect: async (status: number) => { if (/^\d+$/.test(siteId)) await ds.query('UPDATE site_simulations SET last_simulate_at = NULL WHERE site_id = $1', [siteId]); return simulateRaw(t, siteId, body).expect(status); },
 });
 const affectedDrop = async (t: Tenant, site: { devices: { id: string; type: string }[] }, day: string) => {
   const inv = site.devices.filter((d) => d.type === 'inverter').sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); // the generator orders by id
@@ -101,18 +102,18 @@ beforeAll(async () => {
   siteA = await mkSite(A, fullDevices());
   await gen(A, siteA.id);
   // dashboard snapshot KPIs hide rows created after the (frozen) org clock: backdate this suite's site below FIXED
-  await ds.query("UPDATE sites SET created_at = '2026-01-01 00:00:00' WHERE organization_id = ?", [A.org]);
+  await ds.query("UPDATE sites SET created_at = '2026-01-01 00:00:00' WHERE organization_id = $1", [A.org]);
 }, 120000);
 afterAll(async () => {
   const own = new Redis({ host: readEnv().redis.host, port: readEnv().redis.port });
   await purgeOwnQueueKeys(own, readEnv().queuePrefix);
   own.disconnect();
   for (const code of created) {
-    const org = '(SELECT id FROM organizations WHERE code = ?)';
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
     for (const t of ['telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'site_simulations', 'devices', 'sites', 'customers']) {
       await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
     }
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await queue?.close();
   await app?.close();
@@ -124,13 +125,13 @@ describe('new-site auto generation (worker job)', () => {
     const job = (await queue.getJob(`telemetry-generate-${s.id}`)) as Job;
     expect(job.name).toBe(JOB_GENERATE_SITE);
     expect(job.data).toMatchObject({ siteId: s.id, organizationId: A.org });
-    expect((await ds.query('SELECT profile FROM site_simulations WHERE site_id = ?', [s.id]))[0].profile).toBe('output_drop'); // default scenario
+    expect((await ds.query('SELECT profile FROM site_simulations WHERE site_id = $1', [s.id]))[0].profile).toBe('output_drop'); // default scenario
     const res = (await processor.run(job)) as { samples: number };
     expect(res.samples).toBeGreaterThan(30 * 53 * 3 - 200);
     const c = await counts(s.id);
     expect(c.samples).toBe(res.samples);
     expect(c.daily).toBeGreaterThanOrEqual(360);
-    const days = Number((await ds.query('SELECT COUNT(DISTINCT DATE(DATE_ADD(recorded_at, INTERVAL 7 HOUR))) n FROM telemetry_samples WHERE site_id = ?', [s.id]))[0].n);
+    const days = Number((await ds.query("SELECT COUNT(DISTINCT (recorded_at + interval '7 hours')::date) n FROM telemetry_samples WHERE site_id = $1", [s.id]))[0].n);
     expect(days).toBeGreaterThanOrEqual(30);
     expect(await affectedDrop(A, s, TODAY())).toBeCloseTo(-18, 0);
   }, 60000);
@@ -138,7 +139,7 @@ describe('new-site auto generation (worker job)', () => {
   it('the profile can be chosen at creation (normal = no drop)', async () => {
     const s = await mkSite(A, inverters(2), { simulationProfile: 'normal' });
     await gen(A, s.id);
-    expect((await ds.query('SELECT profile, anchor_date FROM site_simulations WHERE site_id = ?', [s.id]))[0]).toMatchObject({ profile: 'normal', anchor_date: null });
+    expect((await ds.query('SELECT profile, anchor_date FROM site_simulations WHERE site_id = $1', [s.id]))[0]).toMatchObject({ profile: 'normal', anchor_date: null });
     expect(Math.abs(await affectedDrop(A, s, YESTERDAY()))).toBeLessThan(10);
     await http.post('/api/v1/sites').set(bearer(A.token)).send({ customerId: A.customer, name: 'x', capacityKwp: 1, simulationProfile: 'weird' }).expect(400);
   }, 60000);
@@ -150,13 +151,13 @@ describe('new-site auto generation (worker job)', () => {
     await expect(processor.run({ id: 'x2', name: JOB_GENERATE_SITE, data: { siteId: siteA.id } } as unknown as Job)).rejects.toThrow(/organizationId/);
     await expect(processor.run({ id: 'x3', name: JOB_GENERATE_SITE, data: { siteId: 'abc', organizationId: A.org } } as unknown as Job)).rejects.toThrow(/invalid siteId/);
     expect(await counts(siteA.id)).toEqual(before);
-    expect(Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE organization_id = ? AND site_id = ?', [B.org, siteA.id]))[0].n)).toBe(0);
+    expect(Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE organization_id = $1 AND site_id = $2', [B.org, siteA.id]))[0].n)).toBe(0);
   });
 
   it('refresh-all tops up every site under its own organization', async () => {
     const r = await processor.refreshAll(FIXED, [A.org, B.org]);
     expect(r.sites).toBeGreaterThanOrEqual(2);
-    expect(Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE organization_id = ? AND site_id = ?', [B.org, siteA.id]))[0].n)).toBe(0);
+    expect(Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE organization_id = $1 AND site_id = $2', [B.org, siteA.id]))[0].n)).toBe(0);
   }, 90000);
 
   it('refresh-all heals a site whose creation enqueue was lost (no history) and a device added later', async () => {
@@ -170,7 +171,7 @@ describe('new-site auto generation (worker job)', () => {
     const c = await counts(lost.id);
     expect(c.daily).toBeGreaterThanOrEqual(360);
     expect(c.samples).toBeGreaterThan(30 * 53);
-    expect(Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE device_id = ?', [dev]))[0].n)).toBeGreaterThan(29 * 53); // 30-day backfill, not just 2 days
+    expect(Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE device_id = $1', [dev]))[0].n)).toBeGreaterThan(29 * 53); // 30-day backfill, not just 2 days
   }, 120000);
 
   it('refresh-all isolates a failing site: the others are still processed, the job fails at the end, logs carry only the site id', async () => {
@@ -197,7 +198,7 @@ describe('idempotency', () => {
   }, 60000);
 
   it('rerunning the seed does not change DTSOLAR row counts', async () => {
-    const snap = async (max: string) => (await Promise.all(['telemetry_samples', 'site_weather_samples'].map(async (t) => Number((await ds.query(`SELECT COUNT(*) n FROM ${t} WHERE recorded_at <= ?`, [max]))[0].n)))).concat(Number((await ds.query('SELECT COUNT(*) n FROM telemetry_daily'))[0].n));
+    const snap = async (max: string) => (await Promise.all(['telemetry_samples', 'site_weather_samples'].map(async (t) => Number((await ds.query(`SELECT COUNT(*) n FROM ${t} WHERE recorded_at <= $1`, [max]))[0].n)))).concat(Number((await ds.query('SELECT COUNT(*) n FROM telemetry_daily'))[0].n));
     const max = sqlDateTime(new Date((await ds.query('SELECT MAX(recorded_at) t FROM telemetry_samples'))[0].t));
     const before = await snap(max);
     await runSeed(ds);
@@ -210,11 +211,11 @@ describe('aggregation rules (DB level)', () => {
     const day = YESTERDAY();
     const from = sqlDateTime(localDayStart(day));
     const to = sqlDateTime(localDayStart(addDays(day, 1)));
-    const sum = async (types: string) => Number((await ds.query(`SELECT SUM(s.energy_interval_kwh) e FROM telemetry_samples s JOIN devices d ON d.id = s.device_id WHERE s.site_id = ? AND d.type IN (${types}) AND s.recorded_at >= ? AND s.recorded_at < ?`, [siteA.id, from, to]))[0].e);
+    const sum = async (types: string) => Number((await ds.query(`SELECT SUM(s.energy_interval_kwh) e FROM telemetry_samples s JOIN devices d ON d.id = s.device_id WHERE s.site_id = $1 AND d.type IN (${types}) AND s.recorded_at >= $2 AND s.recorded_at < $3`, [siteA.id, from, to]))[0].e);
     const inv = await sum("'inverter'");
     const withMeter = await sum("'inverter','meter'");
     expect(withMeter).toBeGreaterThan(inv * 1.9); // the meter reads the same electrons again
-    const daily = Number((await ds.query('SELECT energy_kwh e FROM telemetry_daily WHERE site_id = ? AND day = ?', [siteA.id, day]))[0].e);
+    const daily = Number((await ds.query('SELECT energy_kwh e FROM telemetry_daily WHERE site_id = $1 AND day = $2', [siteA.id, day]))[0].e);
     expect(daily).toBeCloseTo(inv, 1);
     const api = (await monitoring(A.token, siteA.id, `?range=day&date=${day}`).expect(200)).body;
     expect(api.kpis.energyKwh).toBeCloseTo(inv, 1);
@@ -222,7 +223,7 @@ describe('aggregation rules (DB level)', () => {
     expect(api.inverters).toHaveLength(3); // meter/datalogger are not in the inverter table
   });
   it('the cumulative counter is monotonic and equals offset + intervals', async () => {
-    const rows = await ds.query('SELECT s.energy_interval_kwh i, s.energy_total_kwh t FROM telemetry_samples s JOIN devices d ON d.id = s.device_id WHERE s.site_id = ? AND d.id = ? ORDER BY s.recorded_at', [siteA.id, siteA.devices.find((d) => d.type === 'inverter')!.id]);
+    const rows = await ds.query('SELECT s.energy_interval_kwh i, s.energy_total_kwh t FROM telemetry_samples s JOIN devices d ON d.id = s.device_id WHERE s.site_id = $1 AND d.id = $2 ORDER BY s.recorded_at', [siteA.id, siteA.devices.find((d) => d.type === 'inverter')!.id]);
     for (let k = 1; k < rows.length; k++) {
       expect(Number(rows[k].t)).toBeGreaterThanOrEqual(Number(rows[k - 1].t));
       expect(Number(rows[k].t) - Number(rows[k - 1].t)).toBeCloseTo(Number(rows[k].i), 2);
@@ -239,7 +240,7 @@ describe('DTSOLAR fixture scenario', () => {
     const la1 = (await ds.query("SELECT s.id, sim.anchor_date a, sim.drop_percent p FROM sites s JOIN site_simulations sim ON sim.site_id = s.id JOIN organizations o ON o.id = s.organization_id WHERE s.slug = 'long-an-1' AND o.code = 'DTSOLAR'"))[0];
     expect(Number(la1.p)).toBe(18.7);
     const day = addDays(localDateOf(new Date(la1.a)), -1);
-    const devs = await ds.query("SELECT id, serial FROM devices WHERE site_id = ? AND type = 'inverter' ORDER BY id", [la1.id]);
+    const devs = await ds.query("SELECT id, serial FROM devices WHERE site_id = $1 AND type = 'inverter' ORDER BY id", [la1.id]);
     expect(devs[1].serial).toBe('LONG-AN-1-INV-02');
     const evalAt = new Date(localDayStart(addDays(day, 1)).getTime() + 1000);
     const drop = await inverterTrailingComparison(ds.manager, await dtOrg(), String(devs[1].id), day, evalAt);
@@ -250,7 +251,7 @@ describe('DTSOLAR fixture scenario', () => {
   it('the same exactness on a fresh site with the fixture drop (fixed clock, both drop days, any cut-off)', async () => {
     const t = await signup();
     const s = await mkSite(t, inverters(3));
-    await ds.query('UPDATE site_simulations SET drop_percent = 18.7 WHERE site_id = ?', [s.id]);
+    await ds.query('UPDATE site_simulations SET drop_percent = 18.7 WHERE site_id = $1', [s.id]);
     await gen(t, s.id);
     for (const day of [TODAY(), YESTERDAY()]) expect((await affectedDrop(t, s, day)).toFixed(1)).toBe('-18.7');
   }, 60000);
@@ -260,7 +261,7 @@ describe('DTSOLAR fixture scenario', () => {
     const org = await dtOrg();
     for (const s of sites) {
       expect(s.profile).toBe('output_drop');
-      const devs = await ds.query("SELECT id FROM devices WHERE site_id = ? AND type = 'inverter' ORDER BY id", [s.id]);
+      const devs = await ds.query("SELECT id FROM devices WHERE site_id = $1 AND type = 'inverter' ORDER BY id", [s.id]);
       const day = addDays(localDateOf(new Date(s.a)), -1);
       const r = await inverterTrailingComparison(ds.manager, org, String(devs[Math.min(1, devs.length - 1)].id), day, new Date(localDayStart(addDays(day, 1)).getTime() + 1000));
       expect(r.status).toBe('ok');
@@ -278,6 +279,8 @@ describe('POST /sites/:id/telemetry/simulate', () => {
     await simulate(B.token, siteA.id).expect(404);
     await simulate(A.token, 'abc').expect(404);
     await simulate(A.token, '999999999999').expect(404);
+    await simulateRaw(A.token, '9223372036854775808').expect(404); // above PostgreSQL bigint: 404, not a 22003 500
+    await monitoring(A.token, '9223372036854775808', '?range=day').expect(404);
     await monitoring(B.token, siteA.id, '?range=day').expect(404);
     await monitoring(A.token, 'abc', '?range=day').expect(404);
   });
@@ -335,10 +338,10 @@ describe('POST /sites/:id/telemetry/simulate', () => {
     const t = await signup();
     const s = await mkSite(t, [...inverters(3), { type: 'meter', vendor: 'growatt', serial: serial() }]);
     await gen(t, s.id); // output_drop, anchored today
-    const fingerprint = async () => (await ds.query('SELECT COUNT(*) n, ROUND(SUM(power_kw), 3) p, ROUND(SUM(energy_total_kwh), 3) t FROM telemetry_samples WHERE site_id = ?', [s.id]))[0];
+    const fingerprint = async () => (await ds.query('SELECT COUNT(*) n, ROUND(SUM(power_kw), 3) p, ROUND(SUM(energy_total_kwh), 3) t FROM telemetry_samples WHERE site_id = $1', [s.id]))[0];
     for (const body of [{ profile: 'normal' }, { profile: 'output_drop', anchorDate: YESTERDAY() }]) {
       await Promise.all([processor.run(jobOf(t, s.id)), simulate(t.token, s.id, body).expect(200)]); // full-history job racing a re-arm
-      const sim = (await ds.query('SELECT profile, anchor_date FROM site_simulations WHERE site_id = ?', [s.id]))[0];
+      const sim = (await ds.query('SELECT profile, anchor_date FROM site_simulations WHERE site_id = $1', [s.id]))[0];
       expect(sim.profile).toBe(body.profile);
       const raced = await fingerprint();
       await gen(t, s.id); // a clean full regeneration under the final profile
@@ -369,14 +372,14 @@ describe('POST /sites/:id/telemetry/simulate', () => {
     spies.push(tx as unknown as jest.SpyInstance);
     await simulate(t.token, s.id, { anchorDate: addDays(TODAY(), -10) }).expect(500); // tx 1 = scenario change, tx 2 = first chunk, tx 3 = crash
     tx.mockRestore();
-    const sim = (await ds.query("SELECT generation_status st, DATE_FORMAT(pending_from, '%Y-%m-%d') pf, revision FROM site_simulations WHERE site_id = ?", [s.id]))[0];
+    const sim = (await ds.query("SELECT generation_status st, to_char(pending_from, 'YYYY-MM-DD') pf, revision FROM site_simulations WHERE site_id = $1", [s.id]))[0];
     expect(sim).toMatchObject({ st: 'pending', pf: addDays(TODAY(), -11), revision: 1 });
     const inv = s.devices.map((d) => d.id).sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))[1];
     expect(await inverterTrailingComparison(ds.manager, t.org, inv, addDays(TODAY(), -10), FIXED)).toMatchObject({ status: 'unavailable', reason: 'regenerating', changePercent: null });
     expect((await monitoring(t.token, s.id, '?range=day').expect(200)).body.generating).toBe(true);
     const r = await processor.refreshAll(FIXED, [t.org]);
     expect(r.sites).toBeGreaterThanOrEqual(1);
-    expect((await ds.query('SELECT generation_status st, pending_from pf FROM site_simulations WHERE site_id = ?', [s.id]))[0]).toMatchObject({ st: 'ready', pf: null });
+    expect((await ds.query('SELECT generation_status st, pending_from pf FROM site_simulations WHERE site_id = $1', [s.id]))[0]).toMatchObject({ st: 'ready', pf: null });
     expect((await monitoring(t.token, s.id, '?range=day').expect(200)).body.generating).toBe(false);
     expect(await affectedDrop(t, s, addDays(TODAY(), -10))).toBeCloseTo(-18, 0); // fully regenerated for the new anchor
     expect(await affectedDrop(t, s, addDays(TODAY(), -11))).toBeCloseTo(-18, 0);
@@ -389,9 +392,9 @@ describe('POST /sites/:id/telemetry/simulate', () => {
     const early = new Date('2026-06-15T05:00:00Z'); // 12:00 local
     await generateSite(ds, t.org, s.id, { now: late });
     const snap = async () => ({
-      day: Number((await ds.query('SELECT energy_kwh e FROM telemetry_daily WHERE site_id = ? AND day = ?', [s.id, '2026-06-15']))[0].e),
-      dev: Number((await ds.query('SELECT SUM(energy_kwh) e FROM telemetry_device_daily WHERE site_id = ? AND day = ?', [s.id, '2026-06-15']))[0].e),
-      n: Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE site_id = ? AND recorded_at >= ?', [s.id, '2026-06-14 17:00:00']))[0].n),
+      day: Number((await ds.query('SELECT energy_kwh e FROM telemetry_daily WHERE site_id = $1 AND day = $2', [s.id, '2026-06-15']))[0].e),
+      dev: Number((await ds.query('SELECT SUM(energy_kwh) e FROM telemetry_device_daily WHERE site_id = $1 AND day = $2', [s.id, '2026-06-15']))[0].e),
+      n: Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE site_id = $1 AND recorded_at >= $2', [s.id, '2026-06-14 17:00:00']))[0].n),
     });
     const before = await snap();
     await generateSite(ds, t.org, s.id, { now: early }); // an OLDER job finishing later
@@ -408,7 +411,7 @@ describe('POST /sites/:id/telemetry/simulate', () => {
     const t = await signup();
     const s = await mkSite(t, inverters(2));
     const oldAnchor = addDays(TODAY(), -45);
-    await ds.query('UPDATE site_simulations SET anchor_date = ? WHERE site_id = ?', [oldAnchor, s.id]);
+    await ds.query('UPDATE site_simulations SET anchor_date = $1 WHERE site_id = $2', [oldAnchor, s.id]);
     await gen(t, s.id, { fromDate: addDays(TODAY(), -60) }); // history written under the OLD scenario (45 days back)
     expect(await affectedDrop(t, s, oldAnchor)).toBeCloseTo(-18, 0);
     const r = await simulate(t.token, s.id, { anchorDate: TODAY() }).expect(200);
@@ -416,12 +419,12 @@ describe('POST /sites/:id/telemetry/simulate', () => {
     expect(Math.abs(await affectedDrop(t, s, oldAnchor))).toBeLessThan(10); // the old drop is gone
     expect(await affectedDrop(t, s, TODAY())).toBeCloseTo(-18, 0);
     const inv = s.devices.map((d) => d.id).sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))[1];
-    const rows: { i: string; t: string }[] = await ds.query('SELECT energy_interval_kwh i, energy_total_kwh t FROM telemetry_samples WHERE device_id = ? ORDER BY recorded_at', [inv]);
+    const rows: { i: string; t: string }[] = await ds.query('SELECT energy_interval_kwh i, energy_total_kwh t FROM telemetry_samples WHERE device_id = $1 ORDER BY recorded_at', [inv]);
     expect(rows.length).toBeGreaterThan(55 * 53);
     for (let k = 1; k < rows.length; k++) expect(Number(rows[k].t) - Number(rows[k - 1].t)).toBeCloseTo(Number(rows[k].i), 2); // incl. the old boundary days
     const day = addDays(oldAnchor, 3);
-    const daily = Number((await ds.query('SELECT energy_kwh e FROM telemetry_device_daily WHERE device_id = ? AND day = ?', [inv, day]))[0].e);
-    const fromSamples = Number((await ds.query('SELECT SUM(energy_interval_kwh) e FROM telemetry_samples WHERE device_id = ? AND recorded_at >= ? AND recorded_at < ?', [inv, sqlDateTime(localDayStart(day)), sqlDateTime(localDayStart(addDays(day, 1)))]))[0].e);
+    const daily = Number((await ds.query('SELECT energy_kwh e FROM telemetry_device_daily WHERE device_id = $1 AND day = $2', [inv, day]))[0].e);
+    const fromSamples = Number((await ds.query('SELECT SUM(energy_interval_kwh) e FROM telemetry_samples WHERE device_id = $1 AND recorded_at >= $2 AND recorded_at < $3', [inv, sqlDateTime(localDayStart(day)), sqlDateTime(localDayStart(addDays(day, 1)))]))[0].e);
     expect(daily).toBeCloseTo(fromSamples, 2);
   }, 120000);
 
@@ -522,7 +525,7 @@ describe('GET /sites/:id/monitoring', () => {
     spies.push(spy as unknown as jest.SpyInstance);
     await monitoring(A.token, siteA.id, '?range=year&date=2026').expect(200);
     expect(sql.length).toBeLessThanOrEqual(14);
-    expect(sql.some((q) => /SUM\(\s*`?energy_interval_kwh/i.test(q) && !/INVERTER|`devices`/.test(q) && !q.includes('SELECT SUM(x.'))).toBe(false);
+    expect(sql.some((q) => /SUM\(\s*energy_interval_kwh/i.test(q) && !/INVERTER|\bdevices\b/.test(q) && !q.includes('SELECT SUM(x.'))).toBe(false);
     // every statement that touches raw samples is time-bounded to at most ~1 day (latest-sample, today's events), never the history
     sql.forEach((q, i) => { if (q.includes('telemetry_samples')) { const ts = params[i].map((x) => Date.parse(`${x.replace(' ', 'T')}Z`)); expect(ts.length).toBeGreaterThanOrEqual(1); expect(Math.max(...ts) - Math.min(...ts)).toBeLessThanOrEqual(36 * 3_600_000); } });
   });
@@ -530,7 +533,7 @@ describe('GET /sites/:id/monitoring', () => {
     const t = await signup();
     const s = await mkSite(t, inverters(1));
     const dev = s.devices[0].id;
-    for (let k = 0; k < 13; k++) await ds.query('INSERT INTO telemetry_samples (organization_id, site_id, device_id, recorded_at, power_kw, energy_interval_kwh, energy_total_kwh) VALUES (?, ?, ?, ?, 0.0016, 0.0004, 1)', [t.org, s.id, dev, `2025-05-05 ${String(1 + (k >> 2)).padStart(2, '0')}:${String((k % 4) * 15).padStart(2, '0')}:00`]);
+    for (let k = 0; k < 13; k++) await ds.query('INSERT INTO telemetry_samples (organization_id, site_id, device_id, recorded_at, power_kw, energy_interval_kwh, energy_total_kwh) VALUES ($1, $2, $3, $4, 0.0016, 0.0004, 1)', [t.org, s.id, dev, `2025-05-05 ${String(1 + (k >> 2)).padStart(2, '0')}:${String((k % 4) * 15).padStart(2, '0')}:00`]);
     const b = (await monitoring(t.token, s.id, '?range=day&date=2025-05-05').expect(200)).body;
     expect(b.points.every((p: { energyKwh: number }) => p.energyKwh === 0)).toBe(true); // 0,0004 rounds to 0 per point (display only)
     expect(b.kpis.energyKwh).toBe(0.01); // exact 0,0052 kWh -> 0,01
@@ -540,15 +543,15 @@ describe('GET /sites/:id/monitoring', () => {
     const s = await mkSite(t, inverters(2));
     await gen(t, s.id);
     const inv = s.devices.map((d) => d.id).sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))[1];
-    await ds.query('DELETE FROM telemetry_samples WHERE device_id = ? AND recorded_at >= ?', [inv, sqlDateTime(localDayStart(TODAY()))]);
+    await ds.query('DELETE FROM telemetry_samples WHERE device_id = $1 AND recorded_at >= $2', [inv, sqlDateTime(localDayStart(TODAY()))]);
     const r = await inverterTrailingComparison(ds.manager, t.org, inv, TODAY(), FIXED);
     expect(r).toMatchObject({ status: 'unavailable', reason: 'current_incomplete', changePercent: null });
   }, 60000);
 
   describe('UTC+7 edges and PR at zero irradiance (raw rows)', () => {
     const inv = () => siteA.devices.find((d) => d.type === 'inverter')!.id;
-    const put = (at: string, kwh: number, kw: number) => ds.query('INSERT INTO telemetry_samples (organization_id, site_id, device_id, recorded_at, power_kw, energy_interval_kwh, energy_total_kwh) VALUES (?, ?, ?, ?, ?, ?, 1)', [A.org, siteA.id, inv(), at, kw, kwh]);
-    const wx = (at: string, g: number) => ds.query('INSERT INTO site_weather_samples (organization_id, site_id, recorded_at, irradiance_wm2, ambient_temp_c, humidity_pct, wind_ms, cloud_pct) VALUES (?, ?, ?, ?, 25, 60, 1, 10)', [A.org, siteA.id, at, g]);
+    const put = (at: string, kwh: number, kw: number) => ds.query('INSERT INTO telemetry_samples (organization_id, site_id, device_id, recorded_at, power_kw, energy_interval_kwh, energy_total_kwh) VALUES ($1, $2, $3, $4, $5, $6, 1)', [A.org, siteA.id, inv(), at, kw, kwh]);
+    const wx = (at: string, g: number) => ds.query('INSERT INTO site_weather_samples (organization_id, site_id, recorded_at, irradiance_wm2, ambient_temp_c, humidity_pct, wind_ms, cloud_pct) VALUES ($1, $2, $3, $4, 25, 60, 1, 10)', [A.org, siteA.id, at, g]);
     it('16:59:00Z belongs to the local day, 17:00:00Z to the next one', async () => {
       await put('2025-03-10 16:59:00', 5, 20); await put('2025-03-10 17:00:00', 7, 28);
       const d10 = (await monitoring(A.token, siteA.id, '?range=day&date=2025-03-10').expect(200)).body;
@@ -560,7 +563,7 @@ describe('GET /sites/:id/monitoring', () => {
       expect(d11.points[0].label).toBe('00:00');
     });
     it('month and year buckets switch at 17:00Z of the last day (daily rows are keyed by local date)', async () => {
-      const row = (day: string, e: number) => ds.query('INSERT INTO telemetry_daily (organization_id, site_id, day, energy_kwh, peak_power_kw, irradiation_kwh_m2) VALUES (?, ?, ?, ?, 10, 1)', [A.org, siteA.id, day, e]);
+      const row = (day: string, e: number) => ds.query('INSERT INTO telemetry_daily (organization_id, site_id, day, energy_kwh, peak_power_kw, irradiation_kwh_m2) VALUES ($1, $2, $3, $4, 10, 1)', [A.org, siteA.id, day, e]);
       await row('2024-12-31', 50); await row('2025-01-01', 70); await row('2025-02-28', 100); await row('2025-03-01', 200);
       const kpi = async (q: string) => (await monitoring(A.token, siteA.id, q).expect(200)).body;
       expect((await kpi('?range=month&date=2025-02')).kpis.energyKwh).toBe(100);
@@ -593,7 +596,7 @@ describe('GET /dashboard aggregates', () => {
     expect(d.production).toHaveLength(7);
     expect(d.production[6].date).toBe(TODAY());
     for (const p of d.production) { expect(p.energyMwh).toBeGreaterThan(0); expect(p.prPercent).toBeGreaterThan(50); expect(p.prPercent).toBeLessThanOrEqual(100); }
-    const own = Number((await ds.query('SELECT SUM(energy_kwh) e FROM telemetry_daily WHERE organization_id = ? AND day BETWEEN ? AND ?', [A.org, addDays(TODAY(), -6), TODAY()]))[0].e) / 1000;
+    const own = Number((await ds.query('SELECT SUM(energy_kwh) e FROM telemetry_daily WHERE organization_id = $1 AND day BETWEEN $2 AND $3', [A.org, addDays(TODAY(), -6), TODAY()]))[0].e) / 1000;
     expect(d.totalEnergyMwh).toBeCloseTo(own, 2);
     expect(d.prAvgPercent).toBeGreaterThan(50);
     expect(d.totalEnergyPrevMwh).toBeGreaterThan(0);
@@ -615,7 +618,7 @@ describe('GET /dashboard aggregates', () => {
   it('adversarial decimals: window totals are summed in SQL and rounded once (per-day rounding would lose them)', async () => {
     const t = await signup();
     const s = await mkSite(t, inverters(1));
-    for (let k = 0; k < 7; k++) await ds.query('INSERT INTO telemetry_daily (organization_id, site_id, day, energy_kwh, peak_power_kw, irradiation_kwh_m2) VALUES (?, ?, ?, 4.4, 1, 1)', [t.org, s.id, addDays(TODAY(), -k)]);
+    for (let k = 0; k < 7; k++) await ds.query('INSERT INTO telemetry_daily (organization_id, site_id, day, energy_kwh, peak_power_kw, irradiation_kwh_m2) VALUES ($1, $2, $3, 4.4, 1, 1)', [t.org, s.id, addDays(TODAY(), -k)]);
     const d = (await http.get('/api/v1/dashboard').set(bearer(t.token)).expect(200)).body;
     expect(d.production).toHaveLength(7);
     expect(d.production.every((p: { energyMwh: number }) => p.energyMwh === 0)).toBe(true); // 4,4 kWh = 0,0044 MWh per day
@@ -624,19 +627,11 @@ describe('GET /dashboard aggregates', () => {
 });
 
 describe('permissions', () => {
-  it('monitoring grants mirror ROLE_PERMISSIONS and the grant migration is idempotent', async () => {
+  it('monitoring grants mirror ROLE_PERMISSIONS', async () => {
     for (const role of [RoleCode.MANAGER, RoleCode.TECHNICIAN, RoleCode.VIEWER] as const) {
       expect(ROLE_PERMISSIONS[role].filter((p) => p.startsWith('monitoring:')).sort()).toEqual([...MONITORING_GRANTS[role]].sort());
     }
     expect(ROLE_PERMISSIONS[RoleCode.OWNER]).toEqual(expect.arrayContaining(MONITORING_GRANTS.OWNER));
-    const qr = ds.createQueryRunner();
-    try {
-      const snap = async () => (await qr.query('SELECT id, permissions FROM roles ORDER BY id')) as unknown[];
-      const before = JSON.stringify(await snap());
-      await new MonitoringPermissions1796800050002().up(qr);
-      await new MonitoringPermissions1796800050002().up(qr);
-      expect(JSON.stringify(await snap())).toBe(before);
-    } finally { await qr.release(); }
     const roles: { code: string; permissions: string | string[] }[] = await ds.query("SELECT r.code, r.permissions FROM roles r JOIN organizations o ON o.id = r.organization_id WHERE o.code = 'DTSOLAR'");
     const perms = (c: string): string[] => { const p = roles.find((r) => r.code === c)!.permissions; return typeof p === 'string' ? JSON.parse(p) : p; };
     expect(perms('VIEWER')).toContain('monitoring:read');

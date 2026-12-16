@@ -1,4 +1,5 @@
 import { ConflictException, Inject, Logger, Injectable, UnauthorizedException } from '@nestjs/common';
+import { isDupKey } from '../core/errors';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
@@ -78,7 +79,7 @@ export class AuthService {
       });
     } catch (e) {
       // Lost a race on the unique org code.
-      if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ConflictException(DUP_ORG);
+      if (isDupKey(e)) throw new ConflictException(DUP_ORG);
       throw e;
     }
   }

@@ -41,13 +41,14 @@ describe('pagination bounds', () => {
 
 describe('validators / errors', () => {
   it('decimal ids', () => {
-    expect(isDecimalId('12')).toBe(true);
+    for (const v of ['0', '12', '007', '9223372036854775807', '9223372036854775806', '1000000000000000000', '09223372036854775807']) expect(isDecimalId(v)).toBe(true);
+    for (const v of ['9223372036854775808', '9223372036854775810', '9999999999999999999', '10000000000000000000', '18446744073709551615', '1'.repeat(20)]) expect(isDecimalId(v)).toBe(false);
     for (const v of ['-1', '1.5', '', 'abc', '1'.repeat(21), 12, null]) expect(isDecimalId(v)).toBe(false);
   });
   it('catalogue errors use Vietnamese text and right status', () => {
     expect(appError('NOT_FOUND').getStatus()).toBe(404);
     expect(appError('NOT_FOUND', 'Không tìm thấy khách hàng').message).toBe('Không tìm thấy khách hàng');
-    expect(isDupKey({ code: 'ER_DUP_ENTRY' })).toBe(true);
+    expect(isDupKey({ code: '23505' })).toBe(true);
   });
 });
 
@@ -127,14 +128,16 @@ describe('permission registry', () => {
 });
 
 describe('grant/revoke migration helpers', () => {
-  it('issue one guarded UPDATE per role+permission over all orgs (idempotent SQL)', async () => {
-    const q = { query: jest.fn().mockResolvedValue(undefined) };
-    await grantPermissions(q as never, { VIEWER: ['a:read'], OWNER: ['a:read', 'a:write'] });
-    expect(q.query).toHaveBeenCalledTimes(3);
-    const [sql, params] = q.query.mock.calls[0];
-    expect(sql).toMatch(/WHERE `code` = \? AND NOT JSON_CONTAINS/);
-    expect(sql).not.toMatch(/organization_id/);
-    expect(params).toEqual(['a:read', 'VIEWER', 'a:read']);
+  it('grant appends only missing codes (read-modify-write on jsonb) and skips untouched rows', async () => {
+    const q = { query: jest.fn() };
+    q.query.mockResolvedValueOnce([{ id: '1', permissions: ['a:read'] }, { id: '2', permissions: JSON.stringify(['a:read', 'a:write']) }]).mockResolvedValue(undefined);
+    await grantPermissions(q as never, { OWNER: ['a:read', 'a:write', 'a:write'] });
+    const [sel] = q.query.mock.calls[0];
+    expect(sel).toMatch(/WHERE "code" = \$1/);
+    expect(sel).not.toMatch(/organization_id/);
+    expect(q.query).toHaveBeenCalledTimes(2);
+    expect(q.query.mock.calls[1][0]).toMatch(/\$1::jsonb WHERE "id" = \$2/);
+    expect(q.query.mock.calls[1][1]).toEqual([JSON.stringify(['a:read', 'a:write']), '1']);
   });
   it('revoke removes only exact matches (wildcard look-alikes survive) and skips untouched rows', async () => {
     const q = { query: jest.fn() };

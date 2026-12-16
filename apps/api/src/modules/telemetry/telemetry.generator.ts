@@ -4,6 +4,7 @@ import { Device } from '../../database/entities/device.entity';
 import { SiteSimulation } from '../../database/entities/site-simulation.entity';
 import { Site } from '../../database/entities/site.entity';
 import { createSimulator, DEFAULT_DROP_PERCENT, SIM_EPOCH, type SimSite } from './sim-model';
+import { phs, quoteId } from '../../core/sql';
 import { addDays, daysBetween, localDateOf, slotsOfDay, SLOTS_PER_DAY, sqlDateTime } from './time';
 
 /** Raw samples are kept for the last 30 local days, daily aggregates for the last 365 (and never before SIM_EPOCH). */
@@ -37,7 +38,7 @@ export async function ensureSimulation(m: EntityManager, organizationId: string,
   if (found) return found;
   const profile = init.profile ?? 'output_drop';
   await m.query(
-    'INSERT IGNORE INTO `site_simulations` (`organization_id`, `site_id`, `profile`, `anchor_date`, `drop_percent`) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO site_simulations (organization_id, site_id, profile, anchor_date, drop_percent) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING',
     [organizationId, siteId, profile, profile === 'normal' ? null : (init.anchorDate ?? localDateOf(now)), init.dropPercent ?? DEFAULT_DROP_PERCENT],
   );
   return repo.findOneOrFail({ where: { organizationId, siteId } });
@@ -53,17 +54,35 @@ export function estimateSampleRows(deviceCount: number, fromDate: string, now: D
   return Math.round(Math.max(0, daysBetween(first, today) + 1) * SLOTS_PER_DAY * Math.max(1, deviceCount));
 }
 
-async function flush(m: EntityManager, sql: string, width: number, rows: unknown[][]): Promise<void> {
-  for (let i = 0; i < rows.length; i += BATCH) {
-    const chunk = rows.slice(i, i + BATCH);
-    await m.query(sql.replace('%VALUES%', chunk.map(() => `(${new Array(width).fill('?').join(',')})`).join(',')), chunk.flat());
+/** Last-wins de-duplication on the conflict key: PostgreSQL rejects a row proposed twice in one `ON CONFLICT DO UPDATE` statement. */
+function dedupe(rows: unknown[][], keyIdx: number[]): unknown[][] {
+  const byKey = new Map<string, unknown[]>();
+  for (const r of rows) byKey.set(keyIdx.map((i) => String(r[i])).join('|'), r);
+  return [...byKey.values()];
+}
+
+/**
+ * Multi-row upsert in BATCH-sized statements (PG allows 65535 parameters per statement; widest table here is 10 columns x 1000 rows).
+ * `value` columns are the non-key ones: a row is rewritten only when one of them differs, so regenerating identical values neither rewrites
+ * hypertable rows nor bumps `updated_at` (trigger) on the daily tables.
+ */
+async function flush(m: EntityManager, table: string, cols: string[], conflict: string[], keyIdx: number[], valueCols: string[], rows: unknown[][]): Promise<void> {
+  const unique = dedupe(rows, keyIdx);
+  const w = cols.length;
+  const t = quoteId(table);
+  const set = valueCols.map((c) => `${quoteId(c)} = EXCLUDED.${quoteId(c)}`).join(', ');
+  const differs = `(${valueCols.map((c) => `${t}.${quoteId(c)}`).join(', ')}) IS DISTINCT FROM (${valueCols.map((c) => `EXCLUDED.${quoteId(c)}`).join(', ')})`;
+  for (let i = 0; i < unique.length; i += BATCH) {
+    const chunk = unique.slice(i, i + BATCH);
+    const values = chunk.map((_, r) => `(${phs(w, r * w + 1)})`).join(',');
+    await m.query(`INSERT INTO ${t} (${cols.map(quoteId).join(',')}) VALUES ${values} ON CONFLICT (${conflict.map(quoteId).join(',')}) DO UPDATE SET ${set} WHERE ${differs}`, chunk.flat());
   }
 }
 
-const SAMPLE_SQL = 'INSERT INTO `telemetry_samples` (`organization_id`,`site_id`,`device_id`,`recorded_at`,`power_kw`,`energy_interval_kwh`,`energy_total_kwh`,`voltage_v`,`current_a`,`temperature_c`) VALUES %VALUES% AS n ON DUPLICATE KEY UPDATE `power_kw`=n.`power_kw`,`energy_interval_kwh`=n.`energy_interval_kwh`,`energy_total_kwh`=n.`energy_total_kwh`,`voltage_v`=n.`voltage_v`,`current_a`=n.`current_a`,`temperature_c`=n.`temperature_c`';
-const WEATHER_SQL = 'INSERT INTO `site_weather_samples` (`organization_id`,`site_id`,`recorded_at`,`irradiance_wm2`,`ambient_temp_c`,`humidity_pct`,`wind_ms`,`cloud_pct`) VALUES %VALUES% AS n ON DUPLICATE KEY UPDATE `irradiance_wm2`=n.`irradiance_wm2`,`ambient_temp_c`=n.`ambient_temp_c`,`humidity_pct`=n.`humidity_pct`,`wind_ms`=n.`wind_ms`,`cloud_pct`=n.`cloud_pct`';
-const DEVICE_DAILY_SQL = 'INSERT INTO `telemetry_device_daily` (`organization_id`,`site_id`,`device_id`,`day`,`energy_kwh`) VALUES %VALUES% AS n ON DUPLICATE KEY UPDATE `energy_kwh`=n.`energy_kwh`';
-const DAILY_SQL = 'INSERT INTO `telemetry_daily` (`organization_id`,`site_id`,`day`,`energy_kwh`,`peak_power_kw`,`irradiation_kwh_m2`) VALUES %VALUES% AS n ON DUPLICATE KEY UPDATE `energy_kwh`=n.`energy_kwh`,`peak_power_kw`=n.`peak_power_kw`,`irradiation_kwh_m2`=n.`irradiation_kwh_m2`';
+const SAMPLE_COLS = ['organization_id', 'site_id', 'device_id', 'recorded_at', 'power_kw', 'energy_interval_kwh', 'energy_total_kwh', 'voltage_v', 'current_a', 'temperature_c'];
+const WEATHER_COLS = ['organization_id', 'site_id', 'recorded_at', 'irradiance_wm2', 'ambient_temp_c', 'humidity_pct', 'wind_ms', 'cloud_pct'];
+const DEVICE_DAILY_COLS = ['organization_id', 'site_id', 'device_id', 'day', 'energy_kwh'];
+const DAILY_COLS = ['organization_id', 'site_id', 'day', 'energy_kwh', 'peak_power_kw', 'irradiation_kwh_m2'];
 
 /** `SELECT … FOR UPDATE` on the site row, org-scoped; null when missing, foreign or soft-deleted. The ONLY lock generation takes (no deadlock order to get wrong). */
 async function lockSite(m: EntityManager, organizationId: string, siteId: string): Promise<Site | null> {
@@ -121,7 +140,7 @@ export async function generateSite(ds: DataSource, organizationId: string, siteI
         const slots = slotsOfDay(date);
         let upTo = date === today ? slots.filter((t) => t.getTime() <= now.getTime()).length : slots.length;
         if (date === today) { // never move today's totals backwards: cover at least the slots another run already stored
-          const stored = (await m.query('SELECT MAX(`recorded_at`) AS t FROM `telemetry_samples` WHERE `site_id` = ? AND `recorded_at` >= ? AND `recorded_at` < ?', [siteId, sqlDateTime(slots[0]), sqlDateTime(new Date(slots[0].getTime() + 86_400_000))]))[0]?.t as Date | null;
+          const stored = (await m.query('SELECT MAX(recorded_at) AS t FROM telemetry_samples WHERE site_id = $1 AND recorded_at >= $2 AND recorded_at < $3', [siteId, sqlDateTime(slots[0]), sqlDateTime(new Date(slots[0].getTime() + 86_400_000))]))[0]?.t as Date | null;
           if (stored) upTo = Math.max(upTo, slots.filter((t) => t.getTime() <= new Date(stored).getTime()).length);
         }
         if (upTo === 0) continue;
@@ -136,10 +155,10 @@ export async function generateSite(ds: DataSource, organizationId: string, siteI
           simulator.deviceDay(dev, date, upTo).forEach((p, s) => samples.push([organizationId, siteId, dev.id, sqlDateTime(slots[s]), p.powerKw, p.energyIntervalKwh, p.energyTotalKwh, p.voltageV, p.currentA, p.temperatureC]));
         }
       }
-      await flush(m, SAMPLE_SQL, 10, samples);
-      await flush(m, WEATHER_SQL, 8, weather);
-      await flush(m, DAILY_SQL, 6, daily);
-      await flush(m, DEVICE_DAILY_SQL, 5, deviceDaily);
+      await flush(m, 'telemetry_samples', SAMPLE_COLS, ['device_id', 'recorded_at'], [2, 3], SAMPLE_COLS.slice(4), samples);
+      await flush(m, 'site_weather_samples', WEATHER_COLS, ['site_id', 'recorded_at'], [1, 2], WEATHER_COLS.slice(3), weather);
+      await flush(m, 'telemetry_daily', DAILY_COLS, ['site_id', 'day'], [1, 2], DAILY_COLS.slice(3), daily);
+      await flush(m, 'telemetry_device_daily', DEVICE_DAILY_COLS, ['device_id', 'day'], [2, 3], DEVICE_DAILY_COLS.slice(4), deviceDaily);
       out.samples += samples.length; out.weather += weather.length; out.daily += daily.length;
       // the run that reaches today clears `pending` when it covered pending_from and no newer re-arm happened meanwhile
       if (lastChunk(chunkStart) && sim.generationStatus === 'pending' && sim.revision === revision && (!sim.pendingFrom || dailyFrom <= (String(sim.pendingFrom).slice(0, 10) > floor ? String(sim.pendingFrom).slice(0, 10) : floor))) {

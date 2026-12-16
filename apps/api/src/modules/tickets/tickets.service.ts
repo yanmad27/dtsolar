@@ -7,7 +7,7 @@ import {
 } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError, isDupKey } from '../../core/errors';
-import { envelope, likeContains, resolvePage } from '../../core/pagination';
+import { ciLike, envelope, likeContains, resolvePage } from '../../core/pagination';
 import { RealtimeEmitter } from '../../core/realtime';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { isDecimalId } from '../../core/validators';
@@ -66,9 +66,9 @@ export class TicketsService extends TenantCrudService<Ticket> {
       if (range.explicit) qb.andWhere(BOARD_RANGE, { from: range.from, to: range.to });
       if (q.q) {
         qb.andWhere(
-          '(t.code LIKE :l OR t.title LIKE :l OR t.issue LIKE :l'
-          + ' OR t.site_id IN (SELECT s.id FROM sites s WHERE s.organization_id = t.organization_id AND s.name LIKE :l)'
-          + ' OR t.assignee_id IN (SELECT a.id FROM users a WHERE a.organization_id = t.organization_id AND a.full_name LIKE :l))',
+          `(${ciLike('t.code', ':l')} OR ${ciLike('t.title', ':l')} OR ${ciLike('t.issue', ':l')}`
+          + ` OR t.site_id IN (SELECT s.id FROM sites s WHERE s.organization_id = t.organization_id AND ${ciLike('s.name', ':l')})`
+          + ` OR t.assignee_id IN (SELECT a.id FROM users a WHERE a.organization_id = t.organization_id AND ${ciLike('a.full_name', ':l')}))`,
           { l: likeContains(q.q) },
         );
       }
@@ -130,24 +130,24 @@ export class TicketsService extends TenantCrudService<Ticket> {
     }).getRawMany<{ status: TicketStatus; n: string }>();
     for (const x of rows) byStatus[x.status] = Number(x.n);
     const weekStart = localDayStart(addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7)));
-    const [{ n: week }] = await this.ds.query(`SELECT COUNT(*) n FROM tickets WHERE organization_id = ? AND deleted_at IS NULL AND status = 'hoan_thanh' AND completed_at >= ?${siteId ? ' AND site_id = ?' : ''}`, siteId ? [org, weekStart, siteId] : [org, weekStart]);
+    const [{ n: week }] = await this.ds.query(`SELECT COUNT(*)::int n FROM tickets WHERE organization_id = $1 AND deleted_at IS NULL AND status = 'hoan_thanh' AND completed_at >= $2${siteId ? ' AND site_id = $3' : ''}`, siteId ? [org, weekStart, siteId] : [org, weekStart]);
     return { ...current, previous, range: { from: r.from.toISOString(), to: r.to.toISOString(), previousFrom: previousFrom.toISOString() }, completedThisWeek: Number(week), byStatus };
   }
 
   private async kpis(org: string, from: Date, to: Date, now: Date, siteId?: string): Promise<TicketKpis> {
-    const siteSql = siteId ? ' AND t.site_id = ?' : '';
+    const siteSql = (n: number) => (siteId ? ` AND t.site_id = $${n}` : '');
     const at = to.getTime() < now.getTime() ? to : now; // snapshot instant T = min(window end, org now); events AT T are included
     const day = localDateOf(at); // "today" at T (VN date of T itself)
     const [snap] = await this.ds.query(
-      `SELECT COALESCE(SUM(s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan')), 0) AS open, COALESCE(SUM(s.st = 'dang_xu_ly'), 0) AS in_progress,
-              COALESCE(SUM(s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan') AND s.due_date < ?), 0) AS overdue
+      `SELECT COALESCE(SUM((s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan'))::int), 0)::int AS open, COALESCE(SUM((s.st = 'dang_xu_ly')::int), 0)::int AS in_progress,
+              COALESCE(SUM((s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan') AND s.due_date < $1)::int), 0)::int AS overdue
          FROM (SELECT t.due_date,
-                      COALESCE((SELECT e.to_status FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.to_status IS NOT NULL AND e.created_at <= ?
-                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), CASE WHEN t.created_at <= ? THEN 'moi_tao' END) AS st
-                 FROM tickets t WHERE t.organization_id = ? AND t.deleted_at IS NULL${siteSql}) s`,
+                      COALESCE((SELECT e.to_status FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.to_status IS NOT NULL AND e.created_at <= $2
+                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), CASE WHEN t.created_at <= $3 THEN 'moi_tao' END) AS st
+                 FROM tickets t WHERE t.organization_id = $4 AND t.deleted_at IS NULL${siteSql(5)}) s`,
       siteId ? [day, at, at, org, siteId] : [day, at, at, org],
     );
-    const [{ n }] = await this.ds.query(`SELECT COUNT(*) n FROM tickets t WHERE t.organization_id = ? AND t.deleted_at IS NULL AND t.status = 'hoan_thanh' AND t.completed_at >= ? AND t.completed_at < ?${siteSql}`, siteId ? [org, from, to, siteId] : [org, from, to]);
+    const [{ n }] = await this.ds.query(`SELECT COUNT(*)::int n FROM tickets t WHERE t.organization_id = $1 AND t.deleted_at IS NULL AND t.status = 'hoan_thanh' AND t.completed_at >= $2 AND t.completed_at < $3${siteSql(4)}`, siteId ? [org, from, to, siteId] : [org, from, to]);
     return { open: Number(snap.open), inProgress: Number(snap.in_progress), overdue: Number(snap.overdue), completed: Number(n) };
   }
 
@@ -237,11 +237,13 @@ export class TicketsService extends TenantCrudService<Ticket> {
   /** `BT-YYMMDD-NNNN`: atomic per (organization, local day) counter; the row lock lives until the creating transaction ends. */
   private async nextCode(m: EntityManager, org: string, localDate: string): Promise<string> {
     const day = localDate.slice(2, 4) + localDate.slice(5, 7) + localDate.slice(8, 10);
-    await m.query('INSERT INTO `ticket_sequences` (`organization_id`, `day`, `last_value`) VALUES (?, ?, LAST_INSERT_ID(1)) ON DUPLICATE KEY UPDATE `last_value` = LAST_INSERT_ID(`last_value` + 1)', [org, day]);
-    const n = Number((await m.query('SELECT LAST_INSERT_ID() AS n'))[0].n);
+    const [{ n }] = await m.query(
+      'INSERT INTO ticket_sequences (organization_id, day, last_value) VALUES ($1, $2, 1) ON CONFLICT (organization_id, day) DO UPDATE SET last_value = ticket_sequences.last_value + 1 RETURNING last_value AS n',
+      [org, day],
+    );
     // Rolled back with the creating transaction, so the counter keeps its last valid value (no gap, no 5-digit code).
-    if (n > MAX_PER_DAY) throw appError('CONFLICT', `Đã đạt giới hạn ${MAX_PER_DAY} phiếu bảo trì trong ngày`);
-    return `BT-${day}-${String(n).padStart(4, '0')}`;
+    if (Number(n) > MAX_PER_DAY) throw appError('CONFLICT', `Đã đạt giới hạn ${MAX_PER_DAY} phiếu bảo trì trong ngày`);
+    return `BT-${day}-${String(Number(n)).padStart(4, '0')}`;
   }
 
   private async event(m: EntityManager, u: AuthUser, ticketId: string, e: Partial<TicketEvent> & Pick<TicketEvent, 'type'>): Promise<void> {
