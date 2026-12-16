@@ -9,6 +9,7 @@ const daySummary = vi.fn();
 const dev = (id: string, vendor: string) => ({ id, code: `INV-0${id}`, label: `INV-0${id} (String ${id})`, serial: id, model: null, vendor, health: 'healthy', voltageV: 1, currentA: 1, temperatureC: 1, powerKw: 1, sampleAt: null });
 vi.mock('@/lib/api/hooks', () => ({
   useIsDemoOrg: () => true,
+  useOrgNow: () => ({ now: new Date('2025-01-20T05:45:00Z'), ready: true, error: false, refetch: vi.fn() }),
   useSiteDaySummary: (...a: unknown[]) => daySummary(...a),
   useSiteDetail: () => ({ data: undefined }),
   useSiteDevices: () => ({ data: { items: [dev('1', 'huawei_fusionsolar'), dev('2', 'growatt')], total: 2 }, isPending: false, error: null, refetch: vi.fn() }),
@@ -33,6 +34,14 @@ describe('site monitoring page', () => {
     expect(screen.getByRole('radio', { name: 'Tháng' })).toBeTruthy();
     expect(screen.getByLabelText('Kỳ trước')).toBeTruthy();
     expect(daySummary).toHaveBeenCalledWith('1', ''); // invalid date → default (and the day query is off for month)
+  });
+  it('error fallback date control defaults to the org-clock day (demo_now 20/01/2025), not the device date', async () => {
+    search = 'range=month';
+    daySummary.mockReturnValue({ isPending: false, error: new Error('x'), data: undefined, refetch: vi.fn() });
+    const { default: Page } = await import('./page');
+    render(<Suspense fallback={null}><Page params={params} /></Suspense>);
+    expect(await screen.findByText('Không tải được dữ liệu giám sát.')).toBeTruthy();
+    expect((screen.getByLabelText('Ngày') as HTMLInputElement).value).toContain('20/01/2025');
   });
   it('reports the onboarding monitoring_viewed event from the page', async () => {
     daySummary.mockReturnValue({ isPending: true, error: null, data: undefined, refetch: vi.fn() });

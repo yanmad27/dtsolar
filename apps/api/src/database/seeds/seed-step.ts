@@ -4,7 +4,7 @@ export interface SeedContext {
   ds: DataSource;
   /** DTSOLAR organization id (users/roles/orgs are already seeded when steps run). */
   organizationId: string;
-  /** Real time of the run. DTSOLAR's own clock is `organizations.demo_now` (20/01/2025 12:45 VN); telemetry is not yet anchored on it (F4c). */
+  /** Real time of the run. DTSOLAR's own clock is `organizations.demo_now` (20/01/2025 12:45 VN); telemetry (step 40) is generated on it, so steps read the org clock, not `now`. */
   now: Date;
 }
 
