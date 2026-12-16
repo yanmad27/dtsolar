@@ -37,6 +37,6 @@ export function setupApp(app: INestApplication): void {
   app.setGlobalPrefix('api/v1');
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.useWebSocketAdapter(new AppIoAdapter(app, env.corsOrigin));
+  app.useWebSocketAdapter(new AppIoAdapter(app, env.corsOrigin, { cfg: env.redis, prefix: env.queuePrefix }));
   app.enableCors({ origin: env.corsOrigin, credentials: true });
 }
