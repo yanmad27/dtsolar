@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { lstat, readdir, unlink } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import type { DataSource } from 'typeorm';
+import type { AppEnv } from '../../../config/env';
 import { File } from '../../../database/entities/file.entity';
 import type { FileStorageService } from '../file-storage.service';
 
@@ -22,18 +23,8 @@ export interface SweepConfig {
   maxDelete: number;
 }
 
-const intIn = (v: string | undefined, def: number, min: number, max: number): number => {
-  const n = v === undefined || v.trim() === '' ? NaN : Number(v);
-  return Number.isInteger(n) && n >= min && n <= max ? n : def;
-};
-export function readSweepConfig(env: NodeJS.ProcessEnv = process.env): SweepConfig {
-  const raw = env.FILE_SWEEP_DRY_RUN?.trim().toLowerCase();
-  return {
-    dryRun: !(raw === 'false' || raw === '0' || raw === 'no' || raw === 'off'),
-    graceHours: intIn(env.FILE_SWEEP_GRACE_HOURS, 24, 1, 24 * 365),
-    maxSample: intIn(env.FILE_SWEEP_MAX_SAMPLE, 20, 0, 200),
-    maxDelete: intIn(env.FILE_SWEEP_MAX_DELETE, 1000, 0, 100_000),
-  };
+export function readSweepConfig(cfg: Pick<AppEnv, 'fileSweepDryRun' | 'fileSweepGraceHours' | 'fileSweepMaxSample' | 'fileSweepMaxDelete'>): SweepConfig {
+  return { dryRun: cfg.fileSweepDryRun, graceHours: cfg.fileSweepGraceHours, maxSample: cfg.fileSweepMaxSample, maxDelete: cfg.fileSweepMaxDelete };
 }
 
 export interface SweepResult {

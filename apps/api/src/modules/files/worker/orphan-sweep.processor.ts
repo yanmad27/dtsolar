@@ -13,12 +13,12 @@ export class OrphanSweepProcessor extends QueueProcessor {
   protected readonly concurrency = 1;
   protected readonly handlers: Record<string, JobHandler<object, unknown>> = {
     [JOB_FILES_ORPHAN_SWEEP]: async () => {
-      const cfg = readSweepConfig();
+      const cfg = readSweepConfig(this.appCfg);
       const r = await sweepOrphanFiles(this.ds, this.storage, cfg);
       this.sweepLog.log(`files.orphan-sweep ${cfg.dryRun ? 'DRY-RUN' : 'DELETE'}: ${JSON.stringify(r)}`);
       return r;
     },
   };
   protected override readonly schedules: JobSchedule[] = [{ id: 'files-orphan-sweep-daily', pattern: '15 4 * * *', jobName: JOB_FILES_ORPHAN_SWEEP }];
-  constructor(@Inject(AppConfig) cfg: AppConfig, private readonly ds: DataSource, private readonly storage: FileStorageService) { super(cfg); }
+  constructor(@Inject(AppConfig) private readonly appCfg: AppConfig, private readonly ds: DataSource, private readonly storage: FileStorageService) { super(appCfg); }
 }

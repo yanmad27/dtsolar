@@ -12,6 +12,7 @@ import { OrphanSweepProcessor } from '../src/modules/files/worker/orphan-sweep.p
 import { FilesWorkerModule } from '../src/modules/files/worker/files-worker.module';
 import { WorkerModule } from '../src/worker.module';
 import { AppConfig } from '../src/config/config.module';
+import { readEnv } from '../src/config/env';
 import { readSweepConfig, sweepOrphanFiles, type SweepConfig } from '../src/modules/files/worker/orphan-sweep';
 
 loadEnv();
@@ -66,11 +67,13 @@ afterAll(async () => {
   rmSync(OUTSIDE, { recursive: true, force: true });
 });
 
+const sweepCfg = (e: Record<string, string>) => readSweepConfig(readEnv({ JWT_SECRET: 'x'.repeat(40), DB_NAME: 'd', DB_USER: 'u', DB_PASSWORD: 'p', ...e } as never));
+
 describe('files.orphan-sweep', () => {
   it('config: dry-run by default, grace default 24h, bad values fall back', () => {
-    expect(readSweepConfig({})).toEqual({ dryRun: true, graceHours: 24, maxSample: 20, maxDelete: 1000 });
-    expect(readSweepConfig({ FILE_SWEEP_DRY_RUN: 'maybe', FILE_SWEEP_GRACE_HOURS: '-3' }).dryRun).toBe(true);
-    expect(readSweepConfig({ FILE_SWEEP_DRY_RUN: 'false', FILE_SWEEP_GRACE_HOURS: '48' })).toMatchObject({ dryRun: false, graceHours: 48 });
+    expect(sweepCfg({})).toEqual({ dryRun: true, graceHours: 24, maxSample: 20, maxDelete: 1000 });
+    expect(sweepCfg({ FILE_SWEEP_DRY_RUN: 'maybe', FILE_SWEEP_GRACE_HOURS: '-3' }).dryRun).toBe(true);
+    expect(sweepCfg({ FILE_SWEEP_DRY_RUN: 'false', FILE_SWEEP_GRACE_HOURS: '48' })).toMatchObject({ dryRun: false, graceHours: 48 });
   });
 
   it('dry-run reports old orphans in both directions, ignores fresh ones and matched pairs, deletes nothing', async () => {
