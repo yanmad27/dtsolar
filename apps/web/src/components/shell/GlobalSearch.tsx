@@ -22,7 +22,7 @@ export function GlobalSearch() {
 
   const rows = useMemo<Row[]>(() => (ready ? SEARCH_SECTIONS.flatMap(({ key }) => query.data![key].map((hit) => ({ section: key, hit }))) : []), [ready, query.data]);
   const byKey = useMemo(() => new Map(rows.map((r) => [`${r.section}-${r.hit.id}`, r])), [rows]);
-  const options = useMemo<ShellSearchOption[]>(() => rows.map((r) => ({ key: `${r.section}-${r.hit.id}`, label: r.hit.label })), [rows]);
+  const options = useMemo<ShellSearchOption[]>(() => rows.map((r) => ({ key: `${r.section}-${r.hit.id}`, label: r.hit.label, group: TITLES[r.section] })), [rows]);
 
   let emptyText: string | undefined;
   if (trimmed.length === 0 || options.length) emptyText = undefined;
@@ -44,18 +44,14 @@ export function GlobalSearch() {
     renderOption: (o: ShellSearchOption) => {
       const r = byKey.get(o.key);
       if (!r) return o.label;
-      const first = rows.findIndex((x) => x.section === r.section) === rows.indexOf(r);
       return (
-        <>
-          {first && <span aria-hidden="true" className="-mx-4 -mt-2 mb-1 block px-4 pt-1 text-xs font-semibold uppercase tracking-wide text-muted">{TITLES[r.section]}</span>}
-          <span data-testid="search-hit" className="flex items-center justify-between gap-3">
-            <span className="min-w-0"><span className="block truncate font-medium text-ink">{r.hit.label}</span>{r.hit.sublabel && <span className="block truncate text-xs text-muted">{r.hit.sublabel}</span>}</span>
-            {r.hit.draft && <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-700">Bản nháp</span>}
-          </span>
-        </>
+        <span data-testid="search-hit" className="flex items-center justify-between gap-3">
+          <span className="min-w-0"><span className="block truncate font-medium text-ink">{r.hit.label}</span>{r.hit.sublabel && <span className="block truncate text-xs text-muted">{r.hit.sublabel}</span>}</span>
+          {r.hit.draft && <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-700">Bản nháp</span>}
+        </span>
       );
     },
-  }), [options, emptyText, byKey, rows, router]);
+  }), [options, emptyText, byKey, router]);
 
   useShellSearch({ value: q, onChange: setQ, results });
   return null;
