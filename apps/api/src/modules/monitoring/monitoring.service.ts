@@ -60,11 +60,14 @@ export class MonitoringService extends TenantCrudService<Site> {
   private readonly log = new Logger(MonitoringService.name);
   constructor(@InjectRepository(Site) repo: Repository<Site>, private readonly clock: Clock, private readonly demo: DemoSummariesService, @Optional() private readonly vendor?: VendorMonitoringService) { super(repo); }
 
+  /** Vendor (real-data) sites always use the real clock, so the default day is the real current day; simulated sites keep the org (demo) clock. */
+  private nowFor(org: string, site: Site): Promise<Date> | Date { return site.telemetrySource === 'vendor' ? new Date() : this.clock.now(org); }
+
   private q<T = Record<string, unknown>>(sql: string, params: unknown[]): Promise<T[]> { return this.repo.manager.query(sql, params) as Promise<T[]>; }
 
   async get(u: AuthUser, siteId: string, range: MonitoringRange, date: string | undefined): Promise<SiteMonitoringDto> {
-    const now = await this.clock.now(u.organizationId);
     const site = await this.monitoredSite(u, siteId);
+    const now = await this.nowFor(u.organizationId, site);
     const today = localDateOf(now);
     const period = resolvePeriod(range, date, today);
     if (site.telemetrySource === 'vendor') return this.vendor!.get(u.organizationId, site, period);
@@ -274,8 +277,8 @@ export class MonitoringService extends TenantCrudService<Site> {
 
   /** Selected-day summary (design 06) with the previous-day comparison; authored figures only on the org-now day of a demo org. */
   async daySummary(u: AuthUser, siteId: string, q: { date?: string; from?: string; to?: string }): Promise<SiteDaySummaryDto> {
-    const now = await this.clock.now(u.organizationId);
     const site = await this.monitoredSite(u, siteId);
+    const now = await this.nowFor(u.organizationId, site);
     const today = localDateOf(now);
     const day = resolveDayWindow(q, today, 1).firstDay;
     const org = u.organizationId;
@@ -328,8 +331,8 @@ export class MonitoringService extends TenantCrudService<Site> {
    * Derived from telemetry (D5 has no event log). For a demo org whose window is exactly the org-now day, the authored S10 events REPLACE the derived ones.
    */
   async eventsList(u: AuthUser, siteId: string, q: PageQuery & { date?: string; from?: string; to?: string }): Promise<ListResponse<SiteEventDto, SiteEventsSummary>> {
-    const now = await this.clock.now(u.organizationId);
     const site = await this.monitoredSite(u, siteId);
+    const now = await this.nowFor(u.organizationId, site);
     const today = localDateOf(now);
     const w = resolveDayWindow(q, today, 31);
     const { page, pageSize } = resolvePage(q);
@@ -358,8 +361,8 @@ export class MonitoringService extends TenantCrudService<Site> {
 
   /** Inverters of the site (paged, by serial) with the latest sample at or before org now; offline devices show no live values. */
   async devices(u: AuthUser, siteId: string, q: PageQuery): Promise<ListResponse<SiteDeviceDto>> {
-    const now = await this.clock.now(u.organizationId);
     const site = await this.monitoredSite(u, siteId);
+    const now = await this.nowFor(u.organizationId, site);
     if (site.telemetrySource === 'vendor') return this.vendor!.devices(u.organizationId, siteId, q);
     const { page, pageSize } = resolvePage(q);
     const org = u.organizationId;

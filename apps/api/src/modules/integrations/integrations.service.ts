@@ -151,10 +151,10 @@ export class IntegrationsService {
   }
 
   async due(): Promise<{ id: string; organizationId: string }[]> {
-    return this.ds.getRepository(VendorConnection).createQueryBuilder('c').select(['c.id', 'c.organizationId'])
+    return this.ds.getRepository(VendorConnection).createQueryBuilder('c').select(['c.id', 'c.organizationId', 'c.lastAttemptAt'])
       .innerJoin(Site, 's', "s.id = c.site_id AND s.organization_id = c.organization_id AND s.deleted_at IS NULL AND s.telemetry_source = 'vendor' AND s.status <> 'ban_nhap'")
       .where("c.enabled = 1 AND c.mode = 'native'").andWhere('(c.last_attempt_at IS NULL OR c.last_attempt_at <= :due)', { due: new Date(Date.now() - POLL_MS) })
-      .andWhere('(c.locked_until IS NULL OR c.locked_until < :now)', { now: new Date() }).orderBy('c.last_attempt_at', 'ASC').take(200).getMany();
+      .andWhere('(c.locked_until IS NULL OR c.locked_until < :now)', { now: new Date() }).orderBy('c.lastAttemptAt', 'ASC').take(200).getMany();
   }
 
   async sync(org: string, id: string): Promise<IntegrationSyncResult> {
