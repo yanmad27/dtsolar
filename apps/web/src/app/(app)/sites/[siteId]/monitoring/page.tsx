@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, use, useCallback } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { MONITORING_RANGES, type MonitoringRange } from '@dt/shared';
+import { CONNECTOR_VENDOR_LABELS, MONITORING_RANGES, type MonitoringRange } from '@dt/shared';
 import { DayNavigator, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, SegmentedControl, vnDateOf } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useReportMonitoringViewed } from '@/lib/api/onboarding-hooks';
@@ -86,7 +86,7 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
         <SiteHeaderCard site={d.site} capacityKwp={d.capacityKwp.value} vendors={detail.data?.vendors} connection={realConnection ?? detail.data?.connectionStatus} />
       </div>
       {d.source && <p role="status" className="rounded-lg border border-line bg-white p-3 text-sm">
-        Nguồn: {d.source.kind === 'bridge' ? 'Bridge dữ liệu thật' : 'API hãng'} · Cập nhật: {d.source.lastSampleAt ? new Date(d.source.lastSampleAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : 'Chưa có dữ liệu'}{d.source.stale ? ' · Dữ liệu chưa có hoặc đã cũ' : ''}. Chỉ số chưa được hãng cung cấp hiển thị “—”. Sản lượng là bộ đếm ngày gần nhất đã nhận, có thể chưa đủ ngày.
+        <strong>Dữ liệu thật{detail.data?.vendors?.length ? ` · ${detail.data.vendors.map((v) => CONNECTOR_VENDOR_LABELS[v] ?? v).join(', ')}` : ''}</strong> · Nguồn: {d.source.kind === 'bridge' ? 'Bridge dữ liệu thật' : 'API hãng'} · Cập nhật: {d.source.lastSampleAt ? new Date(d.source.lastSampleAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : 'Chưa có dữ liệu'}{d.source.stale ? ' · Dữ liệu chưa có hoặc đã cũ' : ''}. Chỉ số chưa được hãng cung cấp hiển thị “—”. Sản lượng là bộ đếm ngày gần nhất đã nhận, có thể chưa đủ ngày.
       </p>}
       {range === 'day' ? (
         <>

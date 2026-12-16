@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { SitePermission, type ConnectorVendor, type IntegrationDto, type IntegrationMode } from '@dt/shared';
 import { Badge, Button, Can, Card, ErrorState, Input, LoadingSkeleton, Select, Text, useToast } from '@/core';
-import { useAllSites, useIsDemoOrg } from '@/lib/api/hooks';
+import { useAllSites, useAllowRealConnections, useIsDemoOrg } from '@/lib/api/hooks';
 import { useIntegrationActions, useIntegrationBrands, useIntegrations } from '@/lib/api/integrations-hooks';
 import { toastError } from '@/lib/api/errors';
 
@@ -11,7 +11,8 @@ const when = (v: string | null) => v ? new Date(v).toLocaleString('vi-VN', { tim
 const statusLabel = { pending: 'Chờ dữ liệu', connected: 'Đã nhận dữ liệu', error: 'Lỗi kết nối', paused: 'Tạm dừng' };
 
 export function IntegrationSettings() {
-  const demo = useIsDemoOrg();
+  const demoOrg = useIsDemoOrg(); const allowReal = useAllowRealConnections();
+  const demo = demoOrg && !allowReal; // demo orgs without the allowance cannot save real connections
   const brands = useIntegrationBrands(); const list = useIntegrations(); const sites = useAllSites(); const action = useIntegrationActions(); const { toast } = useToast();
   const [siteId, setSiteId] = useState(''); const [vendor, setVendor] = useState<ConnectorVendor>('deye'); const [mode, setMode] = useState<IntegrationMode>('native');
   const [plantId, setPlantId] = useState(''); const [config, setConfig] = useState<Record<string, string>>({}); const [credentials, setCredentials] = useState<Record<string, string>>({});
@@ -27,7 +28,8 @@ export function IntegrationSettings() {
   return (
     <div className="space-y-4">
       <Card title="Kết nối inverter">
-        <Text variant="muted">Kết nối dữ liệu thật theo công trình. Deye và Solis có adapter API trực tiếp đang chờ kiểm chứng; các hãng còn lại nhận dữ liệu từ bridge qua API có xác thực.</Text>
+        <Text variant="muted">Kết nối dữ liệu thật theo công trình. Deye, Solis và SolaX có adapter API trực tiếp (đang chờ kiểm chứng với tài khoản thật); các hãng còn lại nhận dữ liệu từ bridge qua API có xác thực.</Text>
+        {demoOrg && allowReal && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">Tổ chức demo được phép có đúng một kết nối dữ liệu thật (SolaX). Kết nối này bị khóa, không thể sửa hoặc đổi xác thực từ giao diện; vẫn có thể đồng bộ.</p>}
         {demo && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">Bạn đang xem giao diện kết nối trong môi trường demo. Để lưu kết nối và thông tin xác thực thật, hãy dùng tổ chức riêng.</p>}
         <Can permission={SitePermission.WRITE}>
           <form className="mt-4 grid max-w-3xl gap-4 sm:grid-cols-2" autoComplete="off" onSubmit={(e) => {
@@ -64,8 +66,9 @@ export function IntegrationSettings() {
           <Link href={`/sites/${c.siteId}/monitoring`} className="text-sm text-green-700 underline">Xem giám sát</Link>
           <Can permission={SitePermission.WRITE}>
             {c.mode === 'native' && <Button variant="secondary" loading={action.isPending} disabled={!c.enabled} onClick={() => run({ action: 'sync', id: c.id }, 'Đã đưa yêu cầu đồng bộ vào hàng đợi')}>Đồng bộ ngay</Button>}
-            <Button variant="secondary" loading={action.isPending} onClick={() => run({ action: 'enabled', id: c.id, body: { enabled: !c.enabled } }, c.enabled ? 'Đã tạm dừng kết nối' : 'Đã bật kết nối')}>{c.enabled ? 'Tạm dừng' : 'Bật kết nối'}</Button>
-            <Button variant="secondary" onClick={() => edit(c)}>Sửa cấu hình / xác thực</Button>
+            {!c.locked && <Button variant="secondary" loading={action.isPending} onClick={() => run({ action: 'enabled', id: c.id, body: { enabled: !c.enabled } }, c.enabled ? 'Đã tạm dừng kết nối' : 'Đã bật kết nối')}>{c.enabled ? 'Tạm dừng' : 'Bật kết nối'}</Button>}
+            {!c.locked && <Button variant="secondary" onClick={() => edit(c)}>Sửa cấu hình / xác thực</Button>}
+            {c.locked && <Badge tone="neutral">Đã khóa · dữ liệu thật</Badge>}
           </Can>
         </div>
       </Card>)}

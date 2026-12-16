@@ -26,7 +26,8 @@ export class UsersService {
     const user = await this.get(a.organizationId, a.userId);
     const demo = await this.clock.demoNow(a.organizationId);
     const now = demo ?? (await this.clock.now(a.organizationId));
-    return { ...user, orgNow: now.toISOString(), demoNow: demo ? demo.toISOString() : null };
+    const org = await this.orgs.findOneByOrFail({ id: a.organizationId });
+    return { ...user, orgNow: now.toISOString(), demoNow: demo ? demo.toISOString() : null, allowRealConnections: org.allowRealConnections };
   }
 
   async list(organizationId: string): Promise<UserDto[]> {

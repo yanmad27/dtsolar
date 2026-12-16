@@ -25,6 +25,7 @@ const step: SeedStep = {
       if (!customerId) continue;
       const cur = have.get(s.slug);
       if (cur?.deleted_at) continue;
+      if (cur?.telemetry_source === 'vendor') continue; // connected to real data (demo allowance): the seed never converges or simulates it
       const want: Record<string, unknown> = {
         customer_id: customerId, name: s.name, slug: s.slug, code: s.code, address: `${s.province}, Việt Nam`, province: s.province, latitude: s.lat.toFixed(7), longitude: s.lng.toFixed(7),
         capacity_kwp: s.capacityKwp.toFixed(2), commissioning_date: vnDate(s.createdAt), lifecycle_stage: s.stage, status: s.status, connector_vendor: s.vendor,
@@ -47,11 +48,11 @@ const step: SeedStep = {
         part.flatMap((v) => [organizationId, ...v]));
     }
 
-    const ids = new Map(((await ds.query('SELECT id, slug, deleted_at FROM `sites` WHERE `organization_id` = ?', [organizationId])) as { id: string; slug: string; deleted_at: Date | null }[]).map((r) => [r.slug, r]));
+    const ids = new Map(((await ds.query('SELECT id, slug, deleted_at, telemetry_source FROM `sites` WHERE `organization_id` = ?', [organizationId])) as { id: string; slug: string; deleted_at: Date | null; telemetry_source: string }[]).map((r) => [r.slug, r]));
     const devs = new Map(((await ds.query('SELECT id, serial, vendor, model, rated_kw, created_at, updated_at, deleted_at FROM `devices` WHERE `organization_id` = ?', [organizationId])) as Record<string, unknown>[]).map((d) => [d.serial as string, d]));
     for (const s of sites.filter((x) => x.named)) {
       const row = ids.get(s.slug);
-      if (!row || row.deleted_at) continue;
+      if (!row || row.deleted_at || row.telemetry_source === 'vendor') continue;
       const inverters = s.devices.filter((d) => d.startsWith('INV')).length;
       const wanted = new Set<string>();
       for (const suffix of s.devices) {

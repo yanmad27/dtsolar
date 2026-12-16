@@ -19,7 +19,7 @@ Bridge là API nhận dữ liệu đã chuẩn hóa, **không phải adapter g�
 
 ## Chuẩn bị khi đến giai đoạn test
 
-1. Dùng môi trường pilot có MySQL 8, Redis và tổ chức riêng; demo org không nhận dữ liệu thật.
+1. Dùng môi trường pilot có MySQL 8, Redis và tổ chức riêng; demo org không nhận dữ liệu thật, trừ ngoại lệ PoC bên dưới.
 2. Chạy `npm run db:migrate` để áp dụng `VendorIntegrations1797500000000`; deployment demo đã áp dụng migration này.
 3. Với native, đặt `INTEGRATIONS_ENCRYPTION_KEY` là 64 ký tự hex ngẫu nhiên, cùng giá trị trên API và worker. Có thể tạo bằng `openssl rand -hex 32`. Không dùng JWT secret làm khóa. Sao lưu khóa qua kênh quản lý secret; mất/đổi khóa yêu cầu nhập lại credential. Biến đã được chuyển tiếp qua shared env trong compose Dokploy; không có thay đổi deployment đang chạy.
 4. Khởi động API, worker và web; vào **Cài đặt → Kết nối inverter**. OWNER/MANAGER có `sites:write` tạo/sửa; người có `sites:read` xem trạng thái. Có thể chọn công trình đã xuất bản.
@@ -130,3 +130,13 @@ SolaX Cloud là hãng native thứ ba (cùng Deye, Solis). Hiển thị là dữ
 - Giới hạn gói: 100 lượt gọi/phút (1.000.000/ngày). Adapter nghỉ ~0,7 giây giữa các lần gọi và dừng sau 85 giây. Mã 10406/11500 hoãn 2 phút, 10405 hoãn 1 giờ.
 - Chưa kiểm chứng trên thiết bị thật trên production; pull chỉ lấy snapshot mới nhất, không backfill lịch sử.
 - Công suất âm (nạp pin) được ghi nhận bằng 0; thay thế credential (`PATCH /integrations/:id/credentials`) xóa mọi token đã cache và token OAuth, nên phải ủy quyền lại (`authorize`) sau khi đổi Client ID/Secret. Ghi credential trong lúc đồng bộ chỉ thực hiện khi lease còn hiệu lực.
+
+
+## Ngoại lệ PoC: một kết nối thật trong org demo DTSOLAR (#284)
+
+- Cột `organizations.allow_real_connections` (migration `OrgAllowRealConnections1797700000000`, mặc định 0) được migration đặt thành 1 **chỉ** cho org `DTSOLAR` (`is_demo = 1`). Không đặt qua env hoặc API; các demo org khác vẫn bị 409 khi tạo kết nối.
+- Org demo được phép chỉ có **một** kết nối (native hoặc bridge); kết nối thứ hai trả 409 `Tổ chức demo chỉ được có một kết nối dữ liệu thật`.
+- Kết nối đó bị **khóa** vì tài khoản demo là công khai: `PATCH /integrations/:id`, `/credentials`, `/config` trả 409 `Kết nối thật trong tổ chức demo đã được khóa; liên hệ quản trị viên để thay đổi`. `sync`, `solax/authorize` và callback vẫn dùng được. Xoay credential hoặc đổi trạm là thao tác quản trị trên DB (không có API), ví dụ thay `encrypted_credentials` bằng bản đã seal cho đúng `organization_id`/`site_id`.
+- Công trình có `telemetry_source = 'vendor'` không bao giờ nhận dữ liệu mô phỏng (worker, endpoint simulate, seed). Seed bỏ qua công trình vendor.
+- `demo-reset` (DEMO_RESET_TOKEN mới) giữ lại, trong org demo có cờ trên: công trình vendor-mode cùng `vendor_connections`, `devices`, `vendor_readings` và khách hàng của công trình đó; mọi dữ liệu mô phỏng khác vẫn bị xóa rồi seed lại. Ticket, cảnh báo, lịch sử giai đoạn... gắn với công trình vendor vẫn bị xóa. Reset từ chối chạy (không xóa gì) nếu bảng được giữ phụ thuộc một bảng bị xóa.
+- Bridge `POST /integrations/:id/readings` vẫn mở cho người có `sites:write`; PoC dùng native nên chưa khóa đường này.

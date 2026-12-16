@@ -14,6 +14,8 @@ export interface IntegrationDto {
   externalPlantId: string; config: Record<string, string>; hasCredentials: boolean; enabled: boolean;
   status: 'pending' | 'connected' | 'error' | 'paused'; statusMessage: string | null;
   lastAttemptAt: string | null; lastSuccessAt: string | null; lastSampleAt: string | null; stale: boolean;
+  /** True for the single real connection of a demo org with the allowance: edit/credentials/enable endpoints answer 409 (sync stays open). */
+  locked: boolean;
 }
 /** Daily counters belong to recordedAt's UTC+7 date. Null means unknown. */
 export interface VendorReadingInput {
