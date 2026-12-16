@@ -9,13 +9,13 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Update
 @Index('uq_telemetry_daily_site_day', ['siteId', 'day'], { unique: true })
 @Index('idx_telemetry_daily_org_day', ['organizationId', 'day'])
 export class TelemetryDaily {
-  @PrimaryGeneratedColumn({ type: 'bigint', unsigned: true }) id: string;
-  @Column({ type: 'bigint', unsigned: true }) organizationId: string;
-  @Column({ type: 'bigint', unsigned: true }) siteId: string;
+  @PrimaryGeneratedColumn('identity', { type: 'bigint', generatedIdentity: 'BY DEFAULT' }) id: string;
+  @Column({ type: 'bigint' }) organizationId: string;
+  @Column({ type: 'bigint' }) siteId: string;
   @Column({ type: 'date' }) day: string;
   @Column({ type: 'decimal', precision: 14, scale: 3 }) energyKwh: string;
   @Column({ type: 'decimal', precision: 12, scale: 3 }) peakPowerKw: string;
   @Column({ type: 'decimal', precision: 8, scale: 3 }) irradiationKwhM2: string;
-  @CreateDateColumn() createdAt: Date;
-  @UpdateDateColumn() updatedAt: Date;
+  @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
+  @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;
 }

@@ -61,13 +61,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      # TEMPORARY (#304): the PostgreSQL baseline migration lands in sub-PR 4; until then there is nothing to migrate.
-      # scripts/ci/pg-guards.mjs migrate-step fails the build if the baseline exists and this step is conditional or missing.
-      - name: db:migrate skipped (no PostgreSQL baseline migration yet)
-        if: hashFiles('apps/api/src/database/migrations/*PostgresBaseline*') == ''
-        run: echo "::notice::npm run db:migrate skipped - apps/api/src/database/migrations/*PostgresBaseline* does not exist yet (#304)"
+      # scripts/ci/pg-guards.mjs migrate-step fails the build if this step is missing or conditional (#304).
       - run: npm run db:migrate
-        if: hashFiles('apps/api/src/database/migrations/*PostgresBaseline*') != ''
       - name: Guard - db:migrate step (#304)
         run: node scripts/ci/pg-guards.mjs migrate-step
       - name: Guard - PG_PENDING ratchet (#304)

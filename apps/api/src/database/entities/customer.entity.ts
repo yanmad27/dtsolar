@@ -9,7 +9,7 @@ import { TenantEntity } from '../../core/tenant.entity';
 @Index('idx_customers_org_province', ['organizationId', 'province'])
 @Index('idx_customers_org_name', ['organizationId', 'name'])
 export class Customer extends TenantEntity {
-  @Column({ type: 'varchar', length: 30 }) code: string;
+  @Column({ type: 'varchar', length: 30, collation: 'ci_ai' }) code: string;
   @Column({ type: 'varchar', length: 200 }) name: string;
   @Column({ type: 'varchar', length: 20, default: 'doanh_nghiep' }) type: CustomerType;
   @Column({ type: 'varchar', length: 20, default: 'active' }) status: CustomerStatus;

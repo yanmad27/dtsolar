@@ -4,10 +4,10 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Update
 @Entity('refresh_token_families')
 @Index('idx_rtf_org_user', ['organizationId', 'userId'])
 export class RefreshTokenFamily {
-  @PrimaryGeneratedColumn({ type: 'bigint', unsigned: true }) id: string;
-  @Column({ type: 'bigint', unsigned: true }) organizationId: string;
-  @Column({ type: 'bigint', unsigned: true }) userId: string;
-  @Column({ type: 'datetime', precision: 3, nullable: true }) revokedAt: Date | null;
-  @CreateDateColumn() createdAt: Date;
-  @UpdateDateColumn() updatedAt: Date;
+  @PrimaryGeneratedColumn('identity', { type: 'bigint', generatedIdentity: 'BY DEFAULT' }) id: string;
+  @Column({ type: 'bigint' }) organizationId: string;
+  @Column({ type: 'bigint' }) userId: string;
+  @Column({ type: 'timestamptz', precision: 3, nullable: true }) revokedAt: Date | null;
+  @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
+  @UpdateDateColumn({ type: 'timestamptz' }) updatedAt: Date;
 }

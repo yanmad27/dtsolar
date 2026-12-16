@@ -3,13 +3,11 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { ROLE_PERMISSIONS, RoleCode, formatAlertTypeWithDetail, type AlertAnalysisDto, type AlertDetail, type AlertDto, type AlertListResponse, type AlertType, type DetectResult } from '@dt/shared';
+import { formatAlertTypeWithDetail, type AlertAnalysisDto, type AlertDetail, type AlertDto, type AlertListResponse, type AlertType, type DetectResult } from '@dt/shared';
 import { formatVi } from '../src/ai/rule-based-root-cause-analyzer';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
-import { AlertsPermissions1796808098485 } from '../src/database/migrations/1796808098485-AlertsPermissions';
-import { AlertTypesDetail1796812621956 } from '../src/database/migrations/1796812621956-AlertTypesDetail';
 import { runSeed } from '../src/database/seeds/seed';
 import { AlertDetectionService } from '../src/modules/alerts/alert-detection.service';
 import { Clock } from '../src/core/clock';
@@ -600,25 +598,6 @@ describe('soft-deleted site', () => {
   });
 });
 
-describe('permission migration', () => {
-  it('is idempotent and tracks ROLE_PERMISSIONS; signup defaults include alerts:write', async () => {
-    const qr = ds.createQueryRunner();
-    const org = A.org;
-    await ds.query("UPDATE roles SET permissions = JSON_REMOVE(permissions, JSON_UNQUOTE(JSON_SEARCH(permissions, 'one', 'alerts:write'))) WHERE organization_id = ? AND code IN ('MANAGER', 'OWNER')", [org]);
-    const mig = new AlertsPermissions1796808098485();
-    await mig.up(qr);
-    await mig.up(qr);
-    for (const role of Object.values(RoleCode)) {
-      const [r] = await ds.query('SELECT permissions FROM roles WHERE organization_id = ? AND code = ?', [org, role]);
-      const perms: string[] = typeof r.permissions === 'string' ? JSON.parse(r.permissions) : r.permissions;
-      expect([...perms].sort()).toEqual([...ROLE_PERMISSIONS[role]].sort());
-    }
-    await qr.release();
-    const me = (await http.get('/api/v1/auth/me').set(bearer(B.token)).expect(200)).body;
-    expect(JSON.stringify(me)).toContain('alerts:write');
-  });
-});
-
 describe('alert types, detail, evidenceSummary, lastDetectionAt (F1)', () => {
   let C: Tenant;
   let siteC: Awaited<ReturnType<typeof mkSite>>;
@@ -745,26 +724,4 @@ describe('alert types, detail, evidenceSummary, lastDetectionAt (F1)', () => {
     expect(a.detail).toContain('thấp hơn');
   });
 
-  it('migration AlertTypesDetail: down refuses while site-level alerts exist (nothing changed); reverts cleanly without them and re-applies', async () => {
-    const qr = ds.createQueryRunner();
-    const mig = new AlertTypesDetail1796812621956();
-    const n = Number((await ds.query('SELECT COUNT(*) n FROM alerts WHERE device_id IS NULL'))[0].n);
-    expect(n).toBeGreaterThan(0);
-    await expect(mig.down(qr)).rejects.toThrow(`Cannot revert AlertTypesDetail: ${n} site-level alerts exist`);
-    expect(await ds.query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'alerts' AND COLUMN_NAME = 'detail'")).toHaveLength(1);
-    await ds.query('UPDATE alerts SET device_id = ? WHERE device_id IS NULL', [siteC.devices[0].id]); // reassigned
-    const kept = Number((await ds.query('SELECT COUNT(*) n FROM alerts WHERE device_id IS NOT NULL'))[0].n);
-    await mig.down(qr);
-    try {
-      const cols = await ds.query("SELECT COLUMN_NAME c, IS_NULLABLE n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'alerts' AND COLUMN_NAME IN ('device_id', 'detail')");
-      expect(cols).toEqual([{ c: 'device_id', n: 'NO' }]);
-      expect(Number((await ds.query('SELECT COUNT(*) n FROM alerts'))[0].n)).toBe(kept);
-      expect(await ds.query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'organizations' AND COLUMN_NAME = 'last_detection_at'")).toHaveLength(0);
-    } finally {
-      await mig.up(qr);
-      await qr.release();
-    }
-    const cols = await ds.query("SELECT COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND ((TABLE_NAME = 'alerts' AND COLUMN_NAME = 'detail') OR (TABLE_NAME = 'alert_analyses' AND COLUMN_NAME = 'evidence_summary') OR (TABLE_NAME = 'organizations' AND COLUMN_NAME = 'last_detection_at'))");
-    expect(cols).toHaveLength(3);
-  });
 });

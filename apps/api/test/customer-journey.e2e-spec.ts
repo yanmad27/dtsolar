@@ -13,8 +13,7 @@ import { Role } from '../src/database/entities/role.entity';
 import { User } from '../src/database/entities/user.entity';
 import { loadEnv } from '../src/config/env';
 import { runSeed } from '../src/database/seeds/seed';
-import { grantPermissions } from '../src/database/migrations/helpers/permissions';
-import { CUSTOMER_JOURNEY_GRANTS } from '../src/database/migrations/1797600000001-CustomerJourneyPermissions';
+const CUSTOMER_JOURNEY_GRANTS = { OWNER: ['sites:stage_write', 'customers:activity_write'], MANAGER: ['sites:stage_write', 'customers:activity_write'], TECHNICIAN: ['customers:activity_write'] };
 import { bearer, loginToken } from './helpers';
 
 loadEnv();
@@ -78,7 +77,7 @@ afterAll(async () => {
 });
 
 describe('permissions in seeded roles', () => {
-  it('registry grants and the additive migration agree', async () => {
+  it('registry grants cover the old grant list', async () => {
     expect(ROLE_PERMISSIONS.OWNER).toEqual(expect.arrayContaining(['sites:stage_write', 'customers:activity_write']));
     expect(ROLE_PERMISSIONS.MANAGER).toEqual(expect.arrayContaining(['sites:stage_write', 'customers:activity_write']));
     expect(ROLE_PERMISSIONS.TECHNICIAN).toContain('customers:activity_write');
@@ -89,26 +88,6 @@ describe('permissions in seeded roles', () => {
     for (const r of rows) {
       const p: string[] = typeof r.permissions === 'string' ? JSON.parse(r.permissions) : r.permissions;
       for (const c of (CUSTOMER_JOURNEY_GRANTS as Record<string, string[]>)[r.code] ?? []) expect(p).toContain(c);
-    }
-  });
-  it('grant migration appends to an existing role once (idempotent)', async () => {
-    // DEMO2 MANAGER: strip the new codes, run the migration grants twice, then restore the original value.
-    const sel = "SELECT r.id, r.permissions FROM roles r JOIN organizations o ON o.id = r.organization_id WHERE o.code = 'DEMO2' AND r.code = 'MANAGER'";
-    const [orig] = (await ds.query(sel)) as { id: string; permissions: string[] | string }[];
-    const origJson = typeof orig.permissions === 'string' ? orig.permissions : JSON.stringify(orig.permissions);
-    const stripped = (JSON.parse(origJson) as string[]).filter((c) => !CUSTOMER_JOURNEY_GRANTS.MANAGER.includes(c));
-    const qr = ds.createQueryRunner();
-    try {
-      await ds.query('UPDATE roles SET permissions = ? WHERE id = ?', [JSON.stringify(stripped), orig.id]);
-      await grantPermissions(qr, CUSTOMER_JOURNEY_GRANTS); await grantPermissions(qr, CUSTOMER_JOURNEY_GRANTS);
-      const [r] = (await ds.query(sel)) as { permissions: string[] | string }[];
-      const p: string[] = typeof r.permissions === 'string' ? JSON.parse(r.permissions) : r.permissions;
-      expect(p.filter((x) => x === 'sites:stage_write')).toHaveLength(1);
-      expect(p.filter((x) => x === 'customers:activity_write')).toHaveLength(1);
-      expect(p).toEqual(expect.arrayContaining(stripped));
-    } finally {
-      await ds.query('UPDATE roles SET permissions = ? WHERE id = ?', [origJson, orig.id]);
-      await qr.release();
     }
   });
 });
