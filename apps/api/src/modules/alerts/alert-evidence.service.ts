@@ -51,11 +51,11 @@ export class AlertEvidenceService {
 
     const from = sqlDateTime(localDayStart(addDays(date, -SIM_TRAILING_DAYS)));
     const to = sqlDateTime(new Date(localDayStart(date).getTime() + 86_400_000));
-    const wx: { t: Date; v: string }[] = await m.query('SELECT `recorded_at` AS t, `irradiance_wm2` AS v FROM `site_weather_samples` WHERE `organization_id` = ? AND `site_id` = ? AND `recorded_at` >= ? AND `recorded_at` < ? ORDER BY `recorded_at`', [org, alert.siteId, from, to]);
+    const wx: { t: Date; v: string }[] = await m.query('SELECT recorded_at AS t, irradiance_wm2 AS v FROM site_weather_samples WHERE organization_id = $1 AND site_id = $2 AND recorded_at >= $3 AND recorded_at < $4 ORDER BY recorded_at', [org, alert.siteId, from, to]);
     const irr = measureSeries(wx.map((r): SeriesPoint => ({ at: new Date(r.t), v: (Number(r.v) * SLOT_HOURS) / 1000 })), date, end, 'sum');
     if (irr) out.push({ key: 'irradiation', baseline: round(irr.baseline, 3), current: round(irr.current, 3), unit: 'kWh/m²', coveragePct: irr.coveragePct });
 
-    const tp: { t: Date; v: string }[] = await m.query('SELECT `recorded_at` AS t, `temperature_c` AS v FROM `telemetry_samples` WHERE `organization_id` = ? AND `device_id` = ? AND `temperature_c` IS NOT NULL AND `recorded_at` >= ? AND `recorded_at` < ? ORDER BY `recorded_at`', [org, alert.deviceId, from, to]);
+    const tp: { t: Date; v: string }[] = await m.query('SELECT recorded_at AS t, temperature_c AS v FROM telemetry_samples WHERE organization_id = $1 AND device_id = $2 AND temperature_c IS NOT NULL AND recorded_at >= $3 AND recorded_at < $4 ORDER BY recorded_at', [org, alert.deviceId, from, to]);
     const temp = measureSeries(tp.map((r): SeriesPoint => ({ at: new Date(r.t), v: Number(r.v) })), date, end, 'mean');
     if (temp) out.push({ key: 'inverter_temperature', baseline: round(temp.baseline, 2), current: round(temp.current, 2), unit: '°C', coveragePct: temp.coveragePct });
 

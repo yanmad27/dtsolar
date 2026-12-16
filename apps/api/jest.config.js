@@ -3,8 +3,6 @@
 // fails if it is non-empty. CI ratchet: scripts/ci/pg-guards.mjs ratchet (list may never grow vs. the base branch).
 // Keep one path per line, relative to apps/api.
 const PG_PENDING = [
-  'test/alerts.e2e-spec.ts',
-  'test/app.e2e-spec.ts',
   'test/clock.e2e-spec.ts',
   'test/core.e2e-spec.ts',
   'test/demo-reset.e2e-spec.ts',
@@ -14,7 +12,6 @@ const PG_PENDING = [
   'test/onboarding.e2e-spec.ts',
   'test/search-bell.e2e-spec.ts',
   'test/seed-alerts-tickets.e2e-spec.ts',
-  'test/seed-endpoints.e2e-spec.ts',
   'test/sites.e2e-spec.ts',
   'test/tickets-kpi.e2e-spec.ts',
   'test/tickets.e2e-spec.ts',

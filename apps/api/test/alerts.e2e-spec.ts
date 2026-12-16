@@ -3,7 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { formatAlertTypeWithDetail, type AlertAnalysisDto, type AlertDetail, type AlertDto, type AlertListResponse, type AlertType, type DetectResult } from '@dt/shared';
+import { ROLE_PERMISSIONS, RoleCode, formatAlertTypeWithDetail, type AlertAnalysisDto, type AlertDetail, type AlertDto, type AlertListResponse, type AlertType, type DetectResult } from '@dt/shared';
 import { formatVi } from '../src/ai/rule-based-root-cause-analyzer';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
@@ -37,7 +37,7 @@ async function signup(): Promise<Tenant> {
   const code = uniq(); created.push(code);
   const res = await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty CB', organizationCode: code, fullName: 'Chủ', email: 'o@cb.vn', password: 'matkhau123' }).expect(201);
   const token = res.body.accessToken as string;
-  const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
+  const org = String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
   const customer = (await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'KH cảnh báo' }).expect(201)).body.id as string;
   return { token, org, customer };
 }
@@ -47,15 +47,15 @@ async function mkSite(t: Tenant, opts: { profile?: 'normal' | 'output_drop'; dro
   const res = await http.post('/api/v1/sites').set(bearer(t.token)).send({ customerId: t.customer, name: `Site ${uniq()}`, capacityKwp: 300, connectorVendor: 'growatt', simulationProfile: opts.profile ?? 'output_drop', devices: inverters(opts.devices ?? 3) }).expect(201);
   const site = res.body as { id: string; devices: { id: string }[] };
   site.devices.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); // the generator orders by id: devices[1] carries the scenario
-  if (opts.drop !== undefined) await ds.query('UPDATE site_simulations SET drop_percent = ? WHERE site_id = ?', [opts.drop, site.id]);
+  if (opts.drop !== undefined) await ds.query('UPDATE site_simulations SET drop_percent = $1 WHERE site_id = $2', [opts.drop, site.id]);
   if (opts.generate !== false) await generateSite(ds, t.org, site.id, { now: opts.genNow ?? FIXED });
   return site;
 }
 const detect = (t: string, siteId: string) => http.post(`/api/v1/sites/${siteId}/detect`).set(bearer(t));
 const detectOk = async (t: Tenant, siteId: string) => (await detect(t.token, siteId).expect(200)).body as DetectResult;
 const analyze = (t: string, id: string) => http.post(`/api/v1/alerts/${id}/analysis`).set(bearer(t));
-const countAlerts = async (siteId: string) => Number((await ds.query('SELECT COUNT(*) n FROM alerts WHERE site_id = ?', [siteId]))[0].n);
-const setState = (siteId: string, status: 'ready' | 'pending') => ds.query('UPDATE site_simulations SET generation_status = ? WHERE site_id = ?', [status, siteId]);
+const countAlerts = async (siteId: string) => Number((await ds.query('SELECT COUNT(*) n FROM alerts WHERE site_id = $1', [siteId]))[0].n);
+const setState = (siteId: string, status: 'ready' | 'pending') => ds.query('UPDATE site_simulations SET generation_status = $1 WHERE site_id = $2', [status, siteId]);
 type Compare = (org: string, deviceId: string, date: string, end: Date) => Promise<unknown>;
 const spies: jest.SpyInstance[] = [];
 afterEach(() => { while (spies.length) spies.pop()!.mockRestore(); });
@@ -87,11 +87,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const code of created) {
-    const org = '(SELECT id FROM organizations WHERE code = ?)';
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
     for (const t of ['alert_analyses', 'alerts', 'telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'devices', 'sites', 'customers', 'refresh_tokens', 'refresh_token_families', 'files', 'users', 'roles']) {
       await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
     }
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app?.close();
 });
@@ -134,7 +134,7 @@ describe('detection', () => {
   });
 
   it('a changed measurement updates the same alert (no second row)', async () => {
-    await ds.query('UPDATE alerts SET drop_pct = 1, severity = ? WHERE id = ?', ['thap', alertA.id]);
+    await ds.query('UPDATE alerts SET drop_pct = 1, severity = $1 WHERE id = $2', ['thap', alertA.id]);
     const r = await detectOk(A, siteA.id);
     expect(r.created).toEqual([]);
     expect(r.updated).toHaveLength(1);
@@ -171,7 +171,7 @@ describe('detection', () => {
     expect(r1.skipped.length).toBeGreaterThan(0);
     expect(r1.skipped.every((s) => ['current_incomplete', 'no_expected_slots', 'baseline_incomplete'].includes(s.reason))).toBe(true);
     const holes = await mkSite(A);
-    await ds.query('DELETE FROM telemetry_samples WHERE site_id = ? AND recorded_at < ?', [holes.id, sqlDateTime(new Date(FIXED.getTime() - 2 * 86_400_000))]);
+    await ds.query('DELETE FROM telemetry_samples WHERE site_id = $1 AND recorded_at < $2', [holes.id, sqlDateTime(new Date(FIXED.getTime() - 2 * 86_400_000))]);
     const r2 = await detectOk(A, holes.id);
     expect(r2.created).toEqual([]);
     expect(r2.skipped.some((s) => s.reason === 'baseline_incomplete')).toBe(true);
@@ -196,7 +196,7 @@ describe('detection', () => {
     const orig = svc.compare.bind(detection);
     spies.push(jest.spyOn(svc, 'compare').mockImplementation(async (...args: Parameters<Compare>) => {
       const r = await orig(...args);
-      await ds.query('UPDATE site_simulations SET revision = revision + 1 WHERE site_id = ?', [s.id]); // a re-arm completed mid-read
+      await ds.query('UPDATE site_simulations SET revision = revision + 1 WHERE site_id = $1', [s.id]); // a re-arm completed mid-read
       return r;
     }));
     const r = await detectOk(A, s.id);
@@ -248,11 +248,11 @@ describe('alerts API', () => {
     const mine = list.items.find((a: AlertDto) => a.id === alertA.id);
     expect(mine).toMatchObject({ siteName: expect.any(String), deviceCode: expect.any(String), simulated: true });
     // `simulated` follows the site's data source: a vendor site's alert is real data, a simulator site's is marked.
-    await ds.query("UPDATE sites SET telemetry_source = 'vendor' WHERE id = ?", [siteA.id]);
+    await ds.query("UPDATE sites SET telemetry_source = 'vendor' WHERE id = $1", [siteA.id]);
     try {
       const vendor = (await http.get(`/api/v1/alerts?siteId=${siteA.id}`).set(bearer(A.token)).expect(200)).body.items.find((a: AlertDto) => a.id === alertA.id);
       expect(vendor.simulated).toBe(false);
-    } finally { await ds.query("UPDATE sites SET telemetry_source = 'simulated' WHERE id = ?", [siteA.id]); }
+    } finally { await ds.query("UPDATE sites SET telemetry_source = 'simulated' WHERE id = $1", [siteA.id]); }
     const bySite = (await http.get(`/api/v1/alerts?siteId=${siteA.id}`).set(bearer(A.token)).expect(200)).body;
     expect(bySite.items.map((a: AlertDto) => a.id)).toEqual([alertA.id]);
     expect((await http.get('/api/v1/alerts?severity=cao').set(bearer(A.token)).expect(200)).body.items.every((a: AlertDto) => a.severity === 'cao')).toBe(true);
@@ -272,7 +272,7 @@ describe('alerts API', () => {
     const dev = s.devices[0].id;
     for (let i = 0; i < 10; i++) {
       await ds.query(
-        'INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, simulated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
+        'INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, simulated) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, true)',
         [t.org, s.id, dev, 'output_drop', 'thap', 'mo', 'x', 'y', addDays('2026-01-01', i), FIXED, new Date(FIXED.getTime() - i * 60_000), FIXED, 20, 100, 80, 'kWh', 15, 53, 53, 7],
       );
     }
@@ -320,12 +320,12 @@ describe('fixture alert-la1-output-drop (DTSOLAR seed, read-only)', () => {
   it('#193: on a freshly seeded DB the showcase alert is analysable at once (no detect first) with plausible confidence', async () => {
     const fx = (await ds.query("SELECT a.id, a.sim_revision r, (SELECT revision FROM site_simulations s WHERE s.site_id = a.site_id AND s.deleted_at IS NULL) sr FROM alerts a JOIN organizations o ON o.id = a.organization_id WHERE o.code = 'DTSOLAR' AND a.fixture_key = 'alert-la1-output-drop'"))[0];
     expect(Number(fx.r)).toBe(Number(fx.sr)); // the seed stamps the site simulation's current revision
-    const before = Number((await ds.query('SELECT COALESCE(MAX(version), 0) v FROM alert_analyses WHERE alert_id = ?', [fx.id]))[0].v);
+    const before = Number((await ds.query('SELECT COALESCE(MAX(version), 0) v FROM alert_analyses WHERE alert_id = $1', [fx.id]))[0].v);
     try {
       const res = (await analyze(dtAdmin, String(fx.id)).expect((r) => { if (![200, 201].includes(r.status)) throw new Error(`analysis ${r.status}: ${JSON.stringify(r.body)}`); })).body;
       expect(res.confidence).toBeGreaterThanOrEqual(0.6);
       expect(res.evidence.length).toBeGreaterThanOrEqual(3);
-    } finally { await ds.query('DELETE FROM alert_analyses WHERE alert_id = ? AND version > ?', [fx.id, before]); }
+    } finally { await ds.query('DELETE FROM alert_analyses WHERE alert_id = $1 AND version > $2', [fx.id, before]); }
   });
   it('exists once, long-an-1 / INV-02, -18,7 %, with analysis v1 and numbers from evidence', async () => {
     expect(Number((await ds.query("SELECT COUNT(*) n FROM alerts a JOIN organizations o ON o.id = a.organization_id WHERE o.code = 'DTSOLAR' AND a.fixture_key = 'alert-la1-output-drop'"))[0].n)).toBe(1);
@@ -336,16 +336,16 @@ describe('fixture alert-la1-output-drop (DTSOLAR seed, read-only)', () => {
     expect(fx.dropPercent).toBeCloseTo(18.7, 1);
     expect(fx.changePercent).toBeCloseTo(-18.7, 1);
     expect(fx.latestAnalysisVersion).toBeGreaterThanOrEqual(1);
-    const v1Id = (await ds.query('SELECT id FROM alert_analyses WHERE alert_id = ? AND version = 1', [fx.id]))[0].id; // by id: the paged history may bury v1 under developer versions
+    const v1Id = (await ds.query('SELECT id FROM alert_analyses WHERE alert_id = $1 AND version = 1', [fx.id]))[0].id; // by id: the paged history may bury v1 under developer versions
     const v1 = (await http.get(`/api/v1/alerts/${fx.id}/analyses/${v1Id}`).set(bearer(dtAdmin)).expect(200)).body;
     // DTSOLAR's alert is AUTHORED (F4d): its pinned analysis is fixture text; detector-produced evidence is asserted on the org-A alert in 'analysis' below.
     expect(v1).toMatchObject({ analyzerVersion: 'fixture-v1', causeCode: 'soiling' });
     expect(v1.explanation).toContain(formatVi(18.7, 1));
     // the seeded alert is stamped at real time but this suite's clock is frozen in the past: backdate it for the snapshot KPI, then restore
     const orig = (await ds.query("SELECT id, detected_at d FROM alerts WHERE fixture_key = 'alert-la1-output-drop' AND organization_id = (SELECT id FROM organizations WHERE code = 'DTSOLAR')"))[0];
-    await ds.query('UPDATE alerts SET detected_at = ? WHERE id = ?', ['2026-06-15 02:00:00', orig.id]);
+    await ds.query('UPDATE alerts SET detected_at = $1 WHERE id = $2', ['2026-06-15 02:00:00', orig.id]);
     let dash;
-    try { dash = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body; } finally { await ds.query('UPDATE alerts SET detected_at = ? WHERE id = ?', [orig.d, orig.id]); }
+    try { dash = (await http.get('/api/v1/dashboard').set(bearer(dtAdmin)).expect(200)).body; } finally { await ds.query('UPDATE alerts SET detected_at = $1 WHERE id = $2', [orig.d, orig.id]); }
     expect(dash.kpis.openIncidents).toBeGreaterThanOrEqual(1);
     expect(dash.aiSuggestion).toMatchObject({ siteId: expect.stringMatching(/^\d+$/), alertId: expect.stringMatching(/^\d+$/), analysisId: expect.stringMatching(/^\d+$/) });
     expect(dash.recentAlerts.every((a: { id: string }) => /^\d+$/.test(a.id))).toBe(true);
@@ -392,14 +392,14 @@ describe('analysis', () => {
     expect(again.id).toBe(v1.id);
     expect(again.version).toBe(1);
     await Promise.all([analyze(A.token, alertA.id), analyze(A.token, alertA.id)]); // concurrent identical runs: still one row
-    expect(Number((await ds.query('SELECT COUNT(*) n FROM alert_analyses WHERE alert_id = ?', [alertA.id]))[0].n)).toBe(1);
+    expect(Number((await ds.query('SELECT COUNT(*) n FROM alert_analyses WHERE alert_id = $1', [alertA.id]))[0].n)).toBe(1);
     // a later re-detection with identical measurements is NOT a changed input (lastDetectedAt is not hashed)
-    await ds.query('UPDATE alerts SET last_detected_at = DATE_ADD(last_detected_at, INTERVAL 1 MINUTE) WHERE id = ?', [alertA.id]);
+    await ds.query('UPDATE alerts SET last_detected_at = last_detected_at + INTERVAL \'1 minute\' WHERE id = $1', [alertA.id]);
     expect((await analyze(A.token, alertA.id).expect(200)).body.id).toBe(v1.id);
-    const devId = (await ds.query('SELECT device_id d FROM alerts WHERE id = ?', [alertA.id]))[0].d;
-    await ds.query('UPDATE devices SET serial = ? WHERE id = ?', [`SN-RENAMED-${Date.now()}`, devId]); // device code changes without re-detection
+    const devId = (await ds.query('SELECT device_id d FROM alerts WHERE id = $1', [alertA.id]))[0].d;
+    await ds.query('UPDATE devices SET serial = $1 WHERE id = $2', [`SN-RENAMED-${Date.now()}`, devId]); // device code changes without re-detection
     const v2 = (await analyze(A.token, alertA.id).expect(200)).body;
-    await ds.query('UPDATE devices SET serial = ? WHERE id = ?', [`SN-RENAMED2-${Date.now()}`, devId]);
+    await ds.query('UPDATE devices SET serial = $1 WHERE id = $2', [`SN-RENAMED2-${Date.now()}`, devId]);
     const v3 = (await analyze(A.token, alertA.id).expect(200)).body;
     expect([v1.version, v2.version, v3.version]).toEqual([1, 2, 3]);
     expect(new Set([v1.id, v2.id, v3.id]).size).toBe(3);
@@ -460,10 +460,10 @@ describe('repairs (review round 1)', () => {
     const s = await mkSite(t);
     const al = (await detectOk(t, s.id)).created[0];
     await analyze(t.token, al.id).expect(200);
-    await ds.query('UPDATE site_simulations SET revision = revision + 1 WHERE site_id = ?', [s.id]); // a regeneration completed after detection
+    await ds.query('UPDATE site_simulations SET revision = revision + 1 WHERE site_id = $1', [s.id]); // a regeneration completed after detection
     const r = await analyze(t.token, al.id).expect(409);
     expect(r.body.message).toContain('chạy phát hiện lại');
-    expect(Number((await ds.query('SELECT COUNT(*) n FROM alert_analyses WHERE alert_id = ?', [al.id]))[0].n)).toBe(1);
+    expect(Number((await ds.query('SELECT COUNT(*) n FROM alert_analyses WHERE alert_id = $1', [al.id]))[0].n)).toBe(1);
     await detectOk(t, s.id); // re-detect under the new revision
     expect((await analyze(t.token, al.id).expect(200)).body.version).toBe(2);
   });
@@ -479,7 +479,7 @@ describe('repairs (review round 1)', () => {
     NOW = FIXED;
     expect(r.updated).toEqual([]);
     expect(r.unchanged[0]).toMatchObject({ id: first.id, lastDetectedAt: later.toISOString(), coverage: first.coverage, currentValue: first.currentValue });
-    const row = (await ds.query('SELECT last_detected_at, current_slots FROM alerts WHERE id = ?', [first.id]))[0];
+    const row = (await ds.query('SELECT last_detected_at, current_slots FROM alerts WHERE id = $1', [first.id]))[0];
     expect(new Date(row.last_detected_at).toISOString()).toBe(later.toISOString());
     expect(row.current_slots).toBe(first.coverage.currentSlots);
   });
@@ -502,12 +502,12 @@ describe('repairs (review round 1)', () => {
     try {
       const first = await detectOk(t, s.id);
       expect(first.created).toHaveLength(1);
-      await ds.query('UPDATE alerts SET drop_pct = 1, updated_at = updated_at WHERE site_id = ?', [s.id]); // would be "updated" by a real evaluation
+      await ds.query('UPDATE alerts SET drop_pct = 1, updated_at = \'2026-01-01T00:00:00Z\' WHERE site_id = $1', [s.id]); // would be "updated" by a real evaluation
       wall += 10_000; // business time is NOT advanced: only the wall clock throttles
       const cd = await detectOk(t, s.id);
       expect(cd).toMatchObject({ cooldown: true, created: [], updated: [], evaluatedAt: first.evaluatedAt });
       expect(cd.unchanged.map((a) => a.id)).toEqual([first.created[0].id]);
-      expect(Number((await ds.query('SELECT drop_pct FROM alerts WHERE site_id = ?', [s.id]))[0].drop_pct)).toBe(1); // untouched
+      expect(Number((await ds.query('SELECT drop_pct FROM alerts WHERE site_id = $1', [s.id]))[0].drop_pct)).toBe(1); // untouched
       wall += 21_000;
       const after = await detectOk(t, s.id);
       expect(after.cooldown).toBeUndefined();
@@ -524,17 +524,17 @@ describe('repairs (review round 2)', () => {
     const s = await mkSite(t, { genNow: later });
     NOW = later;
     const first = (await detectOk(t, s.id)).created[0];
-    const rev0 = Number((await ds.query('SELECT revision r FROM site_simulations WHERE site_id = ?', [s.id]))[0].r);
+    const rev0 = Number((await ds.query('SELECT revision r FROM site_simulations WHERE site_id = $1', [s.id]))[0].r);
     // (a) a re-arm completed (revision + 1); the request carries an EARLIER clock but the newer revision -> applied
-    await ds.query('UPDATE site_simulations SET revision = revision + 1 WHERE site_id = ?', [s.id]);
+    await ds.query('UPDATE site_simulations SET revision = revision + 1 WHERE site_id = $1', [s.id]);
     NOW = FIXED;
     const a = await detectOk(t, s.id);
     expect(a.updated.map((x) => x.id)).toEqual([first.id]);
-    let row = (await ds.query('SELECT sim_revision r, last_detected_at l, current_slots c FROM alerts WHERE id = ?', [first.id]))[0];
+    let row = (await ds.query('SELECT sim_revision r, last_detected_at l, current_slots c FROM alerts WHERE id = $1', [first.id]))[0];
     expect([row.r, new Date(row.l).toISOString()]).toEqual([rev0 + 1, FIXED.toISOString()]);
     expect(row.c).toBeLessThan(first.coverage.currentSlots);
     // (b) the stored alert is from a NEWER revision than this evaluation, whose clock is later -> rejected, no cooldown recorded
-    await ds.query('UPDATE alerts SET sim_revision = ? WHERE id = ?', [rev0 + 5, first.id]);
+    await ds.query('UPDATE alerts SET sim_revision = $1 WHERE id = $2', [rev0 + 5, first.id]);
     NOW = later;
     detection.cooldownMs = 30_000;
     detection.wall = () => Date.now() + 60_000; // past the cooldown recorded by (a): the evaluation itself must be rejected
@@ -542,7 +542,7 @@ describe('repairs (review round 2)', () => {
       const b = await detectOk(t, s.id);
       expect([b.created, b.updated]).toEqual([[], []]);
       expect(b.unchanged.map((x) => x.id)).toEqual([first.id]);
-      row = (await ds.query('SELECT sim_revision r, last_detected_at l FROM alerts WHERE id = ?', [first.id]))[0];
+      row = (await ds.query('SELECT sim_revision r, last_detected_at l FROM alerts WHERE id = $1', [first.id]))[0];
       expect([row.r, new Date(row.l).toISOString()]).toEqual([rev0 + 5, FIXED.toISOString()]);
       expect((await detectOk(t, s.id)).cooldown).toBeUndefined(); // the rejected evaluation did not start a cooldown
     } finally { detection.cooldownMs = 0; detection.wall = () => Date.now(); NOW = FIXED; }
@@ -555,10 +555,10 @@ describe('repairs (review round 2)', () => {
     try {
       await detectOk(t, s.id);
       expect((await detectOk(t, s.id)).cooldown).toBe(true);
-      await ds.query('UPDATE site_simulations SET revision = revision + 1 WHERE site_id = ?', [s.id]);
+      await ds.query('UPDATE site_simulations SET revision = revision + 1 WHERE site_id = $1', [s.id]);
       const r = await detectOk(t, s.id);
       expect(r.cooldown).toBeUndefined();
-      expect(Number((await ds.query('SELECT sim_revision r FROM alerts WHERE site_id = ?', [s.id]))[0].r)).toBe(Number((await ds.query('SELECT revision r FROM site_simulations WHERE site_id = ?', [s.id]))[0].r));
+      expect(Number((await ds.query('SELECT sim_revision r FROM alerts WHERE site_id = $1', [s.id]))[0].r)).toBe(Number((await ds.query('SELECT revision r FROM site_simulations WHERE site_id = $1', [s.id]))[0].r));
     } finally { detection.cooldownMs = 0; }
   });
 
@@ -598,6 +598,24 @@ describe('soft-deleted site', () => {
   });
 });
 
+describe('role permissions and oversized ids', () => {
+  it('signup roles equal ROLE_PERMISSIONS and /auth/me includes alerts:write', async () => {
+    for (const role of Object.values(RoleCode)) {
+      const [r] = await ds.query('SELECT permissions FROM roles WHERE organization_id = $1 AND code = $2', [B.org, role]);
+      const perms: string[] = typeof r.permissions === 'string' ? JSON.parse(r.permissions) : r.permissions;
+      expect([...perms].sort()).toEqual([...ROLE_PERMISSIONS[role]].sort());
+    }
+    const me = (await http.get('/api/v1/auth/me').set(bearer(B.token)).expect(200)).body;
+    expect(JSON.stringify(me)).toContain('alerts:write');
+  });
+
+  it('an id beyond PostgreSQL bigint is a 404, not a 500 (analysis id, bell seen)', async () => {
+    const big = '9223372036854775808';
+    await http.get(`/api/v1/alerts/${alertA.id}/analyses/${big}`).set(bearer(A.token)).expect(404);
+    await http.post(`/api/v1/alerts/${big}/seen`).set(bearer(A.token)).expect(404);
+  });
+});
+
 describe('alert types, detail, evidenceSummary, lastDetectionAt (F1)', () => {
   let C: Tenant;
   let siteC: Awaited<ReturnType<typeof mkSite>>;
@@ -607,10 +625,10 @@ describe('alert types, detail, evidenceSummary, lastDetectionAt (F1)', () => {
     const device = opts.device === undefined ? siteC.devices[0].id : opts.device;
     const date = opts.date ?? '2026-06-10';
     const r = await ds.query(
-      "INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, fixture_key, detail, simulated) VALUES (?, ?, ?, ?, ?, 'mo', 'T', 'D', ?, '2026-06-10 03:00:00', '2026-06-10 02:00:00', '2026-06-10 02:00:00', 0, 0, 0, 'kWh', 15, 0, 0, 0, ?, ?, 1)",
+      "INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, fixture_key, detail, simulated) VALUES ($1, $2, $3, $4, $5, 'mo', 'T', 'D', $6, '2026-06-10 03:00:00', '2026-06-10 02:00:00', '2026-06-10 02:00:00', 0, 0, 0, 'kWh', 15, 0, 0, 0, $7, $8::jsonb, true) RETURNING id",
       [C.org, siteC.id, device, type, opts.severity ?? 'cao', date, `fx-${key}-${C.org}`, JSON.stringify(detail)],
     );
-    ids[key] = String(r.insertId);
+    ids[key] = String(r[0].id);
     return ids[key];
   }
 
@@ -634,7 +652,7 @@ describe('alert types, detail, evidenceSummary, lastDetectionAt (F1)', () => {
     try { await detectOk(C, siteC.id); } finally { NOW = older; }
     expect(((await http.get('/api/v1/alerts').set(bearer(C.token)).expect(200)).body as AlertListResponse).lastDetectionAt).toBe(FIXED.toISOString());
     // another org reports its own column, not ours
-    const bOwn = (await ds.query('SELECT last_detection_at d FROM organizations WHERE id = ?', [B.org]))[0].d as Date | null;
+    const bOwn = (await ds.query('SELECT last_detection_at d FROM organizations WHERE id = $1', [B.org]))[0].d as Date | null;
     expect(((await http.get('/api/v1/alerts').set(bearer(B.token)).expect(200)).body as AlertListResponse).lastDetectionAt).toBe(bOwn ? bOwn.toISOString() : null);
   });
 
@@ -662,7 +680,7 @@ describe('alert types, detail, evidenceSummary, lastDetectionAt (F1)', () => {
     expect(detected).toBeUndefined();
     const a = alertA;
     expect(a.detail).toEqual({ type: 'output_drop', dropPercent: a.dropPercent, baselineDays: 7 });
-    await ds.query('UPDATE alerts SET detail = NULL WHERE id = ?', [a.id]); // an old row: detail derived from the drop columns
+    await ds.query('UPDATE alerts SET detail = NULL WHERE id = $1', [a.id]); // an old row: detail derived from the drop columns
     expect(((await http.get(`/api/v1/alerts/${a.id}`).set(bearer(A.token)).expect(200)).body as AlertDto).detail).toEqual({ type: 'output_drop', dropPercent: a.dropPercent, baselineDays: 7 });
   });
 
@@ -690,7 +708,7 @@ describe('alert types, detail, evidenceSummary, lastDetectionAt (F1)', () => {
 
   it('a DB row written before F1 (no evidence_summary) reads back with evidenceSummary = explanation', async () => {
     const an = (await analyze(A.token, alertA.id).expect(200)).body as AlertAnalysisDto;
-    await ds.query('UPDATE alert_analyses SET evidence_summary = NULL WHERE id = ?', [an.id]);
+    await ds.query('UPDATE alert_analyses SET evidence_summary = NULL WHERE id = $1', [an.id]);
     const got = (await http.get(`/api/v1/alerts/${alertA.id}/analyses/${an.id}`).set(bearer(A.token)).expect(200)).body as AlertAnalysisDto;
     expect(got.evidenceSummary).toBe(got.explanation);
   });
@@ -715,7 +733,7 @@ describe('alert types, detail, evidenceSummary, lastDetectionAt (F1)', () => {
 
   it('dashboard AI suggestion stays an output_drop drop sentence even when a higher-severity inverter_offline alert has an analysis', async () => {
     await analyze(A.token, alertA.id).expect(200);
-    await ds.query("UPDATE alerts SET severity = 'thap' WHERE id = ?", [alertA.id]);
+    await ds.query("UPDATE alerts SET severity = 'thap' WHERE id = $1", [alertA.id]);
     await analyze(C.token, ids.off).expect(200); // `off` is severity cao
     const s = (await http.get('/api/v1/dashboard').set(bearer(C.token)).expect(200)).body.aiSuggestion;
     expect(s === null || (s.alertId !== ids.off && !/INV-03/.test(s.detail))).toBe(true);
