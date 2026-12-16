@@ -104,7 +104,7 @@ describe('files', () => {
     const up = await upload(owner).expect(201);
     await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).expect(401);
     await upload(viewer).expect(403); // viewer has files:read only
-    await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(viewer)).expect(200);
+    await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(viewer)).expect(404); // unlinked: uploader/admin only (#99)
     const r = await request(app.getHttpServer()).get(`/api/v1/files/${up.body.id}/download`).set(bearer(other)).expect(404);
     expect(r.body).toMatchObject({ statusCode: 404, error: 'Not Found' });
     await request(app.getHttpServer()).get('/api/v1/files/abc/download').set(bearer(owner)).expect(404);
@@ -292,6 +292,23 @@ describe('file attachment helper (entity ownership)', () => {
       await request(app.getHttpServer()).get(`${url}/download`).set(bearer(mine.token)).expect(404);
       const ids = (await list(mine.token, `entityType=customer&entityId=${mine.customerId}`).expect(200)).body.items.map((f: { id: string }) => f.id);
       expect(ids).not.toContain(up.body.id);
+    });
+
+    it('download rules (#99): unlinked file only for its uploader or an org admin; linked unchanged', async () => {
+      const jwt = app.get(JwtService);
+      const sign = (sub: string, org: string, role: string, perms: string[]) => jwt.signAsync({ sub, org, orgCode: 'X', role, perms });
+      const reader = await sign('777', mine.orgId, 'VIEWER', ['files:read']); // same org, non-admin, not the uploader
+      const admin = await sign('778', mine.orgId, 'OWNER', allPermissions()); // same org, admin, not the uploader
+      const dl = (id: string, t: string) => request(app.getHttpServer()).get(`/api/v1/files/${id}/download`).set(bearer(t));
+      const unlinked = await upload(mine.token, 'p.pdf', { entityType: 'customer' }).expect(201);
+      await dl(unlinked.body.id, mine.token).expect(200); // uploader (sub '1')
+      const denied = await dl(unlinked.body.id, reader).expect(404);
+      expect(denied.body.message).toBe('Không tìm thấy tệp');
+      await dl(unlinked.body.id, admin).expect(200);
+      await dl(unlinked.body.id, foreign.token).expect(404); // other org
+      await dl(unlinked.body.id, mine.token).expect(200); // mine.token holds users:write, so also admin
+      const linked = await upload(mine.token, 'l.pdf', { entityType: 'customer', entityId: mine.customerId }).expect(201);
+      await dl(linked.body.id, reader).expect(200); // linked files keep the registry rule
     });
 
     it('delete rules: unlinked files only by the uploader; orphaned linked files stay deletable', async () => {

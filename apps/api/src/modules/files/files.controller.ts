@@ -135,6 +135,8 @@ export class FilesController {
     const f = await this.repo.findOne({ where: { id, organizationId: user.organizationId } });
     if (!f) throw new NotFoundException('Không tìm thấy tệp');
     if (f.entityId) await this.links.assertAccess(user, f.entityType, f.entityId);
+    // Unlinked files (#99): only the uploader or an org admin (`users:write`, OWNER-only today). A null uploader (legacy rows): admin only.
+    else if (f.uploadedBy !== user.userId && !user.permissions.includes(PermissionCode.USERS_WRITE)) throw new NotFoundException('Không tìm thấy tệp');
     let stream;
     try {
       stream = await this.storage.open(f.relativePath);
