@@ -147,14 +147,14 @@ export class IntegrationsService {
   }
 
   async expireStale(): Promise<void> {
-    await this.ds.query("UPDATE sites s JOIN vendor_connections c ON c.site_id = s.id AND c.organization_id = s.organization_id SET s.connection_status = 'mat_ket_noi' WHERE s.telemetry_source = 'vendor' AND s.deleted_at IS NULL AND c.deleted_at IS NULL AND c.enabled = 1 AND c.last_sample_at IS NOT NULL AND c.last_sample_at < ? AND s.connection_status = 'da_ket_noi'", [new Date(Date.now() - 20 * 60_000)]);
+    await this.ds.query("UPDATE sites s JOIN vendor_connections c ON c.site_id = s.id AND c.organization_id = s.organization_id SET s.connection_status = 'mat_ket_noi' WHERE s.telemetry_source = 'vendor' AND s.deleted_at IS NULL AND c.deleted_at IS NULL AND c.enabled = true AND c.last_sample_at IS NOT NULL AND c.last_sample_at < ? AND s.connection_status = 'da_ket_noi'", [new Date(Date.now() - 20 * 60_000)]);
   }
 
   async due(): Promise<{ id: string; organizationId: string }[]> {
     return this.ds.getRepository(VendorConnection).createQueryBuilder('c').select(['c.id', 'c.organizationId', 'c.lastAttemptAt'])
       .innerJoin(Site, 's', "s.id = c.site_id AND s.organization_id = c.organization_id AND s.deleted_at IS NULL AND s.telemetry_source = 'vendor' AND s.status <> 'ban_nhap'")
-      .where("c.enabled = 1 AND c.mode = 'native'").andWhere('(c.last_attempt_at IS NULL OR c.last_attempt_at <= :due)', { due: new Date(Date.now() - POLL_MS) })
-      .andWhere('(c.locked_until IS NULL OR c.locked_until < :now)', { now: new Date() }).orderBy('c.lastAttemptAt', 'ASC').take(200).getMany();
+      .where("c.enabled = true AND c.mode = 'native'").andWhere('(c.last_attempt_at IS NULL OR c.last_attempt_at <= :due)', { due: new Date(Date.now() - POLL_MS) })
+      .andWhere('(c.locked_until IS NULL OR c.locked_until < :now)', { now: new Date() }).orderBy('c.lastAttemptAt', 'ASC', 'NULLS FIRST').take(200).getMany();
   }
 
   async sync(org: string, id: string): Promise<IntegrationSyncResult> {

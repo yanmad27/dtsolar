@@ -1,19 +1,8 @@
-// TEMPORARY (#304, PostgreSQL migration): specs that cannot pass until entities, the PostgreSQL baseline migration and the
-// raw-SQL ports land (sub-PRs 3-7). Each later sub-PR removes the specs it makes pass; sub-PR 7 empties the list and CI then
-// fails if it is non-empty. CI ratchet: scripts/ci/pg-guards.mjs ratchet (list may never grow vs. the base branch).
-// Keep one path per line, relative to apps/api.
-const PG_PENDING = [
-  'test/core.e2e-spec.ts',
-  'test/demo-reset.e2e-spec.ts',
-  'test/integrations-demo-allowance.e2e-spec.ts',
-  'test/integrations-due.e2e-spec.ts',
-];
-
 module.exports = {
   rootDir: '.',
   testRegex: '(test/.*\\.e2e-spec|src/.*\\.spec)\\.ts$',
-  // Setting this option replaces jest's default ['/node_modules/'], so it stays first.
-  testPathIgnorePatterns: ['/node_modules/', ...PG_PENDING.map((p) => `<rootDir>/${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)],
+  // No spec may be skipped: CI (scripts/ci/pg-guards.mjs no-ignore) fails if anything but jest's default is ignored here.
+  testPathIgnorePatterns: ['/node_modules/'],
   transform: { '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json', diagnostics: false }] },
   setupFiles: ['<rootDir>/test/env.ts'],
   testEnvironment: 'node',

@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { RoleCode, type MeDto, type UserDto } from '@dt/shared';
 import { Clock } from '../core/clock';
+import { isDecimalId } from '../core/validators';
 import type { AuthUser } from '../common/decorators';
 import { Organization } from '../database/entities/organization.entity';
 import { User } from '../database/entities/user.entity';
@@ -42,7 +43,7 @@ export class UsersService {
   }
 
   private async load(organizationId: string, id: string): Promise<{ dto: UserDto; org: Organization }> {
-    if (!/^\d+$/.test(id)) throw new NotFoundException('Không tìm thấy người dùng');
+    if (!isDecimalId(id)) throw new NotFoundException('Không tìm thấy người dùng');
     const u = await this.users.findOne({ where: { organizationId, id }, relations: { role: true } });
     const org = u && (await this.orgs.findOne({ where: { id: organizationId } }));
     if (!u || !u.role || !org) throw new NotFoundException('Không tìm thấy người dùng');

@@ -278,7 +278,7 @@ describe('F4d seed: technicians and tickets', () => {
     // Property that guards collisions: the counter is at least the highest fixture number (78) and the highest number any ticket of the day holds.
     expect(before).toBeGreaterThanOrEqual(FX_SEQ_MAX);
     expect(FX_SEQ_MAX).toBe(78);
-    const [{ top }] = await rows("SELECT COALESCE(MAX(SUBSTRING(code, 12)::int), 0) top FROM tickets WHERE organization_id = $1 AND left(code, 10) = 'BT-250120-'");
+    const [{ top }] = await rows("SELECT COALESCE(MAX(SUBSTRING(code, 11)::int), 0) top FROM tickets WHERE organization_id = $1 AND left(code, 10) = 'BT-250120-'");
     expect(before).toBeGreaterThanOrEqual(Number(top));
     const site = (await get('/sites?pageSize=1')).items[0].id;
     const t = (await http.post('/api/v1/tickets').set(bearer(admin)).send({ siteId: site, title: 'Phiếu thử nghiệm seed' }).expect(201)).body;
