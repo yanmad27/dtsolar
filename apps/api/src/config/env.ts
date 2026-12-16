@@ -270,7 +270,7 @@ function lenientInt(v: string | undefined, def: number, min: number, max: number
 }
 
 function parseRetentionMode(v: string | undefined): 'off' | 'dry-run' | 'delete' {
-  const t = v?.trim().toLowerCase();
+  const t = v?.trim(); // exact match after trim: no case folding, so DELETE / Delete / OFF are dry-run
   return t === 'off' || t === 'delete' ? t : 'dry-run';
 }
 

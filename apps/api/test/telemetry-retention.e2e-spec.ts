@@ -118,19 +118,26 @@ describe('telemetry retention (#41)', () => {
     expect(await count('site_weather_samples', orgA)).toBe(1);
   });
 
-  it('config: default mode is dry-run; only an exact delete enables deletion; blank, garbage and wrong values fall back', () => {
+  it('config: default mode is dry-run; only the exact lowercase `delete` enables deletion; blank, garbage and wrong-case values (DELETE, Delete, OFF) fall back to dry-run', () => {
     expect(envMode({})).toBe('dry-run');
     expect(envMode({ TELEMETRY_RETENTION_MODE: '' })).toBe('dry-run');
     expect(envMode({ TELEMETRY_RETENTION_MODE: '   ' })).toBe('dry-run');
-    for (const bad of ['true', '1', 'yes', 'deleet', 'drop', 'purge', 'delete now', 'dry_run']) expect(envMode({ TELEMETRY_RETENTION_MODE: bad })).toBe('dry-run');
+    for (const bad of ['true', '1', 'yes', 'deleet', 'drop', 'purge', 'delete now', 'dry_run', 'DELETE', 'Delete', 'OFF', 'Dry-Run']) expect(envMode({ TELEMETRY_RETENTION_MODE: bad })).toBe('dry-run');
     expect(envMode({ TELEMETRY_RETENTION_MODE: 'off' })).toBe('off');
     expect(envMode({ TELEMETRY_RETENTION_MODE: 'delete' })).toBe('delete');
+    expect(envMode({ TELEMETRY_RETENTION_MODE: ' delete ' })).toBe('delete'); // surrounding whitespace is trimmed
     const ret = (v?: string) => readEnv({ JWT_SECRET: 'x'.repeat(40), DB_NAME: 'd', DB_USER: 'u', DB_PASSWORD: 'p', ...(v === undefined ? {} : { TELEMETRY_RAW_RETENTION_DAYS: v }) } as never).telemetryRawRetentionDays;
     expect([ret(), ret('0'), ret('x'), ret('3651'), ret('90')]).toEqual([30, 30, 30, 30, 90]);
   });
 
   describe('worker job', () => {
+    // The handler calls purgeRawTelemetry without onlyOrgs (production never passes it). Wrap the shared module export so every
+    // handler run is confined to this test's own orgs; delete mode can never touch rows of foreign orgs in a shared DB.
+    const mod = jest.requireActual<{ purgeRawTelemetry: typeof purgeRawTelemetry }>('../src/modules/telemetry/telemetry-retention');
+    afterEach(() => jest.restoreAllMocks());
     const run = async (mode: string) => {
+      const real = mod.purgeRawTelemetry;
+      jest.spyOn(mod, 'purgeRawTelemetry').mockImplementation((d, c, cf, n) => real(d, c, cf, n, orgs));
       const proc = new TelemetryProcessor({ ...appCfg, ...readEnv({ JWT_SECRET: 'x'.repeat(40), DB_NAME: 'd', DB_USER: 'u', DB_PASSWORD: 'p', TELEMETRY_RETENTION_MODE: mode } as never) } as AppConfig, ds, clock);
       const log = jest.spyOn((proc as unknown as { log: { log: (m: string) => void } }).log, 'log').mockImplementation(() => undefined);
       const handlers = (proc as unknown as { handlers: Record<string, (j: unknown) => Promise<unknown>> }).handlers;
@@ -165,7 +172,7 @@ describe('telemetry retention (#41)', () => {
       expect(await count('telemetry_samples', orgA)).toBe(1);
     });
 
-    it('delete mode deletes', async () => {
+    it('delete mode deletes (scoped to this test\'s orgs by the wrapper above)', async () => {
       await sample(orgA, 1, ago(40)); await weather(orgA, ago(40)); await sample(orgA, 1, ago(1));
       const { res, logged } = await run('delete');
       expect(res.mode).toBe('delete');
