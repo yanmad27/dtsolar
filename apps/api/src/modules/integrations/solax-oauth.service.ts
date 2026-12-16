@@ -16,13 +16,13 @@ import { CredentialVault } from './credential-vault';
 import { IntegrationsService } from './integrations.service';
 import { objectOf, vendorForm } from './vendor-http';
 import { solaxHost } from './solax-api';
-import { DEMO_OAUTH_DONE_MESSAGE, isFlaggedDemoOrg } from './demo-allowance';
+import { DEMO_OAUTH_DISABLED_MESSAGE, DEMO_OAUTH_DONE_MESSAGE, isFlaggedDemoOrg, isSolaxOauthDisabled } from './demo-allowance';
 
 export const SOLAX_STATE_TTL_S = 600;
 export const SOLAX_PARAM_MAX = 512;
 const STATE_RE = /^[A-Za-z0-9_-]{43}$/;
 /** Fixed, non-secret failure reasons: the only thing the callback ever reports to the browser. */
-export type SolaxOauthReason = 'invalid_request' | 'invalid_state' | 'denied' | 'connection_busy' | 'connection_unavailable' | 'oauth_completed' | 'exchange_failed' | 'unavailable';
+export type SolaxOauthReason = 'invalid_request' | 'invalid_state' | 'denied' | 'connection_busy' | 'connection_unavailable' | 'oauth_completed' | 'oauth_disabled' | 'exchange_failed' | 'unavailable';
 interface StatePayload { orgId: string; siteId: string; connectionId: string; userId: string }
 
 class CallbackFailure extends Error { constructor(readonly reason: SolaxOauthReason) { super(reason); } }
@@ -53,6 +53,7 @@ export class SolaxOauthService implements OnModuleDestroy {
 
   async authorize(u: AuthUser, id: string): Promise<{ authorizeUrl: string }> {
     const c = await this.integrations.owned(u.organizationId, id, true);
+    if (await isSolaxOauthDisabled(this.ds, u.organizationId)) throw appError('CONFLICT', DEMO_OAUTH_DISABLED_MESSAGE);
     if (c.vendor !== 'solax' || c.mode !== 'native') throw appError('VALIDATION', 'Chỉ kết nối SolaX trực tiếp mới dùng ủy quyền OAuth');
     if (!c.enabled) throw appError('VALIDATION', 'Kết nối SolaX đang tạm dừng');
     if (!c.encryptedCredentials) throw appError('CONFLICT', 'Kết nối chưa có thông tin xác thực');
@@ -106,6 +107,9 @@ export class SolaxOauthService implements OnModuleDestroy {
     if (typeof code !== 'string') throw new CallbackFailure('invalid_request');
     let p: StatePayload;
     try { p = JSON.parse(raw) as StatePayload; } catch { throw new CallbackFailure('invalid_state'); }
+    // Off-switch re-checked before anything is exchanged: a state minted while the switch was on cannot be redeemed after it is turned off.
+    if (typeof p?.orgId !== 'string') throw new CallbackFailure('invalid_state');
+    if (await isSolaxOauthDisabled(this.ds, p.orgId)) throw new CallbackFailure('oauth_disabled');
     if (!(await this.stillAuthorized(p))) throw new CallbackFailure('invalid_state');
 
     let conn: VendorConnection;
@@ -135,6 +139,7 @@ export class SolaxOauthService implements OnModuleDestroy {
         await lockOwned(m, Site, conn.siteId, p.orgId, 'Không tìm thấy công trình');
         const row = await lockOwned(m, VendorConnection, conn.id, p.orgId, 'Không tìm thấy kết nối');
         if (row.leaseId && row.lockedUntil && row.lockedUntil > new Date()) throw new CallbackFailure('connection_busy');
+        if (await isSolaxOauthDisabled(m, p.orgId)) throw new CallbackFailure('oauth_disabled');
         // Re-read inside the lock so a credential edit made during the exchange is not overwritten.
         const fresh = await m.getRepository(VendorConnection).createQueryBuilder('c').addSelect('c.encryptedCredentials').where('c.id = :id AND c.organization_id = :org', { id: conn.id, org: p.orgId }).getOne();
         const current = fresh?.encryptedCredentials ? this.vault.open(fresh.encryptedCredentials, p.orgId, conn.siteId) : null;

@@ -145,7 +145,22 @@ describe('lock', () => {
   });
 });
 
+describe('solax OAuth off-switch (flagged demo org)', () => {
+  const stateOf = (url: string) => new URL(url).searchParams.get('state')!;
+  it('is off by default; a state minted while on is refused after switching off; switching on restores it', async () => {
+    await ds.query("UPDATE organizations SET solax_oauth_enabled = 0 WHERE code = 'DTSOLAR'");
+    await http.post(`/api/v1/integrations/${connId}/solax/authorize`).set(bearer(token)).expect(409);
+    await ds.query("UPDATE organizations SET solax_oauth_enabled = 1 WHERE code = 'DTSOLAR'");
+    const minted = stateOf((await http.post(`/api/v1/integrations/${connId}/solax/authorize`).set(bearer(token)).expect(200)).body.authorizeUrl);
+    await ds.query("UPDATE organizations SET solax_oauth_enabled = 0 WHERE code = 'DTSOLAR'");
+    const cb = await http.get('/api/v1/integrations/solax/oauth/callback').query({ code: 'x', state: minted }).expect(302);
+    expect(cb.headers.location).toContain('reason=oauth_disabled');
+  });
+});
+
 describe('solax OAuth binding (one sign-in only)', () => {
+  beforeAll(async () => { await ds.query("UPDATE organizations SET solax_oauth_enabled = 1 WHERE code = 'DTSOLAR'"); });
+  afterAll(async () => { await ds.query("UPDATE organizations SET solax_oauth_enabled = 0 WHERE code = 'DTSOLAR'"); });
   const stateOf = (url: string) => new URL(url).searchParams.get('state')!;
   it('authorize works while no refresh token exists; once OAuth completed, authorize and the callback refuse', async () => {
     const first = await http.post(`/api/v1/integrations/${connId}/solax/authorize`).set(bearer(token)).expect(200);

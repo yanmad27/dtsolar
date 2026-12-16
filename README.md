@@ -36,7 +36,7 @@ Luồng khảo sát, báo giá, hợp đồng và kho chưa thành các module n
 |---|---|---|
 | Deye | Có code polling snapshot mới nhất; chờ pilot thật | Có |
 | Solis | Có code HMAC global, polling snapshot mới nhất; chờ pilot thật | Có |
-| SolaX | Có code polling snapshot mới nhất (client_credentials); chờ pilot thật | Có |
+| SolaX | Chạy native (client_credentials) với dữ liệu thật trên công trình 477 của DTSOLAR; đăng nhập OAuth tạm hoãn (tài khoản installer bị SolaX từ chối), tắt bằng `organizations.solax_oauth_enabled`, bật lại theo docs/STATUS.md | Có |
 | Huawei, Sungrow, LuxPower, GoodWe | Chưa triển khai adapter native | Có |
 | Growatt | Chưa triển khai adapter native | Có |
 

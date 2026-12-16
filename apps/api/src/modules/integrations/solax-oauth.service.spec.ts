@@ -189,7 +189,7 @@ describe('SolaxOauthService', () => {
 
   describe('flagged demo org (one sign-in only)', () => {
     const tokens = { refreshToken: 'RT-0', accessToken: 'AT-0', accessTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString() };
-    beforeEach(() => { orgRow = { isDemo: true, allowRealConnections: true }; });
+    beforeEach(() => { orgRow = { isDemo: true, allowRealConnections: true, solaxOauthEnabled: true }; });
     it('authorize works before OAuth completed, refuses with 409 afterwards and mints no state', async () => {
       await expect(svc.authorize(user, '7')).resolves.toHaveProperty('authorizeUrl');
       sealed = sealCreds({ clientId: 'cid', clientSecret: 'csecret', ...tokens });
@@ -213,6 +213,30 @@ describe('SolaxOauthService', () => {
     it('a non-demo org is not restricted', async () => {
       orgRow = { isDemo: false, allowRealConnections: false };
       sealed = sealCreds({ clientId: 'cid', clientSecret: 'csecret', ...tokens });
+      await expect(svc.authorize(user, '7')).resolves.toHaveProperty('authorizeUrl');
+    });
+  });
+
+  describe('off-switch (flagged demo org, solaxOauthEnabled = false)', () => {
+    beforeEach(() => { orgRow = { isDemo: true, allowRealConnections: true, solaxOauthEnabled: false }; });
+    it('authorize is refused with 409 and mints no state', async () => {
+      await expect(svc.authorize(user, '7')).rejects.toMatchObject({ status: 409 });
+      expect(setCalls).toHaveLength(0);
+    });
+    it('a state minted while the switch was on is refused before the code is exchanged', async () => {
+      orgRow.solaxOauthEnabled = true;
+      const state = await stateFrom();
+      orgRow.solaxOauthEnabled = false;
+      expect(await svc.callback(CODE, state)).toBe('/settings?solax=error&reason=oauth_disabled');
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(updates).toHaveLength(0);
+    });
+    it('switching it on restores authorize and the callback', async () => {
+      orgRow.solaxOauthEnabled = true; tokenOk();
+      expect(await svc.callback(CODE, await stateFrom())).toBe('/sites/5/monitoring?solax=connected');
+    });
+    it('a non-demo org is unaffected even though its flag is 0', async () => {
+      orgRow = { isDemo: false, allowRealConnections: false, solaxOauthEnabled: false };
       await expect(svc.authorize(user, '7')).resolves.toHaveProperty('authorizeUrl');
     });
   });
