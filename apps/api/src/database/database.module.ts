@@ -12,6 +12,7 @@ import { Customer } from './entities/customer.entity';
 import { DemoScreenSummary } from './entities/demo-screen-summary.entity';
 import { Device } from './entities/device.entity';
 import { File } from './entities/file.entity';
+import { ImpactSurveyItem } from './entities/impact-survey-item.entity';
 import { Organization } from './entities/organization.entity';
 import { RefreshTokenFamily } from './entities/refresh-token-family.entity';
 import { RefreshToken } from './entities/refresh-token.entity';
@@ -29,7 +30,7 @@ import { User } from './entities/user.entity';
 import { VendorConnection } from './entities/vendor-connection.entity';
 import { VendorReading } from './entities/vendor-reading.entity';
 
-const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation, Alert, AlertAnalysis, AlertSeenState, DemoScreenSummary, Ticket, TicketEvent, AppLog, OnboardingProgress, SupportReport, VendorConnection, VendorReading, SiteStageHistory, CustomerActivity];
+const ENTITIES = [Organization, User, Role, RefreshToken, RefreshTokenFamily, File, Customer, Site, Device, TelemetrySample, SiteWeatherSample, TelemetryDaily, TelemetryDeviceDaily, SiteSimulation, Alert, AlertAnalysis, AlertSeenState, DemoScreenSummary, Ticket, TicketEvent, AppLog, OnboardingProgress, SupportReport, VendorConnection, VendorReading, SiteStageHistory, CustomerActivity, ImpactSurveyItem];
 
 @Global()
 @Module({

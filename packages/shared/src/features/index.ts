@@ -16,3 +16,4 @@ export * from './support';
 export * from './integrations';
 export * from './customer-journey';
 export * from './journey-suggestions';
+export * from './reports';

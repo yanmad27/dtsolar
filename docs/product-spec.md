@@ -65,4 +65,4 @@ Data: `GET /customers`.
 Data: `GET /customers` (select), `GET /plants`; save may be mock (verify).
 
 ## Reports `/reports`, Settings `/settings`
-No mockup. Placeholder pages (Vietnamese "Đang phát triển") unless time allows.
+No mockup. `/reports` shows impact metrics from `GET /api/v1/reports/impact` (see docs/api-contract.md "Impact metrics"): measured figures plainly, estimated/mock ones with a "mô phỏng" chip. Settings stays a placeholder ("Đang phát triển") unless time allows.

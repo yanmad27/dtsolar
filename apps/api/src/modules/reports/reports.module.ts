@@ -8,6 +8,8 @@ import { TicketsModule } from '../tickets/tickets.module';
 import { DemoSummariesModule } from '../demo-summaries/demo-summaries.module';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
+import { ImpactController } from './impact.controller';
+import { ImpactService } from './impact.service';
 
-@Module({ imports: [IntegrationsDataModule, AlertsModule, TicketsModule, CustomersModule, SitesModule, TelemetryModule, DemoSummariesModule], controllers: [DashboardController], providers: [DashboardService] })
+@Module({ imports: [IntegrationsDataModule, AlertsModule, TicketsModule, CustomersModule, SitesModule, TelemetryModule, DemoSummariesModule], controllers: [DashboardController, ImpactController], providers: [DashboardService, ImpactService] })
 export class ReportsModule {}
