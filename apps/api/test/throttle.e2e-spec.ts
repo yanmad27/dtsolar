@@ -1,5 +1,8 @@
 import 'reflect-metadata';
 import { Logger, type INestApplication } from '@nestjs/common';
+import Redis from 'ioredis';
+import { redisOptions } from '../src/config/redis';
+import { RedisThrottlerStorage } from '../src/throttle/redis-throttler-storage';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
@@ -124,5 +127,45 @@ describe('Redis-backed throttle (#13)', () => {
       warn.mockRestore();
       if (realPort === undefined) delete process.env.REDIS_PORT; else process.env.REDIS_PORT = realPort;
     }
+  });
+
+  it('uses a cluster-safe hash-tag key under the QUEUE_PREFIX, one slot for hit and block keys', async () => {
+    loadEnv();
+    const cfg = { ...readEnv(), queuePrefix: `jest-thr-key-${process.pid}-${Math.random().toString(36).slice(2, 8)}` };
+    const storage = new RedisThrottlerStorage(cfg as never);
+    const redis = new Redis(redisOptions(cfg.redis));
+    try {
+      await new Promise((r) => setTimeout(r, 300)); // let the storage client reach 'ready'
+      expect((await storage.increment('abc', 60_000, 1, 60_000, 'default')).isBlocked).toBe(false);
+      expect((await storage.increment('abc', 60_000, 1, 60_000, 'default')).isBlocked).toBe(true);
+      expect((await redis.keys(`${cfg.queuePrefix}:throttle:*`)).sort()).toEqual([
+        `${cfg.queuePrefix}:throttle:{default:abc}`, `${cfg.queuePrefix}:throttle:{default:abc}:block`,
+      ]);
+    } finally { redis.disconnect(); await storage.onModuleDestroy(); }
+  });
+
+  it('an unready client returns the open record immediately (no 400 ms wait) and a reply error logs at error level every time', async () => {
+    loadEnv();
+    const down = new RedisThrottlerStorage({ ...readEnv(), redis: { ...readEnv().redis, port: 1 } } as never);
+    const err = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const t0 = Date.now();
+      expect((await down.increment('k', 60_000, 1, 60_000, 'default')).isBlocked).toBe(false);
+      expect(Date.now() - t0).toBeLessThan(100);
+
+      const cfg = { ...readEnv(), queuePrefix: `jest-thr-err-${process.pid}-${Math.random().toString(36).slice(2, 8)}` };
+      const up = new RedisThrottlerStorage(cfg as never);
+      const redis = new Redis(redisOptions(cfg.redis));
+      try {
+        await new Promise((r) => setTimeout(r, 300));
+        await redis.set(`${cfg.queuePrefix}:throttle:{default:k}`, 'x'); // INCR on a non-number -> ReplyError
+        for (let i = 0; i < 2; i++) expect((await up.increment('k', 60_000, 1, 60_000, 'default')).isBlocked).toBe(false);
+        expect(err).toHaveBeenCalledTimes(2);
+        expect(String(err.mock.calls[0][0])).toMatch(/ReplyError/);
+        expect(String(err.mock.calls[0][0])).not.toContain(cfg.queuePrefix);
+        await redis.del(`${cfg.queuePrefix}:throttle:{default:k}`);
+      } finally { redis.disconnect(); await up.onModuleDestroy(); }
+    } finally { err.mockRestore(); warn.mockRestore(); await down.onModuleDestroy(); }
   });
 });

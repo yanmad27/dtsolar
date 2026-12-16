@@ -6,7 +6,9 @@ import { redisOptions } from '../config/redis';
 
 /**
  * One atomic step: blocked -> report; else INCR the window counter (TTL set on first hit) and open a block when it exceeds the limit.
- * Mirrors @nestjs/throttler's in-memory block semantics (while blocked, hits are not counted). Times are returned in whole seconds.
+ * Only the block semantics mirror @nestjs/throttler's in-memory service (while blocked, hits are not counted). The window itself is FIXED
+ * (TTL set on the first hit), not sliding like the in-memory one, so a burst of up to 2x limit is possible across a window boundary.
+ * Times are returned in whole seconds.
  */
 const SCRIPT = `
 local ttl, limit, block = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
@@ -52,7 +54,9 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
   }
 
   async increment(key: string, ttl: number, limit: number, blockDuration: number, throttlerName: string): Promise<ThrottlerStorageRecord> {
-    const hitKey = `${this.prefix}${throttlerName}:${key}`;
+    // Hash tag {..}: both keys hash to one Redis Cluster slot, as the two-key script requires. The prefix stays outside it.
+    const hitKey = `${this.prefix}{${throttlerName}:${key}}`;
+    if (this.client.status !== 'ready') { this.warn(`client ${this.client.status}`); return OPEN; }
     try {
       const run = this.client.eval(SCRIPT, 2, hitKey, `${hitKey}:block`, ttl, limit, blockDuration) as Promise<number[]>;
       let timer: NodeJS.Timeout | undefined;
@@ -60,7 +64,10 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
       const [totalHits, expireMs, blocked, blockMs] = await Promise.race([run, timeout]).finally(() => clearTimeout(timer));
       return { totalHits, timeToExpire: Math.ceil(expireMs / 1000), isBlocked: blocked === 1, timeToBlockExpire: blocked === 1 ? Math.ceil(blockMs / 1000) : 0 };
     } catch (e) {
-      this.warn((e as Error).message);
+      const err = e as Error;
+      // A reply error (Lua bug, WRONGTYPE, OOM, READONLY, CROSSSLOT) means limiting is broken, not that Redis is away: never throttle the log.
+      if (err.name === 'ReplyError') this.log.error(`Redis throttle storage rejected the command, rate limiting is NOT enforced: ${err.name}: ${err.message}`);
+      else this.warn(err.message);
       return OPEN;
     }
   }
