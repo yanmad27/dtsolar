@@ -1,7 +1,6 @@
 import {
   BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Response } from 'express';
 import { Repository } from 'typeorm';
@@ -12,8 +11,10 @@ import { FileLinkService } from '../../core/file-links';
 import { File } from '../../database/entities/file.entity';
 import { FileStorageService } from './file-storage.service';
 import { ListFilesQueryDto, UploadFileDto } from './files.dto';
+import { StreamingUploadInterceptor } from './upload-multer';
 
-interface UploadedBlob { originalname: string; mimetype: string; size: number; buffer: Buffer }
+/** Multer disk-storage result: the bytes are already on disk at `path` (staging dir). */
+interface UploadedBlob { originalname: string; mimetype: string; size: number; path: string }
 
 export const MAX_FILE_BYTES = FILE_MAX_BYTES;
 export type { FileDto };
@@ -43,16 +44,25 @@ export class FilesController {
 
   @Post()
   @RequirePermissions(PermissionCode.FILES_WRITE)
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1 } }))
+  @UseInterceptors(StreamingUploadInterceptor)
   async upload(@CurrentUser() user: AuthUser, @Body() body: UploadFileDto, @UploadedFile() file?: UploadedBlob): Promise<FileDto> {
     if (!file) throw new BadRequestException('Thiếu tệp (trường "file")');
+    try {
+      return await this.store(user, body, file);
+    } catch (e) {
+      await this.storage.discardStaged(file.path); // rejected before the commit: no partial file stays in staging
+      throw e;
+    }
+  }
+
+  private async store(user: AuthUser, body: UploadFileDto, file: UploadedBlob): Promise<FileDto> {
     // entityType must be registered (400); with an entityId the entity must belong to the caller's org (foreign/missing → 404).
     this.links.assertType(body.entityType);
     if (body.entityId) await this.links.assertLinkable(user, body.entityType, body.entityId);
     // busboy decodes multipart filenames as latin1; browsers send UTF-8 bytes.
     const originalName = Buffer.from(file.originalname || 'file', 'latin1').toString('utf8').replace(CONTROL_CHARS, '').slice(0, 255) || 'file';
     const { storedName, relativePath } = this.storage.buildRelativePath(user.organizationId, body.module, originalName);
-    await this.storage.write(relativePath, file.buffer);
+    await this.storage.commitUpload(file.path, relativePath);
     try {
       const saved = await this.repo.save(this.repo.create({
         organizationId: user.organizationId, module: body.module, entityType: body.entityType, entityId: body.entityId ?? null,
@@ -78,7 +88,7 @@ export class FilesController {
     return { items: rows.map(toDto), total };
   }
 
-  /** Soft-deletes a file linked to an entity of the caller's org (the stored blob is kept for recovery). */
+  /** Soft-deletes the row, then removes the blob from disk (best effort: a missing blob does not fail the request). */
   @Delete(':id')
   @HttpCode(204)
   @RequirePermissions(PermissionCode.FILES_WRITE)
@@ -93,6 +103,7 @@ export class FilesController {
     f.updatedBy = user.userId;
     await this.repo.save(f);
     await this.repo.softDelete({ id: f.id, organizationId: user.organizationId });
+    await this.storage.remove(f.relativePath);
   }
 
   @Get(':id/download')
