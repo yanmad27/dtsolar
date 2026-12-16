@@ -124,7 +124,7 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 **Untested:** submit paths of "Đổi người phụ trách", customer edit/delete confirmations, "Kiểm tra kết nối" on projects/add, customers bulk actions, "Xem bằng chứng" beyond text, connector forms other than Sungrow, maintenance row controls beyond the first of each kind, full per-control crawl on P, mobile and other viewports, chart content after "Tạo lại kịch bản sụt giảm", direct confirmation of the deployed SHA.
 
 ## 7. Known limits
-- `/reports` is a placeholder ("Trang này đang được phát triển.").
+- `/reports` shows impact metrics from `GET /api/v1/reports/impact` (#11); estimated/mock values carry a "mô phỏng" chip; survey rows are mock until edited in `impact_survey_items`.
 - **Support chat / bug summary** use an OpenAI-compatible endpoint (`LLM_BASE_URL`, `LLM_API_KEY`, model `SUPPORT_MODEL`, default `gpt-6-luna`; plain `fetch`, `modules/support/ai/llm-client.ts`). Canned/template answers until both are set. Verified locally against the relay (#241); not yet verified on the deployed instance.
 - **Bug reports** stay `pending` ("Chờ cấu hình GitHub") until GitHub is configured: GitHub App mode (`GITHUB_APP_*`, issues authored by `dtsolar-support[bot]`, preferred) or the `GITHUB_ISSUES_TOKEN` fallback (the PAT can be removed and revoked once App mode is confirmed in production); the sweeper then creates them within about 5 minutes. Real GitHub issue creation is not yet verified live.
 - **Support worker is single-instance** (the `support` queue's ≥1 s GitHub spacing and re-enqueue safety rely on one consumer; see `docs/deploy.md`).
@@ -156,7 +156,6 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 ## 9. Next work
 - Pilot native Deye/Solis; implement the remaining native vendor adapters after receiving granted API references (#248).
 - A real LLM behind `RootCauseAnalyzer` (Python service later; support chat already has a separate configurable provider).
-- `/reports` (impact metrics, D7 / #11).
 - Backups for the Dokploy volumes.
 - Restrict the origin to Cloudflare; rate-limit on the real client IP.
 - Expose version/SHA on the site (no version endpoint today).

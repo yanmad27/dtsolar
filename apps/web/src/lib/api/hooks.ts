@@ -21,6 +21,7 @@ import type { ListResponse, SiteDaySummaryDto, SiteDeviceDto, SiteEventDto, Site
 import { SEARCH_MIN_LENGTH } from '@dt/shared';
 import type { AlertSeenResponse, NotificationsResponse, SearchResponse } from '@dt/shared';
 import type { ChangeTicketStatusInput, ChecklistItem, CreateTechnicianInput, CreateTechnicianResponse, CreateTicketInput, TechnicianDto, UpdateTicketInput, TicketDetailDto, TicketDto, TicketListResponse, TicketStatus } from '@dt/shared';
+import type { ImpactMetrics } from '@dt/shared';
 import { api, HttpError } from './client';
 
 /** `range` = `toApiRange()` of the selected window (`from` inclusive, `to` exclusive); none = the API's default 7 VN days. */
@@ -449,3 +450,11 @@ export * from './onboarding-hooks';
 export * from './support-hooks';
 export * from './logs-hooks';
 export * from './journey-hooks';
+
+/** Impact metrics (`/reports`). `range` = VN days `yyyy-MM-dd`, `from` inclusive, `to` EXCLUSIVE; none = the API default (30 VN days ending today). */
+export const useImpactMetrics = (range?: { from: string; to: string }) =>
+  useQuery({
+    queryKey: ['reports', 'impact', range?.from ?? null, range?.to ?? null],
+    placeholderData: keepPreviousData,
+    queryFn: () => api<ImpactMetrics>(range ? `/reports/impact?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : '/reports/impact'),
+  });
