@@ -6,12 +6,12 @@ Updated: 2026-12-16. Audience: someone new who must run, demo, redeploy and own 
 
 Start with the root [README](../README.md). Earlier sections below are the historical MVP handoff; this section records subsequent changes.
 
-### PostgreSQL migration freeze (#304, from 16/12/2026)
+### PostgreSQL migration freeze (#304, 16/12/2026; lifted)
 
-- **What is happening:** the stack moves from MySQL 8 to PostgreSQL + TimescaleDB. The work lands on integration branch `issue-304-postgres`. Production stays on MySQL until a human-approved cutover. Plan and sub-PR list: [#304](https://github.com/yanmad27/dtsolar/issues/304).
+- **What is happening:** the stack moves from MySQL 8 to PostgreSQL + TimescaleDB. The work lands on integration branch `issue-304-postgres`. Merged to `main` in #326 and production cut over to PostgreSQL on 16/12/2026; rollback onto the untouched `mysql_data` volume stays possible (see [deploy](deploy.md)). Plan and sub-PR list: [#304](https://github.com/yanmad27/dtsolar/issues/304).
 - **Soft-freeze file areas on `main`:** entities, migrations, raw SQL (`.query(`), seeds, `ci.yml`, compose and `.env.example`, `docs/{deploy,stack,backup,api-contract}.md`, `CLAUDE.md`, and MySQL-specific tests. Web-only, Redis-only and pure-service changes proceed.
 - **Hotfix-migration rule:** schema hotfixes during the hard freeze go on `main` only if production is down. Otherwise they wait. A hotfix that goes ahead is a MySQL migration on `main` and a mirrored change to the PG baseline on the integration branch, synced before the final merge.
-- **Blocked** (label `blocked:pg-freeze`): #15, #22, #14, #21 wait for the PG port. #41, #105, #18 and #12 are redone on PG after the merge or cutover.
+- **Freeze lifted:** the PG cutover is done and the `blocked:pg-freeze` label is removed; #14, #15, #21 and #22 are back in the normal queue. #41, #18 and #12 are redone on PG (#105 is done, #345).
 - **Obsolete:** #19 (tinyint noise). It closes with #304.
 
 ### Observability (#302)
@@ -167,7 +167,7 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 - Very large KPI values can overflow cards (demo data fits).
 - GitHub Actions warns that Node 20 is deprecated for checkout/setup-node.
 - Customer codes are max(KH-####)+1 per org with unique-index retry (#199); KH-0127 on two environments was a per-org count, not a duplicate.
-- Older residuals: auth/integrations throttle counters now live in the shared Redis (`<QUEUE_PREFIX>:throttle:*`, #13) and fail OPEN: if Redis is unreachable requests are not rate-limited and one rate-limited warning per minute is logged; two tabs refreshing together log the user out (#14); uploads are buffered in memory with a 50 MB cap, no scan, no delete endpoint (#15, #16); socket.io is now multi-instance safe via the Redis adapter (#17, see "socket.io across instances" under the current handoff); known follow-ups #18-#22, #156-#158, #169, #170.
+- Older residuals: auth/integrations throttle counters now live in the shared Redis (`<QUEUE_PREFIX>:throttle:*`, #13) and fail OPEN: if Redis is unreachable requests are not rate-limited and one rate-limited warning per minute is logged; two tabs refreshing together are covered by the Web Locks cross-tab lock plus the server grace window (#14, verified in a real two-tab browser run; browsers without `navigator.locks` rely on the grace window alone); uploads are buffered in memory with a 50 MB cap, no scan, no delete endpoint (#15, #16); socket.io is now multi-instance safe via the Redis adapter (#17, see "socket.io across instances" under the current handoff); known follow-ups #18-#22, #156-#158, #169, #170.
 #197 resolved by #199.
 
 ## 8. Open risks / decisions
