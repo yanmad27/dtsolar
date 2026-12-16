@@ -97,6 +97,23 @@ describe('GlobalSearch readiness and scrolling', () => {
   });
 });
 
+describe('GlobalSearch ready gate', () => {
+  it('keyboard cannot select a stale row while the new term is still debouncing', async () => {
+    api.mockImplementation(async (path: string) => (path.startsWith('/search') ? { ...empty, sites: [hit('3', { href: '/sites/3/monitoring' })] } : null));
+    wrap(<Harness />);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const box = screen.getByRole('combobox');
+    fireEvent.change(box, { target: { value: 'ab' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS + 10); });
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    fireEvent.change(box, { target: { value: 'cd' } }); // debounce for "cd" has not fired
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(push).not.toHaveBeenCalled();
+  });
+});
+
 describe('bell', () => {
   const feed = { unseenCount: 3, items: [{ id: '9', type: 'x', severity: 'cao', title: 'Sản lượng giảm', siteId: '1', siteName: 'Site A', detectedAt: '', seen: false, href: '/alerts-analysis' }] };
   it('shows the badge, lists items, marks seen then invalidates, and links to all', async () => {
