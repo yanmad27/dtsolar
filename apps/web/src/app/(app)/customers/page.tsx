@@ -1,6 +1,4 @@
 'use client';
-import { NeedsUpdateBadge } from '@/components/journey/NeedsUpdateBadge';
-import { useJourneySuggestions } from '@/lib/api/hooks';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Building2, Eye, MoreHorizontal, Pencil, Plus, Search, Users, Zap } from 'lucide-react';
@@ -12,10 +10,11 @@ import {
   Button, DataTable, PageHeader, ErrorState, FilterBar, Input, Menu, Select, formatMWp, formatNumber, resolvePreset, toApiRange, usePermission, useToast,
   type Column, type SortState,
 } from '@/core';
-import { useCustomers, useDeleteCustomer, useOrgNow } from '@/lib/api/hooks';
+import { useCustomers, useDeleteCustomer, useJourneySuggestions, useOrgNow } from '@/lib/api/hooks';
 import { toastError } from '@/lib/api/errors';
 import { CustomerDetailPanel } from '@/components/customers/CustomerDetailPanel';
 import { CustomerForm } from '@/components/customers/CustomerForm';
+import { NeedsUpdateBadge } from '@/components/journey/NeedsUpdateBadge';
 import { KpiTile } from '@/components/customers/KpiTile';
 import { CustomerIcon, StatusChip, TypeBadge, sortParam } from '@/components/customers/customerUi';
 import { traceIdOf } from '@/lib/api/errors';
@@ -66,11 +65,12 @@ export default function CustomersPage() {
   function reset() { setSearch(''); setQ(''); setStatus(''); setType(''); setPage(1); }
 
   const sugg = useJourneySuggestions({ limit: 100 }); // ONE org-wide call, mapped by customer
+  const needsPartial = (sugg.data?.total ?? 0) > (sugg.data?.items?.length ?? 0); // capped at 100 → per-customer counts may be incomplete
   const needs = new Map<string, number>();
   for (const i of sugg.data?.items ?? []) needs.set(i.customerId, (needs.get(i.customerId) ?? 0) + 1);
   const nw = 'h-[46px] whitespace-nowrap !px-1';
   const columns: Column<CustomerDto>[] = [
-    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'h-[46px] min-w-[190px]', cell: (c) => <span className="flex items-center gap-1"><CustomerIcon c={c} solid className="h-[18px] w-[18px] shrink-0 text-brand-600" /><b className="text-[13px] font-bold">{c.name}</b><NeedsUpdateBadge count={needs.get(c.id)} /></span> },
+    { key: 'name', header: 'Tên khách hàng', sortable: true, className: 'h-[46px] min-w-[190px]', cell: (c) => <span className="flex items-center gap-1"><CustomerIcon c={c} solid className="h-[18px] w-[18px] shrink-0 text-brand-600" /><b className="text-[13px] font-bold">{c.name}</b><NeedsUpdateBadge count={needs.get(c.id)} partial={needsPartial} /></span> },
     { key: 'type', header: 'Loại', sortable: true, className: nw, cell: (c) => <TypeBadge t={c.type} /> },
     { key: 'province', header: 'Khu vực', sortable: true, className: nw, cell: (c) => c.province ?? '—' },
     { key: 'siteCount', header: 'Số công trình', align: 'right', className: nw, cell: (c) => <span className="block pr-11">{formatNumber(c.siteCount || 0)}</span> },

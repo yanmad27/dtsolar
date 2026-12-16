@@ -11,7 +11,8 @@ import { errorStateProps } from '@/lib/api/errors';
 import { useAuth } from '@/lib/api/auth';
 import { useCustomerJourney, useDeleteActivity } from '@/lib/api/hooks';
 import { ActivityDialog } from './ActivityDialog';
-import { StageTransitionButton } from './StageTransitionDialog';
+import { QuickActivity } from './QuickActivity';
+import { QuickAdvance } from './QuickAdvance';
 import { stageCells, visibleEvents } from './journeyLogic';
 
 const kindTone: Record<JourneyEventDto['kind'], Tone> = { site_created: 'success', stage_changed: 'success', commissioned: 'success', alert: 'warning', ticket: 'info', activity: 'neutral' };
@@ -41,10 +42,10 @@ function SiteCard({ site }: { site: JourneySiteDto }) {
         {site.code && <span className="text-sm text-muted">{site.code}</span>}
         <Badge tone="success">{SITE_LIFECYCLE_LABELS[site.lifecycleStage]}</Badge>
         <span className="flex-1" />
-        {!site.isDraft && <StageTransitionButton siteId={site.id} siteName={site.name} current={site.lifecycleStage} stageDates={site.stageDates} size="sm" />}
         <Link href={site.projectPath} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Mở công trình <ArrowRight size={14} /></Link>
       </div>
       <StageStrip site={site} />
+      {!site.isDraft && <div className="mt-3"><QuickAdvance siteId={site.id} siteName={site.name} current={site.lifecycleStage} stageDates={site.stageDates} /></div>}
       {stageCells(site.lifecycleStage, site.stageDates).some((c) => c.estimated) && <p className="mt-2 text-xs text-muted">~ ngày ước tính (chưa có lịch sử chuyển giai đoạn).</p>}
     </div>
   );
@@ -121,6 +122,7 @@ export function JourneySection({ customerId }: { customerId: string }) {
               <h3 className="text-sm font-semibold text-ink">Dòng thời gian</h3>
               {j.sites.length > 1 && <Select id="journey-site" label="Công trình" placeholder="Tất cả công trình" options={j.sites.map((s) => ({ value: s.id, label: s.name }))} value={siteFilter} onChange={(e) => setSiteFilter(e.target.value)} />}
             </div>
+            {(() => { const target = j.sites.find((x) => x.id === siteFilter) ?? (j.sites.length === 1 ? j.sites[0] : undefined); return <QuickActivity key={target?.id ?? 'all'} customerId={customerId} siteId={target?.id ?? null} stage={target?.lifecycleStage} />; })()}
             {items.length === 0 ? <EmptyState title="Chưa có sự kiện nào." description="Thêm hoạt động để bắt đầu ghi lại hành trình." /> : <Timeline items={items} />}
             {j.truncated && <p className="text-xs text-muted">Chỉ hiển thị các sự kiện gần nhất; một số sự kiện cũ hơn đã được ẩn.</p>}
             {dialog && <ActivityDialog customerId={customerId} sites={j.sites} onClose={() => setDialog(null)} />}
