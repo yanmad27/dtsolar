@@ -41,7 +41,7 @@ describe('GlobalSearch', () => {
     api.mockImplementation(async (path: string) => (path.startsWith('/search') ? { ...empty, customers: [hit('7', { href: '/customers/7' })], sites: [hit('3', { draft: true, href: '/sites/3/monitoring' })] } : null));
     wrap(<Harness />);
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const box = screen.getByRole('searchbox');
+    const box = screen.getByRole('combobox');
     fireEvent.focusIn(box);
     fireEvent.change(box, { target: { value: 'a' } });
     expect(screen.getByText(/Nhập ít nhất 2 ký tự/)).toBeTruthy();
@@ -52,14 +52,15 @@ describe('GlobalSearch', () => {
     expect(api).toHaveBeenCalledWith('/search?q=ab');
     expect(screen.getByText('Bản nháp')).toBeTruthy();
     expect(screen.getByText('Khách hàng')).toBeTruthy();
-    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    expect(box.getAttribute('aria-expanded')).toBe('true');
+    expect(box.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[0].id); // top hit highlighted, no arrow
     fireEvent.keyDown(box, { key: 'Enter' });
-    expect(push).toHaveBeenCalledWith('/sites/3/monitoring');
+    expect(push).toHaveBeenCalledWith('/customers/7');
   });
   it('shows the empty state and closes on Escape', async () => {
     api.mockResolvedValue(empty);
     wrap(<Harness />);
-    const box = screen.getByRole('searchbox');
+    const box = screen.getByRole('combobox');
     fireEvent.change(box, { target: { value: 'zzz' } });
     expect(await screen.findByText('Không tìm thấy kết quả phù hợp')).toBeTruthy();
     fireEvent.keyDown(box, { key: 'Escape' });
@@ -68,8 +69,8 @@ describe('GlobalSearch', () => {
   it('shows a Vietnamese error', async () => {
     api.mockRejectedValue(new Error('x'));
     wrap(<Harness />);
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
-    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'zzz' } });
+    expect(await screen.findByText('Không thể tìm kiếm lúc này. Vui lòng thử lại.')).toBeTruthy();
   });
 });
 
@@ -79,15 +80,32 @@ describe('GlobalSearch readiness and scrolling', () => {
     Element.prototype.scrollIntoView = scroll;
     api.mockImplementation(async (path: string) => (path.startsWith('/search') ? { ...empty, sites: [hit('3', { href: '/sites/3/monitoring' }), hit('4')] } : null));
     wrap(<Harness />);
-    const box = screen.getByRole('searchbox');
+    const box = screen.getByRole('combobox');
     fireEvent.change(box, { target: { value: 'ab' } });
     await waitFor(() => expect(screen.getAllByTestId('search-hit')).toHaveLength(2));
     fireEvent.keyDown(box, { key: 'ArrowDown' });
     await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'nearest' }));
-    const options = screen.getAllByTestId('search-hit');
+    const options = screen.getAllByRole('option');
     expect(options[1].getAttribute('aria-selected')).toBe('true');
     expect(scroll.mock.contexts.at(-1)).toBe(options[1]);
     fireEvent.change(box, { target: { value: 'cd' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe('GlobalSearch ready gate', () => {
+  it('keyboard cannot select a stale row while the new term is still debouncing', async () => {
+    api.mockImplementation(async (path: string) => (path.startsWith('/search') ? { ...empty, sites: [hit('3', { href: '/sites/3/monitoring' })] } : null));
+    wrap(<Harness />);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const box = screen.getByRole('combobox');
+    fireEvent.change(box, { target: { value: 'ab' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS + 10); });
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    fireEvent.change(box, { target: { value: 'cd' } }); // debounce for "cd" has not fired
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(push).not.toHaveBeenCalled();
   });
