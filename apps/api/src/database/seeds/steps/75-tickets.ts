@@ -39,7 +39,7 @@ const step: SeedStep = {
       // Rewrites only a ticket whose values differ (IS DISTINCT FROM): a no-op re-run neither writes nor bumps updated_at (trigger).
       await keepUpdatedAt(ds, `INSERT INTO tickets (${cols.map(quoteId).join(', ')}) VALUES (${phs(cols.length).split(', ').map((p, i) => (cols[i] === 'checklist' ? `${p}::jsonb` : p)).join(', ')})
         ON CONFLICT (organization_id, code) DO UPDATE SET ${upd.map((c) => `${quoteId(c)} = EXCLUDED.${quoteId(c)}`).join(', ')}
-        WHERE ${upd.filter((c) => c !== 'updated_at').map((c) => `tickets.${quoteId(c)} IS DISTINCT FROM EXCLUDED.${quoteId(c)}`).join(' OR ')}`, [org, ...vals]);
+        WHERE ${upd.map((c) => `tickets.${quoteId(c)} IS DISTINCT FROM EXCLUDED.${quoteId(c)}`).join(' OR ')}`, [org, ...vals]);
     }
     const rows = (await ds.query('SELECT id, code FROM tickets WHERE organization_id = $1 AND deleted_at IS NULL AND code = ANY($2::text[])', [org, fx.map((t) => t.code)])) as { id: string; code: string }[];
     const ids = new Map(rows.map((r) => [r.code, r.id]));
