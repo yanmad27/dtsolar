@@ -1,7 +1,8 @@
 # Backup and restore (DT Energy)
 
-Two things must be backed up **together**: the MySQL database and the
-storage directory (`STORAGE_ROOT`, e.g. `/var/lib/dt-energy/storage`).
+Two things must be backed up **together**: the database (PostgreSQL 17 +
+TimescaleDB on the #304 target stack; MySQL 8 in production until the #304
+cutover) and the storage directory (`STORAGE_ROOT`, e.g. `/var/lib/dt-energy/storage`).
 `files` rows in the database reference paths inside the storage directory,
 so a DB dump without matching files (or the reverse) is an inconsistent
 backup.
@@ -9,7 +10,7 @@ backup.
 Never put credentials in this file or in the repo. Read DB credentials from
 the server env file (`/etc/dt-energy/.env`) or a root-only `~/.my.cnf`.
 
-## 1. MySQL (8, utf8mb4, UTC)
+## 1. MySQL (legacy — production until the #304 cutover and its rollback window close; remove after)
 
 Daily logical dump, consistent without locking InnoDB tables:
 
@@ -31,6 +32,57 @@ mysqldump \
 - Retention: keep 7 daily, 4 weekly, 3 monthly dumps; prune older ones.
 - Dump files contain personal data: store them root-only (`chmod 600`),
   off the app host if possible, and encrypt at rest.
+
+## 1b. PostgreSQL 17 + TimescaleDB (#304 target)
+
+Load the variables first (the host shell does not read the compose `.env`): `set -a; . ./.env; set +a`, or export `DB_USER` and `DB_NAME` yourself.
+
+Compose service `postgres` (`timescale/timescaledb:2.32.3-pg17`, volume
+`pg_data`). Database and user come from `DB_NAME` and `DB_USER` (defaults
+`dtsolar`); the password is read from `DB_PASSWORD` and never written in a
+command. Run on the host where the compose stack runs:
+
+```sh
+# Logical dump, custom format, inside the running container
+docker compose exec -T postgres \
+  pg_dump -Fc -U "$DB_USER" -d "$DB_NAME" \
+  > "/var/backups/dt-energy/db/dt-energy-$(date -u +%Y%m%dT%H%M%SZ).dump"
+```
+
+- `-Fc` is the custom format that `pg_restore` reads.
+- The restore must use the **same PostgreSQL major and TimescaleDB version**
+  as the dump (both are pinned by the image tag above).
+- Dump files contain personal data: same handling as the MySQL dumps (root-only
+  `chmod 600`, off-host copy, encrypted at rest).
+
+Restore into an **empty** database (TimescaleDB procedure: pre/post restore
+calls wrap `pg_restore`):
+
+```sh
+# 1. Stop the app (pm2 stop, or stop the api/worker/web containers).
+# 2. Create the empty target database if it does not exist, then enable TimescaleDB:
+docker compose exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" \
+  -c "CREATE EXTENSION IF NOT EXISTS timescaledb;"
+# 3. Stop TimescaleDB background workers before the restore:
+docker compose exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" \
+  -c "SELECT timescaledb_pre_restore();"
+# 4. Restore (the dump is streamed into the container on stdin):
+docker compose exec -T postgres pg_restore -U "$DB_USER" -d "$DB_NAME" \
+  --no-owner -Fc < dt-energy-<ts>.dump
+# 5. Return TimescaleDB to normal operation, then refresh statistics:
+docker compose exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" \
+  -c "SELECT timescaledb_post_restore();" -c "ANALYZE;"
+```
+
+- Start the app only after step 5, then check `GET /api/v1/health` and sign in
+  as in §3 step 5.
+- If the dump is restored into a database that already holds data, stop:
+  the procedure assumes an empty target.
+
+Test restores: restore the latest dump into a scratch database
+(`DB_NAME=dtsolar_restore_test`, a separate compose project or port) at least
+monthly, and check the same counts and file paths as §4. An untested backup is
+not a backup.
 
 ## 2. Storage directory
 

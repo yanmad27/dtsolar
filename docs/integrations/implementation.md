@@ -19,7 +19,7 @@ Bridge là API nhận dữ liệu đã chuẩn hóa, **không phải adapter g�
 
 ## Chuẩn bị khi đến giai đoạn test
 
-1. Dùng môi trường pilot có MySQL 8, Redis và tổ chức riêng; demo org không nhận dữ liệu thật, trừ ngoại lệ PoC bên dưới.
+1. Dùng môi trường pilot có PostgreSQL 17 + TimescaleDB, Redis và tổ chức riêng; demo org không nhận dữ liệu thật, trừ ngoại lệ PoC bên dưới.
 2. Chạy `npm run db:migrate` để áp dụng `VendorIntegrations1797500000000`; deployment demo đã áp dụng migration này.
 3. Với native, đặt `INTEGRATIONS_ENCRYPTION_KEY` là 64 ký tự hex ngẫu nhiên, cùng giá trị trên API và worker. Có thể tạo bằng `openssl rand -hex 32`. Không dùng JWT secret làm khóa. Sao lưu khóa qua kênh quản lý secret; mất/đổi khóa yêu cầu nhập lại credential. Biến đã được chuyển tiếp qua shared env trong compose Dokploy; không có thay đổi deployment đang chạy.
 4. Khởi động API, worker và web; vào **Cài đặt → Kết nối inverter**. OWNER/MANAGER có `sites:write` tạo/sửa; người có `sites:read` xem trạng thái. Có thể chọn công trình đã xuất bản.
@@ -103,7 +103,7 @@ Tạo connection mode `bridge`, config `{}`, credentials `{}`; không cần encr
 
 ## Kiểm chứng và phần còn lại
 
-Typecheck/lint/build, CI unit/e2e, migration MySQL và smoke test giao diện demo đã qua trước/sau merge. Chưa gọi API hãng có xác thực hoặc thử thiết bị thật. Các kiểm tra riêng cho integration vẫn cần bổ sung trước pilot: test migration trên DB copy, RBAC/tenant isolation, crypto/credential redaction, SQL JSON/null/window functions, duplicate/out-of-order readings, race với simulator, pause/resume, 429/lease, counter reset, chữ ký Solis và Deye measurement keys/timezone. Sau đó đối chiếu plant → device → latest và tổng ngày với portal trên mỗi hãng có quyền được cấp. Không đóng #248 như đã tích hợp native đủ 7 hãng.
+Typecheck/lint/build, CI unit/e2e, migration PostgreSQL và smoke test giao diện demo đã qua trước/sau merge. Chưa gọi API hãng có xác thực hoặc thử thiết bị thật. Các kiểm tra riêng cho integration vẫn cần bổ sung trước pilot: test migration trên DB copy, RBAC/tenant isolation, crypto/credential redaction, SQL JSON/null/window functions, duplicate/out-of-order readings, race với simulator, pause/resume, 429/lease, counter reset, chữ ký Solis và Deye measurement keys/timezone. Sau đó đối chiếu plant → device → latest và tổng ngày với portal trên mỗi hãng có quyền được cấp. Không đóng #248 như đã tích hợp native đủ 7 hãng.
 
 ## SolaX OAuth2 callback (#274)
 
