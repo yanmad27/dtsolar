@@ -20,7 +20,7 @@ async function signup(): Promise<{ token: string; org: string }> {
   const res = await http.post('/api/v1/auth/signup').send({
     organizationName: 'Công ty LS', organizationCode: code, fullName: 'Chủ', email: 'o@ls.vn', password: 'matkhau123',
   }).expect(201);
-  const [{ id }] = await ds.query('SELECT id FROM organizations WHERE code = ?', [code]);
+  const [{ id }] = await ds.query('SELECT id FROM organizations WHERE code = $1', [code]);
   return { token: res.body.accessToken as string, org: String(id) };
 }
 
@@ -35,11 +35,11 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   for (const code of orgCodes) {
-    const w = '(SELECT id FROM organizations WHERE code = ?)';
+    const w = '(SELECT id FROM organizations WHERE code = $1)';
     await ds.query(`DELETE FROM demo_screen_summaries WHERE organization_id = ${w}`, [code]).catch(() => undefined);
     await ds.query(`DELETE FROM sites WHERE organization_id = ${w}`, [code]).catch(() => undefined);
     await ds.query(`DELETE FROM customers WHERE organization_id = ${w}`, [code]).catch(() => undefined);
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app.close();
 });
@@ -63,7 +63,7 @@ describe('customers list: sort, paging, filters', () => {
     for (const [name, caps, created] of spec) {
       const id = await mk(t, { name, code: name.toUpperCase() });
       for (const [i, c] of caps.entries()) await addSite(t, id, `${name}-s${i}`, c);
-      await ds.query('UPDATE customers SET created_at = ? WHERE id = ?', [created, id]);
+      await ds.query('UPDATE customers SET created_at = $1 WHERE id = $2', [created, id]);
     }
   });
 
@@ -132,10 +132,10 @@ describe('customers summary KPIs', () => {
   it('current / previous / delta at a controlled demo_now; org isolation', async () => {
     const a = await signup();
     // now = 2025-01-20 12:45 VN = 05:45Z; window = 14–20/01 VN → since = 2025-01-13 17:00Z
-    await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', ['2025-01-20 05:45:00', a.org]);
+    await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2', ['2025-01-20 05:45:00', a.org]);
     const mkAt = async (name: string, type: string, status: string, createdAt: string) => {
       const id = await mk(a.token, { name, type, status });
-      await ds.query('UPDATE customers SET created_at = ? WHERE id = ?', [createdAt, id]);
+      await ds.query('UPDATE customers SET created_at = $1 WHERE id = $2', [createdAt, id]);
       return id;
     };
     await mkAt('Old DN active', 'doanh_nghiep', 'active', '2024-12-01 00:00:00');
@@ -146,7 +146,7 @@ describe('customers summary KPIs', () => {
     await mkAt('New Ho inactive', 'ho_san_xuat', 'inactive', '2025-01-19 03:00:00');
     const gone = await mkAt('Deleted in window', 'doanh_nghiep', 'active', '2024-12-04 00:00:00');
     await http.delete(`/api/v1/customers/${gone}`).set(bearer(a.token)).expect(204);
-    await ds.query('UPDATE customers SET deleted_at = ? WHERE id = ?', ['2025-01-16 00:00:00', gone]); // deleted inside the window
+    await ds.query('UPDATE customers SET deleted_at = $1 WHERE id = $2', ['2025-01-16 00:00:00', gone]); // deleted inside the window
 
     const s = (await list(a.token).expect(200)).body.summary;
     expect(s.kpis.total).toEqual({ current: 6, previous: 5, delta: 1 + 0 + 0, deltaPct: 20, authored: false }); // prev: 3 old + edge-before + deleted-then-alive
@@ -156,7 +156,7 @@ describe('customers summary KPIs', () => {
     expect(s).toMatchObject({ total: 6, enterprise: 4, active: 4 });
 
     // R2: an authored S5 row is used only for the org's default window, flagged authored; other KPIs stay domain
-    const put = (org: string) => ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'customers', 'kpi.active.previous', 'org', 'W7', ?)", [org, JSON.stringify({ previous: 2 })]);
+    const put = (org: string) => ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES ($1, 'customers', 'kpi.active.previous', 'org', 'W7', $2)", [org, JSON.stringify({ previous: 2 })]);
     await put(a.org);
     const authored = (await list(a.token).expect(200)).body.summary.kpis;
     expect(authored.active).toEqual({ current: 4, previous: 2, delta: 2, deltaPct: 100, authored: true });
@@ -169,7 +169,7 @@ describe('customers summary KPIs', () => {
     await put(b.org); // org B has the row but no demo_now: ignored
     expect((await list(b.token).expect(200)).body.summary.kpis.active).toMatchObject({ authored: false, previous: 0 });
     const c = await signup(); // org A's row is never used for another org
-    await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', ['2025-01-20 05:45:00', c.org]);
+    await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2', ['2025-01-20 05:45:00', c.org]);
     expect((await list(c.token).expect(200)).body.summary.kpis.active.authored).toBe(false);
     expect((await list(b.token).expect(200)).body.summary.kpis.total).toEqual({ current: 0, previous: 0, delta: 0, deltaPct: null, authored: false });
   });
@@ -178,16 +178,16 @@ describe('customers summary KPIs', () => {
 describe('customers summary window', () => {
   it('web instant window matches W7; current is taken at min(window end, now); nothing after org now is counted', async () => {
     const a = await signup();
-    await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', ['2025-01-20 05:45:00', a.org]); // 12:45 VN
+    await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2', ['2025-01-20 05:45:00', a.org]); // 12:45 VN
     const mkAt = async (name: string, createdAt: string) => {
       const id = await mk(a.token, { name });
-      await ds.query('UPDATE customers SET created_at = ? WHERE id = ?', [createdAt, id]);
+      await ds.query('UPDATE customers SET created_at = $1 WHERE id = $2', [createdAt, id]);
     };
     await mkAt('Old', '2024-12-01 00:00:00');
     await mkAt('Jan 10', '2025-01-10 03:00:00');
     await mkAt('Jan 19', '2025-01-19 03:00:00');
     await mkAt('Later today (after demo_now)', '2025-01-20 08:00:00'); // 15:00 VN, same VN day, after org now
-    await ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'customers', 'kpi.active.previous', 'org', 'W7', ?)", [a.org, JSON.stringify({ previous: 1 })]);
+    await ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES ($1, 'customers', 'kpi.active.previous', 'org', 'W7', $2)", [a.org, JSON.stringify({ previous: 1 })]);
 
     // the exact pair the web sends for "7 ngày qua"
     const w7 = (await list(a.token, '?from=2025-01-13T17:00:00.000Z&to=2025-01-20T17:00:00.000Z').expect(200)).body.summary;
@@ -211,7 +211,7 @@ describe('customers summary window', () => {
 
     // DATETIME(6): 16:59:59.999500 is before the exclusive end 17:00:00 and must be counted
     const fid = await mk(a.token, { name: 'Fractional ms' });
-    await ds.query('UPDATE customers SET created_at = ? WHERE id = ?', ['2025-01-13 16:59:59.999500', fid]);
+    await ds.query('UPDATE customers SET created_at = $1 WHERE id = $2', ['2025-01-13 16:59:59.999500', fid]);
     const frac = (await list(a.token, '?from=2025-01-06T17:00:00.000Z&to=2025-01-13T17:00:00.000Z').expect(200)).body.summary;
     expect(frac.kpis.total.current).toBe(3);
     expect(frac.newLast7Days.total).toBe(2); // Jan 10 + the fractional row

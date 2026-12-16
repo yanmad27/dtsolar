@@ -6,8 +6,9 @@ import type { AuthUser } from '../../common/decorators';
 import { Clock } from '../../core/clock';
 import { DemoSummariesService } from '../demo-summaries/demo-summaries.service';
 import { appError } from '../../core/errors';
+import { ph } from '../../core/sql';
 import { addDays, isValidDate, localDateOf, localDayStart } from '../telemetry/time';
-import { envelope, likeContains, resolvePage } from '../../core/pagination';
+import { ciLike, envelope, likeContains, resolvePage } from '../../core/pagination';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Customer } from '../../database/entities/customer.entity';
 import { Site } from '../../database/entities/site.entity';
@@ -55,7 +56,7 @@ export class CustomersService extends TenantCrudService<Customer> {
       + "WHERE organization_id = :statsOrg AND status <> 'ban_nhap' AND deleted_at IS NULL GROUP BY customer_id)";
     const build = (qb: SelectQueryBuilder<Customer>) => {
       qb.leftJoin(stats, 'st', 'st.customer_id = c.id').setParameter('statsOrg', org);
-      if (q.q) qb.andWhere('(c.name LIKE :like OR c.code LIKE :like OR c.contact_name LIKE :like OR c.phone LIKE :like)', { like: likeContains(q.q) });
+      if (q.q) qb.andWhere(`(${['c.name', 'c.code', 'c.contact_name', 'c.phone'].map((c) => ciLike(c, ':like')).join(' OR ')})`, { like: likeContains(q.q) });
       if (q.status) qb.andWhere('c.status = :status', { status: q.status });
       if (q.type) qb.andWhere('c.type = :type', { type: q.type });
       if (q.province) qb.andWhere('c.province = :province', { province: q.province });
@@ -128,11 +129,11 @@ export class CustomersService extends TenantCrudService<Customer> {
     const isDn = "c.type = 'doanh_nghiep'";
     const isAct = "c.status = 'active'";
     const r = await this.queryOwned(u, (qb) => qb.withDeleted()
-      .select(`SUM(${cur})`, 'total').addSelect(`SUM(${cur} AND ${isDn})`, 'enterprise').addSelect(`SUM(${cur} AND ${isAct})`, 'active')
-      .addSelect(`SUM(${prev})`, 'pTotal').addSelect(`SUM(${prev} AND ${isDn})`, 'pEnterprise').addSelect(`SUM(${prev} AND ${isAct})`, 'pActive')
-      .addSelect(`SUM(${inWin})`, 'nTotal')
-      .addSelect(`SUM(${inWin} AND ${isDn})`, 'nEnterprise')
-      .addSelect(`SUM(${inWin} AND ${isAct})`, 'nActive')
+      .select(`SUM((${cur})::int)`, 'total').addSelect(`SUM((${cur} AND ${isDn})::int)`, 'enterprise').addSelect(`SUM((${cur} AND ${isAct})::int)`, 'active')
+      .addSelect(`SUM((${prev})::int)`, 'pTotal').addSelect(`SUM((${prev} AND ${isDn})::int)`, 'pEnterprise').addSelect(`SUM((${prev} AND ${isAct})::int)`, 'pActive')
+      .addSelect(`SUM((${inWin})::int)`, 'nTotal')
+      .addSelect(`SUM((${inWin} AND ${isDn})::int)`, 'nEnterprise')
+      .addSelect(`SUM((${inWin} AND ${isAct})::int)`, 'nActive')
       .setParameters({ asOf, now, prevEnd, since, until })).getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(r?.[k] ?? 0);
     const kpi = (c: string, p: string, authored?: number): CustomerKpi => {
@@ -165,7 +166,7 @@ export class CustomersService extends TenantCrudService<Customer> {
   /** KH-<max numeric suffix + 1>, soft-deleted rows included so a code is never reused; manual or hard-deleted codes cannot make the count drift into a collision. */
   private async nextCode(organizationId: string): Promise<string> {
     const [row] = await this.repo.query(
-      "SELECT MAX(CAST(SUBSTRING(code, 4) AS UNSIGNED)) AS n FROM customers WHERE organization_id = ? AND code REGEXP '^KH-[0-9]{1,9}$'", [organizationId]) as { n: string | number | null }[];
+      `SELECT MAX(SUBSTRING(code FROM 4)::bigint) AS n FROM customers WHERE organization_id = ${ph(1)} AND code COLLATE "C" ~ '^KH-[0-9]{1,9}$'`, [organizationId]) as { n: string | number | null }[];
     return `KH-${String(Number(row?.n ?? 0) + 1).padStart(4, '0')}`;
   }
 

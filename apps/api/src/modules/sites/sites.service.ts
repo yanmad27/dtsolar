@@ -3,8 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SITE_PUBLISH_REQUIRED, SiteStagePermission, type ConnectorVendor, type SiteDetailDto, type SiteDto, type SiteListResponse, type SiteStatus, type SiteSummary } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
-import { appError, isDupKey } from '../../core/errors';
-import { envelope, likeContains } from '../../core/pagination';
+import { appError, dupKeyConstraint, isDupKey } from '../../core/errors';
+import { ciLike, envelope, likeContains } from '../../core/pagination';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { Customer } from '../../database/entities/customer.entity';
 import { Device } from '../../database/entities/device.entity';
@@ -49,7 +49,7 @@ export class SitesService extends TenantCrudService<Site> {
 
   async list(u: AuthUser, q: ListSitesQuery): Promise<SiteListResponse> {
     const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
-      if (q.q) qb.andWhere('(s.name LIKE :like OR s.slug LIKE :like OR s.code LIKE :like OR s.address LIKE :like)', { like: likeContains(q.q) });
+      if (q.q) qb.andWhere(`(${['s.name', 's.slug', 's.code', 's.address'].map((c) => ciLike(c, ':like')).join(' OR ')})`, { like: likeContains(q.q) });
       if (q.status) qb.andWhere('s.status = :status', { status: q.status });
       if (q.lifecycleStage) qb.andWhere('s.lifecycle_stage = :stage', { stage: q.lifecycleStage });
       if (q.connectorVendor) qb.andWhere('s.connector_vendor = :vendor', { vendor: q.connectorVendor });
@@ -131,9 +131,9 @@ export class SitesService extends TenantCrudService<Site> {
         return await this.get(u, id);
       } catch (e) {
         if (!isDupKey(e)) throw e;
-        const msg = String((e as { sqlMessage?: string }).sqlMessage ?? '');
-        if (msg.includes('uq_devices_org_serial')) throw new ConflictException('Số serial thiết bị đã tồn tại');
-        if (msg.includes('uq_sites_org_code')) throw new ConflictException('Mã công trình đã tồn tại');
+        const constraint = dupKeyConstraint(e);
+        if (constraint === 'uq_devices_org_serial') throw new ConflictException('Số serial thiết bị đã tồn tại');
+        if (constraint === 'uq_sites_org_code') throw new ConflictException('Mã công trình đã tồn tại');
         if (explicitSlug || attempt >= 5) throw new ConflictException('Slug công trình đã tồn tại'); // generated slug collided: retry up to 5x
       }
     }
