@@ -25,8 +25,8 @@ interface Tenant { token: string; org: string; site: string }
 async function mk(demoNow: string | null): Promise<Tenant> {
   const code = uniq(); created.push(code);
   const token = (await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty đồng hồ', organizationCode: code, fullName: 'Chủ', email: 'o@ck.vn', password: 'matkhau123' }).expect(201)).body.accessToken as string;
-  const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
-  if (demoNow) await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', [demoNow.slice(0, 19).replace('T', ' '), org]);
+  const org = String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
+  if (demoNow) await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2', [new Date(demoNow), org]);
   const customer = (await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'KH', contactName: 'Ba', phone: '0901234567' }).expect(201)).body.id as string;
   const site = (await http.post('/api/v1/sites').set(bearer(token)).send({
     customerId: customer, name: 'Site CK', capacityKwp: 300, connectorVendor: 'growatt', simulationProfile: 'output_drop',
@@ -46,17 +46,17 @@ beforeAll(async () => {
   ds = app.get(DataSource);
   http = request(app.getHttpServer());
   anchored = await mk(null);
-  await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', ['2025-01-20 05:45:00', anchored.org]);
+  await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2', ['2025-01-20T05:45:00Z', anchored.org]);
   plain = await mk(null);
 }, 120000);
 
 afterAll(async () => {
   for (const code of created) {
-    const org = '(SELECT id FROM organizations WHERE code = ?)';
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
     for (const t of ['ticket_events', 'tickets', 'ticket_sequences', 'alert_analyses', 'alerts', 'telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'devices', 'sites', 'customers', 'refresh_tokens', 'refresh_token_families', 'files', 'users', 'roles']) {
       await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
     }
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app?.close();
 });
@@ -78,27 +78,22 @@ describe('Clock.snapshotNow (#183)', () => {
   it('demo org: the frozen instant, same as now()', async () => {
     expect((await app.get(Clock).snapshotNow(anchored.org)).toISOString()).toBe(DEMO_NOW);
   });
-  it('rounds the DB microsecond clock UP to the ms, with second/day rollover (stubbed DB time)', async () => {
-    const at = async (s: string, us: number) => new Clock().snapshotNow(undefined, { query: async () => [{ s, us }] } as never).then((d) => d.toISOString());
-    const sec = '2026-03-04T05:06:07';
-    expect(await at(sec, 0)).toBe('2026-03-04T05:06:07.000Z');
-    expect(await at(sec, 1)).toBe('2026-03-04T05:06:07.001Z'); // 1 us -> next ms, never truncated down
-    expect(await at(sec, 999)).toBe('2026-03-04T05:06:07.001Z');
-    expect(await at(sec, 1000)).toBe('2026-03-04T05:06:07.001Z'); // exact ms stays
-    expect(await at(sec, 1001)).toBe('2026-03-04T05:06:07.002Z');
-    expect(await at(sec, 999999)).toBe('2026-03-04T05:06:08.000Z'); // second rollover
-    expect(await at('2026-12-31T23:59:59', 999999)).toBe('2027-01-01T00:00:00.000Z'); // day + year rollover
-    expect(await at('2026-02-28T23:59:59', 999500)).toBe('2026-03-01T00:00:00.000Z'); // month rollover
+  it('PG rounds the DB microsecond clock UP to the ms in SQL (numeric epoch ms); the Date is built from it exactly (stubbed DB time)', async () => {
+    const at = async (ms: string) => new Clock().snapshotNow(undefined, { query: async () => [{ ms }] } as never).then((d) => d.toISOString());
+    expect(await at('1772600767000')).toBe('2026-03-04T05:06:07.000Z');
+    expect(await at('1772600767001')).toBe('2026-03-04T05:06:07.001Z');
+    expect(await at('1772600768000')).toBe('2026-03-04T05:06:08.000Z'); // second rollover
+    expect(await at('1798761600000')).toBe('2027-01-01T00:00:00.000Z'); // day + year rollover
   });
   it('real-clock org: DB UTC time rounded UP to the ms, so every row the DB already stamped is <= the cutoff', async () => {
     const clock = app.get(Clock);
     for (let i = 0; i < 5; i++) {
       await http.post('/api/v1/customers').set(bearer(plain.token)).send({ name: `KH snap ${i}`, contactName: 'Ba', phone: '0901234567' }).expect(201);
       const cutoff = await clock.snapshotNow(plain.org);
-      const late = await ds.query('SELECT COUNT(*) n FROM customers WHERE organization_id = ? AND created_at > ?', [plain.org, cutoff]);
+      const late = await ds.query('SELECT COUNT(*) n FROM customers WHERE organization_id = $1 AND created_at > $2', [plain.org, cutoff]);
       expect(Number(late[0].n)).toBe(0);
     }
-    const [db] = await ds.query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6), '%Y-%m-%dT%H:%i:%s.%fZ') AS t");
+    const [db] = await ds.query(`SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS t`);
     expect(Math.abs((await clock.snapshotNow(plain.org)).getTime() - Date.parse(db.t))).toBeLessThan(5000);
     const a = await clock.snapshotNow(); // no org: DB time as well
     expect(Math.abs(a.getTime() - Date.parse(db.t))).toBeLessThan(5000);
@@ -140,7 +135,7 @@ describe('per-org clock through the API', () => {
 
   it('the refresh job resolves each site\'s org clock: anchored org stops at demo_now, a real-time org in the same run does not', async () => {
     await new TelemetryProcessor(app.get(AppConfig), ds, app.get(Clock)).refreshAll(undefined, [anchored.org, plain.org]);
-    const max = async (org: string) => Date.parse((await ds.query('SELECT DATE_FORMAT(MAX(recorded_at), \'%Y-%m-%dT%H:%i:%s.000Z\') m FROM telemetry_samples WHERE organization_id = ?', [org]))[0].m);
+    const max = async (org: string) => Math.floor(new Date((await ds.query('SELECT MAX(recorded_at) m FROM telemetry_samples WHERE organization_id = $1', [org]))[0].m).getTime() / 1000) * 1000;
     expect(await max(anchored.org)).toBeLessThanOrEqual(Date.parse(DEMO_NOW));
     expect(await max(anchored.org)).toBeGreaterThan(Date.parse(DEMO_NOW) - 3_600_000);
     expect(await max(plain.org)).toBeGreaterThan(Date.parse(DEMO_NOW) + 86_400_000); // real time (daylight samples only, so no tighter bound)
@@ -152,7 +147,7 @@ describe('per-org clock through the API', () => {
     let wall = Date.now();
     det.cooldownMs = 30_000; det.wall = () => wall;
     try {
-      await ds.query('DELETE FROM alerts WHERE organization_id = ?', [anchored.org]);
+      await ds.query('DELETE FROM alerts WHERE organization_id = $1', [anchored.org]);
       const first = (await http.post(`/api/v1/sites/${anchored.site}/detect`).set(bearer(anchored.token)).expect(200)).body;
       expect(first.evaluatedAt).toBe(DEMO_NOW);
       wall += 10_000;
@@ -167,7 +162,7 @@ describe('per-org clock through the API', () => {
   it('customers "last 7 days" uses the org day window [14/01 00:00, 21/01 00:00) UTC+7, capped at org now', async () => {
     const mkc = async (iso: string) => {
       const id = (await http.post('/api/v1/customers').set(bearer(anchored.token)).send({ name: `KH ${iso}`, contactName: 'Ba', phone: '0901234567' }).expect(201)).body.id as string;
-      await ds.query('UPDATE customers SET created_at = ? WHERE id = ?', [iso.slice(0, 19).replace('T', ' '), id]);
+      await ds.query('UPDATE customers SET created_at = $1 WHERE id = $2', [new Date(iso), id]);
     };
     await mkc('2025-01-13T16:59:59Z'); // 23:59:59 on 13/01 VN: out
     await mkc('2025-01-13T17:00:00Z'); // 00:00 on 14/01 VN: in
@@ -184,7 +179,7 @@ describe('per-org clock through the API', () => {
     await mk1({ dueDate: '2025-01-20' }); // due today: not overdue
     const before = (await http.get('/api/v1/dashboard').set(bearer(anchored.token)).expect(200)).body.tickets;
     expect(before.overdue).toBe(1);
-    const done = async (at: string) => { const id = await mk1({}); await ds.query("UPDATE tickets SET status = 'hoan_thanh', completed_at = ? WHERE id = ?", [at, id]); };
+    const done = async (at: string) => { const id = await mk1({}); await ds.query("UPDATE tickets SET status = 'hoan_thanh', completed_at = $1 WHERE id = $2", [`${at.replace(' ', 'T')}Z`, id]); };
     await done('2025-01-19 16:59:59'); // Sunday 23:59:59 VN: last week
     await done('2025-01-19 17:00:00'); // Monday 00:00 VN: this week
     expect((await http.get('/api/v1/dashboard').set(bearer(anchored.token)).expect(200)).body.tickets.completedThisWeek).toBe(1);

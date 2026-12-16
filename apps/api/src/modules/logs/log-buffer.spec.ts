@@ -13,6 +13,7 @@ describe('toRow persistence rules', () => {
     expect(toRow(access({ path: '/socket.io/' }), 'api')).toBeNull();
     expect(toRow(access({ organizationId: undefined, userId: undefined }), 'api')).toBeNull();
     expect(toRow(access(), 'api')).toMatchObject({ organizationId: '5', userId: '7', path: '/api/v1/sites', status: 200, source: 'api' });
+    expect(toRow(access({ organizationId: '9223372036854775808', userId: '9223372036854775808' }), 'api')).toMatchObject({ organizationId: null, userId: null }); // PG bigint bound (#315)
     expect(toRow(access({ organizationId: undefined, status: 401 }), 'api')).toMatchObject({ organizationId: null, status: 401 });
     expect(toRow({ ts: new Date().toISOString(), level: 'warn', msg: 'w' }, 'worker')).toMatchObject({ level: 'warn', source: 'worker' });
     expect(toRow({ ts: new Date().toISOString(), level: 'debug', msg: 'd', requestId: 'req-00000001' }, 'api')).toBeNull();

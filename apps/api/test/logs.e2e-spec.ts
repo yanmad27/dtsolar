@@ -54,13 +54,13 @@ describe('logs persistence + API', () => {
       for (let i = 0; i < 40; i++) {
         await flush();
         rows = (await http.get(`/api/v1/logs/trace/${trace}`).set(bearer(owner)).expect(200)).body as LogEntryDto[];
-        if ((await q('SELECT id FROM app_logs WHERE trace_id = ? AND job_name IS NOT NULL', [trace])).length) break;
+        if ((await q('SELECT id FROM app_logs WHERE trace_id = $1 AND job_name IS NOT NULL', [trace])).length) break;
         await sleep(250);
       }
       expect(rows.some((r) => r.method === 'POST' && r.status === 202 && r.path === '/api/v1/maintenance/jobs/purge-refresh-tokens')).toBe(true);
       // This system job has no organization (enqueued without a tenant user), so its line is hidden from the org-scoped API but stored with the trace for operators.
       expect(rows.some((r) => r.jobName === 'maintenance.purge-refresh-tokens')).toBe(false);
-      expect(await q("SELECT id FROM app_logs WHERE trace_id = ? AND job_name = 'maintenance.purge-refresh-tokens'", [trace])).toHaveLength(1);
+      expect(await q("SELECT id FROM app_logs WHERE trace_id = $1 AND job_name = 'maintenance.purge-refresh-tokens'", [trace])).toHaveLength(1);
     } finally { await proc.onModuleDestroy(); }
     const bySession = (await http.get(`/api/v1/logs?sessionId=${session}`).set(bearer(owner)).expect(200)).body as { items: LogEntryDto[] };
     expect(bySession.items.length).toBeGreaterThan(0);
@@ -68,7 +68,7 @@ describe('logs persistence + API', () => {
     const byUser = (await http.get(`/api/v1/logs?userId=${userId}&traceId=${trace}`).set(bearer(owner)).expect(200)).body as { items: LogEntryDto[] };
     expect(byUser.items.length).toBeGreaterThan(0);
     const { LogQueryService } = await import('../src/modules/logs/log-query.service');
-    const own = await app.get(LogQueryService, { strict: false }).recentForUser({ orgId: (await q('SELECT organization_id o FROM app_logs WHERE trace_id = ? LIMIT 1', [trace]))[0].o, userId, sessionId: session, sinceMinutes: 30 });
+    const own = await app.get(LogQueryService, { strict: false }).recentForUser({ orgId: (await q('SELECT organization_id AS o FROM app_logs WHERE trace_id = $1 LIMIT 1', [trace]))[0].o, userId, sessionId: session, sinceMinutes: 30 });
     expect(own.some((r) => r.traceId === trace)).toBe(true);
   }, 60000);
 
@@ -78,14 +78,14 @@ describe('logs persistence + API', () => {
     await flush();
     const { LogQueryService } = await import('../src/modules/logs/log-query.service');
     const svc = app.get(LogQueryService, { strict: false });
-    const org = (await q('SELECT id FROM organizations WHERE code = ?', ['DTSOLAR']))[0].id as string;
+    const org = (await q('SELECT id FROM organizations WHERE code = $1', ['DTSOLAR']))[0].id as string;
     const hit = await svc.recentForUser({ orgId: org, userId: '1', sessionId: session, sinceMinutes: 30 });
     const row = hit.find((r) => r.traceId === trace);
     expect(row).toMatchObject({ status: 401, fields: null, stack: null, userId: null });
     expect((await svc.recentForUser({ orgId: org, userId: '1', sinceMinutes: 30 })).some((r) => r.traceId === trace)).toBe(false);
     expect((await svc.recentForUser({ orgId: org, userId: '1', traceIds: [trace], sinceMinutes: 30 })).some((r) => r.traceId === trace)).toBe(false); // pre-auth rows match by session only
     // the wrong password never reaches storage
-    expect(JSON.stringify(await q('SELECT message, fields FROM app_logs WHERE trace_id = ?', [trace]))).not.toContain('wrong-pass-123');
+    expect(JSON.stringify(await q('SELECT message, fields FROM app_logs WHERE trace_id = $1', [trace]))).not.toContain('wrong-pass-123');
   });
 
   it('isolation and permissions: org B sees nothing of org A; MANAGER and VIEWER get 403; no auth 401', async () => {
@@ -105,7 +105,7 @@ describe('logs persistence + API', () => {
     const log = new Logger('LogsE2E');
     log.warn(`oops Authorization: Bearer abc.def-secretvalue1234567890 password=hunter2-secret ${'x'.repeat(5000)}`, { password: 'hunter2-secret', big: 'y'.repeat(20000) });
     await flush();
-    expect(await q('SELECT id FROM app_logs WHERE trace_id = ?', [hTrace])).toHaveLength(0);
+    expect(await q('SELECT id FROM app_logs WHERE trace_id = $1', [hTrace])).toHaveLength(0);
     const rows = await q("SELECT * FROM app_logs WHERE context = 'LogsE2E' ORDER BY id DESC LIMIT 1");
     expect(rows).toHaveLength(1);
     expect(rows[0].message.length).toBeLessThanOrEqual(APP_LOG_LIMITS.message);
@@ -119,10 +119,16 @@ describe('logs persistence + API', () => {
     const day = 86_400_000;
     const old = new Date(Date.now() - 3 * day);
     const trace = id('win00001');
-    await ds.query("INSERT INTO app_logs (ts, level, source, message, trace_id, organization_id) SELECT ?, 'warn', 'api', 'old-window-row', ?, id FROM organizations WHERE code = 'DTSOLAR'", [old, trace]);
+    await ds.query("INSERT INTO app_logs (ts, level, source, message, trace_id, organization_id) SELECT $1::timestamptz, 'warn', 'api', 'old-window-row', $2, id FROM organizations WHERE code = 'DTSOLAR'", [old, trace]);
     expect((await http.get(`/api/v1/logs?traceId=${trace}`).set(bearer(owner)).expect(200)).body.items).toHaveLength(0);
     const from = new Date(Date.now() - 5 * day).toISOString();
     expect((await http.get(`/api/v1/logs?traceId=${trace}&from=${from}&q=old-window`).set(bearer(owner)).expect(200)).body.items).toHaveLength(1);
+    // Message search is case- and accent-insensitive (core ciLike), and LIKE wildcards in the term are literal.
+    expect((await http.get(`/api/v1/logs?traceId=${trace}&from=${from}&q=OLD-Window`).set(bearer(owner)).expect(200)).body.items).toHaveLength(1);
+    expect((await http.get(`/api/v1/logs?traceId=${trace}&from=${from}&q=old%25window`).set(bearer(owner)).expect(200)).body.items).toHaveLength(0);
+    // Oversized ids never reach PG (#315): userId is an empty result, the cursor id part is a 400, not a 500.
+    expect((await http.get('/api/v1/logs?userId=9223372036854775808').set(bearer(owner)).expect(200)).body).toEqual({ items: [], nextCursor: null });
+    await http.get('/api/v1/logs?cursor=1700000000000.9223372036854775808').set(bearer(owner)).expect(400);
     await http.get('/api/v1/logs?q=old-window').set(bearer(owner)).expect(400);
     await http.get(`/api/v1/logs?from=${new Date(Date.now() - 20 * day).toISOString()}`).set(bearer(owner)).expect(400);
     await http.get('/api/v1/logs?limit=9999&level=bogus').set(bearer(owner)).expect(400);
@@ -138,12 +144,12 @@ describe('logs persistence + API', () => {
     const { purgeAppLogs } = await import('../src/modules/logs/worker/logs-purge');
     const ancient = new Date(Date.now() - 400 * 86_400_000);
     const tag = id('purge001');
-    for (let i = 0; i < 5; i++) await ds.query("INSERT INTO app_logs (ts, level, source, message, trace_id) VALUES (?, 'warn', 'api', 'ancient', ?)", [ancient, tag]);
-    await ds.query("INSERT INTO app_logs (ts, level, source, message, trace_id) VALUES (NOW(3), 'warn', 'api', 'fresh', ?)", [tag]);
+    for (let i = 0; i < 5; i++) await ds.query("INSERT INTO app_logs (ts, level, source, message, trace_id) VALUES ($1, 'warn', 'api', 'ancient', $2)", [ancient, tag]);
+    await ds.query("INSERT INTO app_logs (ts, level, source, message, trace_id) VALUES (now(), 'warn', 'api', 'fresh', $1)", [tag]);
     const res = await purgeAppLogs(ds, new Date(Date.now() - 365 * 86_400_000), 2);
     expect(res.deleted).toBeGreaterThanOrEqual(5);
     expect(res.chunks).toBeGreaterThanOrEqual(3);
-    const left = await q('SELECT message FROM app_logs WHERE trace_id = ?', [tag]);
+    const left = await q('SELECT message FROM app_logs WHERE trace_id = $1', [tag]);
     expect(left.map((r) => r.message)).toEqual(['fresh']);
   });
   it('support report purge clears old terminal reports in chunks, keeps metadata, and is idempotent', async () => {
@@ -156,9 +162,9 @@ describe('logs persistence + API', () => {
       for (let i = 0; i < n; i++) {
         const r = (await ds.query(
           `INSERT INTO support_reports (organization_id, user_id, title, description, route, trace_id, status, issue_number, issue_url, summary, client_events, server_trace, marker_nonce, desc_hash, created_at)
-           VALUES (1, 1, 'T', 'secret text', '/x', ?, ?, 7, 'https://github.com/o/r/issues/7', '{"a":1}', '[1]', '[2]', 'n0n0n0n0n0n0n0n0', ?, ?)`,
-          [tag, status, `${tag}${status}${i}`.padEnd(64, '0').slice(0, 64), createdAt])) as { insertId: number };
-        ids.push(String(r.insertId));
+           VALUES (1, 1, 'T', 'secret text', '/x', $1, $2, 7, 'https://github.com/o/r/issues/7', '{"a":1}', '[1]', '[2]', 'n0n0n0n0n0n0n0n0', $3, $4) RETURNING id`,
+          [tag, status, `${tag}${status}${i}`.padEnd(64, '0').slice(0, 64), createdAt])) as { id: string }[];
+        ids.push(String(r[0].id));
       }
       return ids;
     };
@@ -168,7 +174,7 @@ describe('logs persistence + API', () => {
     const res = await purgeSupportReports(ds, cutoff, 2);
     expect(res.cleared).toBeGreaterThanOrEqual(4);
     expect(res.chunks).toBeGreaterThanOrEqual(2);
-    const get = (ids: string[]) => q(`SELECT * FROM support_reports WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+    const get = (ids: string[]) => q(`SELECT * FROM support_reports WHERE id = ANY($1::bigint[])`, [ids]);
     for (const r of await get(oldDone)) {
       expect([r.client_events, r.server_trace, r.summary]).toEqual([null, null, null]);
       expect(r.description).toBe(REPORT_PURGED_PLACEHOLDER);
@@ -180,6 +186,6 @@ describe('logs persistence + API', () => {
       expect(r.server_trace).toBe('[2]');
     }
     expect((await purgeSupportReports(ds, cutoff, 2)).cleared).toBe(0);
-    await ds.query('DELETE FROM support_reports WHERE trace_id = ?', [tag]);
+    await ds.query('DELETE FROM support_reports WHERE trace_id = $1', [tag]);
   });
 });

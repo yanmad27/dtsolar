@@ -4,7 +4,7 @@ import { AppConfig } from '../../config/config.module';
 import { AppLog } from '../../database/entities/app-log.entity';
 import { logBuffer } from './log-buffer';
 
-/** Connects the process-wide buffer to MySQL (api and worker both provide it). Does nothing when LOG_PERSIST=false. */
+/** Connects the process-wide buffer to PostgreSQL (api and worker both provide it). Does nothing when LOG_PERSIST=false. */
 @Injectable()
 export class LogsWriterService implements OnModuleInit, OnModuleDestroy {
   constructor(@Inject(AppConfig) private readonly cfg: AppConfig, private readonly ds: DataSource) {}
