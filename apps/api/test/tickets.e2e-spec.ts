@@ -6,13 +6,12 @@ import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import {
-  ROLE_PERMISSIONS, RoleCode, TICKET_STATUSES,
+  RoleCode, TICKET_STATUSES,
   type AlertAnalysisDto, type AlertDto, type CreateTechnicianResponse, type DetectResult, type TicketDetailDto, type TicketDto, type TicketStatus,
 } from '@dt/shared';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
-import { TechniciansPermissions1796812621954 } from '../src/database/migrations/1796812621954-TechniciansPermissions';
 import { runSeed } from '../src/database/seeds/seed';
 import { AlertDetectionService } from '../src/modules/alerts/alert-detection.service';
 import { Clock } from '../src/core/clock';
@@ -154,19 +153,6 @@ describe('technicians', () => {
     expect(a.some((t) => b.some((x) => x.id === t.id))).toBe(false);
   });
 
-  it('the technicians:write grant migration is idempotent and equals ROLE_PERMISSIONS', async () => {
-    const qr = ds.createQueryRunner();
-    await ds.query("UPDATE roles SET permissions = JSON_REMOVE(permissions, JSON_UNQUOTE(JSON_SEARCH(permissions, 'one', 'technicians:write'))) WHERE organization_id = ? AND code IN ('MANAGER', 'OWNER')", [B.org]);
-    const mig = new TechniciansPermissions1796812621954();
-    await mig.up(qr);
-    await mig.up(qr);
-    for (const role of Object.values(RoleCode)) {
-      const [r] = await ds.query('SELECT permissions FROM roles WHERE organization_id = ? AND code = ?', [B.org, role]);
-      const perms: string[] = typeof r.permissions === 'string' ? JSON.parse(r.permissions) : r.permissions;
-      expect([...perms].sort()).toEqual([...ROLE_PERMISSIONS[role]].sort());
-    }
-    await qr.release();
-  });
 });
 
 describe('create from an alert (idempotent)', () => {

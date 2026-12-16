@@ -45,10 +45,11 @@ export class VendorMonitoringService {
   async latest(org: string, siteId: string, at = new Date()): Promise<{ rows: VendorReading[]; devices: Device[]; connection: VendorConnection | null }> {
     const c = await this.connection(org, siteId);
     if (!c) return { rows: [], devices: [], connection: null };
-    const ids: { id: string }[] = await this.ds.query(`SELECT r.id FROM vendor_readings r JOIN (
+    // TODO(#304 sub-PR 6): compile-only fix for the dropped vendor_readings.id; rework the raw SQL + lookup for PostgreSQL.
+    const ids: { device_id: string; recorded_at: Date }[] = await this.ds.query(`SELECT r.device_id, r.recorded_at FROM vendor_readings r JOIN (
       SELECT device_id, MAX(recorded_at) AS t FROM vendor_readings WHERE organization_id = ? AND connection_id = ? AND recorded_at <= ? GROUP BY device_id
     ) l ON l.device_id = r.device_id AND l.t = r.recorded_at WHERE r.organization_id = ? AND r.connection_id = ?`, [org, c.id, sqlDateTime(at), org, c.id]);
-    const rows = ids.length ? await this.ds.getRepository(VendorReading).findBy({ organizationId: org, id: In(ids.map((i) => String(i.id))) }) : [];
+    const rows = ids.length ? await this.ds.getRepository(VendorReading).findBy(ids.map((i) => ({ organizationId: org, connectionId: c.id, deviceId: String(i.device_id), recordedAt: i.recorded_at }))) : [];
     const devices = rows.length ? await this.ds.getRepository(Device).find({ where: { organizationId: org, siteId, id: In(rows.map((r) => r.deviceId)) }, order: { serial: 'ASC', id: 'ASC' } }) : [];
     return { rows: rows.filter((r) => devices.some((d) => d.id === r.deviceId)), devices, connection: c };
   }

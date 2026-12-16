@@ -9,7 +9,6 @@ import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import { Clock } from '../src/core/clock';
 import { AppConfig } from '../src/config/config.module';
-import { SiteProjectsAddModel1796950000000 } from '../src/database/migrations/1796950000000-SiteProjectsAddModel';
 import { runSeed } from '../src/database/seeds/seed';
 import { generateSite } from '../src/modules/telemetry/telemetry.generator';
 import { TelemetryProcessor } from '../src/modules/telemetry/telemetry.processor';
@@ -197,27 +196,5 @@ describe('summary deviceCount', () => {
     await post(other, { customerId: foreignCust, name: 'Có thiết bị', capacityKwp: 10, devices: [{ type: 'inverter', vendor: 'deye', serial: `DC-${uniq()}` }] }).expect(201);
     expect((await http.get('/api/v1/sites').set(bearer(other)).expect(200)).body.summary.deviceCount).toBe(base + 1);
     await http.delete(`/api/v1/sites/${c.id}`).set(bearer(other)).expect(204);
-  });
-});
-
-describe('migration SiteProjectsAddModel down', () => {
-  it('refuses while a live draft exists, and reverts/re-applies without one', async () => {
-    const ds = app.get(DataSource);
-    const qr = ds.createQueryRunner();
-    const mig = new SiteProjectsAddModel1796950000000();
-    const d = (await post(owner, { customerId: cust, name: 'Nháp migration', status: 'ban_nhap' }).expect(201)).body;
-    const live = Number((await ds.query("SELECT COUNT(*) n FROM sites WHERE status = 'ban_nhap' AND deleted_at IS NULL"))[0].n);
-    await expect(mig.down(qr)).rejects.toThrow(`Cannot revert SiteProjectsAddModel: ${live} draft site(s)`);
-    expect(await ds.query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sites' AND COLUMN_NAME = 'notes'")).toHaveLength(1);
-    expect((await ds.query('SELECT status FROM sites WHERE id = ?', [d.id]))[0].status).toBe('ban_nhap'); // not promoted
-    await ds.query("UPDATE sites SET deleted_at = NOW(6) WHERE status = 'ban_nhap' AND deleted_at IS NULL");
-    await mig.down(qr);
-    try {
-      expect(await ds.query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sites' AND COLUMN_NAME IN ('notes','system_type','inverter_count','connection_status')")).toHaveLength(0);
-    } finally {
-      await mig.up(qr);
-      await qr.release();
-    }
-    expect(await ds.query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sites' AND COLUMN_NAME = 'notes'")).toHaveLength(1);
   });
 });

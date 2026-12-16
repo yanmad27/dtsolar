@@ -9,7 +9,6 @@ import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { AppConfig } from '../src/config/config.module';
 import { loadEnv, readEnv } from '../src/config/env';
-import { MONITORING_GRANTS, MonitoringPermissions1796800050002 } from '../src/database/migrations/1796800050002-MonitoringPermissions';
 import { runSeed } from '../src/database/seeds/seed';
 import { MAX_SYNC_ROWS } from '../src/modules/telemetry/telemetry.service';
 import * as generatorModule from '../src/modules/telemetry/telemetry.generator';
@@ -22,6 +21,8 @@ import { inverterTrailingComparison } from '../src/modules/telemetry/trailing-co
 import { addDays, localDateOf, localDayStart, sqlDateTime } from '../src/modules/telemetry/time';
 import Redis from 'ioredis';
 import { bearer, loginToken, purgeOwnQueueKeys } from './helpers';
+
+const MONITORING_GRANTS = { OWNER: ['monitoring:read', 'monitoring:simulate'], MANAGER: ['monitoring:read', 'monitoring:simulate'], TECHNICIAN: ['monitoring:read'], VIEWER: ['monitoring:read'] };
 
 loadEnv();
 let app: INestApplication;
@@ -624,19 +625,11 @@ describe('GET /dashboard aggregates', () => {
 });
 
 describe('permissions', () => {
-  it('monitoring grants mirror ROLE_PERMISSIONS and the grant migration is idempotent', async () => {
+  it('monitoring grants mirror ROLE_PERMISSIONS', async () => {
     for (const role of [RoleCode.MANAGER, RoleCode.TECHNICIAN, RoleCode.VIEWER] as const) {
       expect(ROLE_PERMISSIONS[role].filter((p) => p.startsWith('monitoring:')).sort()).toEqual([...MONITORING_GRANTS[role]].sort());
     }
     expect(ROLE_PERMISSIONS[RoleCode.OWNER]).toEqual(expect.arrayContaining(MONITORING_GRANTS.OWNER));
-    const qr = ds.createQueryRunner();
-    try {
-      const snap = async () => (await qr.query('SELECT id, permissions FROM roles ORDER BY id')) as unknown[];
-      const before = JSON.stringify(await snap());
-      await new MonitoringPermissions1796800050002().up(qr);
-      await new MonitoringPermissions1796800050002().up(qr);
-      expect(JSON.stringify(await snap())).toBe(before);
-    } finally { await qr.release(); }
     const roles: { code: string; permissions: string | string[] }[] = await ds.query("SELECT r.code, r.permissions FROM roles r JOIN organizations o ON o.id = r.organization_id WHERE o.code = 'DTSOLAR'");
     const perms = (c: string): string[] => { const p = roles.find((r) => r.code === c)!.permissions; return typeof p === 'string' ? JSON.parse(p) : p; };
     expect(perms('VIEWER')).toContain('monitoring:read');

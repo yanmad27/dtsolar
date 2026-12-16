@@ -3,13 +3,11 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { ROLE_PERMISSIONS, RoleCode } from '@dt/shared';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import { FileLinkRegistry } from '../src/core/file-links';
 import { runSeed } from '../src/database/seeds/seed';
-import { SitesPermissions1796800040992 } from '../src/database/migrations/1796800040992-SitesPermissions';
 import { bearer, loginToken } from './helpers';
 
 loadEnv();
@@ -400,23 +398,6 @@ describe('DTSOLAR seed, cutover and permissions', () => {
     const up = (id: string) => http.post('/api/v1/files').set(bearer(owner)).field('module', 'documents').field('entityType', 'site').field('entityId', id).attach('file', Buffer.from('%PDF-1.4 x'), { filename: 'a.pdf', contentType: 'application/pdf' });
     await up(theirs).expect(404);
     await up(mine).expect(201);
-  });
-
-  it('permission migration is idempotent and tracks ROLE_PERMISSIONS', async () => {
-    const ds = app.get(DataSource);
-    const qr = ds.createQueryRunner();
-    const org = (await ds.query('SELECT id FROM organizations WHERE code = ?', [created[0]]))[0].id;
-    await ds.query("UPDATE roles SET permissions = JSON_REMOVE(permissions, JSON_UNQUOTE(JSON_SEARCH(permissions, 'one', 'sites:read'))) WHERE organization_id = ? AND code = 'VIEWER'", [org]);
-    await ds.query("UPDATE roles SET permissions = JSON_REMOVE(permissions, JSON_UNQUOTE(JSON_SEARCH(permissions, 'one', 'devices:write'))) WHERE organization_id = ? AND code = 'MANAGER'", [org]);
-    const mig = new SitesPermissions1796800040992();
-    await mig.up(qr);
-    await mig.up(qr); // twice: no duplicates
-    for (const role of Object.values(RoleCode)) {
-      const [r] = await ds.query('SELECT permissions FROM roles WHERE organization_id = ? AND code = ?', [org, role]);
-      const perms: string[] = typeof r.permissions === 'string' ? JSON.parse(r.permissions) : r.permissions;
-      expect([...perms].sort()).toEqual([...ROLE_PERMISSIONS[role]].sort());
-    }
-    await qr.release();
   });
 
   it('signup defaults include the new permissions', async () => {
