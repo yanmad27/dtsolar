@@ -41,7 +41,8 @@ describe('pagination bounds', () => {
 
 describe('validators / errors', () => {
   it('decimal ids', () => {
-    expect(isDecimalId('12')).toBe(true);
+    for (const v of ['0', '12', '007', '9223372036854775807', '9223372036854775806', '1000000000000000000', '09223372036854775807']) expect(isDecimalId(v)).toBe(true);
+    for (const v of ['9223372036854775808', '9223372036854775810', '9999999999999999999', '10000000000000000000', '18446744073709551615', '1'.repeat(20)]) expect(isDecimalId(v)).toBe(false);
     for (const v of ['-1', '1.5', '', 'abc', '1'.repeat(21), 12, null]) expect(isDecimalId(v)).toBe(false);
   });
   it('catalogue errors use Vietnamese text and right status', () => {
