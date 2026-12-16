@@ -14,6 +14,7 @@ Start with the root [README](../README.md). Earlier sections below are the histo
 - **Freeze lifted:** the PG cutover is done and the `blocked:pg-freeze` label is removed; #14, #15, #21 and #22 are back in the normal queue. #41, #18 and #12 are redone on PG (#105 is done, #345).
 - **Demo clock decided (#22):** DTSOLAR stays on its frozen `demo_now` (20/01/2025 12:45 VN), documented as a fixed constant in `docs/api-contract.md` Known limits ("Demo clock"); demo data never ages and real orgs use the wall clock. An audit found every demo "recent N days" window already on the org clock; the one wall-clock leftover (date control in the site monitoring error fallback) now uses `useOrgNow()`.
 - **Obsolete:** #19 (tinyint noise). It closes with #304.
+- **Unlinked file download (#99):** `GET /files/:id/download` of a file without `entityId` is allowed only to its uploader or a `users:write` holder (OWNER); others get 404. Linked files unchanged.
 
 ### Observability (#302)
 - Optional VictoriaLogs + VictoriaTraces for local debugging: `npm run obs:up`, then `OBSERVABILITY_ENABLED=true`. Off by default; no production wiring. See [deploy](deploy.md) "Observability locally" and [stack](stack.md) "Observability (#302)".
