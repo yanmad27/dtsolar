@@ -301,12 +301,19 @@ describe('file attachment helper (entity ownership)', () => {
       const admin = await sign('778', mine.orgId, 'OWNER', allPermissions()); // same org, admin, not the uploader
       const dl = (id: string, t: string) => request(app.getHttpServer()).get(`/api/v1/files/${id}/download`).set(bearer(t));
       const unlinked = await upload(mine.token, 'p.pdf', { entityType: 'customer' }).expect(201);
-      await dl(unlinked.body.id, mine.token).expect(200); // uploader (sub '1')
+      await dl(unlinked.body.id, mine.token).expect(200); // uploader (sub '1'; also admin)
       const denied = await dl(unlinked.body.id, reader).expect(404);
       expect(denied.body.message).toBe('Không tìm thấy tệp');
       await dl(unlinked.body.id, admin).expect(200);
       await dl(unlinked.body.id, foreign.token).expect(404); // other org
-      await dl(unlinked.body.id, mine.token).expect(200); // mine.token holds users:write, so also admin
+      // Non-admin uploader (no users:write): isolates the uploader branch of the rule.
+      const techPerms = ['files:read', 'files:write'];
+      const tech = await sign('779', mine.orgId, 'TECHNICIAN', techPerms);
+      const tech2 = await sign('780', mine.orgId, 'TECHNICIAN', techPerms);
+      const techFile = await upload(tech, 't.pdf', { entityType: 'customer' }).expect(201);
+      await dl(techFile.body.id, tech).expect(200); // own file, no users:write
+      await dl(techFile.body.id, tech2).expect(404); // other same-org non-admin
+      await dl(techFile.body.id, admin).expect(200); // org admin
       const linked = await upload(mine.token, 'l.pdf', { entityType: 'customer', entityId: mine.customerId }).expect(201);
       await dl(linked.body.id, reader).expect(200); // linked files keep the registry rule
     });
