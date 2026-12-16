@@ -11,7 +11,7 @@ const sn = (i: number) => `TESTSN${String(i).padStart(10, '0')}`;
 const device = (i: number, over: Record<string, unknown> = {}) => ({ deviceModel: 102, armVersion: '1.00', dspVersion: '1.00', ratedPower: 6.0, deviceModelName: 'X1-Test-LV', gwDeviceModelName: 'X1-Test-LV',
   registerNo: `TESTREG${i}`, deviceSn: sn(i), plantId: PLANT, onlineStatus: 1, flag: 0, gwDeviceType: 9, gwDeviceModel: 9021, gwSoftwareVersion: '1.00', ...over });
 const live = (i: number, over: Record<string, unknown> = {}) => ({ deviceStatus: 102, dataTime: '2026-01-02T04:15:00.000+00:00', plantLocalTime: '2026-01-02 11:15:00', deviceSn: sn(i), registerNo: `TESTREG${i}`,
-  acPower1: 603, acPower2: null, acPower3: null, totalActivePower: null, inverterTemperature: 37.0, dailyYield: 5.6, totalYield: 1111.1, dailyACOutput: 1.9, totalACOutput: 2222.2, MPPTTotalInputPower: 2813, mpptMap: { MPPT1Power: 1406.0 }, ...over });
+  acPower1: 603, acPower2: null, acPower3: null, totalActivePower: null, inverterTemperature: 37.0, dailyYield: 5.6, totalYield: 1111.1, dailyACOutput: 1.9, totalACOutput: 2222.2, MPPTTotalInputPower: 2813, mpptMap: { MPPT1Power: 777.0 }, ...over });
 const page = (records: unknown[], current = 1, pages = 1) => ({ code: 10000, result: { total: records.length, pages, current, records, size: 10 }, traceId: 'TESTTRACE' });
 const tokenOk = (access = 'APPTOKEN-1') => ({ code: 0, result: { access_token: access, token_type: 'bearer', expires_in: 2591999, scope: 'all', grant_type: 'client_credentials', auth_station: 'all' } });
 
@@ -107,7 +107,7 @@ describe('solaxPull', () => {
     routes = [() => tokenOk(), () => page([device(1), device(2), device(3)]), () => ({ code: 10000, result: [live(1, { acPower1: -300 }), live(2, { acPower1: null, totalActivePower: -2500 }), live(3, { acPower1: 300, acPower2: -100 })] })];
     const out = await run();
     expect(out.map((r) => r.powerKw)).toEqual([0, 0, 0.2]);
-    expect(out.every((r) => r.powerKw === null || r.powerKw >= 0)).toBe(true);
+    expect(out.every((r) => (r.powerKw ?? 0) >= 0)).toBe(true);
   });
 
   it('a missing or non-finite pages value is a structure error, not a silent stop after page 1', async () => {
