@@ -6,6 +6,41 @@ Updated: 2026-12-14. Audience: someone new who must run, demo, redeploy and own 
 
 Start with the root [README](../README.md). Earlier sections below are the historical MVP handoff; this section records subsequent changes.
 
+### Quick lifecycle updates (16/12/2026)
+
+- **Goal:** staff found manual lifecycle tracking too slow. Progress now takes very few actions.
+- **PRs:**
+  - #275 suggestions/reminders API (`GET /api/v1/journey/suggestions`)
+  - #279 web "Cần cập nhật" on the dashboard, customer list badge, customer page and site hub
+  - #282 one-click "Chuyển sang <next stage>" with inline confirm, plus an inline "Hoạt động" row
+  - #273 stage change with an optional `activity` in the same transaction, plus bulk `POST /api/v1/customers/:id/stage-transitions`
+  - #288 "Ghi vào nhật ký hoạt động" option (default on) and bulk selection on the customer page
+  - #285 monitoring PR delta computed from displayed rounded values. The seed-endpoints e2e had been id-dependent, because simulated telemetry is hashed from site ids.
+- **Click savings** (after = measured with Playwright, before = derived from the old UI):
+  - advance a stage 4→2
+  - advance + log 7→2
+  - log an activity on the hub ~5→1 (2 with another type)
+  - act on a suggestion ~5→1
+  - bulk N sites with log 4N+→N+1
+- **Rules:**
+  - Suggestions are derived on request with no new tables and never change data without a click.
+  - Stage rules are forward-only and skip drafts: lắp đặt + fresh data → vận hành (simulated data marked "mô phỏng"); vận hành + open ticket → bảo trì; the activity types khảo sát/gửi báo giá/ký hợp đồng → the matching stage.
+  - Reminders: stuck = more than 30 days in a pre-operation stage; no activity = more than 14 days for a customer with a pre-operation site. These are constants in `@dt/shared` `features/journey-suggestions.ts`, computed with the org clock (frozen demo clock for demo orgs; vendor freshness uses the wall clock).
+  - Stage changes keep requiring `sites:stage_write`. Logging needs `customers:activity_write`; without it the option is hidden.
+- **Production verification (16/12/2026, https://energy-ai.dtsolar.vn):** health ok, the new UI is live, and the demo flow passes (landing, login, dashboard, customers, projects/add, Long An 1 monitoring Ngày/Tháng/Năm, the alert-la1 AI analysis at 86 %, maintenance kanban). No console errors or 5xx.
+  - Screenshots: [dashboard card](design/proof/journey-quick/prod-dashboard-card.png) · [customers badge](design/proof/journey-quick/prod-customers-badge.png) · [customer suggestions](design/proof/journey-quick/prod-customer-suggestions.png) · [hub quick-advance panel](design/proof/journey-quick/prod-hub-quick-advance-panel.png) · [hub activity card](design/proof/journey-quick/prod-hub-activity-card.png) · [KH-0009 after quick advance](design/proof/journey-quick/prod-kh0009-after-quick-advance.png) · [KH-0009 activity logged](design/proof/journey-quick/prod-kh0009-activity-logged.png) · [alert analysis](design/proof/journey-quick/prod-demo-alert-analysis.png) · [maintenance](design/proof/journey-quick/prod-demo-maintenance.png)
+- **Test data left on production** (customer KH-0009 only):
+  - 1 customer-level activity "TEST quick-journey 16/12/2026"
+  - site CT1 (CT-KH0009-1) moved Bảo trì→Vận hành (note "TEST quick-journey 16/12/2026 (lùi tạm để kiểm tra)") and back to Bảo trì via the quick advance
+  - that makes 2 stage-history rows and 2 activities, all dated 16/12/2026; the second pair has an empty note
+- **Known limits / follow-ups:**
+  - The floating "Bắt đầu nhanh" onboarding pill can overlap the inline panel buttons at 1280 px.
+  - The quick-advance note field lacks an accessible label.
+  - `energyChangePercent` uses the same unrounded-delta pattern as the PR delta did.
+  - There is no snooze/dismiss for suggestions.
+  - The suggestion query cost grows linearly with tenant size.
+  - Bulk sends one `enteredAt` for all sites.
+
 - PR #245 added the configurable OpenAI-compatible support chat / bug-summary provider; root-cause analysis remains rule-based.
 - [PR #249](https://github.com/yanmad27/dtsolar/pull/249) merged as `1eff367` and deployed to the public demo (then https://dtsolar.rsrm.dev, now a legacy host) on 14/12/2026. CI (including migrations and API/web tests) passed. Browser verification: demo login → Settings → all seven requested brands plus Growatt; correct native/bridge modes, public-demo save disabled, no page errors/HTTP 5xx; health DB/Redis/realtime OK.
 - Settings now manages vendor connections. Deye/Solis/SolaX have initial native latest-snapshot adapters; Huawei/Sungrow/LuxPower/GoodWe and existing Growatt have normalized authenticated bridge ingestion only. Per-brand bridge processes and those native adapters are not implemented. Vendor credential/hardware tests remain pending.
