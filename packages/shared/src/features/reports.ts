@@ -36,7 +36,10 @@ export interface ImpactSurveyItem {
 
 export interface ImpactMetrics {
   period: ImpactPeriod;
+  /** Non-simulated (real/vendor) sites only. */
   sitesManaged: ImpactMetric;
+  /** Simulated sites, reported apart with source `mock` (UI: "mô phỏng"). */
+  simulatedSites: ImpactMetric;
   incidentsDetected: ImpactMetric;
   ticketsCompleted: ImpactMetric;
   /** Mean hours from ticket creation to completion, over tickets completed in the period. */

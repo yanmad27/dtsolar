@@ -7,6 +7,8 @@ import { Clock } from '../../core/clock';
 import { addDays, daysBetween, isValidDate, localDateOf, localDayStart, sqlDateTime } from '../telemetry/time';
 import { COST_FORMULA, PLATFORMS_FORMULA, STAFF_HOURS_FORMULA, estimateCostVnd, estimateStaffHours } from './impact-formulas';
 
+const SOURCES = new Set<string>(['measured', 'estimated', 'mock']);
+const UNITS = new Set<string>(['site', 'platform', 'incident', 'ticket', 'hour', 'vnd', 'percent', 'business']);
 const DEFAULT_DAYS = 30;
 const MAX_DAYS = 400;
 
@@ -37,28 +39,41 @@ export class ImpactService {
     const { p, from, to } = await this.period(org, q);
     const [f, t] = [sqlDateTime(from), sqlDateTime(to)];
     const one = async (sql: string, params: unknown[]): Promise<Record<string, string | null>> => ((await this.ds.query(sql, params)) as Record<string, string | null>[])[0] ?? {};
-    // Sites: non-draft, not deleted, created before the window end (snapshot at `to`). Vendors: distinct connector_vendor of those sites.
-    const sites = await one("SELECT COUNT(*) AS n, COUNT(DISTINCT connector_vendor) AS v FROM sites WHERE organization_id = ? AND status <> 'ban_nhap' AND deleted_at IS NULL AND created_at < ?", [org, t]);
+    // Sites: non-draft, created before `to`, alive during the window (deleted_at NULL or >= from). `sitesManaged` is the snapshot at `to`
+    // (not deleted) of NON-simulated sites; simulated ones are reported separately. Active days per site (stopped sites excluded) feed the estimates.
+    const siteRows = (await this.ds.query("SELECT telemetry_source AS src, connector_vendor AS vendor, status, created_at AS c, deleted_at AS d FROM sites WHERE organization_id = ? AND status <> 'ban_nhap' AND created_at < ? AND (deleted_at IS NULL OR deleted_at >= ?)", [org, t, f])) as { src: string; vendor: string | null; status: string; c: Date; d: Date | null }[];
+    let nSites = 0; let nSimulated = 0; let activeDays = 0; const vendors = new Set<string>();
+    for (const r of siteRows) {
+      const live = r.d === null || r.d >= to;
+      const real = r.src !== 'simulated';
+      if (live && real) nSites++;
+      if (live && !real) nSimulated++;
+      if (r.status === 'ngung_hoat_dong') continue;
+      if (real && live && r.vendor) vendors.add(r.vendor);
+      const start = Math.max(new Date(r.c).getTime(), from.getTime()); const end = Math.min(r.d ? new Date(r.d).getTime() : to.getTime(), to.getTime());
+      activeDays += Math.max(0, end - start) / 86_400_000;
+    }
     const incidents = await one('SELECT COUNT(*) AS n FROM alerts WHERE organization_id = ? AND deleted_at IS NULL AND detected_at >= ? AND detected_at < ?', [org, f, t]);
     // Tickets completed in the window; resolve time = last `hoan_thanh` event minus the `created` event (fallbacks: completed_at / created_at).
     const tk = await one(
-      `SELECT COUNT(*) AS n, AVG(TIMESTAMPDIFF(SECOND, c.start_at, c.end_at)) AS secs FROM (
+      `SELECT COUNT(*) AS n, AVG(GREATEST(0, TIMESTAMPDIFF(SECOND, c.start_at, c.end_at))) AS secs FROM (
          SELECT COALESCE((SELECT MIN(e.created_at) FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.type = 'created'), t.created_at) AS start_at,
                 COALESCE((SELECT MAX(e.created_at) FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.to_status = 'hoan_thanh'), t.completed_at) AS end_at
            FROM tickets t WHERE t.organization_id = ? AND t.deleted_at IS NULL AND t.completed_at >= ? AND t.completed_at < ?) c`, [org, f, t]);
-    const nSites = Number(sites.n ?? 0); const nInc = Number(incidents.n ?? 0); const nTk = Number(tk.n ?? 0);
+    const nInc = Number(incidents.n ?? 0); const nTk = Number(tk.n ?? 0);
     const m = (value: number | null, unit: ImpactUnit, source: ImpactSource, formula: string | null = null): ImpactMetric => ({ value, unit, source, period: p, formula });
-    const hours = estimateStaffHours(nSites, p.days, nInc);
+    const hours = estimateStaffHours(activeDays, nInc);
     const survey = ((await this.ds.query('SELECT item_key, label, value, unit, source, sample_size FROM impact_survey_items WHERE organization_id = ? AND deleted_at IS NULL ORDER BY sort_order, id', [org])) as
       { item_key: string; label: string; value: string; unit: ImpactUnit; source: ImpactSource; sample_size: number | null }[])
-      .map((r): ImpactSurveyItem => ({ key: r.item_key, label: r.label, value: Number(r.value), unit: r.unit, source: r.source, sampleSize: r.sample_size }));
+      .map((r): ImpactSurveyItem => ({ key: r.item_key, label: r.label, value: Number(r.value), unit: UNITS.has(r.unit) ? r.unit : 'percent', source: SOURCES.has(r.source) ? r.source : 'mock', sampleSize: r.sample_size }));
     return {
       period: p,
       sitesManaged: m(nSites, 'site', 'measured'),
+      simulatedSites: m(nSimulated, 'site', 'mock'),
       incidentsDetected: m(nInc, 'incident', 'measured'),
       ticketsCompleted: m(nTk, 'ticket', 'measured'),
       meanTimeToResolveHours: m(tk.secs == null ? null : Math.round((Number(tk.secs) / 3600) * 10) / 10, 'hour', 'measured'),
-      platformsReplaced: m(Number(sites.v ?? 0), 'platform', 'estimated', PLATFORMS_FORMULA),
+      platformsReplaced: m(vendors.size, 'platform', 'estimated', PLATFORMS_FORMULA),
       staffHoursSaved: m(hours, 'hour', 'estimated', STAFF_HOURS_FORMULA),
       costSavedVnd: m(estimateCostVnd(hours), 'vnd', 'estimated', COST_FORMULA),
       survey,

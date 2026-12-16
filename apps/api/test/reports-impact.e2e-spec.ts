@@ -26,7 +26,7 @@ async function mk(demoNow: string | null, withSite: boolean): Promise<Tenant> {
   if (withSite) {
     customer = (await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'KH 1', contactName: 'Ba', phone: '0901234567' }).expect(201)).body.id as string;
     site = (await http.post('/api/v1/sites').set(bearer(token)).send({ customerId: customer, name: 'Site 1', capacityKwp: 300, connectorVendor: 'growatt', simulationProfile: 'output_drop', devices: [{ type: 'inverter', vendor: 'growatt', serial: `SN-${Math.random().toString(36).slice(2, 10)}`, ratedKw: 100 }] }).expect(201)).body.id as string;
-    await ds.query('UPDATE sites SET created_at = ? WHERE id = ?', ['2025-01-01 00:00:00', site]);
+    await ds.query('UPDATE sites SET created_at = ? WHERE id = ?', ['2024-12-21 17:00:00', site]); // = window start (VN midnight)
   }
   return { token, org, customer, site };
 }
@@ -39,10 +39,12 @@ beforeAll(async () => {
   ds = app.get(DataSource); http = request(app.getHttpServer());
   A = await mk(DEMO_NOW, true); B = await mk(DEMO_NOW, true); E = await mk(DEMO_NOW, false);
   // A: second site (other vendor, 05/01), a draft (ignored), a site created after the window (ignored)
-  const ins = (name: string, vendor: string, status: string, at: string) => ds.query('INSERT INTO sites (organization_id, customer_id, name, slug, capacity_kwp, connector_vendor, status, created_at) VALUES (?, ?, ?, ?, 100, ?, ?, ?)', [A.org, A.customer, name, `${name}-${A.org}`, vendor, status, at]);
-  await ins('Site 2', 'solis', 'dang_hoat_dong', '2025-01-05 00:00:00');
-  await ins('Draft', 'huawei', 'ban_nhap', '2025-01-05 00:00:00');
-  await ins('Late', 'sma', 'dang_hoat_dong', '2025-02-01 00:00:00');
+  // Site 1 (API-created) stays simulated. Site 2: real vendor site created mid-window (10 days active). Stopped real site (counts managed, no days/platform). Draft + later-created ignored.
+  const ins = async (name: string, vendor: string, status: string, at: string, src: string) => { await ds.query('INSERT INTO sites (organization_id, customer_id, name, slug, capacity_kwp, connector_vendor, status, telemetry_source, created_at) VALUES (?, ?, ?, ?, 100, ?, ?, ?, ?)', [A.org, A.customer, name, `${name}-${A.org}`, vendor, status, src, at]); };
+  await ins('Site 2', 'solis', 'dang_hoat_dong', '2025-01-10 17:00:00', 'vendor');
+  await ins('Stopped', 'sma', 'ngung_hoat_dong', '2024-12-01 00:00:00', 'vendor');
+  await ins('Draft', 'huawei', 'ban_nhap', '2025-01-05 00:00:00', 'vendor');
+  await ins('Late', 'sma', 'dang_hoat_dong', '2025-02-01 00:00:00', 'vendor');
   const alert = (org: string, site: string, at: string) => ds.query("INSERT INTO alerts (organization_id, site_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, threshold_pct, expected_slots, current_slots, baseline_days) VALUES (?, ?, 'output_drop', 'cao', 'mo', 'A', 'M', '2025-01-19', ?, ?, ?, 20, 100, 80, 15, 10, 10, 7)", [org, site, at, at, at]);
   await alert(A.org, A.site, '2025-01-10 02:00:00'); await alert(A.org, A.site, '2025-01-19 02:00:00'); await alert(A.org, A.site, '2024-11-01 02:00:00'); // last: before window
   for (let i = 0; i < 5; i++) await alert(B.org, B.site, '2025-01-12 02:00:00'); // B's data must never reach A
@@ -54,7 +56,7 @@ beforeAll(async () => {
   };
   await tk('BT-I1', '2025-01-10 00:00:00', '2025-01-10 04:00:00'); await tk('BT-I2', '2025-01-12 00:00:00', '2025-01-12 08:00:00');
   await tk('BT-I3', '2025-01-15 00:00:00', null); await tk('BT-I4', '2024-10-01 00:00:00', '2024-10-02 00:00:00');
-  await ds.query("INSERT INTO impact_survey_items (organization_id, item_key, label, value, unit, source, sample_size, sort_order) VALUES (?, 'businesses_surveyed', 'Doanh nghiệp được khảo sát', 40, 'business', 'mock', NULL, 0), (?, 'pain_x', 'Nỗi đau X', 55.5, 'percent', 'measured', 40, 1)", [A.org, A.org]);
+  await ds.query("INSERT INTO impact_survey_items (organization_id, item_key, label, value, unit, source, sample_size, sort_order) VALUES (?, 'businesses_surveyed', 'Doanh nghiệp được khảo sát', 40, 'business', 'mock', NULL, 0), (?, 'pain_x', 'Nỗi đau X', 55.5, 'percent', 'measured', 40, 1), (?, 'pain_bad', 'Sửa tay', 9, 'bogus', 'real', NULL, 2)", [A.org, A.org, A.org]);
 }, 180000);
 
 afterAll(async () => {
@@ -72,18 +74,20 @@ describe('GET /reports/impact', () => {
   it('measured + estimated metrics follow the documented formulas (org A fixture)', async () => {
     const r = await impact(A);
     expect(r.period).toEqual({ from: '2024-12-21T17:00:00.000Z', to: '2025-01-20T17:00:00.000Z', days: 30 });
-    expect(r.sitesManaged).toMatchObject({ value: 2, unit: 'site', source: 'measured', formula: null }); // draft + later-created excluded
+    expect(r.sitesManaged).toMatchObject({ value: 2, unit: 'site', source: 'measured', formula: null }); // Site 2 + stopped; simulated Site 1, draft, later-created excluded
+    expect(r.simulatedSites).toMatchObject({ value: 1, unit: 'site', source: 'mock' });
     expect(r.incidentsDetected).toMatchObject({ value: 2, source: 'measured' }); // B's 5 alerts and the pre-window alert excluded
     expect(r.ticketsCompleted).toMatchObject({ value: 2, source: 'measured' });
     expect(r.meanTimeToResolveHours).toMatchObject({ value: 6, unit: 'hour', source: 'measured' });
-    expect(r.platformsReplaced).toMatchObject({ value: 2, source: 'estimated' }); // growatt + solis
-    // 2 sites x 30 days x 0.1h + 2 incidents x 0.5h = 7h ; x 80.000 = 560.000
-    expect(r.staffHoursSaved).toMatchObject({ value: 7, source: 'estimated' });
+    expect(r.platformsReplaced).toMatchObject({ value: 1, source: 'estimated' }); // solis only: growatt site is simulated, sma is stopped
+    // site-days: simulated site 30 + Site 2 10 (created mid-window) + stopped 0 = 40 -> 40 x 0.1h + 2 incidents x 0.5h = 5h ; x 80.000 = 400.000
+    expect(r.staffHoursSaved).toMatchObject({ value: 5, source: 'estimated' });
     expect(r.staffHoursSaved.formula).toContain('0.1');
-    expect(r.costSavedVnd).toMatchObject({ value: 560000, unit: 'vnd', source: 'estimated' });
+    expect(r.costSavedVnd).toMatchObject({ value: 400000, unit: 'vnd', source: 'estimated' });
     expect(r.survey).toEqual([
       { key: 'businesses_surveyed', label: 'Doanh nghiệp được khảo sát', value: 40, unit: 'business', source: 'mock', sampleSize: null },
       { key: 'pain_x', label: 'Nỗi đau X', value: 55.5, unit: 'percent', source: 'measured', sampleSize: 40 },
+      { key: 'pain_bad', label: 'Sửa tay', value: 9, unit: 'percent', source: 'mock', sampleSize: null }, // hand-edited unknown unit/source coerced
     ]);
   });
 
@@ -99,7 +103,7 @@ describe('GET /reports/impact', () => {
 
   it('tenant isolation: org B sees only its own data, never A\'s', async () => {
     const b = await impact(B);
-    expect(b.sitesManaged.value).toBe(1);
+    expect(b.sitesManaged.value).toBe(0); expect(b.simulatedSites.value).toBe(1); // B's only site is simulated
     expect(b.incidentsDetected.value).toBe(5);
     expect(b.ticketsCompleted.value).toBe(0);
     expect(b.survey).toEqual([]);
@@ -107,7 +111,7 @@ describe('GET /reports/impact', () => {
 
   it('empty org: zeros / null MTTR, no survey, nothing claimed beyond what is counted', async () => {
     const e = await impact(E);
-    expect(e.sitesManaged.value).toBe(0); expect(e.incidentsDetected.value).toBe(0); expect(e.ticketsCompleted.value).toBe(0);
+    expect(e.sitesManaged.value).toBe(0); expect(e.simulatedSites.value).toBe(0); expect(e.incidentsDetected.value).toBe(0); expect(e.ticketsCompleted.value).toBe(0);
     expect(e.meanTimeToResolveHours).toMatchObject({ value: null, source: 'measured' });
     expect(e.platformsReplaced.value).toBe(0); expect(e.staffHoursSaved.value).toBe(0); expect(e.costSavedVnd.value).toBe(0);
     expect(e.survey).toEqual([]);

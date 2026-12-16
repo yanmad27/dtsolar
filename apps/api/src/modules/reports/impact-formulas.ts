@@ -9,11 +9,12 @@ export const TRIAGE_HOURS_PER_INCIDENT = 0.5;
 /** Fully loaded cost of one staff hour (VND). */
 export const STAFF_HOUR_COST_VND = 80_000;
 
-export const STAFF_HOURS_FORMULA = `staffHoursSaved = sitesManaged × days × ${MANUAL_CHECK_HOURS_PER_SITE_DAY} + incidentsDetected × ${TRIAGE_HOURS_PER_INCIDENT}`;
+export const STAFF_HOURS_FORMULA = `staffHoursSaved = Σ ngày hoạt động của từng công trình trong kỳ (cả mô phỏng, trừ ngừng hoạt động/bản nháp; tính từ max(ngày tạo, đầu kỳ) đến min(ngày xóa, cuối kỳ)) × ${MANUAL_CHECK_HOURS_PER_SITE_DAY} + incidentsDetected × ${TRIAGE_HOURS_PER_INCIDENT}`;
 export const COST_FORMULA = `costSavedVnd = staffHoursSaved × ${STAFF_HOUR_COST_VND}`;
-export const PLATFORMS_FORMULA = 'platformsReplaced = số hãng inverter khác nhau (connector_vendor) của các công trình đang quản lý';
+export const PLATFORMS_FORMULA = 'platformsReplaced = số hãng inverter khác nhau (connector_vendor) của các công trình thật (không mô phỏng) đang hoạt động';
 
-export function estimateStaffHours(sites: number, days: number, incidents: number): number {
-  return Math.round((sites * days * MANUAL_CHECK_HOURS_PER_SITE_DAY + incidents * TRIAGE_HOURS_PER_INCIDENT) * 10) / 10;
+/** `siteDays` = Σ per-site active days inside the window. */
+export function estimateStaffHours(siteDays: number, incidents: number): number {
+  return Math.round((siteDays * MANUAL_CHECK_HOURS_PER_SITE_DAY + incidents * TRIAGE_HOURS_PER_INCIDENT) * 10) / 10;
 }
 export const estimateCostVnd = (hours: number): number => Math.round(hours * STAFF_HOUR_COST_VND);
