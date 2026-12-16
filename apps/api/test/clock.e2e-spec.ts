@@ -88,7 +88,7 @@ describe('Clock.snapshotNow (#183)', () => {
     const ms = async (ts: string) => String((await ds.query(`SELECT ceil(extract(epoch FROM TIMESTAMPTZ '${ts}') * 1000) AS ms`))[0].ms);
     expect(await ms('2026-03-04 05:06:07.0001234+00')).toBe('1772600767001'); // 123.4 us past the ms boundary -> next ms
     expect(await ms('2026-03-04 05:06:07.001+00')).toBe('1772600767001'); // exactly on a ms boundary: unchanged
-    expect(await ms('2026-03-04 05:06:07.9999999+00')).toBe('1772600768000'); // second rollover
+    expect(await ms('2026-03-04 05:06:07.999900+00')).toBe('1772600768000'); // 7999.9 ms rounds UP into the next second (a floor would give ...767999)
   });
   it('real-clock org: DB UTC time rounded UP to the ms, so every row the DB already stamped is <= the cutoff', async () => {
     const clock = app.get(Clock);

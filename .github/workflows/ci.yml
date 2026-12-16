@@ -65,10 +65,8 @@ jobs:
       - run: npm run db:migrate
       - name: Guard - db:migrate step (#304)
         run: node scripts/ci/pg-guards.mjs migrate-step
-      - name: Guard - PG_PENDING ratchet (#304)
+      - name: Guard - no skipped/ignored specs (#304)
         run: node scripts/ci/pg-guards.mjs ratchet
-        env:
-          BASE_REF: ${{ github.base_ref }}
       - name: Verify PostgreSQL + TimescaleDB image (extensions, ICU, unaccent)
         run: scripts/db/verify-pg-image.sh
         env:

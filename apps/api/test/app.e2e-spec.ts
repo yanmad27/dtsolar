@@ -13,7 +13,7 @@ import { Organization } from '../src/database/entities/organization.entity';
 import { Role } from '../src/database/entities/role.entity';
 import { User } from '../src/database/entities/user.entity';
 
-/** Runs against the docker MySQL/Redis (`npm run db:up && npm run db:migrate`). */
+/** Runs against the docker PostgreSQL/Redis (`npm run db:up && npm run db:migrate`). */
 loadEnv();
 let app: INestApplication;
 let http: ReturnType<typeof request>;

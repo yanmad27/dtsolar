@@ -9,6 +9,7 @@ import { APP_ENV } from '../../../config/config.module';
 import { githubConfigured, type AppEnv } from '../../../config/env';
 import type { AuthUser } from '../../../common/decorators';
 import { currentContext } from '../../../core/request-context';
+import { isDecimalId } from '../../../core/validators';
 import { SupportReport } from '../../../database/entities/support-report.entity';
 import { User } from '../../../database/entities/user.entity';
 import { logBuffer } from '../../logs/log-buffer';
@@ -20,7 +21,6 @@ export const DUPLICATE_WINDOW_MS = 10 * 60_000;
 export const REPORT_CAP_MESSAGE = 'Bạn đã gửi quá nhiều báo lỗi hôm nay, vui lòng thử lại vào ngày mai';
 export const tokenFingerprint = (token: string): string => createHash('sha256').update(token).digest('hex').slice(0, 8);
 export const utcDayStart = (now = new Date()): Date => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-const ID_RE = /^[1-9]\d{0,19}$/;
 
 export const toDto = (r: SupportReport): SupportReportDto => ({
   id: String(r.id), status: r.status, title: r.title, issueNumber: r.issueNumber, issueUrl: r.issueUrl,
@@ -109,7 +109,7 @@ export class SupportReportsService {
 
   /** Own reports only (organization AND creator); anything else is a 404. */
   async status(u: AuthUser, id: string): Promise<SupportReportDto> {
-    const r = ID_RE.test(id) ? await this.repo.findOneBy({ id, organizationId: u.organizationId, userId: u.userId }) : null;
+    const r = isDecimalId(id) ? await this.repo.findOneBy({ id, organizationId: u.organizationId, userId: u.userId }) : null;
     if (!r) throw new NotFoundException('Không tìm thấy báo cáo');
     return toDto(r);
   }
@@ -117,7 +117,7 @@ export class SupportReportsService {
   /** Org-wide for holders of support_reports:read; otherwise only the caller's own report. Cross-tenant → 404. */
   async detail(u: AuthUser, id: string): Promise<SupportReportDetailDto> {
     const canReadAll = u.permissions.includes(SupportPermission.REPORTS_READ);
-    const r = ID_RE.test(id) ? await this.repo.findOneBy({ id, organizationId: u.organizationId, ...(canReadAll ? {} : { userId: u.userId }) }) : null;
+    const r = isDecimalId(id) ? await this.repo.findOneBy({ id, organizationId: u.organizationId, ...(canReadAll ? {} : { userId: u.userId }) }) : null;
     if (!r) throw new NotFoundException('Không tìm thấy báo cáo');
     const reporter = await this.ds.getRepository(User).findOne({ where: { id: r.userId, organizationId: u.organizationId }, select: { id: true, email: true } });
     return {
@@ -131,7 +131,7 @@ export class SupportReportsService {
     const limit = Math.min(Math.max(Math.trunc(limitRaw ?? 20) || 20, 1), 100);
     const qb = this.repo.createQueryBuilder('r').where('r.organization_id = :o', { o: u.organizationId });
     if (cursor) {
-      if (!ID_RE.test(cursor)) throw new HttpException('Con trỏ không hợp lệ', HttpStatus.BAD_REQUEST);
+      if (!isDecimalId(cursor)) throw new HttpException('Con trỏ không hợp lệ', HttpStatus.BAD_REQUEST);
       qb.andWhere('r.id < :c', { c: cursor });
     }
     const rows = await qb.orderBy('r.id', 'DESC').take(limit + 1).getMany();
