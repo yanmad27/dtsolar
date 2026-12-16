@@ -86,7 +86,7 @@ export class DashboardService {
     let aiSuggestion = al.aiSuggestion;
     // S4 is served only when its site (by name) has an open alert to hang the analysis actions on; else the domain suggestion stays
     const s4Alert = s4 && s4.siteName ? (await this.ds.query(
-      "SELECT a.id AS id, a.site_id AS siteId FROM alerts a JOIN sites s ON s.id = a.site_id AND s.organization_id = a.organization_id AND s.deleted_at IS NULL WHERE a.organization_id = ? AND s.name = ? AND a.status = 'mo' AND a.deleted_at IS NULL ORDER BY a.detected_at DESC, a.id DESC LIMIT 1", [org, s4.siteName]))[0] as { id: string; siteId: string } | undefined : undefined;
+      `SELECT a.id AS id, a.site_id AS "siteId" FROM alerts a JOIN sites s ON s.id = a.site_id AND s.organization_id = a.organization_id AND s.deleted_at IS NULL WHERE a.organization_id = $1 AND s.name = $2 AND a.status = 'mo' AND a.deleted_at IS NULL ORDER BY a.detected_at DESC, a.id DESC LIMIT 1`, [org, s4.siteName]))[0] as { id: string; siteId: string } | undefined : undefined;
     if (s4 && s4Alert) {
       const same = aiSuggestion?.alertId === String(s4Alert.id);
       aiSuggestion = { alertId: String(s4Alert.id), siteId: String(s4Alert.siteId), analysisId: same ? aiSuggestion?.analysisId : undefined, fixtureKey: same ? aiSuggestion?.fixtureKey : undefined, headline: s4.headline, detail: s4.body, recommendation: s4.recommendation, siteName: s4.siteName, authored: true };
@@ -106,17 +106,17 @@ export class DashboardService {
 
   /** Snapshot counts (no history tables: deletions via `deleted_at`, creation via `created_at`, current alert/site status). */
   private async snapshots(org: string, asOf: Date, until: Date, now: Date, prevEnd: Date) {
-    const cur = 'created_at < ? AND created_at <= ? AND (deleted_at IS NULL OR deleted_at > ?)';
-    const prev = 'created_at < ? AND (deleted_at IS NULL OR deleted_at >= ?)';
-    const siteSql = (p: string) => `SELECT status, COUNT(*) AS n FROM sites WHERE organization_id = ? AND status <> 'ban_nhap' AND ${p} GROUP BY status`;
-    const custSql = (p: string) => `SELECT COUNT(*) AS n FROM customers WHERE organization_id = ? AND ${p}`;
-    const alertSql = (p: string) => `SELECT COUNT(*) AS n FROM alerts a WHERE a.organization_id = ? AND a.status = 'mo' AND ${p} AND a.site_id IN (SELECT s.id FROM sites s WHERE s.organization_id = a.organization_id AND s.deleted_at IS NULL)`;
-    // capacity is summed and rounded by MySQL (exact DECIMAL), never by adding JS floats
-    const capSql = (p: string) => `SELECT ROUND(COALESCE(SUM(capacity_kwp), 0) / 1000, 2) AS mwp FROM sites WHERE organization_id = ? AND status <> 'ban_nhap' AND ${p}`;
+    const cur = 'created_at < $2 AND created_at <= $3 AND (deleted_at IS NULL OR deleted_at > $4)';
+    const prev = 'created_at < $2 AND (deleted_at IS NULL OR deleted_at >= $3)';
+    const siteSql = (p: string) => `SELECT status, COUNT(*) AS n FROM sites WHERE organization_id = $1 AND status <> 'ban_nhap' AND ${p} GROUP BY status`;
+    const custSql = (p: string) => `SELECT COUNT(*) AS n FROM customers WHERE organization_id = $1 AND ${p}`;
+    const alertSql = (p: string) => `SELECT COUNT(*) AS n FROM alerts a WHERE a.organization_id = $1 AND a.status = 'mo' AND ${p} AND a.site_id IN (SELECT s.id FROM sites s WHERE s.organization_id = a.organization_id AND s.deleted_at IS NULL)`;
+    // capacity is summed and rounded by PostgreSQL (exact NUMERIC), never by adding JS floats
+    const capSql = (p: string) => `SELECT ROUND(COALESCE(SUM(capacity_kwp), 0) / 1000, 2) AS mwp FROM sites WHERE organization_id = $1 AND status <> 'ban_nhap' AND ${p}`;
     const [sc, sp, cc, cp, ac, ap, kc, kp] = await Promise.all([
       this.ds.query(siteSql(cur), [org, until, now, asOf]), this.ds.query(siteSql(prev), [org, prevEnd, prevEnd]),
       this.ds.query(custSql(cur), [org, until, now, asOf]), this.ds.query(custSql(prev), [org, prevEnd, prevEnd]),
-      this.ds.query(alertSql('a.detected_at < ? AND a.detected_at <= ? AND (a.deleted_at IS NULL OR a.deleted_at > ?)'), [org, until, now, asOf]), this.ds.query(alertSql('a.detected_at < ? AND (a.deleted_at IS NULL OR a.deleted_at >= ?)'), [org, prevEnd, prevEnd]),
+      this.ds.query(alertSql('a.detected_at < $2 AND a.detected_at <= $3 AND (a.deleted_at IS NULL OR a.deleted_at > $4)'), [org, until, now, asOf]), this.ds.query(alertSql('a.detected_at < $2 AND (a.deleted_at IS NULL OR a.deleted_at >= $3)'), [org, prevEnd, prevEnd]),
       this.ds.query(capSql(cur), [org, until, now, asOf]), this.ds.query(capSql(prev), [org, prevEnd, prevEnd]),
     ]) as { status?: string; n: string; mwp?: string }[][];
     const tot = (rows: typeof sc, cap: typeof sc) => ({ plants: rows.reduce((a, r) => a + Number(r.n), 0), capacityMwp: Number(cap[0]?.mwp ?? 0) });
@@ -130,14 +130,14 @@ export class DashboardService {
 
   /** VN-day production of `[from..last]` (days after org now excluded by the caller) and the previous window's total. PR = Σ energy / Σ(kWp × irradiation) (energy-weighted, NaN-safe). */
   private async production(org: string, from: string, last: string, prevFrom: string, prevLast: string) {
-    const live = "JOIN `sites` s ON s.`id` = d.`site_id` AND s.`organization_id` = ? AND s.`deleted_at` IS NULL AND s.`status` <> 'ban_nhap' AND s.`telemetry_source` = 'simulated'";
+    const live = "JOIN sites s ON s.id = d.site_id AND s.organization_id = $1 AND s.deleted_at IS NULL AND s.status <> 'ban_nhap' AND s.telemetry_source = 'simulated'";
     const rows: DayRow[] = from > last ? [] : await this.ds.query(
-      `SELECT DATE_FORMAT(d.\`day\`, '%Y-%m-%d') AS day, SUM(d.\`energy_kwh\`) AS e, SUM(s.\`capacity_kwp\` * d.\`irradiation_kwh_m2\`) AS ref FROM \`telemetry_daily\` d ${live} WHERE d.\`organization_id\` = ? AND d.\`day\` BETWEEN ? AND ? GROUP BY d.\`day\` ORDER BY d.\`day\``,
+      `SELECT to_char(d.day, 'YYYY-MM-DD') AS day, SUM(d.energy_kwh) AS e, SUM(s.capacity_kwp * d.irradiation_kwh_m2) AS ref FROM telemetry_daily d ${live} WHERE d.organization_id = $2 AND d.day BETWEEN $3 AND $4 GROUP BY d.day ORDER BY d.day`,
       [org, org, from, last],
     );
     const pr = (e: number, ref: number): number | null => (ref > 0 && Number.isFinite(e / ref) ? (e / ref) * 100 : null);
     const sums = async (a: string, b: string) => (await this.ds.query(
-      `SELECT SUM(d.\`energy_kwh\`) AS e, SUM(s.\`capacity_kwp\` * d.\`irradiation_kwh_m2\`) AS ref, COUNT(DISTINCT d.\`day\`) AS days FROM \`telemetry_daily\` d ${live} WHERE d.\`organization_id\` = ? AND d.\`day\` BETWEEN ? AND ?`, [org, org, a, b]))[0] as { e: string | null; ref: string | null; days: string };
+      `SELECT SUM(d.energy_kwh) AS e, SUM(s.capacity_kwp * d.irradiation_kwh_m2) AS ref, COUNT(DISTINCT d.day) AS days FROM telemetry_daily d ${live} WHERE d.organization_id = $2 AND d.day BETWEEN $3 AND $4`, [org, org, a, b]))[0] as { e: string | null; ref: string | null; days: string };
     const [curSum, prevSum] = await Promise.all([from > last ? Promise.resolve({ e: null, ref: null, days: '0' }) : sums(from, last), sums(prevFrom, prevLast)]);
     const [vendorDays, previousVendorDays] = this.vendor ? await Promise.all([
       from > last ? Promise.resolve([]) : this.vendor.daily(org, from, last), this.vendor.daily(org, prevFrom, prevLast),
@@ -151,8 +151,8 @@ export class DashboardService {
     const eSum = [...combined.values()].reduce((sum, r) => sum + r.e, 0);
     const prevKnown = previousVendorDays.filter((r) => r.energy !== null);
     const prevEnergy = Number(prevSum.e ?? 0) + prevKnown.reduce((a, b) => a + b.energy!, 0);
-    const vendorLatest = this.vendor ? (await this.ds.query("SELECT MAX(r.recorded_at) AS t FROM vendor_readings r JOIN sites s ON s.id = r.site_id AND s.organization_id = r.organization_id AND s.deleted_at IS NULL AND s.telemetry_source = 'vendor' WHERE r.organization_id = ?", [org]))[0]?.t as Date | null : null;
-    const simulatedLatest = (await this.ds.query("SELECT MAX(t.recorded_at) AS t FROM telemetry_samples t JOIN sites s ON s.id = t.site_id AND s.organization_id = t.organization_id AND s.deleted_at IS NULL AND s.telemetry_source = 'simulated' WHERE t.organization_id = ?", [org]))[0]?.t as Date | null;
+    const vendorLatest = this.vendor ? (await this.ds.query("SELECT MAX(r.recorded_at) AS t FROM vendor_readings r JOIN sites s ON s.id = r.site_id AND s.organization_id = r.organization_id AND s.deleted_at IS NULL AND s.telemetry_source = 'vendor' WHERE r.organization_id = $1", [org]))[0]?.t as Date | null : null;
+    const simulatedLatest = (await this.ds.query("SELECT MAX(t.recorded_at) AS t FROM telemetry_samples t JOIN sites s ON s.id = t.site_id AND s.organization_id = t.organization_id AND s.deleted_at IS NULL AND s.telemetry_source = 'simulated' WHERE t.organization_id = $1", [org]))[0]?.t as Date | null;
     const latest = [vendorLatest, simulatedLatest].filter((v): v is Date => !!v).map((v) => new Date(v).toISOString()).sort().pop() ?? null;
     return {
       production, totalEnergyMwh: round(eSum / 1000, 2),

@@ -20,13 +20,13 @@ interface Tenant { token: string; org: string; customer: string; site: string }
 async function mk(demoNow: string | null, withSite: boolean): Promise<Tenant> {
   const code = uniq(); created.push(code);
   const token = (await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty tác động', organizationCode: code, fullName: 'Chủ', email: 'o@im.vn', password: 'matkhau123' }).expect(201)).body.accessToken as string;
-  const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
-  if (demoNow) await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', [demoNow, org]);
+  const org = String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
+  if (demoNow) await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2', [demoNow, org]);
   let customer = ''; let site = '';
   if (withSite) {
     customer = (await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'KH 1', contactName: 'Ba', phone: '0901234567' }).expect(201)).body.id as string;
     site = (await http.post('/api/v1/sites').set(bearer(token)).send({ customerId: customer, name: 'Site 1', capacityKwp: 300, connectorVendor: 'growatt', simulationProfile: 'output_drop', devices: [{ type: 'inverter', vendor: 'growatt', serial: `SN-${Math.random().toString(36).slice(2, 10)}`, ratedKw: 100 }] }).expect(201)).body.id as string;
-    await ds.query('UPDATE sites SET created_at = ? WHERE id = ?', ['2024-12-21 17:00:00', site]); // = window start (VN midnight)
+    await ds.query('UPDATE sites SET created_at = $1 WHERE id = $2', ['2024-12-21 17:00:00', site]); // = window start (VN midnight)
   }
   return { token, org, customer, site };
 }
@@ -40,32 +40,32 @@ beforeAll(async () => {
   A = await mk(DEMO_NOW, true); B = await mk(DEMO_NOW, true); E = await mk(DEMO_NOW, false);
   // A: second site (other vendor, 05/01), a draft (ignored), a site created after the window (ignored)
   // Site 1 (API-created) stays simulated. Site 2: real vendor site created mid-window (10 days active). Stopped real site (counts managed, no days/platform). Draft + later-created ignored.
-  const ins = async (name: string, vendor: string, status: string, at: string, src: string) => { await ds.query('INSERT INTO sites (organization_id, customer_id, name, slug, capacity_kwp, connector_vendor, status, telemetry_source, created_at) VALUES (?, ?, ?, ?, 100, ?, ?, ?, ?)', [A.org, A.customer, name, `${name}-${A.org}`, vendor, status, src, at]); };
+  const ins = async (name: string, vendor: string, status: string, at: string, src: string) => { await ds.query('INSERT INTO sites (organization_id, customer_id, name, slug, capacity_kwp, connector_vendor, status, telemetry_source, created_at) VALUES ($1, $2, $3, $4, 100, $5, $6, $7, $8)', [A.org, A.customer, name, `${name}-${A.org}`, vendor, status, src, at]); };
   await ins('Site 2', 'solis', 'dang_hoat_dong', '2025-01-10 17:00:00', 'vendor');
   await ins('Stopped', 'sma', 'ngung_hoat_dong', '2024-12-01 00:00:00', 'vendor');
   await ins('Draft', 'huawei', 'ban_nhap', '2025-01-05 00:00:00', 'vendor');
   await ins('Late', 'sma', 'dang_hoat_dong', '2025-02-01 00:00:00', 'vendor');
-  const alert = (org: string, site: string, at: string) => ds.query("INSERT INTO alerts (organization_id, site_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, threshold_pct, expected_slots, current_slots, baseline_days) VALUES (?, ?, 'output_drop', 'cao', 'mo', 'A', 'M', '2025-01-19', ?, ?, ?, 20, 100, 80, 15, 10, 10, 7)", [org, site, at, at, at]);
+  const alert = (org: string, site: string, at: string) => ds.query("INSERT INTO alerts (organization_id, site_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, threshold_pct, expected_slots, current_slots, baseline_days) VALUES ($1, $2, 'output_drop', 'cao', 'mo', 'A', 'M', '2025-01-19', $3, $4, $5, 20, 100, 80, 15, 10, 10, 7)", [org, site, at, at, at]);
   await alert(A.org, A.site, '2025-01-10 02:00:00'); await alert(A.org, A.site, '2025-01-19 02:00:00'); await alert(A.org, A.site, '2024-11-01 02:00:00'); // last: before window
   for (let i = 0; i < 5; i++) await alert(B.org, B.site, '2025-01-12 02:00:00'); // B's data must never reach A
   // A tickets: T1 created 10/01 00:00 -> completed 10/01 04:00 (4h), T2 created 12/01 00:00 -> completed 12/01 08:00 (8h) => MTTR 6h; T3 open; T4 completed before window
   const tk = async (code: string, createdAt: string, completedAt: string | null) => {
-    const r = await ds.query('INSERT INTO tickets (organization_id, code, site_id, title, status, completed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [A.org, code, A.site, code, completedAt ? 'hoan_thanh' : 'moi_tao', completedAt, createdAt]);
-    await ds.query("INSERT INTO ticket_events (organization_id, ticket_id, type, to_status, created_at) VALUES (?, ?, 'created', 'moi_tao', ?)", [A.org, r.insertId, createdAt]);
-    if (completedAt) await ds.query("INSERT INTO ticket_events (organization_id, ticket_id, type, from_status, to_status, created_at) VALUES (?, ?, 'status_changed', 'dang_xu_ly', 'hoan_thanh', ?)", [A.org, r.insertId, completedAt]);
+    const r = await ds.query('INSERT INTO tickets (organization_id, code, site_id, title, status, completed_at, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id', [A.org, code, A.site, code, completedAt ? 'hoan_thanh' : 'moi_tao', completedAt, createdAt]);
+    await ds.query("INSERT INTO ticket_events (organization_id, ticket_id, type, to_status, created_at) VALUES ($1, $2, 'created', 'moi_tao', $3)", [A.org, r[0].id, createdAt]);
+    if (completedAt) await ds.query("INSERT INTO ticket_events (organization_id, ticket_id, type, from_status, to_status, created_at) VALUES ($1, $2, 'status_changed', 'dang_xu_ly', 'hoan_thanh', $3)", [A.org, r[0].id, completedAt]);
   };
   await tk('BT-I1', '2025-01-10 00:00:00', '2025-01-10 04:00:00'); await tk('BT-I2', '2025-01-12 00:00:00', '2025-01-12 08:00:00');
   await tk('BT-I3', '2025-01-15 00:00:00', null); await tk('BT-I4', '2024-10-01 00:00:00', '2024-10-02 00:00:00');
-  await ds.query("INSERT INTO impact_survey_items (organization_id, item_key, label, value, unit, source, sample_size, sort_order) VALUES (?, 'businesses_surveyed', 'Doanh nghiệp được khảo sát', 40, 'business', 'mock', NULL, 0), (?, 'pain_x', 'Nỗi đau X', 55.5, 'percent', 'measured', 40, 1), (?, 'pain_bad', 'Sửa tay', 9, 'bogus', 'real', NULL, 2)", [A.org, A.org, A.org]);
+  await ds.query("INSERT INTO impact_survey_items (organization_id, item_key, label, value, unit, source, sample_size, sort_order) VALUES ($1, 'businesses_surveyed', 'Doanh nghiệp được khảo sát', 40, 'business', 'mock', NULL, 0), ($2, 'pain_x', 'Nỗi đau X', 55.5, 'percent', 'measured', 40, 1), ($3, 'pain_bad', 'Sửa tay', 9, 'bogus', 'real', NULL, 2)", [A.org, A.org, A.org]);
 }, 180000);
 
 afterAll(async () => {
   for (const code of created) {
-    const org = '(SELECT id FROM organizations WHERE code = ?)';
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
     for (const t of ['impact_survey_items', 'ticket_events', 'tickets', 'ticket_sequences', 'alert_analyses', 'alerts', 'telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'devices', 'sites', 'customers', 'refresh_tokens', 'refresh_token_families', 'files', 'users', 'roles']) {
       await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
     }
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app?.close();
 });

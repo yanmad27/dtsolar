@@ -42,8 +42,8 @@ beforeAll(async () => {
 afterAll(async () => {
   const ds = app.get(DataSource);
   for (const code of created) {
-    await ds.query('DELETE FROM customers WHERE organization_id = (SELECT id FROM organizations WHERE code = ?)', [code]).catch(() => undefined);
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM customers WHERE organization_id = (SELECT id FROM organizations WHERE code = $1)', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app.close();
 });
@@ -132,7 +132,7 @@ describe('customers', () => {
     await http.delete(`/api/v1/customers/${c}`).set(bearer(owner)).expect(404);
     const list = (await http.get('/api/v1/customers?q=DEL-1').set(bearer(owner)).expect(200)).body;
     expect(list.total).toBe(0);
-    const row = await app.get(DataSource).query('SELECT deleted_at FROM customers WHERE id = ?', [c]);
+    const row = await app.get(DataSource).query('SELECT deleted_at FROM customers WHERE id = $1', [c]);
     expect(row[0].deleted_at).not.toBeNull();
     await post(owner, { name: 'Lại', code: 'DEL-1' }).expect(409);
   });
