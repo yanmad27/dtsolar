@@ -130,24 +130,24 @@ export class TicketsService extends TenantCrudService<Ticket> {
     }).getRawMany<{ status: TicketStatus; n: string }>();
     for (const x of rows) byStatus[x.status] = Number(x.n);
     const weekStart = localDayStart(addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7)));
-    const [{ n: week }] = await this.ds.query(`SELECT COUNT(*) n FROM tickets WHERE organization_id = ? AND deleted_at IS NULL AND status = 'hoan_thanh' AND completed_at >= ?${siteId ? ' AND site_id = ?' : ''}`, siteId ? [org, weekStart, siteId] : [org, weekStart]);
+    const [{ n: week }] = await this.ds.query(`SELECT COUNT(*)::int n FROM tickets WHERE organization_id = $1 AND deleted_at IS NULL AND status = 'hoan_thanh' AND completed_at >= $2${siteId ? ' AND site_id = $3' : ''}`, siteId ? [org, weekStart, siteId] : [org, weekStart]);
     return { ...current, previous, range: { from: r.from.toISOString(), to: r.to.toISOString(), previousFrom: previousFrom.toISOString() }, completedThisWeek: Number(week), byStatus };
   }
 
   private async kpis(org: string, from: Date, to: Date, now: Date, siteId?: string): Promise<TicketKpis> {
-    const siteSql = siteId ? ' AND t.site_id = ?' : '';
+    const siteSql = (n: number) => (siteId ? ` AND t.site_id = $${n}` : '');
     const at = to.getTime() < now.getTime() ? to : now; // snapshot instant T = min(window end, org now); events AT T are included
     const day = localDateOf(at); // "today" at T (VN date of T itself)
     const [snap] = await this.ds.query(
-      `SELECT COALESCE(SUM(s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan')), 0) AS open, COALESCE(SUM(s.st = 'dang_xu_ly'), 0) AS in_progress,
-              COALESCE(SUM(s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan') AND s.due_date < ?), 0) AS overdue
+      `SELECT COALESCE(SUM((s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan'))::int), 0)::int AS open, COALESCE(SUM((s.st = 'dang_xu_ly')::int), 0)::int AS in_progress,
+              COALESCE(SUM((s.st IN ('moi_tao','dang_xu_ly','cho_khach_xac_nhan') AND s.due_date < $1)::int), 0)::int AS overdue
          FROM (SELECT t.due_date,
-                      COALESCE((SELECT e.to_status FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.to_status IS NOT NULL AND e.created_at <= ?
-                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), CASE WHEN t.created_at <= ? THEN 'moi_tao' END) AS st
-                 FROM tickets t WHERE t.organization_id = ? AND t.deleted_at IS NULL${siteSql}) s`,
+                      COALESCE((SELECT e.to_status FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.to_status IS NOT NULL AND e.created_at <= $2
+                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), CASE WHEN t.created_at <= $3 THEN 'moi_tao' END) AS st
+                 FROM tickets t WHERE t.organization_id = $4 AND t.deleted_at IS NULL${siteSql(5)}) s`,
       siteId ? [day, at, at, org, siteId] : [day, at, at, org],
     );
-    const [{ n }] = await this.ds.query(`SELECT COUNT(*) n FROM tickets t WHERE t.organization_id = ? AND t.deleted_at IS NULL AND t.status = 'hoan_thanh' AND t.completed_at >= ? AND t.completed_at < ?${siteSql}`, siteId ? [org, from, to, siteId] : [org, from, to]);
+    const [{ n }] = await this.ds.query(`SELECT COUNT(*)::int n FROM tickets t WHERE t.organization_id = $1 AND t.deleted_at IS NULL AND t.status = 'hoan_thanh' AND t.completed_at >= $2 AND t.completed_at < $3${siteSql(4)}`, siteId ? [org, from, to, siteId] : [org, from, to]);
     return { open: Number(snap.open), inProgress: Number(snap.in_progress), overdue: Number(snap.overdue), completed: Number(n) };
   }
 
