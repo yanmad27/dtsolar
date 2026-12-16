@@ -14,7 +14,7 @@ const step: SeedStep = {
   async run({ ds, organizationId: org }) {
     for (const [i, s] of IMPACT_SURVEY_SEED.entries()) {
       await ds.query(
-        "INSERT INTO `impact_survey_items` (`organization_id`, `item_key`, `label`, `value`, `unit`, `source`, `sample_size`, `sort_order`) VALUES (?, ?, ?, ?, ?, 'mock', ?, ?) ON DUPLICATE KEY UPDATE `id` = `id`",
+        "INSERT INTO impact_survey_items (organization_id, item_key, label, \"value\", unit, source, sample_size, sort_order) VALUES ($1, $2, $3, $4, $5, 'mock', $6, $7) ON CONFLICT (organization_id, item_key) DO NOTHING",
         [org, s.key, s.label, s.value, s.unit, s.sampleSize, i],
       );
     }

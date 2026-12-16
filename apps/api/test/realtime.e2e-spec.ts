@@ -94,7 +94,7 @@ describe('socket.io /realtime', () => {
     expect(await outcome(sa)).toBe('connected');
     expect(await outcome(sb)).toBe('connected');
     const ds = app.get(DataSource);
-    const idOf = async (code: string) => String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
+    const idOf = async (code: string) => String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
     const [orgA, orgB] = [await idOf('DTSOLAR'), await idOf('DEMO2')];
     const seenA: unknown[] = [];
     const seenB: unknown[] = [];

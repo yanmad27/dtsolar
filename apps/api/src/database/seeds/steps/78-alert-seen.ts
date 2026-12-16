@@ -1,4 +1,5 @@
 import type { SeedStep } from '../seed-step';
+import { phs } from '../../../core/sql';
 import { buildAlerts } from '../dtsolar-alerts';
 
 /**
@@ -8,10 +9,10 @@ import { buildAlerts } from '../dtsolar-alerts';
 const step: SeedStep = {
   name: 'alert-seen',
   async run({ ds, organizationId: org }) {
-    const users = (await ds.query('SELECT id FROM `users` WHERE `organization_id` = ? AND `deleted_at` IS NULL', [org])) as { id: string }[];
-    const alerts = new Map(((await ds.query('SELECT fixture_key k, id FROM `alerts` WHERE `organization_id` = ? AND `deleted_at` IS NULL AND `fixture_key` IS NOT NULL', [org])) as { k: string; id: string }[]).map((a) => [a.k, a.id]));
+    const users = (await ds.query('SELECT id FROM users WHERE organization_id = $1 AND deleted_at IS NULL', [org])) as { id: string }[];
+    const alerts = new Map(((await ds.query('SELECT fixture_key k, id FROM alerts WHERE organization_id = $1 AND deleted_at IS NULL AND fixture_key IS NOT NULL', [org])) as { k: string; id: string }[]).map((a) => [a.k, a.id]));
     const unseen = buildAlerts().filter((a) => !a.seenAt).map((a) => alerts.get(a.key)).filter((x): x is string => !!x);
-    if (unseen.length) await ds.query('DELETE FROM `alert_seen_states` WHERE `organization_id` = ? AND `alert_id` IN (?)', [org, unseen]); // bell = 3 again after a reseed
+    if (unseen.length) await ds.query('DELETE FROM alert_seen_states WHERE organization_id = $1 AND alert_id = ANY($2::bigint[])', [org, unseen]); // bell = 3 again after a reseed
     const rows: unknown[][] = [];
     for (const a of buildAlerts()) {
       const alertId = alerts.get(a.key);
@@ -19,7 +20,7 @@ const step: SeedStep = {
     }
     for (let i = 0; i < rows.length; i += 200) {
       const part = rows.slice(i, i + 200);
-      await ds.query(`INSERT INTO \`alert_seen_states\` (\`organization_id\`, \`user_id\`, \`alert_id\`, \`seen_at\`, \`created_at\`) VALUES ${part.map(() => '(?, ?, ?, ?, ?)').join(', ')} ON DUPLICATE KEY UPDATE \`id\` = \`id\``, part.flat());
+      await ds.query(`INSERT INTO alert_seen_states (organization_id, user_id, alert_id, seen_at, created_at) VALUES ${part.map((_, r) => `(${phs(5, r * 5 + 1)})`).join(', ')} ON CONFLICT (organization_id, user_id, alert_id) DO NOTHING`, part.flat());
     }
   },
 };
