@@ -51,7 +51,7 @@ Status: **accepted, in progress on `issue-304-postgres`**. Tracking issue: #304.
 - **Data kept out of telemetry:** Redis command arguments (job payloads) are not recorded (command name only), URL query values become `[redacted]`, `pg` records SQL text without parameters, health and socket.io polling requests are not traced.
 - **Shutdown:** the flush on SIGTERM/`beforeExit` is best-effort (bounded by the export timeout), so the last spans and logs may be lost.
 - **Scheduler jobs:** jobs without a `traceCarrier` (repeatable schedules) have no root span, so their pg/Redis spans are dropped (`requireParentSpan`); their logs still ship to VictoriaLogs.
-- **Known gaps:** socket.io message handlers have no request context, so their spans carry no `request.id`; the Next.js web app is not traced; `bullmq.job` spans are named after the job only when the handler touches pg/Redis (the completed/failed listener spans stay generic).
+- **Known gaps:** socket.io message handlers have no request context, so their spans carry no `request.id`; the Next.js web app is not traced; `bullmq.job` spans are named after the job only when the handler touches pg/Redis.
 - Images pinned in `docker-compose.yml` under profile `observability` (`victoria-logs v1.56.0`, `victoria-traces v0.13.0`); `@opentelemetry/sdk-trace` 3.x + `context-async-hooks`/`core` 3.x are used instead of `sdk-trace-node` 2.x, whose `api <1.10` range conflicts with `instrumentation-pg`.
 
 ## Conventions

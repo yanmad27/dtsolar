@@ -4,13 +4,13 @@ import type { JobContextPropagator } from '../core/queue';
 /** Job spans waiting for their name (the job context only exists once the handler runs, after `extract` started the span). */
 export const pendingJobSpans = new WeakSet<Span>();
 
+/** Span context of the job span per carrier object: the handler, the completed and the failed listener of one attempt share it. */
+const jobSpanContexts = new WeakMap<object, SpanContext>();
+
 /**
  * Carries the W3C trace context in the BullMQ job data (`traceCarrier`). The worker runs the job inside a CONSUMER span whose
  * parent is the span that was active when the job was enqueued, so api and worker spans share one trace.
  */
-/** Span context of the job span per carrier object: the handler, the completed and the failed listener of one attempt share it. */
-const jobSpanContexts = new WeakMap<object, SpanContext>();
-
 export function createJobPropagator(): JobContextPropagator {
   const tracer = trace.getTracer('dtsolar.queue');
   return {
