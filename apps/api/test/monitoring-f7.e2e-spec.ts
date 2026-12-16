@@ -22,8 +22,8 @@ async function mkTenant(demoNow: string | null, tag: string, count = 4): Promise
   const code = uniq(); created.push(code);
   const res = await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty GS', organizationCode: code, fullName: 'Chủ', email: 'o@gs.vn', password: 'matkhau123' }).expect(201);
   const token = res.body.accessToken as string;
-  const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
-  if (demoNow) await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', [demoNow, org]);
+  const org = String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
+  if (demoNow) await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2', [demoNow, org]);
   const customer = (await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'Khách GS' }).expect(201)).body.id as string;
   const devices = Array.from({ length: count }, (_, k) => k + 1).map((i) => ({ type: 'inverter', vendor: 'growatt', serial: `${tag}-INV-${String(i).padStart(2, '0')}`, ratedKw: 50 }));
   const site = (await http.post('/api/v1/sites').set(bearer(token)).send({ customerId: customer, name: `Site ${tag}`, capacityKwp: 100, connectorVendor: 'growatt', devices }).expect(201)).body as { id: string; devices: { id: string; serial: string }[] };
@@ -33,13 +33,13 @@ async function mkTenant(demoNow: string | null, tag: string, count = 4): Promise
 type Row = [dev: number, at: string, powerKw: number, energy: number, v: number | null, a: number | null, t: number | null];
 async function samples(t: Tenant, rows: Row[]): Promise<void> {
   for (const [d, at, p, e, v, a, tc] of rows) {
-    await ds.query('INSERT INTO telemetry_samples (organization_id, site_id, device_id, recorded_at, power_kw, energy_interval_kwh, energy_total_kwh, voltage_v, current_a, temperature_c) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)', [t.org, t.site, t.devices[d], at.replace('T', ' ').replace('Z', ''), p, e, v, a, tc]);
+    await ds.query('INSERT INTO telemetry_samples (organization_id, site_id, device_id, recorded_at, power_kw, energy_interval_kwh, energy_total_kwh, voltage_v, current_a, temperature_c) VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, $9)', [t.org, t.site, t.devices[d], at.replace('T', ' ').replace('Z', ''), p, e, v, a, tc]);
   }
 }
 const wx = (t: Tenant, at: string, irr: number, temp: number, hum: number, wind: number, cloud: number) =>
-  ds.query('INSERT INTO site_weather_samples (organization_id, site_id, recorded_at, irradiance_wm2, ambient_temp_c, humidity_pct, wind_ms, cloud_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [t.org, t.site, at.replace('T', ' ').replace('Z', ''), irr, temp, hum, wind, cloud]);
+  ds.query('INSERT INTO site_weather_samples (organization_id, site_id, recorded_at, irradiance_wm2, ambient_temp_c, humidity_pct, wind_ms, cloud_pct) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [t.org, t.site, at.replace('T', ' ').replace('Z', ''), irr, temp, hum, wind, cloud]);
 const summ = (t: Tenant, key: string, scope: string, range: string, value: unknown) =>
-  ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'monitoring', ?, ?, ?, ?)", [t.org, key, scope, range, JSON.stringify(value)]);
+  ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES ($1, 'monitoring', $2, $3, $4, $5)", [t.org, key, scope, range, JSON.stringify(value)]);
 
 /** Domain fixture (three live inverters + one offline): see the numbers asserted below. */
 async function fixture(t: Tenant): Promise<void> {
@@ -59,8 +59,8 @@ async function fixture(t: Tenant): Promise<void> {
     rows.push([d, '2025-01-20T05:50:00Z', 77, 100, 1, 1, 99]); // after org now: never read
   }
   await samples(t, rows);
-  await ds.query("UPDATE devices SET status = 'warning' WHERE id = ?", [t.devices[1]]);
-  await ds.query("UPDATE devices SET status = 'offline' WHERE id = ?", [t.devices[3]]);
+  await ds.query("UPDATE devices SET status = 'warning' WHERE id = $1", [t.devices[1]]);
+  await ds.query("UPDATE devices SET status = 'offline' WHERE id = $1", [t.devices[3]]);
   await wx(t, '2025-01-19T04:00:00Z', 400, 30, 60, 2, 10); await wx(t, '2025-01-19T05:30:00Z', 600, 31, 60, 2, 10);
   await wx(t, '2025-01-20T04:00:00Z', 500, 30, 60, 2, 10); await wx(t, '2025-01-20T05:30:00Z', 700, 31.5, 61, 3.2, 30);
   await wx(t, '2025-01-20T05:50:00Z', 1, 99, 1, 9, 99);
@@ -89,11 +89,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const code of created) {
-    const org = '(SELECT id FROM organizations WHERE code = ?)';
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
     for (const t of ['demo_screen_summaries', 'alert_seen_states', 'alerts', 'telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'devices', 'sites', 'customers', 'refresh_tokens', 'refresh_token_families', 'files', 'users', 'roles']) {
       await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
     }
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app?.close();
 });
@@ -157,7 +157,7 @@ describe('GET /sites/:id/monitoring/summary (domain)', () => {
     await http.get('/api/v1/sites/999999999/events').set(bearer(A.token)).expect(404);
     await http.get('/api/v1/sites/abc/monitoring/summary').set(bearer(A.token)).expect(404);
     await http.get(`/api/v1/sites/${A.site}/events`).expect(401);
-    await ds.query("UPDATE sites SET status = 'ban_nhap' WHERE id = ?", [D.site]);
+    await ds.query("UPDATE sites SET status = 'ban_nhap' WHERE id = $1", [D.site]);
     for (const path of ['monitoring/summary', 'monitoring/devices', 'events']) await http.get(`/api/v1/sites/${D.site}/${path}`).set(bearer(D.token)).expect(404);
   });
 });
@@ -279,7 +279,7 @@ describe('authored (R2) figures', () => {
   });
 
   it('rows of another org or another site are never served', async () => {
-    await ds.query('UPDATE demo_screen_summaries SET scope_key = ? WHERE organization_id = ? AND metric_key = ?', [String(Number(C.site) + 100000), C.org, 'site.header.capacityKwp']);
+    await ds.query('UPDATE demo_screen_summaries SET scope_key = $1 WHERE organization_id = $2 AND metric_key = $3', [String(Number(C.site) + 100000), C.org, 'site.header.capacityKwp']);
     const d = (await sum(C, {}).expect(200)).body as SiteDaySummaryDto;
     expect(d.capacityKwp).toEqual({ value: 100, authored: false });
     expect(d.power.authored).toBe(true);
@@ -288,8 +288,8 @@ describe('authored (R2) figures', () => {
 
 describe('event labels use the inverter code, not the vendor serial (#157)', () => {
   it('a gateway-style serial (no INV-nn suffix) still reads INV-02 in the temperature event', async () => {
-    const dev = (await ds.query('SELECT id, serial FROM devices WHERE site_id = ? AND type = \'inverter\' ORDER BY id LIMIT 2', [E.site]))[1] as { id: string; serial: string }; // E's own rows only
-    await ds.query('UPDATE devices SET serial = ? WHERE id = ?', ['E2E-GW-0002', dev.id]);
+    const dev = (await ds.query('SELECT id, serial FROM devices WHERE site_id = $1 AND type = \'inverter\' ORDER BY id LIMIT 2', [E.site]))[1] as { id: string; serial: string }; // E's own rows only
+    await ds.query('UPDATE devices SET serial = $1 WHERE id = $2', ['E2E-GW-0002', dev.id]);
     const all = (await http.get(`/api/v1/sites/${E.site}/events`).query({ page: 1, pageSize: 50 }).set(bearer(E.token)).expect(200)).body as ListResponse<SiteEventDto>;
     const hot = all.items.filter((e) => e.type === 'temperature_high').map((e) => e.detail);
     expect(hot.some((d) => d.startsWith('INV-02:'))).toBe(true);
@@ -312,7 +312,7 @@ describe('events paging never drops events', () => {
 
 describe('malformed authored rows fall back to domain data (200, authored:false)', () => {
   const put = (key: string, value: unknown) => ds.query(
-    "INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'monitoring', ?, ?, 'D20', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [F.org, key, F.site, JSON.stringify(value)]);
+    "INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES ($1, 'monitoring', $2, $3, 'D20', $4) ON CONFLICT (organization_id, screen, metric_key, scope_key, range_key) DO UPDATE SET value = EXCLUDED.value", [F.org, key, F.site, JSON.stringify(value)]);
   it('S8 {} / bad hour string, S10 [null] / {}, S7 / S9 / S6 wrong types', async () => {
     await put('curve.day', {});
     await put('events.recent', [null]);
@@ -336,7 +336,7 @@ describe('malformed authored rows fall back to domain data (200, authored:false)
 
 describe('scalar string authored value', () => {
   it('an S8 row whose JSON value is a scalar string -> 200, domain data, authored:false', async () => {
-    await ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES (?, 'monitoring', 'curve.day', ?, 'D20', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [F.org, F.site, JSON.stringify('oops')]);
+    await ds.query("INSERT INTO demo_screen_summaries (organization_id, screen, metric_key, scope_key, range_key, value) VALUES ($1, 'monitoring', 'curve.day', $2, 'D20', $3) ON CONFLICT (organization_id, screen, metric_key, scope_key, range_key) DO UPDATE SET value = EXCLUDED.value", [F.org, F.site, JSON.stringify('oops')]);
     const d = (await sum(F, {}).expect(200)).body as SiteDaySummaryDto;
     expect(d.curve.authored).toBe(false);
     expect(d.energy.value).toBe(25.5);
