@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { lstat, readdir, unlink } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
-import type { DataSource } from 'typeorm';
+import type { DataSource, Repository } from 'typeorm';
 import type { AppEnv } from '../../../config/env';
 import { File } from '../../../database/entities/file.entity';
 import type { FileStorageService } from '../file-storage.service';
@@ -21,10 +21,15 @@ export interface SweepConfig {
   maxSample: number;
   /** Max deletions per direction per run (safety valve). */
   maxDelete: number;
+  /** Default false: blobs of soft-deleted rows are only counted. Reclaiming needs this true AND dryRun=false (#15). */
+  reclaimDeleted: boolean;
 }
 
-export function readSweepConfig(cfg: Pick<AppEnv, 'fileSweepDryRun' | 'fileSweepGraceHours' | 'fileSweepMaxSample' | 'fileSweepMaxDelete'>): SweepConfig {
-  return { dryRun: cfg.fileSweepDryRun, graceHours: cfg.fileSweepGraceHours, maxSample: cfg.fileSweepMaxSample, maxDelete: cfg.fileSweepMaxDelete };
+export function readSweepConfig(cfg: Pick<AppEnv, 'fileSweepDryRun' | 'fileSweepGraceHours' | 'fileSweepMaxSample' | 'fileSweepMaxDelete' | 'fileSweepReclaimDeleted'>): SweepConfig {
+  return {
+    dryRun: cfg.fileSweepDryRun, graceHours: cfg.fileSweepGraceHours, maxSample: cfg.fileSweepMaxSample, maxDelete: cfg.fileSweepMaxDelete,
+    reclaimDeleted: cfg.fileSweepReclaimDeleted,
+  };
 }
 
 export interface SweepResult {
@@ -47,6 +52,25 @@ export interface SweepResult {
   scanErrors: number;
   /** Why row deletion is (live run) or would be (dry-run) withheld; reporting continues. */
   rowDeleteSuppressed?: 'no-blobs-seen' | 'scan-errors' | 'majority-missing';
+  /** Reclaim switch as configured (needs dryRun=false as well to delete anything). */
+  reclaimDeleted: boolean;
+  /** Rows soft-deleted longer than the grace period whose blob is still a regular file on disk. */
+  softDeletedBlobs: number;
+  softDeletedBlobSample: Array<{ id: string; path: string }>;
+  reclaimedBlobs: number;
+  /** Why reclaim was withheld although both switches are on (same guards as row deletion). */
+  reclaimSuppressed?: 'no-blobs-seen' | 'scan-errors' | 'majority-missing';
+}
+
+export interface StagingSweepResult {
+  dryRun: boolean;
+  cutoff: string;
+  /** Entries directly in the staging dir (any type/age). */
+  entries: number;
+  /** Regular files older than the grace period (the only deletable kind). */
+  staleFiles: number;
+  staleSample: string[];
+  deletedFiles: number;
 }
 
 const posix = (p: string) => p.split(sep).join('/');
@@ -94,6 +118,7 @@ export async function sweepOrphanFiles(ds: DataSource, storage: FileStorageServi
   const res: SweepResult = {
     dryRun: cfg.dryRun, cutoff: cutoff.toISOString(), blobsScanned: 0, orphanBlobs: 0, orphanBlobSample: [], rowsChecked: 0, orphanRows: 0,
     orphanRowSample: [], deletedBlobs: 0, deletedRows: 0, rowScanSkipped: false, scanErrors: 0,
+    reclaimDeleted: cfg.reclaimDeleted, softDeletedBlobs: 0, softDeletedBlobSample: [], reclaimedBlobs: 0,
   };
   const walkErrors = { n: 0 };
   if (onlyOrganizationId !== undefined && !/^\d+$/.test(onlyOrganizationId)) throw new Error('invalid organization id');
@@ -170,6 +195,79 @@ export async function sweepOrphanFiles(ds: DataSource, storage: FileStorageServi
           .where('id = :id', { id: d.id }).andWhere('createdAt < :cutoff', { cutoff }).andWhere('deletedAt IS NULL').execute();
         res.deletedRows += del.affected ?? 0;
       }
+    }
+  }
+
+  await reclaimSoftDeleted(repo, storage, cfg, cutoff, res, onlyOrganizationId);
+  return res;
+}
+
+/**
+ * Direction 3 (#15): blobs of rows soft-deleted beyond the grace period (an unlink that failed or a crash after the soft delete).
+ * Reporting always runs; unlinking needs BOTH dryRun=false and reclaimDeleted=true, is capped by maxDelete, withheld under the
+ * same scan guards as row deletion, and touches only regular files (lstat, no symlinks) at contained paths that no live row owns.
+ */
+async function reclaimSoftDeleted(repo: Repository<File>, storage: FileStorageService, cfg: SweepConfig, cutoff: Date, res: SweepResult, onlyOrganizationId?: string): Promise<void> {
+  const enabled = !cfg.dryRun && cfg.reclaimDeleted;
+  const suppressed = res.rowDeleteSuppressed ?? (res.scanErrors > 0 ? 'scan-errors' : undefined);
+  const noBlobsSeen = res.blobsScanned === 0; // nothing on disk was seen at all, yet we are about to look for blobs: wrong/empty root
+  let lastId = '0';
+  const pending: Array<{ id: string; rel: string; abs: string }> = [];
+  for (;;) {
+    const qb = repo.createQueryBuilder('f').withDeleted().select(['f.id', 'f.relativePath'])
+      .where('f.id > :lastId', { lastId }).andWhere('f.deletedAt IS NOT NULL').andWhere('f.deletedAt < :cutoff', { cutoff });
+    if (onlyOrganizationId) qb.andWhere('f.organizationId = :org', { org: onlyOrganizationId });
+    const rows = await qb.orderBy('f.id', 'ASC').limit(BATCH).getMany();
+    if (!rows.length) break;
+    lastId = rows[rows.length - 1].id;
+    for (const r of rows) {
+      const abs = contained(storage, r.relativePath);
+      if (!abs) continue;
+      const st = await lstat(abs).catch(() => null);
+      if (!st || !st.isFile()) continue; // missing, symlink, directory: never touched
+      res.softDeletedBlobs++;
+      if (res.softDeletedBlobSample.length < cfg.maxSample) res.softDeletedBlobSample.push({ id: r.id, path: r.relativePath });
+      if (enabled && pending.length < cfg.maxDelete) pending.push({ id: r.id, rel: r.relativePath, abs });
+    }
+  }
+  const why = suppressed ?? (noBlobsSeen && res.softDeletedBlobs > 0 ? 'no-blobs-seen' : undefined);
+  if (why && res.softDeletedBlobs > 0) {
+    res.reclaimSuppressed = why;
+    if (enabled) Logger.warn(`files.orphan-sweep: reclaim of soft-deleted blobs was suppressed (${why}); ${res.softDeletedBlobs} blobs. Check STORAGE_ROOT.`, 'OrphanSweep');
+    return;
+  }
+  if (!enabled) return;
+  for (const p of pending) {
+    // Re-check right before unlinking: still a regular file, and no live row has taken this path.
+    const st = await lstat(p.abs).catch(() => null);
+    if (!st || !st.isFile()) continue;
+    if (await repo.createQueryBuilder('f').where('f.relativePath = :p', { p: p.rel }).getCount()) continue;
+    await unlink(p.abs).then(() => { res.reclaimedBlobs++; }, () => undefined);
+  }
+}
+
+/**
+ * Age-based sweep of the staging dir (`STORAGE_ROOT/.tmp-uploads`): crash leftovers only. Flat (never recurses), never follows
+ * symlinks, deletes only regular files older than the grace period, and only when dryRun is false (same switch as the orphan sweep).
+ */
+export async function sweepStagingUploads(storage: FileStorageService, cfg: Pick<SweepConfig, 'dryRun' | 'graceHours' | 'maxSample' | 'maxDelete'>, now = Date.now()): Promise<StagingSweepResult> {
+  const cutoffMs = now - cfg.graceHours * 3_600_000;
+  const res: StagingSweepResult = { dryRun: cfg.dryRun, cutoff: new Date(cutoffMs).toISOString(), entries: 0, staleFiles: 0, staleSample: [], deletedFiles: 0 };
+  const dir = storage.uploadTmpDir;
+  const dst = await lstat(dir).catch(() => null);
+  if (!dst || !dst.isDirectory()) return res; // missing, or replaced by a symlink/file: leave alone
+  const names = await readdir(dir).catch(() => [] as string[]);
+  for (const name of names) {
+    res.entries++;
+    const abs = join(dir, name);
+    const st = await lstat(abs).catch(() => null);
+    if (!st || !st.isFile() || st.mtimeMs >= cutoffMs) continue;
+    res.staleFiles++;
+    if (res.staleSample.length < cfg.maxSample) res.staleSample.push(name);
+    if (!cfg.dryRun && res.deletedFiles < cfg.maxDelete) {
+      const again = await lstat(abs).catch(() => null); // still a regular, old file right before unlinking
+      if (!again || !again.isFile() || again.mtimeMs >= cutoffMs) continue;
+      await unlink(abs).then(() => { res.deletedFiles++; }, () => undefined);
     }
   }
   return res;

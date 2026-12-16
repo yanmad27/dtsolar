@@ -13,7 +13,7 @@ import { FilesWorkerModule } from '../src/modules/files/worker/files-worker.modu
 import { WorkerModule } from '../src/worker.module';
 import { AppConfig } from '../src/config/config.module';
 import { readEnv } from '../src/config/env';
-import { readSweepConfig, sweepOrphanFiles, type SweepConfig } from '../src/modules/files/worker/orphan-sweep';
+import { readSweepConfig, sweepOrphanFiles, sweepStagingUploads, type SweepConfig } from '../src/modules/files/worker/orphan-sweep';
 
 loadEnv();
 const STORAGE = mkdtempSync(join(tmpdir(), 'dt-sweep-test-'));
@@ -21,7 +21,7 @@ const OUTSIDE = mkdtempSync(join(tmpdir(), 'dt-sweep-outside-'));
 process.env.STORAGE_ROOT = STORAGE;
 
 const H = 3_600_000;
-const cfg = (over: Partial<SweepConfig> = {}): SweepConfig => ({ dryRun: true, graceHours: 24, maxSample: 100, maxDelete: 1000, ...over });
+const cfg = (over: Partial<SweepConfig> = {}): SweepConfig => ({ dryRun: true, graceHours: 24, maxSample: 100, maxDelete: 1000, reclaimDeleted: false, ...over });
 let ds: DataSource;
 let storage: FileStorageService;
 let orgId: string;
@@ -75,7 +75,7 @@ const sweepCfg = (e: Record<string, string>) => readSweepConfig(readEnv({ JWT_SE
 
 describe('files.orphan-sweep', () => {
   it('config: dry-run by default, grace default 24h, bad values fall back', () => {
-    expect(sweepCfg({})).toEqual({ dryRun: true, graceHours: 24, maxSample: 20, maxDelete: 1000 });
+    expect(sweepCfg({})).toEqual({ dryRun: true, graceHours: 24, maxSample: 20, maxDelete: 1000, reclaimDeleted: false });
     expect(sweepCfg({ FILE_SWEEP_DRY_RUN: 'maybe', FILE_SWEEP_GRACE_HOURS: '-3' }).dryRun).toBe(true);
     expect(sweepCfg({ FILE_SWEEP_DRY_RUN: 'false', FILE_SWEEP_GRACE_HOURS: '48' })).toMatchObject({ dryRun: false, graceHours: 48 });
   });
@@ -219,5 +219,195 @@ describe('files.orphan-sweep', () => {
     expect(out.dryRun).toBe(true);
     expect(out.orphanBlobs).toBeGreaterThanOrEqual(1);
     expect(existsSync(abs)).toBe(true);
+  });
+});
+
+/** A row soft-deleted `deletedAgoH` hours ago (created long before) with a blob on disk. */
+const deletedRow = async (path: string, deletedAgoH: number, withBlob = true) => {
+  const abs = withBlob ? blob(path, 100) : storage.resolveContained(path);
+  const id = await row(path, 100);
+  await ds.getRepository(File).update(id, { deletedAt: new Date(Date.now() - deletedAgoH * H) });
+  return { id, abs };
+};
+
+describe('files.orphan-sweep: reclaim of soft-deleted blobs (#15)', () => {
+  it('config: only an exact "true" (trimmed) enables reclaim; anything else is off', () => {
+    expect(sweepCfg({}).reclaimDeleted).toBe(false);
+    for (const v of ['', 'TRUE', 'True', '1', 'yes', 'on', 'enabled', 'false', 'tru']) expect(sweepCfg({ FILE_SWEEP_RECLAIM_DELETED: v }).reclaimDeleted).toBe(false);
+    expect(sweepCfg({ FILE_SWEEP_RECLAIM_DELETED: 'true' }).reclaimDeleted).toBe(true);
+    expect(sweepCfg({ FILE_SWEEP_RECLAIM_DELETED: ' true ' }).reclaimDeleted).toBe(true);
+  });
+
+  it('defaults delete nothing and report counts; one switch alone deletes nothing', async () => {
+    const old = await deletedRow(rel('rc-old'), 30);
+    for (const over of [{}, { dryRun: true, reclaimDeleted: true }, { dryRun: false, reclaimDeleted: false }] as Array<Partial<SweepConfig>>) {
+      const r = await run(over);
+      expect(r.softDeletedBlobs).toBe(1);
+      expect(r.softDeletedBlobSample).toEqual([{ id: old.id, path: expect.stringContaining('rc-old') }]);
+      expect(r.reclaimedBlobs).toBe(0);
+      expect(existsSync(old.abs)).toBe(true);
+    }
+    await ds.getRepository(File).delete({ id: old.id });
+  });
+
+  it('both switches on: only blobs of rows soft-deleted beyond the grace period go; rows stay; live and fresh-deleted blobs stay', async () => {
+    const old = await deletedRow(rel('rc2-old'), 30);
+    const fresh = await deletedRow(rel('rc2-fresh'), 2);
+    const livePath = rel('rc2-live'); const liveAbs = blob(livePath, 100); const liveId = await row(livePath, 100);
+    const r = await run({ dryRun: false, reclaimDeleted: true });
+    expect(r.reclaimedBlobs).toBe(1);
+    expect(existsSync(old.abs)).toBe(false);
+    expect(existsSync(fresh.abs)).toBe(true);
+    expect(existsSync(liveAbs)).toBe(true);
+    expect(await rowExists(old.id)).toBe(true); // only the blob is reclaimed
+    const again = await run({ dryRun: false, reclaimDeleted: true }); // idempotent: nothing left to reclaim
+    expect(again.softDeletedBlobs).toBe(0);
+    expect(again.reclaimedBlobs).toBe(0);
+    for (const id of [old.id, fresh.id, liveId]) await ds.getRepository(File).delete({ id });
+  });
+
+  it('respects maxDelete', async () => {
+    const a = await deletedRow(rel('rc3-a'), 30); const b = await deletedRow(rel('rc3-b'), 30);
+    const r = await run({ dryRun: false, reclaimDeleted: true, maxDelete: 1 });
+    expect(r.softDeletedBlobs).toBe(2);
+    expect(r.reclaimedBlobs).toBe(1);
+    expect([existsSync(a.abs), existsSync(b.abs)].filter(Boolean)).toHaveLength(1);
+    for (const id of [a.id, b.id]) await ds.getRepository(File).delete({ id });
+  });
+
+  it('never follows symlinks: a symlinked blob path and its target are left alone', async () => {
+    const target = join(OUTSIDE, 'rc-target.txt');
+    writeFileSync(target, 'precious');
+    const path = rel('rc-link');
+    const abs = storage.resolveContained(path);
+    mkdirSync(dirname(abs), { recursive: true });
+    symlinkSync(target, abs);
+    const id = await row(path, 100);
+    await ds.getRepository(File).update(id, { deletedAt: new Date(Date.now() - 30 * H) });
+    const r = await run({ dryRun: false, reclaimDeleted: true });
+    expect(r.softDeletedBlobs).toBe(0);
+    expect(r.reclaimedBlobs).toBe(0);
+    expect(existsSync(target)).toBe(true);
+    expect(existsSync(abs)).toBe(true);
+    await ds.getRepository(File).delete({ id });
+  });
+
+  it('a path that escapes the storage root is never touched', async () => {
+    const id = await row('organizations/../../etc/passwd-like', 100);
+    await ds.getRepository(File).update(id, { deletedAt: new Date(Date.now() - 30 * H) });
+    const r = await run({ dryRun: false, reclaimDeleted: true });
+    expect(r.softDeletedBlobs).toBe(0);
+    await ds.getRepository(File).delete({ id });
+  });
+
+  it('a live row that owns the same path keeps the blob', async () => {
+    const path = rel('rc-shared');
+    const del = await deletedRow(path, 30);
+    const live = await row(path, 100);
+    const r = await run({ dryRun: false, reclaimDeleted: true });
+    expect(r.reclaimedBlobs).toBe(0);
+    expect(existsSync(del.abs)).toBe(true);
+    for (const id of [del.id, live]) await ds.getRepository(File).delete({ id });
+  });
+
+  it('guard: majority of live rows missing withholds reclaim (reported, nothing deleted)', async () => {
+    const o = (await ds.getRepository(Organization).save({ code: `SX${Date.now().toString(36)}`.toUpperCase(), name: 'rcmaj' })).id;
+    const saved = orgId; orgId = o;
+    try {
+      for (let i = 0; i < 12; i++) await row(rel(`rm${i}`), 30);
+      const d = await deletedRow(rel('rc-guard'), 30);
+      const r = await run({ dryRun: false, reclaimDeleted: true });
+      expect(r.rowDeleteSuppressed).toBe('majority-missing');
+      expect(r.reclaimSuppressed).toBe('majority-missing');
+      expect(r.softDeletedBlobs).toBe(1);
+      expect(r.reclaimedBlobs).toBe(0);
+      expect(existsSync(d.abs)).toBe(true);
+    } finally { await cleanupOrg(o); orgId = saved; }
+  });
+
+  it('guard: an unreadable directory (scanErrors) withholds reclaim', async () => {
+    const o = (await ds.getRepository(Organization).save({ code: `SY${Date.now().toString(36)}`.toUpperCase(), name: 'rcerr' })).id;
+    const saved = orgId; orgId = o;
+    const locked = storage.resolveContained(`organizations/${o}/locked`);
+    try {
+      const d = await deletedRow(rel('rc-err'), 30);
+      mkdirSync(locked, { recursive: true });
+      chmodSync(locked, 0o000);
+      const r = await run({ dryRun: false, reclaimDeleted: true });
+      if (process.getuid?.() === 0) return; // root: chmod does not block readdir
+      expect(r.scanErrors).toBeGreaterThan(0);
+      expect(r.reclaimSuppressed).toBe('scan-errors');
+      expect(r.reclaimedBlobs).toBe(0);
+      expect(existsSync(d.abs)).toBe(true);
+    } finally { chmodSync(locked, 0o700); await cleanupOrg(o); orgId = saved; }
+  });
+
+  it('the processor reclaims nothing under the default env', async () => {
+    const d = await deletedRow(rel('rc-proc'), 30);
+    delete process.env.FILE_SWEEP_DRY_RUN; delete process.env.FILE_SWEEP_RECLAIM_DELETED;
+    const proc = new OrphanSweepProcessor(app0.get(AppConfig), ds, storage);
+    const out = (await proc.run({ id: '1', name: 'files.orphan-sweep', data: {} } as never)) as { reclaimedBlobs: number; softDeletedBlobs: number };
+    expect(out.softDeletedBlobs).toBeGreaterThanOrEqual(1);
+    expect(out.reclaimedBlobs).toBe(0);
+    expect(existsSync(d.abs)).toBe(true);
+    await ds.getRepository(File).delete({ id: d.id });
+  });
+});
+
+describe('files.orphan-sweep: staging dir (.tmp-uploads) age sweep (#15)', () => {
+  const stagingDir = () => storage.uploadTmpDir;
+  const put = (name: string, ageH: number) => {
+    mkdirSync(stagingDir(), { recursive: true });
+    const abs = join(stagingDir(), name);
+    writeFileSync(abs, 'x');
+    const t = new Date(Date.now() - ageH * H);
+    utimesSync(abs, t, t);
+    return abs;
+  };
+  const scfg = (over: Partial<SweepConfig> = {}) => ({ dryRun: true, graceHours: 24, maxSample: 100, maxDelete: 1000, ...over });
+
+  it('dry-run by default: reports stale regular files, deletes nothing', async () => {
+    const stale = put('st-stale', 30);
+    const r = await sweepStagingUploads(storage, scfg());
+    expect(r.staleFiles).toBeGreaterThanOrEqual(1);
+    expect(r.staleSample).toContain('st-stale');
+    expect(r.deletedFiles).toBe(0);
+    expect(existsSync(stale)).toBe(true);
+  });
+
+  it('with dry-run off deletes only old regular files; fresh files, symlinks and directories stay', async () => {
+    const stale = put('st2-stale', 30);
+    const fresh = put('st2-fresh', 1);
+    const target = join(OUTSIDE, 'st-target.txt');
+    writeFileSync(target, 'precious');
+    const old = new Date(Date.now() - 30 * H);
+    const link = join(stagingDir(), 'st2-link');
+    symlinkSync(target, link);
+    const dir = join(stagingDir(), 'st2-dir');
+    mkdirSync(dir, { recursive: true });
+    const nested = join(dir, 'nested');
+    writeFileSync(nested, 'x');
+    utimesSync(nested, old, old);
+    utimesSync(dir, old, old);
+    const r = await sweepStagingUploads(storage, scfg({ dryRun: false }));
+    expect(r.deletedFiles).toBeGreaterThanOrEqual(1);
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
+    expect(existsSync(link)).toBe(true); // symlink untouched
+    expect(existsSync(target)).toBe(true);
+    expect(existsSync(nested)).toBe(true); // never recurses
+    expect(existsSync(dir)).toBe(true);
+  });
+
+  it('respects maxDelete and a longer grace period; a missing staging dir is fine', async () => {
+    const a = put('st3-a', 30); const b = put('st3-b', 30);
+    const r = await sweepStagingUploads(storage, scfg({ dryRun: false, maxDelete: 1, graceHours: 48 }));
+    expect(r.deletedFiles).toBe(0); // 30h < 48h grace
+    expect(existsSync(a) && existsSync(b)).toBe(true);
+    const r2 = await sweepStagingUploads(storage, scfg({ dryRun: false, maxDelete: 1 }));
+    expect(r2.deletedFiles).toBe(1);
+    expect(existsSync(a) !== existsSync(b)).toBe(true);
+    rmSync(stagingDir(), { recursive: true, force: true });
+    expect((await sweepStagingUploads(storage, scfg({ dryRun: false }))).entries).toBe(0);
   });
 });

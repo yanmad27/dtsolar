@@ -1,17 +1,22 @@
 import {
-  BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors,
+  BadRequestException, Body, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param, PayloadTooLargeException, Post, Query, Res,
+  StreamableFile, UploadedFile, UseGuards, UseInterceptors,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Response } from 'express';
 import { Repository } from 'typeorm';
 import { isDecimalId } from '../../core/validators';
 import { FILE_MAX_BYTES, PermissionCode, type FileDto } from '@dt/shared';
+import { APP_ENV } from '../../config/config.module';
+import type { AppEnv } from '../../config/env';
 import { CurrentUser, RequirePermissions, type AuthUser } from '../../common/decorators';
 import { FileLinkService } from '../../core/file-links';
 import { File } from '../../database/entities/file.entity';
 import { FileStorageService } from './file-storage.service';
 import { ListFilesQueryDto, UploadFileDto } from './files.dto';
 import { StreamingUploadInterceptor } from './upload-multer';
+import { UPLOAD_RATE_LIMIT, UPLOAD_RATE_TTL_MS, UploadThrottlerGuard } from './upload-throttler.guard';
 
 /** Multer disk-storage result: the bytes are already on disk at `path` (staging dir). */
 interface UploadedBlob { originalname: string; mimetype: string; size: number; path: string }
@@ -39,11 +44,15 @@ export function contentDisposition(name: string): string {
 export class FilesController {
   constructor(
     @InjectRepository(File) private readonly repo: Repository<File>, private readonly storage: FileStorageService,
-    private readonly links: FileLinkService,
+    private readonly links: FileLinkService, @Inject(APP_ENV) private readonly env: AppEnv,
   ) {}
 
+  /**
+   * Rate limited per organization (429 + Retry-After, before the body is staged). Over quota → 413 with a quota-specific message.
+   */
   @Post()
   @RequirePermissions(PermissionCode.FILES_WRITE)
+  @UseGuards(UploadThrottlerGuard) @Throttle({ default: { limit: UPLOAD_RATE_LIMIT, ttl: UPLOAD_RATE_TTL_MS } })
   @UseInterceptors(StreamingUploadInterceptor)
   async upload(@CurrentUser() user: AuthUser, @Body() body: UploadFileDto, @UploadedFile() file?: UploadedBlob): Promise<FileDto> {
     if (!file) throw new BadRequestException('Thiếu tệp (trường "file")');
@@ -59,6 +68,7 @@ export class FilesController {
     // entityType must be registered (400); with an entityId the entity must belong to the caller's org (foreign/missing → 404).
     this.links.assertType(body.entityType);
     if (body.entityId) await this.links.assertLinkable(user, body.entityType, body.entityId);
+    await this.assertWithinQuota(user.organizationId, BigInt(file.size));
     // busboy decodes multipart filenames as latin1; browsers send UTF-8 bytes.
     const originalName = Buffer.from(file.originalname || 'file', 'latin1').toString('utf8').replace(CONTROL_CHARS, '').slice(0, 255) || 'file';
     const { storedName, relativePath } = this.storage.buildRelativePath(user.organizationId, body.module, originalName);
@@ -74,6 +84,18 @@ export class FilesController {
       await this.storage.remove(relativePath);
       throw e;
     }
+  }
+
+  /**
+   * Per-org quota (FILE_ORG_QUOTA_BYTES, 0 = unlimited) over live (non-deleted) rows. The check is not atomic with the insert:
+   * concurrent uploads of one org can overshoot the quota by at most the bytes in flight (no locking, by design).
+   */
+  private async assertWithinQuota(organizationId: string, incoming: bigint): Promise<void> {
+    const quota = this.env.fileOrgQuotaBytes;
+    if (quota <= 0) return;
+    const raw = await this.repo.createQueryBuilder('f').select('COALESCE(SUM(f.fileSize), 0)', 'used')
+      .where('f.organizationId = :org', { org: organizationId }).getRawOne<{ used: string }>();
+    if (BigInt(raw?.used ?? '0') + incoming > BigInt(quota)) throw new PayloadTooLargeException('Đã vượt dung lượng lưu trữ cho phép của tổ chức');
   }
 
   /** Files linked to one entity. 400 unregistered type; 404 when the entity is missing or belongs to another org. */

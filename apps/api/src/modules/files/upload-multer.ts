@@ -6,9 +6,10 @@ import { FileStorageService } from './file-storage.service';
 
 /**
  * Multipart `file` part streamed straight to the staging dir (multer disk storage via `dest`; nothing is buffered in
- * memory). Nest's FileInterceptor removes the staged file when multer aborts (oversize, malformed) and when the handler
- * or a pipe rejects, so a rejected upload leaves no partial file; the handler moves accepted files with
- * `FileStorageService.commitUpload`. Built here (not as a static `FileInterceptor(...)`) because the staging dir comes
+ * memory). Nest's FileInterceptor removes the staged file when multer aborts (oversize, malformed) and when a pipe
+ * rejects. It does NOT clean up when the handler itself throws: the controller's try/catch discards the staged file
+ * (`FileStorageService.discardStaged`), and anything left by a crash is aged out by the staging sweep (#15).
+ * The handler moves accepted files with `FileStorageService.commitUpload`. Built here (not as a static `FileInterceptor(...)`) because the staging dir comes
  * from the injected storage root.
  */
 @Injectable()
