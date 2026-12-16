@@ -10,7 +10,7 @@ export function kpiDeltaView(kpi: Pick<CustomerKpi, 'delta' | 'deltaPct'>): { di
 }
 
 /** Design-04 KPI tile on the core StatCard (60px solid icon tile, 32px value). The delta line is feature-local so its meaning is unchanged. */
-export function KpiTile({ label, kpi, icon, tone, period }: { period?: boolean; label: string; kpi?: CustomerKpi; icon: ReactNode; tone: StatTone }) {
+export function KpiTile({ label, kpi, created, createdNoun, icon, tone, period }: { period?: boolean; /** Qualifier of this tile's own filter, e.g. "doanh nghiệp": keeps the creations line unambiguous per tile. */ createdNoun?: string; /** Customers created in the last 7 days (summary.newLast7Days): creations only, unlike the delta. */ created?: number; label: string; kpi?: CustomerKpi; icon: ReactNode; tone: StatTone }) {
   const d = kpi ? kpiDeltaView(kpi) : null;
   const color = d?.dir === 'down' ? 'text-sev-high' : d?.dir === 'up' ? 'text-brand-700' : 'text-muted';
   const value = (
@@ -24,6 +24,7 @@ export function KpiTile({ label, kpi, icon, tone, period }: { period?: boolean; 
           {period && <span className="text-muted">so với 7 ngày trước</span>}
         </span>
       )}
+      {created !== undefined && <span className="mt-0.5 block text-[12px] font-normal leading-4 text-muted">{formatNumber(created)} khách hàng{createdNoun ? ` ${createdNoun}` : ''} tạo mới trong 7 ngày qua</span>}
     </>
   );
   return (

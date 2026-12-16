@@ -39,6 +39,8 @@ export interface CustomerDto {
   capacityMwp: number | null;
   createdAt: string;
   updatedAt: string;
+  /** Only in the `GET /customers?deleted=true` listing (soft-deleted customers). */
+  deletedAt?: string;
 }
 
 export interface CustomerInput {
@@ -71,7 +73,7 @@ export interface CustomerSummary {
   total: number;
   enterprise: number;
   active: number;
-  /** Customers created in the last 7 days, per card. */
+  /** Customers CREATED in the last 7 days, still not deleted, per card. Counts creations only: a status change of an older customer is not included (unlike the KPI deltas). */
   newLast7Days: { total: number; enterprise: number; active: number };
   /** Cards "so với 7 ngày trước": previous = state at the start of the 7 VN-day window ending today (org clock). */
   kpis: { total: CustomerKpi; enterprise: CustomerKpi; active: CustomerKpi };

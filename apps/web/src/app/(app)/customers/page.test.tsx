@@ -230,6 +230,63 @@ describe('customers list: errors, clock and edit', () => {
     expect(screen.getByRole('button', { name: 'Sao chép mã theo dõi' })).toBeTruthy();
   });
 
+  it('KPI tiles state that newLast7Days counts creations', async () => {
+    await page();
+    expect(screen.getByText('5 khách hàng tạo mới trong 7 ngày qua')).toBeTruthy();
+    expect(screen.getByText('4 khách hàng doanh nghiệp tạo mới trong 7 ngày qua')).toBeTruthy();
+    expect(screen.getByText('6 khách hàng đang hoạt động tạo mới trong 7 ngày qua')).toBeTruthy();
+  });
+
+  it('"Đã xóa" view lists deleted customers (deleted=true) and "Khôi phục" POSTs restore after confirm', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/customers?') && url.includes('deleted=true')) return list([cust(7, { name: 'Khách đã xóa', deletedAt: '2025-01-19T00:00:00.000Z' })], 1);
+      if (url === '/customers/7/restore' && init?.method === 'POST') return cust(7, { name: 'Khách đã xóa' });
+      return base(url, init);
+    });
+    await page();
+    expect(lastList()).not.toContain('deleted=');
+    fireEvent.change(screen.getByLabelText('Hiển thị:'), { target: { value: 'deleted' } });
+    expect(await screen.findByText('Khách đã xóa', { selector: 'b' })).toBeTruthy();
+    expect(lastList()).toContain('deleted=true');
+    expect(screen.queryByRole('button', { name: /Thêm khách hàng/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Sửa/ })).toBeNull();
+    expect(screen.getByText('Đã xóa 19/01/2025')).toBeTruthy();
+    expect(screen.queryByText('Đang hoạt động', { selector: 'span span' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Khôi phục Khách đã xóa' }));
+    await waitFor(() => expect(api.mock.calls.some((c) => c[0] === '/customers/7/restore' && c[1]?.method === 'POST')).toBe(true));
+    expect(confirm).toHaveBeenCalledWith('Khôi phục khách hàng "Khách đã xóa"?');
+    expect(await screen.findByText('Đã khôi phục khách hàng')).toBeTruthy();
+  });
+
+  it('empty "Đã xóa" view does not point at the hidden add button', async () => {
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/customers?') && url.includes('deleted=true')) return list([], 0);
+      return base(url, init);
+    });
+    await page();
+    fireEvent.change(screen.getByLabelText('Hiển thị:'), { target: { value: 'deleted' } });
+    expect(await screen.findByText('Không có khách hàng nào đã xóa.')).toBeTruthy();
+    expect(screen.queryByText(/Bấm “Thêm khách hàng”/)).toBeNull();
+  });
+
+  it('restore rejected by the API shows its message', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/customers?') && url.includes('deleted=true')) return list([cust(7, { name: 'Khách đã xóa' })], 1);
+      if (url === '/customers/7/restore') throw new (await import('@/lib/api/client')).HttpError(409, 'Khách hàng chưa bị xóa');
+      return base(url, init);
+    });
+    await page();
+    fireEvent.change(screen.getByLabelText('Hiển thị:'), { target: { value: 'deleted' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Khôi phục Khách đã xóa' }));
+    expect(await screen.findByText('Khách hàng chưa bị xóa')).toBeTruthy();
+    expect(screen.getByText('Không khôi phục được khách hàng')).toBeTruthy();
+  });
+
   it('edit PATCHes and refetches the list', async () => {
     const base = api.getMockImplementation()!;
     api.mockImplementation(async (url: string, init?: RequestInit) => (init?.method === 'PATCH' ? cust(1, { name: 'Đổi tên' }) : base(url, init)));
