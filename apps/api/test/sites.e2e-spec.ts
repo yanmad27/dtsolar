@@ -53,9 +53,9 @@ beforeAll(async () => {
 afterAll(async () => {
   const ds = app.get(DataSource);
   for (const code of created) {
-    const org = '(SELECT id FROM organizations WHERE code = ?)';
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
     for (const t of ['devices', 'sites', 'customers']) await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app.close();
 });
@@ -77,7 +77,7 @@ describe('sites CRUD', () => {
     expect(res.body).toMatchObject({ slug: 'nha-may-a', capacityKwp: 1200.5, lifecycleStage: 'van_hanh', status: 'dang_hoat_dong', deviceCount: 3, customer: { id: cust } });
     expect(res.body.devices.map((d: { vendor: string }) => d.vendor).sort()).toEqual(['deye', 'growatt', 'huawei_fusionsolar']);
     expect(res.body.devices.every((d: { siteId: string }) => d.siteId === id)).toBe(true);
-    const row = (await app.get(DataSource).query('SELECT created_by, organization_id FROM sites WHERE id = ?', [id]))[0];
+    const row = (await app.get(DataSource).query('SELECT created_by, organization_id FROM sites WHERE id = $1', [id]))[0];
     expect(row.created_by).not.toBeNull();
     const p = await http.patch(`/api/v1/sites/${id}`).set(bearer(owner)).send({ status: 'su_co', address: 'Số 1', commissioningDate: '', capacityKwp: 2000 }).expect(200);
     expect(p.body).toMatchObject({ status: 'su_co', address: 'Số 1', commissioningDate: null, capacityKwp: 2000, name: 'Nhà máy A' });
@@ -157,14 +157,14 @@ describe('sites CRUD', () => {
 
   it('create is transactional: a duplicate serial in the body or in the DB rolls the whole site back', async () => {
     const ds = app.get(DataSource);
-    const count = async () => Number((await ds.query('SELECT COUNT(*) n FROM sites WHERE slug = ?', ['tx-site']))[0].n);
+    const count = async () => Number((await ds.query('SELECT COUNT(*) n FROM sites WHERE slug = $1', ['tx-site']))[0].n);
     const dup = serial();
     await postSite(owner, site({ slug: 'tx-seed', devices: [{ type: 'inverter', vendor: 'deye', serial: dup }] })).expect(201);
     // bad device is the second one: the site and the first device must not survive
     const first = serial();
     await postSite(owner, site({ slug: 'tx-site', devices: [{ type: 'inverter', vendor: 'growatt', serial: first }, { type: 'inverter', vendor: 'deye', serial: dup }] })).expect(409);
     expect(await count()).toBe(0);
-    expect((await ds.query('SELECT COUNT(*) n FROM devices WHERE serial = ?', [first]))[0].n).toBe('0');
+    expect((await ds.query('SELECT COUNT(*) n FROM devices WHERE serial = $1', [first]))[0].n).toBe('0');
     await postSite(owner, site({ slug: 'tx-site', devices: [{ type: 'inverter', vendor: 'growatt', serial: first }, { type: 'inverter', vendor: 'deye', serial: first }] })).expect(409); // repeated inside the request
     expect(await count()).toBe(0);
     // the same body now works (nothing was left half-created)
@@ -267,7 +267,7 @@ describe('sites CRUD', () => {
     await http.get(`/api/v1/sites/${s.id}/devices`).set(bearer(owner)).expect(404);
     await http.delete(`/api/v1/sites/${s.id}`).set(bearer(owner)).expect(404);
     expect((await http.get('/api/v1/sites?q=del-1').set(bearer(owner)).expect(200)).body.total).toBe(0);
-    expect((await app.get(DataSource).query('SELECT deleted_at FROM sites WHERE id = ?', [s.id]))[0].deleted_at).not.toBeNull();
+    expect((await app.get(DataSource).query('SELECT deleted_at FROM sites WHERE id = $1', [s.id]))[0].deleted_at).not.toBeNull();
     await postSite(owner, site({ slug: 'del-1' })).expect(409);
     const other2 = (await postSite(owner, site({ slug: 'del-2' })).expect(201)).body.id;
     await http.post(`/api/v1/sites/${other2}/devices`).set(bearer(owner)).send({ type: 'meter', vendor: 'deye', serial: sn }).expect(409);
@@ -345,7 +345,7 @@ describe('DTSOLAR seed, cutover and permissions', () => {
     const la1 = (await http.get('/api/v1/sites?q=long-an-1').set(bearer(dtAdmin)).expect(200)).body.items.find((s: { slug: string }) => s.slug === 'long-an-1'); // 158 rows > one page
     expect(la1).toMatchObject({ name: 'NM ĐMT Long An 1', capacityKwp: 5200, status: 'giam_hieu_suat', customerName: 'Công ty CP DT Solar Long An' });
     const ds = app.get(DataSource);
-    const dev = async () => Number((await ds.query('SELECT COUNT(*) n FROM devices d JOIN sites s ON s.id = d.site_id WHERE s.slug = ?', ['long-an-1']))[0].n);
+    const dev = async () => Number((await ds.query('SELECT COUNT(*) n FROM devices d JOIN sites s ON s.id = d.site_id WHERE s.slug = $1', ['long-an-1']))[0].n);
     const before = await dev();
     await runSeed(ds);
     expect((await q()).total).toBe(158);
@@ -408,7 +408,7 @@ describe('DTSOLAR seed, cutover and permissions', () => {
   });
 });
 
-const org = async (code: string) => (await app.get(DataSource).query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id as string;
+const org = async (code: string) => (await app.get(DataSource).query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id as string;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Runs `during` while a second connection holds a row lock; the HTTP request fired by `fire` must block until commit. */
 async function holdLock(table: 'customers' | 'sites', id: string, fire: () => PromiseLike<{ status: number }>, during: (q: (sql: string, p?: unknown[]) => Promise<unknown>) => Promise<void>) {
@@ -416,7 +416,7 @@ async function holdLock(table: 'customers' | 'sites', id: string, fire: () => Pr
   await qr.connect();
   await qr.startTransaction();
   try {
-    await qr.query(`SELECT id FROM ${table} WHERE id = ? FOR UPDATE`, [id]);
+    await qr.query(`SELECT id FROM ${table} WHERE id = $1 FOR UPDATE`, [id]);
     let settled = false;
     const p = Promise.resolve(fire()).then((r) => { settled = true; return r; });
     await sleep(500);
@@ -459,19 +459,19 @@ describe('parent/child integrity', () => {
   it('site create vs customer delete: the create waits on the customer lock and then 404s; no live site under a deleted customer', async () => {
     const c = await mkCustomer(owner);
     const res = await holdLock('customers', c, () => postSite(owner, site({ customerId: c, slug: 'race-1' })),
-      async (q) => { await q('UPDATE customers SET deleted_at = NOW(6) WHERE id = ?', [c]); });
+      async (q) => { await q('UPDATE customers SET deleted_at = NOW() WHERE id = $1', [c]); });
     expect(res.status).toBe(404);
-    expect(await n('SELECT COUNT(*) n FROM sites WHERE customer_id = ?', [c])).toBe(0);
+    expect(await n('SELECT COUNT(*) n FROM sites WHERE customer_id = $1', [c])).toBe(0);
   });
 
   it('customer delete vs site create: the delete takes the lock first, sees the committed site and returns 409', async () => {
     const c = await mkCustomer(owner);
     const orgId = await org(created[0]);
     const res = await holdLock('customers', c, () => http.delete(`/api/v1/customers/${c}`).set(bearer(owner)),
-      async (q) => { await q("INSERT INTO sites (organization_id, customer_id, name, slug) VALUES (?, ?, 'Race', 'race-2')", [orgId, c]); });
+      async (q) => { await q("INSERT INTO sites (organization_id, customer_id, name, slug) VALUES ($1, $2, 'Race', 'race-2')", [orgId, c]); });
     expect(res.status).toBe(409);
-    expect(await n('SELECT COUNT(*) n FROM customers WHERE id = ? AND deleted_at IS NULL', [c])).toBe(1);
-    expect(await n('SELECT COUNT(*) n FROM sites WHERE customer_id = ? AND deleted_at IS NULL', [c])).toBe(1);
+    expect(await n('SELECT COUNT(*) n FROM customers WHERE id = $1 AND deleted_at IS NULL', [c])).toBe(1);
+    expect(await n('SELECT COUNT(*) n FROM sites WHERE customer_id = $1 AND deleted_at IS NULL', [c])).toBe(1);
   });
 
   it('site reassign vs customer delete: the PATCH waits, then 404s and the site keeps its customer', async () => {
@@ -479,7 +479,7 @@ describe('parent/child integrity', () => {
     const c2 = await mkCustomer(owner);
     const sid = await mkSite(owner, c1, 'race-3');
     const res = await holdLock('customers', c2, () => http.patch(`/api/v1/sites/${sid}`).set(bearer(owner)).send({ customerId: c2 }),
-      async (q) => { await q('UPDATE customers SET deleted_at = NOW(6) WHERE id = ?', [c2]); });
+      async (q) => { await q('UPDATE customers SET deleted_at = NOW() WHERE id = $1', [c2]); });
     expect(res.status).toBe(404);
     expect((await http.get(`/api/v1/sites/${sid}`).set(bearer(owner)).expect(200)).body.customerId).toBe(c1);
   });
@@ -487,19 +487,19 @@ describe('parent/child integrity', () => {
   it('device create vs site delete: the create waits on the site lock and then 404s; no live device under a deleted site', async () => {
     const sid = await mkSite(owner, cust, 'race-4');
     const res = await holdLock('sites', sid, () => http.post(`/api/v1/sites/${sid}/devices`).set(bearer(owner)).send({ type: 'meter', vendor: 'deye', serial: serial() }),
-      async (q) => { await q('UPDATE sites SET deleted_at = NOW(6) WHERE id = ?', [sid]); await q('UPDATE devices SET deleted_at = NOW(6) WHERE site_id = ?', [sid]); });
+      async (q) => { await q('UPDATE sites SET deleted_at = NOW() WHERE id = $1', [sid]); await q('UPDATE devices SET deleted_at = NOW() WHERE site_id = $1', [sid]); });
     expect(res.status).toBe(404);
-    expect(await n('SELECT COUNT(*) n FROM devices WHERE site_id = ?', [sid])).toBe(0);
+    expect(await n('SELECT COUNT(*) n FROM devices WHERE site_id = $1', [sid])).toBe(0);
   });
 
   it('site delete vs device create: the delete takes the site lock first and soft-deletes the committed device too', async () => {
     const sid = await mkSite(owner, cust, 'race-5');
     const orgId = await org(created[0]);
     const res = await holdLock('sites', sid, () => http.delete(`/api/v1/sites/${sid}`).set(bearer(owner)),
-      async (q) => { await q("INSERT INTO devices (organization_id, site_id, type, vendor, serial) VALUES (?, ?, 'meter', 'deye', ?)", [orgId, sid, serial()]); });
+      async (q) => { await q("INSERT INTO devices (organization_id, site_id, type, vendor, serial) VALUES ($1, $2, 'meter', 'deye', $3)", [orgId, sid, serial()]); });
     expect(res.status).toBe(204);
-    expect(await n('SELECT COUNT(*) n FROM devices WHERE site_id = ? AND deleted_at IS NULL', [sid])).toBe(0);
-    expect(await n('SELECT COUNT(*) n FROM devices WHERE site_id = ?', [sid])).toBe(1);
+    expect(await n('SELECT COUNT(*) n FROM devices WHERE site_id = $1 AND deleted_at IS NULL', [sid])).toBe(0);
+    expect(await n('SELECT COUNT(*) n FROM devices WHERE site_id = $1', [sid])).toBe(1);
   });
 });
 
@@ -524,7 +524,7 @@ describe('snapshots when Node time is behind DB time (#183)', () => {
     // Node's Date only (timers/IO stay real) one hour behind the DB: created_at is now an hour AFTER Node's "now".
     jest.useFakeTimers({ now: Date.now() - 3_600_000, doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'hrtime'] });
     try {
-      expect(Date.now()).toBeLessThan((await app.get(DataSource).query('SELECT UNIX_TIMESTAMP(NOW(3)) * 1000 AS n'))[0].n - 3_000_000);
+      expect(Date.now()).toBeLessThan((await app.get(DataSource).query('SELECT (EXTRACT(EPOCH FROM now()) * 1000)::float8 AS n'))[0].n - 3_000_000);
       expect((await http.get('/api/v1/customers').set(bearer(t)).expect(200)).body.summary).toMatchObject({ total: 1, newLast7Days: { total: 1 } });
       expect((await http.get('/api/v1/dashboard').set(bearer(t)).expect(200)).body.kpis).toMatchObject({ customers: 1, plants: 1, capacityMwp: 1 });
     } finally { jest.useRealTimers(); }
@@ -548,24 +548,24 @@ describe('seed repair', () => {
   it('restores a missing seeded device, keeps soft-deleted ones deleted, and a rerun changes nothing', async () => {
     const ds = app.get(DataSource);
     const dtOrg = await org('DTSOLAR');
-    const cnt = async () => Number((await ds.query('SELECT COUNT(*) n FROM devices WHERE organization_id = ?', [dtOrg]))[0].n);
-    const snapshot = async () => JSON.stringify(await ds.query('SELECT id, serial, status, updated_at, deleted_at FROM devices WHERE organization_id = ? ORDER BY id', [dtOrg]));
+    const cnt = async () => Number((await ds.query('SELECT COUNT(*) n FROM devices WHERE organization_id = $1', [dtOrg]))[0].n);
+    const snapshot = async () => JSON.stringify(await ds.query('SELECT id, serial, status, updated_at, deleted_at FROM devices WHERE organization_id = $1 ORDER BY id', [dtOrg]));
     const before = await cnt();
-    await ds.query("DELETE FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-1-DL-01'", [dtOrg]);
-    await ds.query("UPDATE devices SET deleted_at = NOW(6) WHERE organization_id = ? AND serial = 'LONG-AN-2-DL-01'", [dtOrg]);
-    await ds.query("UPDATE devices SET status = 'offline' WHERE organization_id = ? AND serial = 'LONG-AN-2-INV-01'", [dtOrg]); // user edit
+    await ds.query("DELETE FROM devices WHERE organization_id = $1 AND serial = 'LONG-AN-1-DL-01'", [dtOrg]);
+    await ds.query("UPDATE devices SET deleted_at = NOW() WHERE organization_id = $1 AND serial = 'LONG-AN-2-DL-01'", [dtOrg]);
+    await ds.query("UPDATE devices SET status = 'offline' WHERE organization_id = $1 AND serial = 'LONG-AN-2-INV-01'", [dtOrg]); // user edit
     try {
       await runSeed(ds);
       expect(await cnt()).toBe(before); // the hard-deleted row is back, the soft-deleted one was not duplicated
-      expect((await ds.query("SELECT deleted_at FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-1-DL-01'", [dtOrg]))[0].deleted_at).toBeNull();
-      expect((await ds.query("SELECT deleted_at FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-2-DL-01'", [dtOrg]))[0].deleted_at).not.toBeNull();
-      expect((await ds.query("SELECT status FROM devices WHERE organization_id = ? AND serial = 'LONG-AN-2-INV-01'", [dtOrg]))[0].status).toBe('offline');
+      expect((await ds.query("SELECT deleted_at FROM devices WHERE organization_id = $1 AND serial = 'LONG-AN-1-DL-01'", [dtOrg]))[0].deleted_at).toBeNull();
+      expect((await ds.query("SELECT deleted_at FROM devices WHERE organization_id = $1 AND serial = 'LONG-AN-2-DL-01'", [dtOrg]))[0].deleted_at).not.toBeNull();
+      expect((await ds.query("SELECT status FROM devices WHERE organization_id = $1 AND serial = 'LONG-AN-2-INV-01'", [dtOrg]))[0].status).toBe('offline');
       const snap = await snapshot();
       await runSeed(ds);
       expect(await snapshot()).toBe(snap);
     } finally {
-      await ds.query("UPDATE devices SET deleted_at = NULL WHERE organization_id = ? AND serial = 'LONG-AN-2-DL-01'", [dtOrg]);
-      await ds.query("UPDATE devices SET status = 'online' WHERE organization_id = ? AND serial = 'LONG-AN-2-INV-01'", [dtOrg]);
+      await ds.query("UPDATE devices SET deleted_at = NULL WHERE organization_id = $1 AND serial = 'LONG-AN-2-DL-01'", [dtOrg]);
+      await ds.query("UPDATE devices SET status = 'online' WHERE organization_id = $1 AND serial = 'LONG-AN-2-INV-01'", [dtOrg]);
     }
   });
 });

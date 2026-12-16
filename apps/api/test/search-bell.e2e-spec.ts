@@ -23,7 +23,7 @@ async function signup(): Promise<Tenant> {
   const code = uniq(); created.push(code);
   const res = await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty TK', organizationCode: code, fullName: 'Chủ', email: 'o@tk.vn', password: 'matkhau123' }).expect(201);
   const token = res.body.accessToken as string;
-  const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
+  const org = String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
   return { code, token, org, customer: '', site: '', device: '' };
 }
 const mkCustomer = async (t: Tenant, name: string) => (await http.post('/api/v1/customers').set(bearer(t.token)).send({ name }).expect(201)).body.id as string;
@@ -35,15 +35,15 @@ let seq = 0;
 async function mkAlert(t: Tenant, minutesAgo: number): Promise<string> {
   seq += 1;
   const r = await ds.query(
-    "INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, simulated) VALUES (?, ?, ?, 'output_drop', 'cao', 'mo', 'T', 'D', DATE_ADD('2026-01-01', INTERVAL ? DAY), '2026-06-10 03:00:00', DATE_SUB('2026-06-10 02:00:00', INTERVAL ? MINUTE), '2026-06-10 02:00:00', 20, 100, 80, 'kWh', 15, 53, 53, 7, 1)",
+    "INSERT INTO alerts (organization_id, site_id, device_id, type, severity, status, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, unit, threshold_pct, expected_slots, current_slots, baseline_days, simulated) VALUES ($1, $2, $3, 'output_drop', 'cao', 'mo', 'T', 'D', DATE '2026-01-01' + $4::int, '2026-06-10 03:00:00', TIMESTAMPTZ '2026-06-10 02:00:00' - $5::int * INTERVAL '1 minute', '2026-06-10 02:00:00', 20, 100, 80, 'kWh', 15, 53, 53, 7, true) RETURNING id",
     [t.org, t.site, t.device, seq, minutesAgo],
   );
-  return String(r.insertId);
+  return String(r[0].id);
 }
 async function mkUser(t: Tenant, role: RoleCode): Promise<string> {
   const email = `${role.toLowerCase()}-${Math.random().toString(36).slice(2, 8)}@tk.vn`;
-  const [r] = await ds.query('SELECT id FROM roles WHERE organization_id = ? AND code = ?', [t.org, role]);
-  await ds.query('INSERT INTO users (organization_id, email, password_hash, full_name, role_id, is_active) VALUES (?, ?, ?, ?, ?, 1)', [t.org, email, await bcrypt.hash('demo123', 4), email, r.id]);
+  const [r] = await ds.query('SELECT id FROM roles WHERE organization_id = $1 AND code = $2', [t.org, role]);
+  await ds.query('INSERT INTO users (organization_id, email, password_hash, full_name, role_id, is_active) VALUES ($1, $2, $3, $4, $5, true)', [t.org, email, await bcrypt.hash('demo123', 4), email, r.id]);
   const res = await http.post('/api/v1/auth/login').send({ organizationCode: t.code, email, password: 'demo123' }).expect(200);
   return res.body.accessToken as string;
 }
@@ -85,11 +85,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const code of created) {
-    const org = '(SELECT id FROM organizations WHERE code = ?)';
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
     for (const t of ['alert_seen_states', 'ticket_events', 'tickets', 'ticket_sequences', 'alert_analyses', 'alerts', 'telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'devices', 'sites', 'customers', 'refresh_tokens', 'refresh_token_families', 'files', 'users', 'roles']) {
       await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
     }
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app?.close();
 });
@@ -132,8 +132,8 @@ describe('GET /search', () => {
   });
 
   it('includes only the sections the caller may read', async () => {
-    await ds.query("UPDATE roles SET permissions = JSON_ARRAY('tickets:read', 'sites:read', 'dashboard:read') WHERE organization_id = ? AND code = ?", [A.org, RoleCode.VIEWER]);
-    const limited = await http.post('/api/v1/auth/login').send({ organizationCode: A.code, email: (await ds.query('SELECT email FROM users WHERE organization_id = ? AND role_id = (SELECT id FROM roles WHERE organization_id = ? AND code = ?) LIMIT 1', [A.org, A.org, RoleCode.VIEWER]))[0].email, password: 'demo123' }).expect(200);
+    await ds.query("UPDATE roles SET permissions = JSON_ARRAY('tickets:read', 'sites:read', 'dashboard:read') WHERE organization_id = $1 AND code = $2", [A.org, RoleCode.VIEWER]);
+    const limited = await http.post('/api/v1/auth/login').send({ organizationCode: A.code, email: (await ds.query('SELECT email FROM users WHERE organization_id = $1 AND role_id = (SELECT id FROM roles WHERE organization_id = $2 AND code = $3) LIMIT 1', [A.org, A.org, RoleCode.VIEWER]))[0].email, password: 'demo123' }).expect(200);
     const r = (await search(limited.body.accessToken, KEY).expect(200)).body as SearchResponse;
     expect(r.customers).toEqual([]);
     expect(r.devices).toEqual([]);
@@ -165,19 +165,19 @@ describe('notifications bell', () => {
     const owner = await bell(A.token);
     expect(owner.unseenCount).toBe(7);
     expect(owner.items.find((i) => i.id === alertsA[0])?.seen).toBe(false);
-    expect(Number((await ds.query('SELECT COUNT(*) n FROM alert_seen_states WHERE alert_id = ?', [alertsA[0]]))[0].n)).toBe(1);
+    expect(Number((await ds.query('SELECT COUNT(*) n FROM alert_seen_states WHERE alert_id = $1', [alertsA[0]]))[0].n)).toBe(1);
   });
 
   it('a cross-tenant or unknown alert id is 404 and leaves no seen row', async () => {
     await http.post(`/api/v1/alerts/${alertB}/seen`).set(bearer(A.token)).expect(404);
     await http.post('/api/v1/alerts/999999999/seen').set(bearer(A.token)).expect(404);
     await http.post('/api/v1/alerts/abc/seen').set(bearer(A.token)).expect(404);
-    expect(Number((await ds.query('SELECT COUNT(*) n FROM alert_seen_states WHERE alert_id = ?', [alertB]))[0].n)).toBe(0);
+    expect(Number((await ds.query('SELECT COUNT(*) n FROM alert_seen_states WHERE alert_id = $1', [alertB]))[0].n)).toBe(0);
     expect((await bell(B.token)).unseenCount).toBe(1);
   });
 
   it('closed alerts are not counted', async () => {
-    await ds.query("UPDATE alerts SET status = 'da_xu_ly' WHERE id = ?", [alertsA[6]]);
+    await ds.query("UPDATE alerts SET status = 'da_xu_ly' WHERE id = $1", [alertsA[6]]);
     expect((await bell(A.token)).unseenCount).toBe(6);
   });
 });
@@ -192,7 +192,7 @@ describe('hardening', () => {
     const gone = await mkAlert(C, 1);
     expect((await bell(C.token)).unseenCount).toBe(2);
     const s2 = await mkSite(C, 'Site giữ', `SN-KEEP-${KEY}`.toUpperCase());
-    await ds.query('UPDATE alerts SET site_id = ?, device_id = ? WHERE id = ?', [s2.id, s2.devices[0].id, keep]);
+    await ds.query('UPDATE alerts SET site_id = $1, device_id = $2 WHERE id = $3', [s2.id, s2.devices[0].id, keep]);
     await http.delete(`/api/v1/sites/${C.site}`).set(bearer(C.token)).expect(204);
     const r = await bell(C.token);
     expect(r.unseenCount).toBe(1);
@@ -212,15 +212,15 @@ describe('hardening', () => {
   });
 
   it('403 without alerts:read on the bell and on seen', async () => {
-    await ds.query("UPDATE roles SET permissions = JSON_ARRAY('dashboard:read') WHERE organization_id = ? AND code = ?", [A.org, RoleCode.VIEWER]);
-    const email = (await ds.query('SELECT u.email e FROM users u JOIN roles r ON r.id = u.role_id WHERE u.organization_id = ? AND r.code = ? LIMIT 1', [A.org, RoleCode.VIEWER]))[0].e;
+    await ds.query("UPDATE roles SET permissions = JSON_ARRAY('dashboard:read') WHERE organization_id = $1 AND code = $2", [A.org, RoleCode.VIEWER]);
+    const email = (await ds.query('SELECT u.email e FROM users u JOIN roles r ON r.id = u.role_id WHERE u.organization_id = $1 AND r.code = $2 LIMIT 1', [A.org, RoleCode.VIEWER]))[0].e;
     const t = (await http.post('/api/v1/auth/login').send({ organizationCode: A.code, email, password: 'demo123' }).expect(200)).body.accessToken as string;
     await http.get('/api/v1/notifications').set(bearer(t)).expect(403);
     await http.post(`/api/v1/alerts/${alertsA[1]}/seen`).set(bearer(t)).expect(403);
   });
 
   it('finds a device by model, sublabel carries the site name', async () => {
-    await ds.query('UPDATE devices SET model = ? WHERE id = ?', [`MOD-${KEY}`, A.device]);
+    await ds.query('UPDATE devices SET model = $1 WHERE id = $2', [`MOD-${KEY}`, A.device]);
     const r = (await search(A.token, `MOD-${KEY}`).expect(200)).body as SearchResponse;
     expect(r.devices).toHaveLength(1);
     expect(r.devices[0]).toMatchObject({ id: A.device, sublabel: `MOD-${KEY} · Site ${KEY} A` });

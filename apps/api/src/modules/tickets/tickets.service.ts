@@ -7,7 +7,7 @@ import {
 } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { appError, isDupKey } from '../../core/errors';
-import { envelope, likeContains, resolvePage } from '../../core/pagination';
+import { ciLike, envelope, likeContains, resolvePage } from '../../core/pagination';
 import { RealtimeEmitter } from '../../core/realtime';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { isDecimalId } from '../../core/validators';
@@ -66,9 +66,9 @@ export class TicketsService extends TenantCrudService<Ticket> {
       if (range.explicit) qb.andWhere(BOARD_RANGE, { from: range.from, to: range.to });
       if (q.q) {
         qb.andWhere(
-          '(t.code LIKE :l OR t.title LIKE :l OR t.issue LIKE :l'
-          + ' OR t.site_id IN (SELECT s.id FROM sites s WHERE s.organization_id = t.organization_id AND s.name LIKE :l)'
-          + ' OR t.assignee_id IN (SELECT a.id FROM users a WHERE a.organization_id = t.organization_id AND a.full_name LIKE :l))',
+          `(${ciLike('t.code', ':l')} OR ${ciLike('t.title', ':l')} OR ${ciLike('t.issue', ':l')}`
+          + ` OR t.site_id IN (SELECT s.id FROM sites s WHERE s.organization_id = t.organization_id AND ${ciLike('s.name', ':l')})`
+          + ` OR t.assignee_id IN (SELECT a.id FROM users a WHERE a.organization_id = t.organization_id AND ${ciLike('a.full_name', ':l')}))`,
           { l: likeContains(q.q) },
         );
       }
@@ -237,11 +237,13 @@ export class TicketsService extends TenantCrudService<Ticket> {
   /** `BT-YYMMDD-NNNN`: atomic per (organization, local day) counter; the row lock lives until the creating transaction ends. */
   private async nextCode(m: EntityManager, org: string, localDate: string): Promise<string> {
     const day = localDate.slice(2, 4) + localDate.slice(5, 7) + localDate.slice(8, 10);
-    await m.query('INSERT INTO `ticket_sequences` (`organization_id`, `day`, `last_value`) VALUES (?, ?, LAST_INSERT_ID(1)) ON DUPLICATE KEY UPDATE `last_value` = LAST_INSERT_ID(`last_value` + 1)', [org, day]);
-    const n = Number((await m.query('SELECT LAST_INSERT_ID() AS n'))[0].n);
+    const [{ n }] = await m.query(
+      'INSERT INTO ticket_sequences (organization_id, day, last_value) VALUES ($1, $2, 1) ON CONFLICT (organization_id, day) DO UPDATE SET last_value = ticket_sequences.last_value + 1 RETURNING last_value AS n',
+      [org, day],
+    );
     // Rolled back with the creating transaction, so the counter keeps its last valid value (no gap, no 5-digit code).
-    if (n > MAX_PER_DAY) throw appError('CONFLICT', `Đã đạt giới hạn ${MAX_PER_DAY} phiếu bảo trì trong ngày`);
-    return `BT-${day}-${String(n).padStart(4, '0')}`;
+    if (Number(n) > MAX_PER_DAY) throw appError('CONFLICT', `Đã đạt giới hạn ${MAX_PER_DAY} phiếu bảo trì trong ngày`);
+    return `BT-${day}-${String(Number(n)).padStart(4, '0')}`;
   }
 
   private async event(m: EntityManager, u: AuthUser, ticketId: string, e: Partial<TicketEvent> & Pick<TicketEvent, 'type'>): Promise<void> {

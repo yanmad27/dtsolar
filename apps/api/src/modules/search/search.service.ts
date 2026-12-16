@@ -47,7 +47,7 @@ export class SearchService {
   private async devices(org: string, like: string): Promise<SearchHit[]> {
     const rows = await this.ds.getRepository(Device).createQueryBuilder('d')
       .innerJoin(Site, 's', 's.id = d.siteId AND s.organizationId = d.organizationId AND s.deletedAt IS NULL')
-      .select(['d.id AS id', 'd.serial AS serial', 'd.model AS model', 'd.vendor AS vendor', 'd.siteId AS siteId', 's.name AS siteName', 's.status AS siteStatus'])
+      .select(['d.id AS id', 'd.serial AS serial', 'd.model AS model', 'd.vendor AS vendor', 'd.siteId AS "siteId"', 's.name AS "siteName"', 's.status AS "siteStatus"'])
       .where('d.organizationId = :org', { org })
       .andWhere(`(${ciLike('d.serial', ':like')} OR ${ciLike('d.model', ':like')})`, { like })
       .orderBy('d.serial', 'ASC').addOrderBy('d.id', 'ASC').limit(N).getRawMany<{ id: string; serial: string; model: string | null; vendor: string; siteId: string; siteName: string; siteStatus: string }>();
