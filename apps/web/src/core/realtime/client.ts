@@ -4,6 +4,8 @@ export const REALTIME_NAMESPACE = '/realtime';
 export const MAX_RECOVERY_ATTEMPTS = 4;
 const BACKOFF_BASE_MS = 1000;
 const BACKOFF_MAX_MS = 30_000;
+/** After give-up, one probe (refresh + reconnect) this often until a connect succeeds. */
+export const GIVE_UP_RETRY_MS = 60_000;
 /** Exponential backoff with jitter: ~1s, 2s, 4s … capped at 30s (attempt starts at 1). */
 export const recoveryDelay = (attempt: number, rnd: () => number = Math.random): number =>
   Math.round(Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** (attempt - 1)) * (0.5 + rnd() * 0.5));
@@ -38,6 +40,8 @@ export class RealtimeClient {
   private failures = 0;
   private gaveUp = false;
   private recovering = false;
+  /** Token the socket last authenticated with; a different current token means a refresh already happened elsewhere. */
+  private authedToken: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly opts: RealtimeClientOptions) {
@@ -47,10 +51,11 @@ export class RealtimeClient {
   /** Opens the connection (no-op if already open or without a token) — exactly one socket per client. */
   connect(): void {
     if (this.socket || !this.opts.getToken()) return;
+    this.authedToken = this.opts.getToken();
     const base = this.opts.url ?? (typeof window !== 'undefined' ? window.location.origin : '');
     const s = this.factory(`${base}${REALTIME_NAMESPACE}`, {
       // Function form: evaluated on every (re)connection attempt, so a refreshed token is always used.
-      auth: (cb: (d: { token: string | null }) => void) => cb({ token: this.opts.getToken() }),
+      auth: (cb: (d: { token: string | null }) => void) => { this.authedToken = this.opts.getToken(); cb({ token: this.authedToken }); },
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 30_000,
@@ -66,6 +71,7 @@ export class RealtimeClient {
     s.on('connect_error', (err: Error) => {
       this.setConnected(false);
       if (err.message === 'unauthorized' && this.socket === s) this.scheduleRecovery(s);
+      else if (this.gaveUp && this.socket === s) this.armSlowRetry(s); // a probe failed for a non-auth reason: keep probing
     });
     s.onAny((event: string, payload: unknown) => this.dispatch(event, payload));
   }
@@ -76,10 +82,11 @@ export class RealtimeClient {
     this.connect();
   }
 
-  /** Clears the recovery budget and the `down` flag. Call on login/logout (enabled flips), never from recovery. */
+  /** Clears the recovery budget and the `down` flag. Call on login/logout (enabled flips) and when the session identity changes, never from recovery. */
   reset(): void {
     this.failures = 0;
     this.gaveUp = false;
+    if (!this.recovering && this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.setDown(false);
   }
 
@@ -128,12 +135,14 @@ export class RealtimeClient {
 
   /** Serialized (one in-flight) authorization recovery: backoff → refresh → reconnect; gives up after MAX_RECOVERY_ATTEMPTS. */
   private scheduleRecovery(s: Socket) {
-    if (this.recovering || this.gaveUp) return;
+    if (this.recovering) return;
     if (!this.opts.getToken()) return; // logged out: nothing to refresh, never reconnect without a token
+    if (this.gaveUp) { this.armSlowRetry(s); return; } // a failed probe lands here: keep probing
     if (this.failures >= MAX_RECOVERY_ATTEMPTS) {
       this.gaveUp = true;
       this.setDown(true);
       this.opts.onGiveUp?.();
+      this.armSlowRetry(s);
       return;
     }
     this.recovering = true;
@@ -141,9 +150,22 @@ export class RealtimeClient {
     this.timer = setTimeout(() => { this.timer = null; void this.recover(s); }, recoveryDelay(this.failures));
   }
 
+  /** After give-up: one probe per GIVE_UP_RETRY_MS (refresh + reconnect) until a connect succeeds; a successful connect clears `down`. */
+  private armSlowRetry(s: Socket) {
+    if (this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      if (this.socket !== s || this.recovering || !this.opts.getToken()) return;
+      this.recovering = true;
+      void this.recover(s);
+    }, GIVE_UP_RETRY_MS);
+  }
+
   private async recover(s: Socket) {
     let transient = false;
-    try { transient = (await this.opts.onUnauthorized?.()) === null; } catch { transient = true; } // null / throw: no new token
+    // The token changed since this socket authenticated (e.g. a REST 401 already refreshed it): reconnect with it, do not rotate the refresh token again.
+    const alreadyRefreshed = this.opts.getToken() !== this.authedToken;
+    if (!alreadyRefreshed) try { transient = (await this.opts.onUnauthorized?.()) === null; } catch { transient = true; } // null / throw: no new token
     if (this.socket !== s) return; // disconnected / replaced meanwhile (disconnect() already reset state)
     this.recovering = false;
     if (transient) { this.scheduleRecovery(s); return; } // refresh could not complete: back off again

@@ -27,7 +27,7 @@ export interface RealtimeProviderProps {
 
 /**
  * Mount once inside AuthProvider + QueryClientProvider. Connects while `enabled`, reconnects when `sessionKey`
- * (the session / access token) changes, disconnects on logout/unmount. Without a socket nothing else changes:
+ * (the session identity, e.g. the user id; not the token) changes, disconnects on logout/unmount. Without a socket nothing else changes:
  * queries keep their normal refetch behaviour.
  */
 export function RealtimeProvider({ children, invalidations, enabled, sessionKey, getToken, onUnauthorized, onGiveUp, client: injected }: RealtimeProviderProps) {
@@ -46,8 +46,8 @@ export function RealtimeProvider({ children, invalidations, enabled, sessionKey,
   useEffect(() => client.onDown(setDown), [client]);
   useEffect(() => client.onAnyEvent((_p, event) => invalidateForEvent(qc, event, extra.current)), [client, qc]);
 
-  // Fresh recovery budget only when `enabled` flips (login / logout) — never because the session key or token changed.
-  useEffect(() => { client.reset(); }, [client, enabled]);
+  // Fresh recovery budget when `enabled` flips (login / logout) or the session identity changes (a new user must not inherit the old give-up). Never because the token changed.
+  useEffect(() => { client.reset(); }, [client, enabled, sessionKey]);
 
   useEffect(() => {
     if (!enabled) return;
