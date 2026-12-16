@@ -13,7 +13,7 @@ Reference implementation: `apps/api/src/modules/customers`.
 | Errors | `appError('NOT_FOUND' \| 'CONFLICT' \| 'VALIDATION' \| 'FORBIDDEN' …, message?)` from `core/errors.ts` (central Vietnamese catalogue `ERRORS`). Wire shape stays `{statusCode, error, message, details?}` (filter in `common/`) |
 | List envelope | `{ items, total, page, pageSize, summary? }` = `ListResponse<T,S>` (`@dt/shared`), build with `envelope()` |
 | Pagination/sort DTO | `PageQuery` (`q, page ≤ 100000, pageSize ≤ 100, sort, order`); extend with your filters. `paginate()`/`this.page()` applies a **sort whitelist** (`{ publicKey: 'alias.column' }`, unknown keys → default) and a stable `id` tiebreak |
-| LIKE | `likeContains(term)` / `escapeLike` – always escape user input |
+| LIKE | `ciLike(col, param)` + `likeContains(term)` (accent/case-insensitive, escaped, NFC) / `escapeLike` – always escape user input |
 | Validators | `trim`, `blankToNull`, `notNull` (NOT NULL columns: explicit `null` → 400), `IsDecimalId`, `isDecimalId` (IDs are decimal strings) |
 | Default-deny | A route needs `@Public()`, `@AuthOnly()` (any authenticated user) or `@RequirePermissions(...)`; otherwise **403**. Class + handler permissions are merged (all required). |
 | Decorators/guards (`common/`) | `@Public`, `@AuthOnly` (any authenticated user), `@RequirePermissions(...)` (throws at boot on no args / unregistered codes), `@CurrentUser`, `@CurrentOrg` (work for HTTP and socket handlers); global JwtAuthGuard → TenantGuard → PermissionsGuard. Access is resolved fail-closed (`resolveAccess`): handler first, then class, the first level that declares anything decides; a level with `@RequirePermissions`/`@AuthOnly` is never public, so a class-level `@Public()` cannot open a handler that declares its own requirement |
@@ -63,7 +63,7 @@ export const SitePermission = definePermissions(
      }
      async list(u: AuthUser, q: ListSitesQuery) {
        const { rows, total, page, pageSize } = await this.queryOwned(u, (qb) => {
-         if (q.q) qb.andWhere('s.name LIKE :l', { l: likeContains(q.q) });
+         if (q.q) qb.andWhere(ciLike('s.name', ':l'), { l: likeContains(q.q) });
        }).getPage(q, { sortable: { name: 's.name' }, defaultSort: 'name' });
        return envelope(rows.map(toDto), total, page, pageSize);
      }
@@ -145,10 +145,21 @@ Inject `RealtimeEmitter` in API **and** worker code: `await emitter.emitToOrg(or
 
 ## Demo clock (`core/clock.ts`)
 
-`Clock.now(organizationId?)` is async and resolves the org's "now": `organizations.demo_now` (nullable DATETIME, UTC) when set, else real time. It is FIXED: it never advances and re-seeding does not move it. Without an organization (system code) or with a non-numeric id it returns real time. Inject `Clock` and `await this.clock.now(u.organizationId)` wherever an org is in scope (telemetry, detection, tickets, dashboard, monitoring); never call `new Date()` for business time. Jobs resolve per site org (`TelemetryProcessor.refreshAll` reads each site's org clock; an explicit `now` argument overrides, for tests). `generateSite({ clock })` accepts a sync or async reader. Real-time wall clock stays correct for non-business timing (cooldowns, token expiry).
+`Clock.now(organizationId?)` is async and resolves the org's "now": `organizations.demo_now` (nullable timestamptz) when set, else real time. It is FIXED: it never advances and re-seeding does not move it. Without an organization (system code) or with a non-numeric id it returns real time. Inject `Clock` and `await this.clock.now(u.organizationId)` wherever an org is in scope (telemetry, detection, tickets, dashboard, monitoring); never call `new Date()` for business time. Jobs resolve per site org (`TelemetryProcessor.refreshAll` reads each site's org clock; an explicit `now` argument overrides, for tests). `generateSite({ clock })` accepts a sync or async reader. Real-time wall clock stays correct for non-business timing (cooldowns, token expiry).
 
-`Clock.snapshotNow(organizationId?, manager?)` is the cutoff for "rows that exist now" snapshots (KPI counts and summaries comparing `created_at <= cutoff`). Demo org: the frozen `demo_now`, same as `now()`. Real-clock org: the DB's UTC time rounded UP to the next millisecond (JS `Date` holds ms, the DB stores microseconds), because `created_at` is stamped by the DB; Node's clock could be behind it and drop just-created rows. Use it for snapshot cutoffs only; business time stays `now()`. `deleted_at`/window boundaries derive from the same value (`asOf = min(until - 1ms, cutoff)`). It covers rows stamped at or before its own SELECT; the MySQL session timezone must stay UTC (compose sets it), because `CURRENT_TIMESTAMP(6)` is session-local.
+`Clock.snapshotNow(organizationId?, manager?)` is the cutoff for "rows that exist now" snapshots (KPI counts and summaries comparing `created_at <= cutoff`). Demo org: the frozen `demo_now`, same as `now()`. Real-clock org: the DB's UTC time rounded UP to the next millisecond (JS `Date` holds ms, the DB stores microseconds), because `created_at` is stamped by the DB; Node's clock could be behind it and drop just-created rows. Use it for snapshot cutoffs only; business time stays `now()`. `deleted_at`/window boundaries derive from the same value (`asOf = min(until - 1ms, cutoff)`). It covers rows stamped at or before its own SELECT; the session timezone is pinned to UTC by the data source; the cutoff is `clock_timestamp()` rounded up to the next millisecond.
 
 `GET /auth/me` returns `MeDto` = `UserDto` + `orgNow` (ISO, UTC). Seeding a value (DTSOLAR = 20/01/2025 12:45 UTC+7 = `2025-01-20 05:45:00` UTC) is the seed's job, not this module's.
 
 Clock rules (review repairs): inside a transaction pass its manager (`clock.now(org, m)`) so no second pool connection is taken; jobs/batches use `orgClock(clock, org)` (demo_now read once, real time computed fresh); cooldowns and throttles (e.g. `AlertDetectionService.wall`) use the wall clock, never org time, so a frozen demo org's cooldown still expires.
+
+
+## PostgreSQL helpers (#304)
+
+- `isDupKey(e)`: SQLSTATE `23505` (reads `QueryFailedError.driverError.code`, or `code` on a raw pg error). Inside a transaction a failed statement aborts it: use a SAVEPOINT or `ON CONFLICT DO NOTHING` when you must continue.
+- `dupKeyConstraint(e)`: the violated constraint/index name for a 23505 (else `undefined`); use it to choose the 409 message instead of reading `driverError`.
+- `ciLike(col, param)` (`core/pagination.ts`): `lower(f_unaccent(col COLLATE "C")) LIKE lower(f_unaccent(param)) ESCAPE '\'`. Bind `likeContains(term)` (escapes `\ % _`, NFC-normalises). `col` is a trusted expression; `param` is `:name` (QueryBuilder) or `$n` (raw). The param MUST come from `likeContains` (NFC + escape); stored data is assumed NFC. Needs `f_unaccent` from the baseline migration. Works on nondeterministic `ci_ai` columns (the `COLLATE "C"` strips it).
+- `core/sql.ts` for raw SQL: `ph(n)`/`phs(count, start)` → `$n`; `quoteId`; `inList(col, n)` → `col = ANY($n::bigint[])` with the id array as ONE param (typed cast required; empty array matches nothing; ids must already be validated with `isDecimalId`, a non-numeric value raises 22P02 → 500); `upsertSql(table, cols, conflictCols, { doNothing?, update?, returning? })` → `INSERT … ON CONFLICT (…) DO UPDATE SET c = EXCLUDED.c | DO NOTHING`, params in `cols` order. `upsertSql` limits: `doNothing` + `returning` returns no row on conflict; it cannot target partial/expression unique indexes (`ON CONFLICT … WHERE` unsupported). Prefer QueryBuilder; these are for `query()` sites.
+- `Clock`: `demo_now` is read as a `Date` (timestamptz); `snapshotNow` uses `clock_timestamp()` rounded up to the ms.
+- `TenantEntity`: `bigint` identity PK (`BY DEFAULT`), `timestamptz` audit columns. DATE columns arrive as `'YYYY-MM-DD'` strings via the pool-scoped parser in `database/data-source.ts`.
+- Migration helpers `grantPermissions`/`revokePermissions` read-modify-write `roles.permissions` (jsonb) in JS.
