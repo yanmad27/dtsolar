@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
@@ -51,7 +51,12 @@ describe('GlobalSearch', () => {
     await waitFor(() => expect(screen.getAllByTestId('search-hit')).toHaveLength(2));
     expect(api).toHaveBeenCalledWith('/search?q=ab');
     expect(screen.getByText('Bản nháp')).toBeTruthy();
-    expect(screen.getByText('Khách hàng')).toBeTruthy();
+    const customers = screen.getByRole('group', { name: 'Khách hàng' });
+    const sites = screen.getByRole('group', { name: 'Công trình' });
+    expect(within(customers).getAllByRole('option')).toHaveLength(1);
+    expect(within(sites).getAllByRole('option')).toHaveLength(1);
+    expect(screen.queryByRole('option', { name: 'Khách hàng' })).toBeNull();
+    expect(document.querySelector('[role="option"] [aria-hidden="true"]')).toBeNull();
     expect(box.getAttribute('aria-expanded')).toBe('true');
     expect(box.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[0].id); // top hit highlighted, no arrow
     fireEvent.keyDown(box, { key: 'Enter' });
