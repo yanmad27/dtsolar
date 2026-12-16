@@ -7,6 +7,7 @@ import { formatVi } from '../../ai/rule-based-root-cause-analyzer';
 import { ROOT_CAUSE_ANALYZER, type RootCauseAnalyzer } from '../../ai/root-cause-analyzer';
 import type { AuthUser } from '../../common/decorators';
 import { appError } from '../../core/errors';
+import { isDecimalId } from '../../core/validators';
 import { envelope, resolvePage } from '../../core/pagination';
 import { TenantCrudService } from '../../core/tenant-crud.service';
 import { AlertAnalysis } from '../../database/entities/alert-analysis.entity';
@@ -49,8 +50,8 @@ export class AlertsService extends TenantCrudService<Alert> {
 
   /** The org's last detection run (ISO UTC) or null. */
   async lastDetectionAt(org: string): Promise<string | null> {
-    const r = await this.ds.query("SELECT DATE_FORMAT(`last_detection_at`, '%Y-%m-%dT%H:%i:%s.%fZ') AS d FROM `organizations` WHERE `id` = ? LIMIT 1", [org]) as { d: string | null }[];
-    return r[0]?.d ? new Date(r[0].d.replace(/(\.\d{3})\d*Z$/, '$1Z')).toISOString() : null;
+    const r = await this.ds.query('SELECT last_detection_at AS d FROM organizations WHERE id = $1 LIMIT 1', [org]) as { d: Date | null }[];
+    return r[0]?.d ? new Date(r[0].d).toISOString() : null;
   }
 
   async summary(u: Pick<AuthUser, 'organizationId'>): Promise<AlertSummary> {
@@ -121,7 +122,7 @@ export class AlertsService extends TenantCrudService<Alert> {
 
   async getAnalysis(u: AuthUser, alertId: string, analysisId: string): Promise<AlertAnalysisDto> {
     await this.visible(u, alertId);
-    const row = /^\d{1,20}$/.test(analysisId) ? await this.ds.getRepository(AlertAnalysis).findOne({ where: { id: analysisId, alertId, organizationId: u.organizationId } }) : null;
+    const row = isDecimalId(analysisId) ? await this.ds.getRepository(AlertAnalysis).findOne({ where: { id: analysisId, alertId, organizationId: u.organizationId } }) : null;
     if (!row) throw appError('NOT_FOUND', 'Không tìm thấy phân tích');
     return toAnalysisDto(row);
   }

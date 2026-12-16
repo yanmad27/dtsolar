@@ -5,6 +5,7 @@ import { NOTIFICATIONS_LIMIT, type AlertSeenResponse, type AlertType, type Notif
 import type { AuthUser } from '../../common/decorators';
 import { Clock } from '../../core/clock';
 import { appError } from '../../core/errors';
+import { isDecimalId } from '../../core/validators';
 import { AlertSeenState } from '../../database/entities/alert-seen-state.entity';
 import { Alert } from '../../database/entities/alert.entity';
 import { Site } from '../../database/entities/site.entity';
@@ -43,7 +44,7 @@ export class NotificationsService {
 
   /** Idempotent. An alert of another org (or a missing one) is a 404. */
   async markSeen(u: AuthUser, id: string): Promise<AlertSeenResponse> {
-    const alert = /^\d+$/.test(id)
+    const alert = isDecimalId(id)
       ? await this.ds.getRepository(Alert).createQueryBuilder('a').innerJoin(Site, 's', ACTIVE_SITE).where('a.id = :id AND a.organizationId = :org', { id, org: u.organizationId }).getOne()
       : null;
     if (!alert) throw appError('NOT_FOUND', 'Không tìm thấy cảnh báo');
