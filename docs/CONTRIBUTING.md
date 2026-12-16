@@ -16,6 +16,17 @@ npm ci && npm run lint && npm run typecheck && npm run db:migrate && npm test &&
 ```
 Do not set `NODE_ENV` for `npm run build` (Next.js breaks on non-standard values). CI mirrors this against the timescale/timescaledb:2.32.3-pg17 and redis:7 service containers.
 
+## Browser e2e (Playwright, #20)
+One smoke spec (`apps/web/e2e/smoke.spec.ts`: login → dashboard → customers) with config `apps/web/playwright.config.ts`. It is **not** part of `npm test` (vitest only includes `src/**/*.test.*`) and needs a browser, so it stays opt-in; CI wiring is a follow-up.
+```
+npm run db:up && npm run db:migrate && npm run db:seed   # also builds apps/api/dist, which the config starts
+npx playwright install chromium                          # one-time per machine, never run by scripts
+npm run e2e                                              # headless; starts API (dist) + web (next dev) unless already listening
+```
+- Env: `E2E_API_PORT` (3001), `E2E_WEB_PORT` (3000), `E2E_BASE_URL` (`http://localhost:$E2E_WEB_PORT`), `E2E_NO_WEBSERVER=1` (use an already running stack), `E2E_ORG`/`E2E_EMAIL`/`E2E_PASSWORD` (seed demo login DTSOLAR / admin@dtsolar.vn / demo123). With `CI` set: 2 retries and no server reuse. Example for another checkout: `E2E_API_PORT=4601 E2E_WEB_PORT=4602 npm run e2e`.
+- Output: screenshots `docs/design/proof/e2e-smoke-*.png` (committed, overwritten each run); traces and the HTML report in `apps/web/test-results/` and `apps/web/playwright-report/` (gitignored).
+- Typecheck: `npm run typecheck -w @dt/web` also checks `apps/web/e2e` via `e2e/tsconfig.json`. The older `scripts/e2e/*.mjs` remain as evidence tooling.
+
 ## Core vs features: how it is enforced
 - **Lint (`npm run lint`)**: deny-by-default. A file in a core path may import only other core paths, Node built-ins and npm packages, `@dt/shared` (public entry only) and a short file-level infrastructure allowlist (`ALLOWLIST` in `tools/eslint-core-boundary.js`, each entry commented). Everything else is an error: feature dirs, new directories, cross-workspace relative imports, `@/` or `src/` paths that resolve outside core, and computed dynamic `import()`/`require()` (use string literals). Features may import core freely. `tools/lint-fixtures/check-boundaries.mjs` (run by `npm run lint`) proves violations are flagged, legal imports pass, and parse errors never count as clean. Extending the allowlist is a core change: open a `core` issue first.
 - **CI `core-guard`**: a PR touching a core path fails unless it carries the `core` label.

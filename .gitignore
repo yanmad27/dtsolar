@@ -8,3 +8,7 @@ dist-worker
 *.tsbuildinfo
 .next
 storage/
+
+# Playwright (apps/web)
+test-results/
+playwright-report/

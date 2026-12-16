@@ -75,6 +75,8 @@ npm test
 npm run build
 ```
 
+Smoke test trình duyệt (Playwright, không nằm trong `npm test`): cài trình duyệt một lần bằng `npx playwright install chromium`, rồi `npm run e2e`; xem mục "Browser e2e" trong [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
+
 API e2e cần PostgreSQL/Redis và migration đã chạy. Một số test seed cần database mới. Không dùng database production để chạy test. Xem [hướng dẫn đóng góp](docs/CONTRIBUTING.md) cho cổng tùy chỉnh và queue riêng giữa các checkout.
 
 Để thử native integration, cấu hình `INTEGRATIONS_ENCRYPTION_KEY` bằng khóa ngẫu nhiên 32 byte dạng 64 ký tự hex, cùng giá trị cho API và worker. Giữ khóa ổn định, sao lưu riêng; không commit `.env`, token hoặc credential. Server demo đã có khóa và bản sao lưu riêng; README không chứa giá trị khóa.
