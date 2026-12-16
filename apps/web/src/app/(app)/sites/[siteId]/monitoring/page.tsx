@@ -88,6 +88,9 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
       {d.source && <p role="status" className="rounded-lg border border-line bg-white p-3 text-sm">
         <strong>Dữ liệu thật{detail.data?.vendors?.length ? ` · ${detail.data.vendors.map((v) => CONNECTOR_VENDOR_LABELS[v] ?? v).join(', ')}` : ''}</strong> · Nguồn: {d.source.kind === 'bridge' ? 'Bridge dữ liệu thật' : 'API hãng'} · Cập nhật: {d.source.lastSampleAt ? new Date(d.source.lastSampleAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : 'Chưa có dữ liệu'}{d.source.stale ? ' · Dữ liệu chưa có hoặc đã cũ' : ''}. Chỉ số chưa được hãng cung cấp hiển thị “—”. Sản lượng là bộ đếm ngày gần nhất đã nhận, có thể chưa đủ ngày.
       </p>}
+      {!d.source && <p role="status" className="rounded-lg border border-line bg-white p-3 text-sm">
+        <strong>Dữ liệu mô phỏng</strong> · Công trình này dùng dữ liệu giám sát mô phỏng cho bản demo, không phải số liệu đo thực từ hãng inverter.
+      </p>}
       {range === 'day' ? (
         <>
           <DayKpis d={d} demo={demo} />

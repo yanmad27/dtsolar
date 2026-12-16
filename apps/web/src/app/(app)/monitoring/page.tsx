@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { CONNECTOR_VENDORS, CONNECTOR_VENDOR_LABELS, SITE_STATUSES, SITE_STATUS_LABELS, type ConnectorVendor, type SiteDto, type SiteStatus } from '@dt/shared';
-import { DataTable, EmptyState, FilterBar, Input, LinkButton, PageHeader, Select, StatusBadge, formatMWp, formatNumber, type Column } from '@/core';
+import { Badge, DataTable, EmptyState, FilterBar, Input, LinkButton, PageHeader, Select, StatusBadge, formatMWp, formatNumber, type Column } from '@/core';
 import { useSites } from '@/lib/api/hooks';
 import { VendorBadges } from '@/components/monitoring/VendorBadges';
 import { traceIdOf } from '@/lib/api/errors';
@@ -13,7 +13,7 @@ const columns: Column<SiteDto>[] = [
   { key: 'name', header: 'Công trình', cell: (s) => <LinkButton href={`/sites/${s.id}/monitoring`} variant="ghost" size="sm">{s.name}</LinkButton> },
   { key: 'customer', header: 'Khách hàng', cell: (s) => s.customerName ?? '—' },
   { key: 'province', header: 'Khu vực', cell: (s) => s.province ?? '—' },
-  { key: 'vendor', header: 'Hãng inverter', cell: (s) => <VendorBadges vendors={s.vendors} /> },
+  { key: 'vendor', header: 'Hãng inverter', cell: (s) => (<span className="inline-flex flex-wrap items-center gap-1"><VendorBadges vendors={s.vendors} />{s.telemetrySource === 'simulated' && <Badge tone="warning">mô phỏng</Badge>}</span>) },
   { key: 'capacityKwp', header: 'Công suất', align: 'right', cell: (s) => formatCapacity(s.capacityKwp) },
   { key: 'status', header: 'Trạng thái', cell: (s) => <StatusBadge kind="site" value={s.status} /> },
 ];

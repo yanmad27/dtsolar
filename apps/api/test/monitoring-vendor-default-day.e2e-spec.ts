@@ -51,12 +51,16 @@ afterAll(async () => {
 
 describe('default monitoring day in an org with a demo clock', () => {
   it('a vendor site defaults to the real current day (summary and period view)', async () => {
+    const before = vnToday();
     const s = (await http.get(`/api/v1/sites/${vendorSite}/monitoring/summary`).set(bearer(token)).expect(200)).body;
-    expect(s.today).toBe(vnToday());
-    expect(s.date).toBe(vnToday());
+    const after = vnToday();
+    const days = [...new Set([before, after])]; // the VN day may roll over mid-request
+    expect(days).toContain(s.today);
+    expect(days).toContain(s.date);
     expect(s.today).not.toBe(FAKE_DAY);
+    const b2 = vnToday();
     const m = (await http.get(`/api/v1/sites/${vendorSite}/monitoring?range=day`).set(bearer(token)).expect(200)).body;
-    expect(m.date).toBe(vnToday());
+    expect([...new Set([b2, vnToday()])]).toContain(m.date);
   });
   it('a simulated site keeps the demo clock', async () => {
     const s = (await http.get(`/api/v1/sites/${simSite}/monitoring/summary`).set(bearer(token)).expect(200)).body;
