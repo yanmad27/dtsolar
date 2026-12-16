@@ -27,16 +27,16 @@ export class VendorMonitoringService {
       SELECT day, CASE WHEN COUNT(energy) = COUNT(*) THEN SUM(energy) ELSE NULL END AS energy FROM (
         SELECT site_id, day, CASE WHEN COUNT(e) = COUNT(*) AND COUNT(*) = (
           SELECT COUNT(DISTINCT r2.device_id) FROM vendor_readings r2 JOIN devices d2 ON d2.id = r2.device_id AND d2.organization_id = r2.organization_id AND d2.deleted_at IS NULL
-          WHERE r2.organization_id = ? AND r2.connection_id = ranked.connection_id
+          WHERE r2.organization_id = $1 AND r2.connection_id = ranked.connection_id
         ) THEN SUM(e) ELSE NULL END AS energy FROM (
-          SELECT r.connection_id, r.site_id, DATE_FORMAT(DATE_ADD(r.recorded_at, INTERVAL 7 HOUR), '%Y-%m-%d') AS day,
-            CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.metrics, '$.energyTodayKwh')), 'null') AS DECIMAL(20,4)) AS e,
-            ROW_NUMBER() OVER (PARTITION BY r.connection_id, r.device_id, DATE(DATE_ADD(r.recorded_at, INTERVAL 7 HOUR)) ORDER BY r.recorded_at DESC, r.id DESC) AS rn
+          SELECT r.connection_id, r.site_id, to_char(r.recorded_at + interval '7 hours', 'YYYY-MM-DD') AS day,
+            NULLIF(r.metrics->>'energyTodayKwh', 'null')::numeric(20,4) AS e,
+            ROW_NUMBER() OVER (PARTITION BY r.connection_id, r.device_id, (r.recorded_at + interval '7 hours')::date ORDER BY r.recorded_at DESC) /* PK (connection_id, device_id, recorded_at) makes recorded_at unique per partition */ AS rn
           FROM vendor_readings r JOIN vendor_connections c ON c.id = r.connection_id AND c.organization_id = r.organization_id AND c.deleted_at IS NULL
           JOIN sites s ON s.id = r.site_id AND s.organization_id = r.organization_id AND s.deleted_at IS NULL AND s.telemetry_source = 'vendor'
           JOIN devices d ON d.id = r.device_id AND d.organization_id = r.organization_id AND d.deleted_at IS NULL
-          WHERE r.organization_id = ? AND r.recorded_at >= ? AND r.recorded_at < ? AND r.recorded_at <= UTC_TIMESTAMP()
-          ${siteId ? 'AND r.site_id = ?' : ''}
+          WHERE r.organization_id = $2 AND r.recorded_at >= $3 AND r.recorded_at < $4 AND r.recorded_at <= now()
+          ${siteId ? 'AND r.site_id = $5' : ''}
         ) ranked WHERE rn = 1 GROUP BY connection_id, site_id, day
       ) sites GROUP BY day ORDER BY day`, [org, org, sqlDateTime(localDayStart(from)), sqlDateTime(localDayStart(addDays(to, 1))), ...(siteId ? [siteId] : [])]);
     return rows.map((r) => ({ day: r.day, energy: nn(r.energy) }));

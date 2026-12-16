@@ -41,7 +41,7 @@ export class ImpactService {
     const one = async (sql: string, params: unknown[]): Promise<Record<string, string | null>> => ((await this.ds.query(sql, params)) as Record<string, string | null>[])[0] ?? {};
     // Sites: non-draft, created before `to`, alive during the window (deleted_at NULL or >= from). `sitesManaged` is the snapshot at `to`
     // (not deleted) of NON-simulated sites; simulated ones are reported separately. Active days per site (stopped sites excluded) feed the estimates.
-    const siteRows = (await this.ds.query("SELECT telemetry_source AS src, connector_vendor AS vendor, status, created_at AS c, deleted_at AS d FROM sites WHERE organization_id = ? AND status <> 'ban_nhap' AND created_at < ? AND (deleted_at IS NULL OR deleted_at >= ?)", [org, t, f])) as { src: string; vendor: string | null; status: string; c: Date; d: Date | null }[];
+    const siteRows = (await this.ds.query("SELECT telemetry_source AS src, connector_vendor AS vendor, status, created_at AS c, deleted_at AS d FROM sites WHERE organization_id = $1 AND status <> 'ban_nhap' AND created_at < $2 AND (deleted_at IS NULL OR deleted_at >= $3)", [org, t, f])) as { src: string; vendor: string | null; status: string; c: Date; d: Date | null }[];
     let nSites = 0; let nSimulated = 0; let activeDays = 0; const vendors = new Set<string>();
     for (const r of siteRows) {
       const live = r.d === null || r.d >= to;
@@ -53,17 +53,17 @@ export class ImpactService {
       const start = Math.max(new Date(r.c).getTime(), from.getTime()); const end = Math.min(r.d ? new Date(r.d).getTime() : to.getTime(), to.getTime());
       activeDays += Math.max(0, end - start) / 86_400_000;
     }
-    const incidents = await one('SELECT COUNT(*) AS n FROM alerts WHERE organization_id = ? AND deleted_at IS NULL AND detected_at >= ? AND detected_at < ?', [org, f, t]);
+    const incidents = await one('SELECT COUNT(*) AS n FROM alerts WHERE organization_id = $1 AND deleted_at IS NULL AND detected_at >= $2 AND detected_at < $3', [org, f, t]);
     // Tickets completed in the window; resolve time = last `hoan_thanh` event minus the `created` event (fallbacks: completed_at / created_at).
     const tk = await one(
-      `SELECT COUNT(*) AS n, AVG(GREATEST(0, TIMESTAMPDIFF(SECOND, c.start_at, c.end_at))) AS secs FROM (
+      `SELECT COUNT(*) AS n, AVG(GREATEST(0, EXTRACT(EPOCH FROM (c.end_at - c.start_at)))) AS secs FROM (
          SELECT COALESCE((SELECT MIN(e.created_at) FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.type = 'created'), t.created_at) AS start_at,
                 COALESCE((SELECT MAX(e.created_at) FROM ticket_events e WHERE e.organization_id = t.organization_id AND e.ticket_id = t.id AND e.to_status = 'hoan_thanh'), t.completed_at) AS end_at
-           FROM tickets t WHERE t.organization_id = ? AND t.deleted_at IS NULL AND t.completed_at >= ? AND t.completed_at < ?) c`, [org, f, t]);
+           FROM tickets t WHERE t.organization_id = $1 AND t.deleted_at IS NULL AND t.completed_at >= $2 AND t.completed_at < $3) c`, [org, f, t]);
     const nInc = Number(incidents.n ?? 0); const nTk = Number(tk.n ?? 0);
     const m = (value: number | null, unit: ImpactUnit, source: ImpactSource, formula: string | null = null): ImpactMetric => ({ value, unit, source, period: p, formula });
     const hours = estimateStaffHours(activeDays, nInc);
-    const survey = ((await this.ds.query('SELECT item_key, label, value, unit, source, sample_size FROM impact_survey_items WHERE organization_id = ? AND deleted_at IS NULL ORDER BY sort_order, id', [org])) as
+    const survey = ((await this.ds.query('SELECT item_key, label, value, unit, source, sample_size FROM impact_survey_items WHERE organization_id = $1 AND deleted_at IS NULL ORDER BY sort_order, id', [org])) as
       { item_key: string; label: string; value: string; unit: ImpactUnit; source: ImpactSource; sample_size: number | null }[])
       .map((r): ImpactSurveyItem => ({ key: r.item_key, label: r.label, value: Number(r.value), unit: UNITS.has(r.unit) ? r.unit : 'percent', source: SOURCES.has(r.source) ? r.source : 'mock', sampleSize: r.sample_size }));
     return {
