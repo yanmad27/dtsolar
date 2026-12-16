@@ -8,7 +8,9 @@ import type { AppEnv } from '../../config/env';
 import { redisOptions } from '../../config/redis';
 import { appError } from '../../core/errors';
 import { lockOwned } from '../../database/lock-owned';
+import { SitePermission } from '@dt/shared';
 import { Site } from '../../database/entities/site.entity';
+import { User } from '../../database/entities/user.entity';
 import { VendorConnection } from '../../database/entities/vendor-connection.entity';
 import { CredentialVault } from './credential-vault';
 import { IntegrationsService } from './integrations.service';
@@ -19,7 +21,7 @@ export const SOLAX_PARAM_MAX = 512;
 const HOSTS: Record<string, string> = { eu: 'https://openapi-eu.solaxcloud.com', cn: 'https://openapi-cn.solaxcloud.com', in: 'https://openapi-in.solaxcloud.com' };
 const STATE_RE = /^[A-Za-z0-9_-]{43}$/;
 /** Fixed, non-secret failure reasons: the only thing the callback ever reports to the browser. */
-export type SolaxOauthReason = 'invalid_request' | 'invalid_state' | 'connection_unavailable' | 'exchange_failed' | 'unavailable';
+export type SolaxOauthReason = 'invalid_request' | 'invalid_state' | 'denied' | 'connection_busy' | 'connection_unavailable' | 'exchange_failed' | 'unavailable';
 interface StatePayload { orgId: string; siteId: string; connectionId: string; userId: string }
 
 class CallbackFailure extends Error { constructor(readonly reason: SolaxOauthReason) { super(reason); } }
@@ -51,26 +53,29 @@ export class SolaxOauthService implements OnModuleDestroy {
   async authorize(u: AuthUser, id: string): Promise<{ authorizeUrl: string }> {
     const c = await this.integrations.owned(u.organizationId, id, true);
     if (c.vendor !== 'solax' || c.mode !== 'native') throw appError('VALIDATION', 'Chỉ kết nối SolaX trực tiếp mới dùng ủy quyền OAuth');
+    if (!c.enabled) throw appError('VALIDATION', 'Kết nối SolaX đang tạm dừng');
     if (!c.encryptedCredentials) throw appError('CONFLICT', 'Kết nối chưa có thông tin xác thực');
     const clientId = this.vault.open(c.encryptedCredentials, u.organizationId, c.siteId).clientId;
     if (!clientId) throw appError('CONFLICT', 'Kết nối thiếu Client ID');
+    const host = this.host(c); // validated before any Redis write: a bad region leaves no orphan state
     const state = randomBytes(32).toString('base64url');
     const payload: StatePayload = { orgId: u.organizationId, siteId: c.siteId, connectionId: c.id, userId: u.userId };
     try { await (await this.client()).set(this.key(state), JSON.stringify(payload), 'EX', SOLAX_STATE_TTL_S); }
     catch { throw appError('CONFLICT', 'Dịch vụ tạm thời không khả dụng, vui lòng thử lại'); }
     const q = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: this.env.solaxRedirectUri, scope: 'all', state, lang: 'en_US' });
-    return { authorizeUrl: `${this.host(c)}/openapi/auth/oauth/authorize?${q.toString()}` };
+    return { authorizeUrl: `${host}/openapi/auth/oauth/authorize?${q.toString()}` };
   }
 
+  /** Own-property lookup only: a region such as `__proto__` or `constructor` must not resolve. */
   private host(c: VendorConnection): string {
-    const host = HOSTS[c.config?.region ?? 'eu'];
-    if (!host) throw appError('VALIDATION', 'Máy chủ SolaX phải là eu, cn hoặc in');
-    return host;
+    const region = c.config?.region ?? 'eu';
+    if (typeof region !== 'string' || !Object.hasOwn(HOSTS, region)) throw appError('VALIDATION', 'Máy chủ SolaX phải là eu, cn hoặc in');
+    return HOSTS[region];
   }
 
   /** Returns the relative web path to redirect to. Never throws; never echoes request values. */
-  async callback(code: unknown, state: unknown): Promise<string> {
-    try { return await this.exchange(code, state); }
+  async callback(code: unknown, state: unknown, denied = false): Promise<string> {
+    try { return await this.exchange(code, state, denied); }
     catch (e) {
       const reason = e instanceof CallbackFailure ? e.reason : 'unavailable';
       this.log.warn(`solax oauth callback rejected: ${reason}`);
@@ -78,14 +83,28 @@ export class SolaxOauthService implements OnModuleDestroy {
     }
   }
 
-  private async exchange(code: unknown, state: unknown): Promise<string> {
-    if (typeof code !== 'string' || typeof state !== 'string' || !code || code.length > SOLAX_PARAM_MAX || state.length > SOLAX_PARAM_MAX) throw new CallbackFailure('invalid_request');
+  /** The user who started the flow must still be an active member of the org with connection-write rights. */
+  private async stillAuthorized(p: StatePayload): Promise<boolean> {
+    try {
+      if (typeof p?.orgId !== 'string' || typeof p.userId !== 'string') return false;
+      const u = await this.ds.getRepository(User).findOne({ where: { id: p.userId, organizationId: p.orgId }, relations: { role: true } });
+      return !!u && u.isActive && !!u.role && u.role.permissions.includes(SitePermission.WRITE);
+    } catch { return false; }
+  }
+
+  private async exchange(code: unknown, state: unknown, denied: boolean): Promise<string> {
+    if (typeof state !== 'string' || !state || state.length > SOLAX_PARAM_MAX) throw new CallbackFailure('invalid_request');
+    if (!denied && (typeof code !== 'string' || !code || code.length > SOLAX_PARAM_MAX)) throw new CallbackFailure('invalid_request');
     if (!STATE_RE.test(state)) throw new CallbackFailure('invalid_state');
     let raw: string | null;
     try { raw = await (await this.client()).getdel(this.key(state)); } catch { throw new CallbackFailure('unavailable'); }
     if (!raw) throw new CallbackFailure('invalid_state');
+    // A denied/errored authorization still consumed the state above, so it cannot be replayed.
+    if (denied) throw new CallbackFailure('denied');
+    if (typeof code !== 'string') throw new CallbackFailure('invalid_request');
     let p: StatePayload;
     try { p = JSON.parse(raw) as StatePayload; } catch { throw new CallbackFailure('invalid_state'); }
+    if (!(await this.stillAuthorized(p))) throw new CallbackFailure('invalid_state');
 
     let conn: VendorConnection;
     let creds: Record<string, string>;
@@ -95,6 +114,8 @@ export class SolaxOauthService implements OnModuleDestroy {
       creds = this.vault.open(conn.encryptedCredentials, p.orgId, conn.siteId);
       if (!creds.clientId || !creds.clientSecret) throw new Error('unusable');
     } catch { throw new CallbackFailure('connection_unavailable'); }
+    // Do not spend the single-use code while a sync holds the lease: the post-exchange write would be refused anyway.
+    if (conn.leaseId && conn.lockedUntil && conn.lockedUntil > new Date()) throw new CallbackFailure('connection_busy');
 
     let tokens: Record<string, string>;
     try {
@@ -111,14 +132,14 @@ export class SolaxOauthService implements OnModuleDestroy {
       await this.ds.transaction(async (m) => {
         await lockOwned(m, Site, conn.siteId, p.orgId, 'Không tìm thấy công trình');
         const row = await lockOwned(m, VendorConnection, conn.id, p.orgId, 'Không tìm thấy kết nối');
-        if (row.leaseId && row.lockedUntil && row.lockedUntil > new Date()) throw new Error('syncing');
+        if (row.leaseId && row.lockedUntil && row.lockedUntil > new Date()) throw new CallbackFailure('connection_busy');
         // Re-read inside the lock so a credential edit made during the exchange is not overwritten.
         const fresh = await m.getRepository(VendorConnection).createQueryBuilder('c').addSelect('c.encryptedCredentials').where('c.id = :id AND c.organization_id = :org', { id: conn.id, org: p.orgId }).getOne();
         const current = fresh?.encryptedCredentials ? this.vault.open(fresh.encryptedCredentials, p.orgId, conn.siteId) : null;
         if (!current || current.clientId !== creds.clientId || current.clientSecret !== creds.clientSecret) throw new Error('changed');
         await m.update(VendorConnection, { id: conn.id, organizationId: p.orgId }, { encryptedCredentials: this.vault.seal({ ...current, ...tokens }, p.orgId, conn.siteId), status: row.enabled ? 'pending' : 'paused', statusMessage: null, updatedBy: p.userId });
       });
-    } catch { throw new CallbackFailure('connection_unavailable'); }
+    } catch (e) { throw e instanceof CallbackFailure ? e : new CallbackFailure('connection_unavailable'); }
     return `/sites/${conn.siteId}/monitoring?solax=connected`;
   }
 

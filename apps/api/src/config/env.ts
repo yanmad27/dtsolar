@@ -227,6 +227,18 @@ function parseSupportEnv(e: NodeJS.ProcessEnv): SupportEnv {
   };
 }
 
+export const SOLAX_DEFAULT_REDIRECT_URI = 'https://energy-ai.dtsolar.vn/api/v1/integrations/solax/oauth/callback';
+/** https only; http://localhost|127.0.0.1 is allowed outside production. No credentials, query or fragment. */
+export function parseSolaxRedirectUri(e: NodeJS.ProcessEnv): string {
+  const v = e.SOLAX_OAUTH_REDIRECT_URI?.trim() || SOLAX_DEFAULT_REDIRECT_URI;
+  try {
+    const u = new URL(v);
+    const devHttp = u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname) && (e.NODE_ENV ?? 'development') !== 'production';
+    if ((u.protocol !== 'https:' && !devHttp) || u.username || u.password || u.search || u.hash) throw new Error('bad');
+  } catch { throw new Error('SOLAX_OAUTH_REDIRECT_URI must be an https URL (http://localhost allowed outside production) without credentials, query or fragment'); }
+  return v;
+}
+
 function parseBool(e: NodeJS.ProcessEnv, key: string, dflt: boolean): boolean {
   const t = e[key]?.trim().toLowerCase();
   if (!t) return dflt;
@@ -236,8 +248,7 @@ function parseBool(e: NodeJS.ProcessEnv, key: string, dflt: boolean): boolean {
 
 export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
   const integrationsKey = e.INTEGRATIONS_ENCRYPTION_KEY?.trim() || undefined;
-  const solaxRedirectUri = e.SOLAX_OAUTH_REDIRECT_URI?.trim() || 'https://energy-ai.dtsolar.vn/api/v1/integrations/solax/oauth/callback';
-  try { const u = new URL(solaxRedirectUri); if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) throw new Error('bad'); } catch { throw new Error('SOLAX_OAUTH_REDIRECT_URI must be an https URL without credentials, query or fragment'); }
+  const solaxRedirectUri = parseSolaxRedirectUri(e);
   if (integrationsKey && !/^[a-f0-9]{64}$/i.test(integrationsKey)) throw new Error('INTEGRATIONS_ENCRYPTION_KEY must be 64 hex characters');
   const need = (k: string): string => {
     const v = e[k];

@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { AppEnv } from '../../config/env';
 import { CredentialVault } from './credential-vault';
+import { parseSolaxRedirectUri } from '../../config/env';
 import { SolaxOauthService } from './solax-oauth.service';
 
 const store = new Map<string, string>();
@@ -26,6 +27,8 @@ describe('SolaxOauthService', () => {
   let svc: SolaxOauthService;
   let owned: jest.Mock;
   let logged: string[];
+  let userRow: Record<string, unknown> | null;
+  let lock: jest.Mock;
 
   const sealCreds = (v: Record<string, string>) => vault.seal(v, '1', '5');
   const conn = (over: Record<string, unknown> = {}) => ({ id: '7', siteId: '5', vendor: 'solax', mode: 'native', enabled: true, config: { region: 'eu' }, encryptedCredentials: sealed, ...over });
@@ -33,18 +36,75 @@ describe('SolaxOauthService', () => {
   const stateFrom = async () => new URL((await svc.authorize(user, '7')).authorizeUrl).searchParams.get('state')!;
 
   beforeEach(() => {
-    store.clear(); setCalls.length = 0; updates = []; logged = [];
+    userRow = { isActive: true, role: { permissions: ['sites:write'] } }; store.clear(); setCalls.length = 0; updates = []; logged = [];
     sealed = sealCreds({ clientId: 'cid', clientSecret: 'csecret' });
     owned = jest.fn(async (org: string) => { if (org !== '1') throw Object.assign(new Error('nf'), { status: 404 }); return conn(); });
-    const ds = { transaction: async (cb: (m: unknown) => unknown) => cb({
+    const ds = { getRepository: () => ({ findOne: async () => userRow }), transaction: async (cb: (m: unknown) => unknown) => cb({
       getRepository: () => ({ createQueryBuilder: () => { const q: Record<string, unknown> = {}; q.addSelect = () => q; q.where = () => q; q.getOne = async () => ({ encryptedCredentials: sealed }); return q; } }),
       update: async (_e: unknown, _w: unknown, set: Record<string, unknown>) => { updates.push(set); if (set.encryptedCredentials) sealed = set.encryptedCredentials as string; },
     }) };
     svc = new SolaxOauthService(env, ds as never, vault, { owned } as never);
+    lock = jest.requireMock('../../database/lock-owned').lockOwned; lock.mockImplementation(async () => ({ enabled: true, leaseId: null, lockedUntil: null }));
     fetchMock = jest.fn(); global.fetch = fetchMock as never;
     for (const m of ['log', 'warn', 'error', 'debug', 'verbose'] as const) jest.spyOn(Logger.prototype, m).mockImplementation((...a: unknown[]) => { logged.push(JSON.stringify(a)); });
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it.each(['__proto__', 'constructor', 'toString', 'xx'])('authorize with region %s → 400 and no Redis key written', async (region) => {
+    owned.mockResolvedValueOnce(conn({ config: { region } }));
+    await expect(svc.authorize(user, '7')).rejects.toMatchObject({ status: 400 });
+    expect(setCalls).toHaveLength(0);
+  });
+  it('authorize rejects a disabled connection with 400 and writes nothing', async () => {
+    owned.mockResolvedValueOnce(conn({ enabled: false }));
+    await expect(svc.authorize(user, '7')).rejects.toMatchObject({ status: 400 });
+    expect(setCalls).toHaveLength(0);
+  });
+  it('cn and in regions map to their own hosts', async () => {
+    owned.mockResolvedValueOnce(conn({ config: { region: 'cn' } }));
+    expect((await svc.authorize(user, '7')).authorizeUrl).toMatch(/^https:\/\/openapi-cn\.solaxcloud\.com\//);
+  });
+
+  it.each([
+    ['user missing', () => { userRow = null; }],
+    ['user inactive', () => { userRow = { isActive: false, role: { permissions: ['sites:write'] } }; }],
+    ['role without site:write', () => { userRow = { isActive: true, role: { permissions: ['sites:read'] } }; }],
+    ['role gone', () => { userRow = { isActive: true, role: undefined }; }],
+  ])('callback re-checks the starting user (%s) → invalid_state, no exchange, state consumed', async (_n, mutate) => {
+    tokenOk();
+    const state = await stateFrom();
+    mutate();
+    expect(await svc.callback(CODE, state)).toBe('/settings?solax=error&reason=invalid_state');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(store.size).toBe(0);
+  });
+
+  it('an active sync lease → connection_busy before any token call', async () => {
+    tokenOk();
+    const state = await stateFrom();
+    owned.mockResolvedValueOnce(conn({ leaseId: 'l', lockedUntil: new Date(Date.now() + 60_000) }));
+    expect(await svc.callback(CODE, state)).toBe('/settings?solax=error&reason=connection_busy');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('a lease taken during the exchange is still refused by the in-lock re-check', async () => {
+    tokenOk();
+    const state = await stateFrom();
+    const before = sealed;
+    lock.mockResolvedValue({ enabled: true, leaseId: 'l', lockedUntil: new Date(Date.now() + 60_000) });
+    expect(await svc.callback(CODE, state)).toBe('/settings?solax=error&reason=connection_busy');
+    expect(sealed).toBe(before);
+  });
+
+  it('denied / SolaX error redirect → reason denied, state consumed (no replay), no token call', async () => {
+    const state = await stateFrom();
+    expect(await svc.callback(undefined, state, true)).toBe('/settings?solax=error&reason=denied');
+    expect(store.size).toBe(0);
+    tokenOk();
+    expect(await svc.callback(CODE, state)).toBe('/settings?solax=error&reason=invalid_state');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await svc.callback(undefined, 'bad', true)).toBe('/settings?solax=error&reason=invalid_state');
+  });
+
 
   it.each([
     ['missing code', undefined, 'x'.repeat(43)],
@@ -151,8 +211,29 @@ describe('IntegrationsController SolaX routes', () => {
     const res = { setHeader: (k: string, v: string) => { headers[k] = v; return res; }, redirect: jest.fn() };
     const solax = { callback: jest.fn().mockResolvedValue('/settings?solax=error&reason=invalid_state') };
     const ctrl = new IntegrationsController({} as never, {} as never, solax as never);
-    await ctrl.solaxCallback('c', 's', res as never);
-    expect(res.redirect).toHaveBeenCalledWith(302, '/settings?solax=error&reason=invalid_state');
+    await ctrl.solaxCallback('c', 's', undefined, undefined, res as never);
+    await ctrl.solaxCallback(undefined, 's', 'x', undefined, res as never);
+    expect(solax.callback).toHaveBeenNthCalledWith(1, 'c', 's', false);
+    expect(solax.callback).toHaveBeenNthCalledWith(2, undefined, 's', true);
+    expect(res.redirect).toHaveBeenNthCalledWith(1, 302, '/settings?solax=error&reason=invalid_state');
     expect(headers).toEqual({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  });
+});
+
+describe('parseSolaxRedirectUri', () => {
+  const D = 'https://energy-ai.dtsolar.vn/api/v1/integrations/solax/oauth/callback';
+  it('defaults and accepts https', () => {
+    expect(parseSolaxRedirectUri({})).toBe(D);
+    expect(parseSolaxRedirectUri({ SOLAX_OAUTH_REDIRECT_URI: ' https://x.example/cb ' })).toBe('https://x.example/cb');
+  });
+  it('allows http localhost/127.0.0.1 only outside production', () => {
+    for (const h of ['http://localhost:3001/cb', 'http://127.0.0.1:3001/cb']) {
+      expect(parseSolaxRedirectUri({ SOLAX_OAUTH_REDIRECT_URI: h })).toBe(h);
+      expect(parseSolaxRedirectUri({ SOLAX_OAUTH_REDIRECT_URI: h, NODE_ENV: 'test' })).toBe(h);
+      expect(() => parseSolaxRedirectUri({ SOLAX_OAUTH_REDIRECT_URI: h, NODE_ENV: 'production' })).toThrow(/SOLAX_OAUTH_REDIRECT_URI/);
+    }
+  });
+  it.each(['http://evil.example/cb', 'ftp://x/cb', 'https://u:p@x/cb', 'https://x/cb?a=1', 'https://x/cb#f', 'not a url'])('rejects %s', (v) => {
+    expect(() => parseSolaxRedirectUri({ SOLAX_OAUTH_REDIRECT_URI: v })).toThrow(/SOLAX_OAUTH_REDIRECT_URI/);
   });
 });

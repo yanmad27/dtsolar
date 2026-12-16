@@ -37,8 +37,9 @@ export class IntegrationsController {
   /** Browser redirect from SolaX. Public (no JWT) but gated by a single-use Redis state; always answers 302 to a server-built relative path. */
   @UseGuards(ThrottlerGuard) @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Public() @Get('solax/oauth/callback')
-  async solaxCallback(@Query('code') code: unknown, @Query('state') state: unknown, @Res() res: Response): Promise<void> {
-    const to = await this.solax.callback(code, state);
+  async solaxCallback(@Query('code') code: unknown, @Query('state') state: unknown, @Query('error_code') errorCode: unknown, @Query('error') error: unknown, @Res() res: Response): Promise<void> {
+    // SolaX values are only tested for presence, never echoed.
+    const to = await this.solax.callback(code, state, !code && (errorCode !== undefined || error !== undefined));
     res.setHeader('Cache-Control', 'no-store').setHeader('Referrer-Policy', 'no-referrer').redirect(302, to);
   }
   @Post(':id/readings') @HttpCode(200) @RequirePermissions(SitePermission.WRITE, MonitoringPermission.READ)
