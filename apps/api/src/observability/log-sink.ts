@@ -42,10 +42,16 @@ export class VictoriaLogsSink {
       try { trace = this.activeTrace(); } catch { /* no trace id then */ }
       this.queue.push(JSON.stringify(toVictoriaLine(rec, this.opts.service, trace)));
       if (this.queue.length > this.opts.queueMax) { this.dropped += this.queue.length - this.opts.queueMax; this.queue.splice(0, this.queue.length - this.opts.queueMax); }
-      if (this.queue.length >= this.batchSize) void this.flush();
-      else if (!this.timer) { this.timer = setTimeout(() => { this.timer = undefined; void this.flush(); }, this.flushMs); this.timer.unref(); }
+      this.schedule();
     } catch { /* never break the request path */ }
   };
+
+  /** Flush now when a full batch is waiting, else arm the interval timer; a batch already in flight is picked up by its `finally`. */
+  private schedule(): void {
+    if (!this.queue.length || this.inFlight) return;
+    if (this.queue.length >= this.batchSize) void this.flush();
+    else if (!this.timer) { this.timer = setTimeout(() => { this.timer = undefined; void this.flush(); }, this.flushMs); this.timer.unref(); }
+  }
 
   /** Sends one batch; resolves (never rejects) once it succeeded, failed or timed out. */
   flush(): Promise<void> {
@@ -58,7 +64,7 @@ export class VictoriaLogsSink {
         const res = await this.send(url, { method: 'POST', body: `${batch.join('\n')}\n`, headers: { 'content-type': 'application/stream+json' }, signal: AbortSignal.timeout(this.opts.exportTimeoutMs) });
         if (!res.ok) this.dropped += batch.length;
       } catch { this.dropped += batch.length; }
-    })().finally(() => { this.inFlight = undefined; });
+    })().finally(() => { this.inFlight = undefined; this.schedule(); }); // records that arrived meanwhile must not be stranded
     return this.inFlight;
   }
 

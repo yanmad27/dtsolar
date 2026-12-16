@@ -6,6 +6,8 @@ import { readObservabilityEnv } from '../config/env';
 import { AppLogger, setLogTraceProvider, type LogRecord } from '../core/logging';
 import { runWithContext } from '../core/request-context';
 import { createJobPropagator } from './job-propagator';
+import { redactUrl, redactUrlAttributes } from './redact';
+import { roleOf } from './role';
 import { combineHooks, observabilityLogHook, toVictoriaLine, VictoriaLogsSink } from './log-sink';
 
 const OPTS = { victoriaLogsUrl: 'http://127.0.0.1:9', exportTimeoutMs: 200, queueMax: 5, service: 'dtsolar-api' };
@@ -79,6 +81,42 @@ describe('VictoriaLogs sink', () => {
   });
 });
 
+describe('flush, redaction and role helpers', () => {
+  it('flushes records that arrive while a batch is in flight (no stranded leftover)', async () => {
+    const sent: string[][] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let first = true;
+    const sink = new VictoriaLogsSink({ ...OPTS, queueMax: 100 }, () => undefined, async (_u, init) => {
+      sent.push(init.body.trim().split('\n'));
+      if (first) { first = false; await gate; }
+      return { ok: true };
+    }, 2, 60_000);
+    sink.hook(rec({ msg: 'a' })); sink.hook(rec({ msg: 'b' })); // reaches batchSize: flush starts, blocked on the gate
+    for (const m of ['c', 'd', 'e', 'f']) sink.hook(rec({ msg: m })); // arrive while in flight
+    release();
+    await sink.close();
+    expect(sent.flat().map((l) => JSON.parse(l)._msg)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  });
+
+  it('redacts query values in url.query and in old-semconv http.target/http.url/url.full', () => {
+    const out: Record<string, string> = {};
+    redactUrlAttributes({ 'http.target': '/x?token=S3CR3T&a=1', 'http.url': 'http://h/x?code=ABC', 'url.full': 'http://h/y', other: '/z?k=v' }, 'token=S3CR3T&a=1', (k, v) => { out[k] = v; });
+    expect(out).toEqual({ 'url.query': 'token=[redacted]&a=[redacted]', 'http.target': '/x?token=[redacted]&a=[redacted]', 'http.url': 'http://h/x?code=[redacted]' });
+    expect(JSON.stringify(out)).not.toMatch(/S3CR3T|ABC/);
+    expect(redactUrl('/p?x=1#frag')).toBe('/p?x=[redacted]');
+    expect(redactUrl('/plain')).toBe('/plain');
+  });
+
+  it('detects the worker role from the entry script basename only', () => {
+    expect(roleOf('/srv/app/dist/worker.js')).toBe('worker');
+    expect(roleOf('/x/src/worker.ts')).toBe('worker');
+    expect(roleOf('/srv/worker-tools/dist/main.js')).toBe('api');
+    expect(roleOf('/srv/app/dist/main.js')).toBe('api');
+    expect(roleOf(undefined)).toBe('api');
+  });
+});
+
 describe('trace propagation (in-memory SDK)', () => {
   const exporter = new InMemorySpanExporter();
   beforeAll(() => {
@@ -107,6 +145,22 @@ describe('trace propagation (in-memory SDK)', () => {
     expect(JSON.parse(lines[0])).toMatchObject({ traceId: req.spanContext().traceId, spanId: req.spanContext().spanId });
     expect(JSON.parse(lines[1]).traceId).toBe(req.spanContext().traceId);
     expect(JSON.parse(lines[1]).spanId).toBe(job.spanContext().spanId);
+  });
+
+  it('creates one job span per attempt: listeners reuse its context instead of adding empty spans', async () => {
+    const p = createJobPropagator();
+    exporter.reset();
+    const carrier = { traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01' };
+    let handlerSpan: string | undefined; let listenerSpan: string | undefined;
+    await p.extract(carrier, async () => { handlerSpan = trace.getActiveSpan()?.spanContext().spanId; });
+    p.extract(carrier, () => { listenerSpan = trace.getActiveSpan()?.spanContext().spanId; }); // completed listener
+    p.extract(carrier, () => undefined); // failed listener
+    await Promise.resolve();
+    expect(exporter.getFinishedSpans().filter((s) => s.name.startsWith('bullmq.job'))).toHaveLength(1);
+    expect(listenerSpan).toBe(handlerSpan);
+    // a retry brings a new job object (new carrier) and so a new span
+    await p.extract({ ...carrier }, async () => undefined);
+    expect(exporter.getFinishedSpans().filter((s) => s.name.startsWith('bullmq.job'))).toHaveLength(2);
   });
 
   it('marks the job span failed when the handler rejects and still propagates the error', async () => {

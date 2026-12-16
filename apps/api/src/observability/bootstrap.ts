@@ -19,6 +19,7 @@ import type { ObservabilityEnv } from '../config/env';
 import { setLogTraceProvider } from '../core/logging';
 import { setJobContextPropagator } from '../core/queue';
 import { currentContext } from '../core/request-context';
+import { redactUrlAttributes } from './redact';
 import { createJobPropagator, pendingJobSpans } from './job-propagator';
 import { installLogSink, VictoriaLogsSink } from './log-sink';
 
@@ -67,9 +68,8 @@ export function startObservability(role: 'api' | 'worker', env: ObservabilityEnv
         applyCustomAttributesOnSpan: (span, req, res) => {
           const rid = (res as { getHeader?: (n: string) => unknown }).getHeader?.('x-request-id');
           if (typeof rid === 'string') span.setAttribute('request.id', rid);
-          // Query values can carry tokens/OAuth codes: keep the parameter names only.
-          const q = (req as { url?: string }).url?.split('?')[1];
-          if (q) span.setAttribute('url.query', q.split('&').map((kv) => `${kv.split('=')[0]}=[redacted]`).join('&'));
+          const raw = (req as { url?: string; path?: string }).url ?? (req as { path?: string }).path;
+          redactUrlAttributes((span as unknown as { attributes?: Record<string, unknown> }).attributes, raw?.split('#')[0].split('?')[1], (k, v) => span.setAttribute(k, v));
           const u = (req as { user?: { organizationId?: string; userId?: string } }).user;
           if (u?.organizationId) span.setAttribute('organization.id', u.organizationId);
           if (u?.userId) span.setAttribute('user.id', u.userId);

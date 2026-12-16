@@ -111,7 +111,7 @@ Off by default. VictoriaLogs and VictoriaTraces run under the compose profile `o
 ```
 npm run obs:up                      # victoria-logs :9428, victoria-traces :10428 (127.0.0.1 only; VICTORIALOGS_PORT / VICTORIATRACES_PORT override)
 OBSERVABILITY_ENABLED=true npm run dev    # api + worker; set the variable in .env or the shell
-npm run obs:down
+npm run obs:down                    # stops the Victoria containers only; `npm run db:down` stops everything including them (volumes are kept)
 ```
 Variables (all optional, `.env.example`): `OBSERVABILITY_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://127.0.0.1:10428/insert/opentelemetry`, `/v1/traces` is appended), `VICTORIALOGS_URL` (default `http://127.0.0.1:9428`), `OTEL_SERVICE_NAME` (base name, default `dtsolar`; becomes `dtsolar-api` / `dtsolar-worker`), `OTEL_EXPORT_TIMEOUT_MS` (2000), `OTEL_QUEUE_MAX` (2048). Unreachable endpoints never block or crash the app: data is dropped.
 
