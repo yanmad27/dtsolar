@@ -2,14 +2,11 @@ import { Inject, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { OnGatewayInit, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import type { Namespace, Socket } from 'socket.io';
-import type { RoleCode } from '@dt/shared';
 import type { AuthUser } from '../common/decorators';
-import { isDecimalId } from '../core/validators';
+import { isAccessTokenPayload, type AccessTokenPayload } from '../common/access-token';
 
 export const REALTIME_NAMESPACE = '/realtime';
 export const orgRoom = (organizationId: string): string => `org:${organizationId}`;
-
-interface TokenPayload { sub: string; org: string; orgCode?: string; demo?: boolean; exp: number; role: RoleCode; perms: string[] }
 
 /** socket.io namespace /realtime. Handshake auth: `io(url + '/realtime', { auth: { token: <access JWT> } })`. */
 @WebSocketGateway({ namespace: REALTIME_NAMESPACE })
@@ -24,11 +21,11 @@ export class RealtimeGateway implements OnGatewayInit {
       const token = (socket.handshake.auth as { token?: unknown } | undefined)?.token;
       if (typeof token !== 'string' || !token) return next(new Error('unauthorized'));
       try {
-        const p = await this.jwt.verifyAsync<TokenPayload>(token);
+        const p = await this.jwt.verifyAsync<AccessTokenPayload>(token);
         // Only a real access token opens a socket: a JWT lacking the access claims must never join an `org:undefined` room.
-        if (!isDecimalId(p.sub) || !isDecimalId(p.org) || typeof p.role !== 'string' || !Array.isArray(p.perms) || typeof p.exp !== 'number') return next(new Error('unauthorized'));
+        if (!isAccessTokenPayload(p)) return next(new Error('unauthorized'));
         // Same shape as request.user: guards and @CurrentUser() read it for @SubscribeMessage handlers.
-        socket.data.user = { userId: p.sub, organizationId: p.org, organizationCode: p.orgCode ?? '', isDemo: p.demo === true, role: p.role, permissions: p.perms ?? [] } satisfies AuthUser;
+        socket.data.user = { userId: p.sub, organizationId: p.org, organizationCode: p.orgCode ?? '', isDemo: p.demo === true, role: p.role, permissions: p.perms } satisfies AuthUser;
         socket.data.expMs = p.exp * 1000;
         await socket.join(orgRoom(p.org)); // tenant comes ONLY from the verified JWT
         next();
