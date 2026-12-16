@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Temporary CI guards for the PostgreSQL migration (#304, plan §2.2). Remove with sub-PR 8 once PG_PENDING is empty.
-//   ratchet       print the PG_PENDING list; fail if it grew vs. the base branch (BASE_REF) or lists a missing file
+//   ratchet       print the PG_PENDING list; fail if it has an entry not on the base branch (BASE_REF), lists a missing file, or the ignore line was altered
 //   migrate-step  once a *PostgresBaseline* migration exists, fail unless ci.yml has an unconditional `npm run db:migrate` step
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -16,25 +16,36 @@ function parsePending(src) {
   return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
 }
 
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const IGNORE_LINE = /^\s*testPathIgnorePatterns: \['\/node_modules\/', \.\.\.PG_PENDING\.map\(.*\)\],\s*$/m;
+
 function ratchet() {
-  const current = parsePending(readFileSync(join(root, JEST), 'utf8'));
-  if (!current) { console.log('PG_PENDING: no list in jest.config.js (empty/removed) - ok'); return 0; }
-  console.log(`PG_PENDING (${current.length}):\n${current.map((p) => `  ${p}`).join('\n')}`);
+  const src = readFileSync(join(root, JEST), 'utf8');
+  const current = parsePending(src);
   let fail = false;
+  // The list must stay the one jest reads: the ignore option may hold only '/node_modules/' and the PG_PENDING mapping.
+  if (!current || !IGNORE_LINE.test(src) || (src.match(/testPathIgnorePatterns/g) ?? []).length !== 1) {
+    console.error(`::error::${JEST} must keep \`const PG_PENDING = [...]\` and a single \`testPathIgnorePatterns: ['/node_modules/', ...PG_PENDING.map(...)]\` line`);
+    return 1;
+  }
+  console.log(`PG_PENDING (${current.length}):\n${current.map((p) => `  ${p}`).join('\n')}`);
   for (const p of current) if (!existsSync(join(root, 'apps/api', p))) { console.error(`::error::PG_PENDING lists a missing spec: ${p}`); fail = true; }
   const base = process.env.BASE_REF;
-  let baseline = current;
+  let baseline = null;
   if (base) {
-    // A failed fetch must fail the guard (never silently weaken the ratchet). NO_FETCH=1 is for local testing only.
-    if (!process.env.NO_FETCH) execFileSync('git', ['fetch', '--no-tags', '--depth=1', 'origin', base], { cwd: root, stdio: 'inherit' });
-    let baseSrc = null;
-    try { baseSrc = execFileSync('git', ['show', `origin/${base}:${JEST}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* file absent on base */ }
-    const baseList = baseSrc && parsePending(baseSrc);
-    if (baseList) baseline = baseList;
-    else console.log(`base ${base} has no PG_PENDING list yet: this PR's list is the baseline`);
+    // Any git failure here is a hard error (never silently weaken the ratchet). NO_FETCH=1 is for local testing only.
+    if (!process.env.NO_FETCH) git('fetch', '--no-tags', '--depth=1', 'origin', base);
+    git('rev-parse', '--verify', '--quiet', `origin/${base}^{commit}`); // throws if the base ref is missing
+    let hasFile = true;
+    try { git('cat-file', '-e', `origin/${base}:${JEST}`); } catch { hasFile = false; }
+    baseline = hasFile ? parsePending(git('show', `origin/${base}:${JEST}`)) : null;
+    if (!baseline) console.log(`base ${base} has no PG_PENDING list yet: this PR's list is the baseline`);
   }
-  console.log(`PG_PENDING ratchet: ${current.length} now, ${baseline.length} on base${base ? ` (${base})` : ''}`);
-  if (current.length > baseline.length) { console.error(`::error::PG_PENDING grew from ${baseline.length} to ${current.length}; pended specs must not be added`); fail = true; }
+  console.log(`PG_PENDING ratchet: ${current.length} now, ${baseline ? baseline.length : current.length} on base${base ? ` (${base})` : ''}`);
+  if (baseline) {
+    const added = current.filter((p) => !baseline.includes(p));
+    if (added.length) { console.error(`::error::PG_PENDING gained entries not on ${base}: ${added.join(', ')}; pended specs must not be added`); fail = true; }
+  }
   return fail ? 1 : 0;
 }
 
