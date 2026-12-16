@@ -17,7 +17,7 @@ export class PostgresBaseline1798000000000 implements MigrationInterface {
     await q.query(`CREATE OR REPLACE FUNCTION public.f_unaccent(text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT AS $$ SELECT public.unaccent('public.unaccent'::regdictionary, $1) $$`);
     await q.query(`CREATE COLLATION IF NOT EXISTS ci_ai (provider = icu, locale = 'und-u-ks-level1', deterministic = false)`);
     await q.query(`CREATE COLLATION IF NOT EXISTS vi_icu (provider = icu, locale = 'vi')`);
-    await q.query(`CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at = now(); RETURN NEW; END $$`);
+    await q.query(`CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.updated_at IS NOT DISTINCT FROM OLD.updated_at THEN NEW.updated_at := clock_timestamp(); END IF; RETURN NEW; END $$`);
 
 
     // Tables
@@ -65,6 +65,7 @@ export class PostgresBaseline1798000000000 implements MigrationInterface {
     await q.query(`CREATE UNIQUE INDEX "uq_sites_org_code" ON "sites" ("organization_id", "code") `);
     await q.query(`CREATE UNIQUE INDEX "uq_sites_org_slug" ON "sites" ("organization_id", "slug") `);
     await q.query(`CREATE UNIQUE INDEX "uq_vendor_connection_org_site" ON "vendor_connections" ("organization_id", "site_id") `);
+    await q.query(`CREATE INDEX "idx_vendor_connection_poll" ON "vendor_connections" ("enabled", "mode", "last_attempt_at")`);
     await q.query(`CREATE INDEX "idx_vendor_reading_org_site_time" ON "vendor_readings" ("organization_id", "site_id", "recorded_at") `);
     await q.query(`CREATE UNIQUE INDEX "uq_roles_org_code" ON "roles" ("organization_id", "code") `);
     await q.query(`CREATE UNIQUE INDEX "uq_users_org_email" ON "users" ("organization_id", "email") `);
@@ -255,6 +256,7 @@ export class PostgresBaseline1798000000000 implements MigrationInterface {
     await q.query(`DROP INDEX "public"."uq_users_org_email"`);
     await q.query(`DROP INDEX "public"."uq_roles_org_code"`);
     await q.query(`DROP INDEX "public"."idx_vendor_reading_org_site_time"`);
+    await q.query(`DROP INDEX "public"."idx_vendor_connection_poll"`);
     await q.query(`DROP INDEX "public"."uq_vendor_connection_org_site"`);
     await q.query(`DROP INDEX "public"."uq_sites_org_slug"`);
     await q.query(`DROP INDEX "public"."uq_sites_org_code"`);

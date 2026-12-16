@@ -9,7 +9,6 @@ import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { AppConfig } from '../src/config/config.module';
 import { loadEnv, readEnv } from '../src/config/env';
-const MONITORING_GRANTS = { OWNER: ['monitoring:read', 'monitoring:simulate'], MANAGER: ['monitoring:read', 'monitoring:simulate'], TECHNICIAN: ['monitoring:read'], VIEWER: ['monitoring:read'] };
 import { runSeed } from '../src/database/seeds/seed';
 import { MAX_SYNC_ROWS } from '../src/modules/telemetry/telemetry.service';
 import * as generatorModule from '../src/modules/telemetry/telemetry.generator';
@@ -22,6 +21,8 @@ import { inverterTrailingComparison } from '../src/modules/telemetry/trailing-co
 import { addDays, localDateOf, localDayStart, sqlDateTime } from '../src/modules/telemetry/time';
 import Redis from 'ioredis';
 import { bearer, loginToken, purgeOwnQueueKeys } from './helpers';
+
+const MONITORING_GRANTS = { OWNER: ['monitoring:read', 'monitoring:simulate'], MANAGER: ['monitoring:read', 'monitoring:simulate'], TECHNICIAN: ['monitoring:read'], VIEWER: ['monitoring:read'] };
 
 loadEnv();
 let app: INestApplication;

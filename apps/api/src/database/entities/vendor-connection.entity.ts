@@ -4,6 +4,7 @@ import type { ConnectorVendor, IntegrationMode } from '@dt/shared';
 import { TenantEntity } from '../../core/tenant.entity';
 @Entity('vendor_connections')
 @Index('uq_vendor_connection_org_site', ['organizationId', 'siteId'], { unique: true })
+@Index('idx_vendor_connection_poll', ['enabled', 'mode', 'lastAttemptAt'])
 @ForeignKey(() => Site, ['siteId'], ['id'], { name: 'fk_vendor_connection_site' })
 export class VendorConnection extends TenantEntity {
   @Column({ type: 'bigint' }) siteId: string;
