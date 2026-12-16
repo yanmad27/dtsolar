@@ -13,7 +13,13 @@ export const INTEGRATION_BRANDS: IntegrationBrand[] = [
     note: 'API global cho owner/installer, ký HMAC. Cần KeyID/KeySecret đã được Solis kích hoạt. Chưa kiểm chứng thiết bị thật.',
     credentialFields: [field('keyId', 'Key ID', false), field('keySecret', 'Key Secret')], configFields: [],
   },
-  ...(['huawei_fusionsolar', 'sungrow', 'solax', 'luxpower', 'goodwe', 'growatt'] as const).map((vendor): IntegrationBrand => ({
+  {
+    vendor: 'solax', label: 'SolaX Cloud', native: true,
+    note: 'API trực tiếp SolaX Cloud (ứng dụng developer, client_credentials). Cần Client ID/Secret của ứng dụng, máy chủ eu/cn/in, businessType 1 (hộ gia đình) hoặc 4 (C&I) và plantId; chủ trạm phải ủy quyền thiết bị cho ứng dụng. Giới hạn 100 lượt/phút. Chưa kiểm chứng thiết bị thật.',
+    credentialFields: [field('clientId', 'Client ID', false), field('clientSecret', 'Client Secret')],
+    configFields: [{ key: 'region', label: 'Máy chủ (eu, cn hoặc in; mặc định eu)', required: false }, { key: 'businessType', label: 'Loại hình (1 = hộ gia đình, 4 = C&I; mặc định 1)', required: false }],
+  },
+  ...(['huawei_fusionsolar', 'sungrow', 'luxpower', 'goodwe', 'growatt'] as const).map((vendor): IntegrationBrand => ({
     vendor, label: CONNECTOR_VENDOR_LABELS[vendor], native: false,
     note: 'Nhận dữ liệu qua bridge có xác thực. Adapter cloud trực tiếp cần API reference và quyền đối tác trước khi triển khai.',
     credentialFields: [], configFields: [],

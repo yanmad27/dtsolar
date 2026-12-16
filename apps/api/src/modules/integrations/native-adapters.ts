@@ -2,6 +2,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { VendorReadingInput } from '@dt/shared';
 import type { VendorConnection } from '../../database/entities/vendor-connection.entity';
+import { solaxPull, type PersistCredentials } from './solax-api';
 import { epochIso, externalId, numeric, objectOf, rowsOf, VendorError, vendorPost, type JsonRecord } from './vendor-http';
 
 type Credentials = Record<string, string>;
@@ -26,9 +27,11 @@ function energy(value: unknown, unit: unknown): number | null {
 /** Native pull starts with latest snapshots. No invented history or inferred measurement keys. */
 @Injectable()
 export class NativeAdapters {
-  async pull(c: VendorConnection, credentials: Credentials): Promise<VendorReadingInput[]> {
+  /** `persist` re-seals credential changes (cached tokens) under the caller's sync lease. */
+  async pull(c: VendorConnection, credentials: Credentials, persist: PersistCredentials = async () => undefined): Promise<VendorReadingInput[]> {
     if (c.vendor === 'deye') return this.deye(c, credentials);
     if (c.vendor === 'solis') return this.solis(c, credentials);
+    if (c.vendor === 'solax') return solaxPull(c.externalPlantId, c.config, credentials, persist);
     throw new VendorError('Hãng này chưa có adapter trực tiếp; dùng bridge chuẩn hóa');
   }
 
