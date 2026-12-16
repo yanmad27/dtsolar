@@ -44,6 +44,8 @@ export class ListCustomersQuery extends PageQuery {
   @IsOptional() @IsIn(CUSTOMER_STATUSES as unknown as string[], { message: statusMsg }) status?: CustomerStatus;
   @IsOptional() @IsIn(CUSTOMER_TYPES as unknown as string[], { message: typeMsg }) type?: CustomerType;
   @IsOptional() @trim() @IsString() @MaxLength(100) province?: string;
+  /** `deleted=true` lists the org's soft-deleted customers instead (needs `customers:write`; `status`/`type`/`q`/sort still apply). */
+  @IsOptional() @IsIn(['true', 'false'], { message: 'Giá trị deleted không hợp lệ' }) deleted?: 'true' | 'false';
   /** KPI window, `YYYY-MM-DD` (VN midnight) or an ISO instant (what the web sends): `from` inclusive, `to` exclusive. Both or neither; default = the 7 VN days ending today. */
   @IsOptional() @Matches(RANGE_RE, { message: 'Ngày bắt đầu không hợp lệ' }) from?: string;
   @IsOptional() @Matches(RANGE_RE, { message: 'Ngày kết thúc không hợp lệ' }) to?: string;

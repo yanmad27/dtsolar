@@ -1,12 +1,13 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository, type SelectQueryBuilder } from 'typeorm';
-import { CUSTOMER_SORT_KEYS, type CustomerDetailDto, type CustomerDto, type CustomerKpi, type CustomerListResponse, type CustomerSortKey, type CustomerSummary } from '@dt/shared';
+import { CUSTOMER_SORT_KEYS, CustomerPermission, type CustomerDetailDto, type CustomerDto, type CustomerKpi, type CustomerListResponse, type CustomerSortKey, type CustomerSummary } from '@dt/shared';
 import type { AuthUser } from '../../common/decorators';
 import { Clock } from '../../core/clock';
 import { DemoSummariesService } from '../demo-summaries/demo-summaries.service';
 import { appError } from '../../core/errors';
 import { ph } from '../../core/sql';
+import { isDecimalId } from '../../core/validators';
 import { addDays, isValidDate, localDateOf, localDayStart } from '../telemetry/time';
 import { ciLike, envelope, likeContains, resolvePage } from '../../core/pagination';
 import { TenantCrudService } from '../../core/tenant-crud.service';
@@ -37,6 +38,7 @@ export const toCustomerDto = (c: Customer, st: SiteStats = NO_SITES): CustomerDt
   address: c.address, province: c.province, notes: c.notes,
   siteCount: st.siteCount, capacityMwp: st.capacityMwp,
   createdAt: c.createdAt.toISOString(), updatedAt: c.updatedAt.toISOString(),
+  ...(c.deletedAt ? { deletedAt: c.deletedAt.toISOString() } : {}), // only in the `deleted=true` listing
 });
 
 @Injectable()
@@ -51,11 +53,14 @@ export class CustomersService extends TenantCrudService<Customer> {
     const { key, dir } = parseSort(q);
     const { page, pageSize } = resolvePage(q); // 1…100 (K3); the UI offers 10/20/50
     const org = u.organizationId;
+    const onlyDeleted = q.deleted === 'true';
+    if (onlyDeleted && !u.permissions.includes(CustomerPermission.WRITE)) throw appError('FORBIDDEN'); // restore is write-only, so is seeing the bin
     // Site stats joined as a derived table (drafts and deleted sites excluded); constrained to the caller's org here.
     const stats = '(SELECT customer_id, COUNT(*) AS n, SUM(capacity_kwp) AS kwp FROM sites '
       + "WHERE organization_id = :statsOrg AND status <> 'ban_nhap' AND deleted_at IS NULL GROUP BY customer_id)";
     const build = (qb: SelectQueryBuilder<Customer>) => {
       qb.leftJoin(stats, 'st', 'st.customer_id = c.id').setParameter('statsOrg', org);
+      if (onlyDeleted) qb.withDeleted().andWhere('c.deleted_at IS NOT NULL');
       if (q.q) qb.andWhere(`(${['c.name', 'c.code', 'c.contact_name', 'c.phone'].map((c) => ciLike(c, ':like')).join(' OR ')})`, { like: likeContains(q.q) });
       if (q.status) qb.andWhere('c.status = :status', { status: q.status });
       if (q.type) qb.andWhere('c.type = :type', { type: q.type });
@@ -70,7 +75,7 @@ export class CustomersService extends TenantCrudService<Customer> {
       qb.select('c.id', 'id').orderBy(sortExpr[key], dir === 'desc' ? 'DESC' : 'ASC', dir === 'desc' ? 'NULLS LAST' : 'NULLS FIRST').addOrderBy('c.id', 'DESC').offset((page - 1) * pageSize).limit(pageSize);
     }).getRawMany<{ id: string }>();
     const order = ids.map((r) => String(r.id));
-    const found = order.length ? await this.queryOwned(u, (qb) => qb.andWhere('c.id IN (:...ids)', { ids: order })).getMany() : [];
+    const found = order.length ? await this.queryOwned(u, (qb) => { if (onlyDeleted) qb.withDeleted(); qb.andWhere('c.id IN (:...ids)', { ids: order }); }).getMany() : [];
     const byId = new Map(found.map((c) => [c.id, c]));
     const rows = order.map((i) => byId.get(i)).filter((c): c is Customer => !!c);
     return { ...envelope(await this.withStats(u, rows), total, page, pageSize), summary: await this.summary(u, q) };
@@ -189,6 +194,26 @@ export class CustomersService extends TenantCrudService<Customer> {
     if (type) patch.type = type;
     if (status) patch.status = status;
     return this.one(u, await this.updateOwned(u, id, patch));
+  }
+
+  /**
+   * Inverse of `remove`: clears `deleted_at` of a soft-deleted customer of the caller's org (404 for missing, malformed or
+   * other tenants' ids; 409 when it is not deleted). Only the customer row comes back: delete refuses while live sites
+   * exist, so any sites under it were deleted on their own and stay deleted. The code stays reserved while deleted
+   * (unique index covers soft-deleted rows), so restoring can never collide.
+   */
+  async restore(u: AuthUser, id: string): Promise<CustomerDto> {
+    const row = await this.repo.manager.transaction(async (m) => {
+      if (!isDecimalId(id)) throw appError('NOT_FOUND', this.notFoundMessage);
+      const c = await m.getRepository(Customer).createQueryBuilder('p').withDeleted().setLock('pessimistic_write')
+        .where('p.id = :id AND p.organization_id = :org', { id, org: u.organizationId }).getOne();
+      if (!c) throw appError('NOT_FOUND', this.notFoundMessage);
+      if (!c.deletedAt) throw appError('CONFLICT', 'Khách hàng chưa bị xóa');
+      await m.restore(Customer, { id: c.id, organizationId: u.organizationId });
+      await m.update(Customer, { id: c.id, organizationId: u.organizationId }, { updatedBy: u.userId });
+      return m.getRepository(Customer).findOneByOrFail({ id: c.id, organizationId: u.organizationId });
+    });
+    return this.one(u, row);
   }
 
   async remove(u: AuthUser, id: string): Promise<void> {

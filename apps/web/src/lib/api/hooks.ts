@@ -40,6 +40,8 @@ export interface CustomerFilters {
   sort?: string;
   /** KPI window (ISO instants, `from` inclusive, `to` exclusive); omit for the API default 7 VN days. */
   from?: string; to?: string;
+  /** List the soft-deleted customers instead (`customers:write` only). */
+  deleted?: boolean;
   page: number; pageSize: number;
   /** Hold the request (e.g. until the org clock is known). */
   enabled?: boolean;
@@ -52,6 +54,7 @@ export const useCustomers = (f: CustomerFilters) =>
     queryFn: () => {
       const qs = new URLSearchParams({ page: String(f.page), pageSize: String(f.pageSize) });
       for (const k of ['q', 'status', 'type', 'province', 'sort', 'from', 'to'] as const) if (f[k]) qs.set(k, f[k]);
+      if (f.deleted) qs.set('deleted', 'true');
       return api<CustomerListResponse>(`/customers?${qs}`);
     },
   });
@@ -73,6 +76,7 @@ export const useCreateCustomer = () => useCustomerMutation((v: CustomerInput) =>
 export const useUpdateCustomer = () =>
   useCustomerMutation((v: { id: string; input: Partial<CustomerInput> }) => api<CustomerDto>(`/customers/${v.id}`, json('PATCH', v.input)));
 export const useDeleteCustomer = () => useCustomerMutation((id: string) => api<void>(`/customers/${id}`, { method: 'DELETE' }));
+export const useRestoreCustomer = () => useCustomerMutation((id: string) => api<CustomerDto>(`/customers/${id}/restore`, { method: 'POST' }));
 
 export interface SiteFilters {
   q?: string; status?: SiteStatus | ''; lifecycleStage?: SiteLifecycleStage | ''; connectorVendor?: ConnectorVendor | ''; customerId?: string;

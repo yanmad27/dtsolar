@@ -10,7 +10,7 @@ import {
   Button, DataTable, PageHeader, ErrorState, FilterBar, Input, Menu, Select, formatMWp, formatNumber, resolvePreset, toApiRange, usePermission, useToast,
   type Column, type SortState,
 } from '@/core';
-import { useCustomers, useDeleteCustomer, useJourneySuggestions, useOrgNow } from '@/lib/api/hooks';
+import { useCustomers, useDeleteCustomer, useRestoreCustomer, useJourneySuggestions, useOrgNow } from '@/lib/api/hooks';
 import { toastError } from '@/lib/api/errors';
 import { CustomerDetailPanel } from '@/components/customers/CustomerDetailPanel';
 import { CustomerForm } from '@/components/customers/CustomerForm';
@@ -35,10 +35,12 @@ export default function CustomersPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [saved, setSaved] = useState<CustomerDto | null>(null);
   const [form, setForm] = useState<{ customer?: CustomerDto } | null>(null);
+  const [showDeleted, setShowDeleted] = useState(false);
   const del = useDeleteCustomer();
+  const restoreMut = useRestoreCustomer();
   const range = ready && now ? toApiRange(resolvePreset('7d', now)) : undefined;
   const { data, isLoading, error, refetch } = useCustomers({
-    q, status, type, sort: sortParam(sort), page, pageSize, from: range?.from, to: range?.to, enabled: ready,
+    q, status, type, sort: sortParam(sort), deleted: showDeleted && canWrite, page, pageSize, from: range?.from, to: range?.to, enabled: ready,
   });
 
   useEffect(() => { // debounce search
@@ -50,6 +52,7 @@ export default function CustomersPage() {
   const selected = items.find((c) => c.id === selectedId) ?? (saved && saved.id === selectedId ? saved : null) ?? items[0] ?? null;
   const total = data?.total ?? 0;
   const kpis = data?.summary.kpis;
+  const deletedView = showDeleted && canWrite;
   const filtered = !!(q || status || type);
 
   async function remove(c: CustomerDto) {
@@ -60,6 +63,15 @@ export default function CustomersPage() {
       toast({ title: 'Đã xóa khách hàng', tone: 'success' });
     } catch (e) {
       toastError(toast, e, 'Không xóa được khách hàng', 'Vui lòng thử lại.');
+    }
+  }
+  async function restore(c: CustomerDto) {
+    if (!window.confirm(`Khôi phục khách hàng "${c.name}"?`)) return;
+    try {
+      await restoreMut.mutateAsync(c.id);
+      toast({ title: 'Đã khôi phục khách hàng', tone: 'success' });
+    } catch (e) {
+      toastError(toast, e, 'Không khôi phục được khách hàng', 'Vui lòng thử lại.');
     }
   }
   function reset() { setSearch(''); setQ(''); setStatus(''); setType(''); setPage(1); }
@@ -82,9 +94,9 @@ export default function CustomersPage() {
     <div className="min-[1000px]:-mr-1 space-y-4">
       <div className="pl-px"><PageHeader title="Khách hàng" /></div>
       <div className="grid grid-cols-3 gap-5">
-        <KpiTile label="Tổng khách hàng" period kpi={kpis?.total} icon={<Users />} tone="green" />
-        <KpiTile label="Khách hàng doanh nghiệp" kpi={kpis?.enterprise} icon={<Building2 className="stroke-sev-low-bg" />} tone="blue" />
-        <KpiTile label="Đang hoạt động" kpi={kpis?.active} icon={<Zap />} tone="green" />
+        <KpiTile label="Tổng khách hàng" period created={data?.summary.newLast7Days.total} kpi={kpis?.total} icon={<Users />} tone="green" />
+        <KpiTile label="Khách hàng doanh nghiệp" created={data?.summary.newLast7Days.enterprise} kpi={kpis?.enterprise} icon={<Building2 className="stroke-sev-low-bg" />} tone="blue" />
+        <KpiTile label="Đang hoạt động" created={data?.summary.newLast7Days.active} kpi={kpis?.active} icon={<Zap />} tone="green" />
       </div>
       <div className="!mt-[22px] [&>div]:border-0 [&>div]:p-0">
         <FilterBar onReset={filtered ? reset : undefined}>
@@ -95,11 +107,15 @@ export default function CustomersPage() {
             options={CUSTOMER_STATUSES.map((s) => ({ value: s, label: CUSTOMER_STATUS_LABELS[s] }))} />
           <Select id="cust-type" label="Loại khách hàng" inlineLabel placeholder="Tất cả" value={type} onChange={(e) => { setType(e.target.value as CustomerType | ''); setPage(1); }}
             options={CUSTOMER_TYPES.map((t) => ({ value: t, label: CUSTOMER_TYPE_LABELS[t] }))} />
-          {canWrite && <Button className="h-11 !text-base" onClick={() => setForm({})}><Plus size={22} /> Thêm khách hàng</Button>}
+          {canWrite && (
+            <Select id="cust-view" label="Hiển thị" inlineLabel placeholder={false} value={showDeleted ? 'deleted' : 'active'} onChange={(e) => { setShowDeleted(e.target.value === 'deleted'); setSelectedId(null); setPage(1); }}
+              options={[{ value: 'active', label: 'Đang sử dụng' }, { value: 'deleted', label: 'Đã xóa' }]} />
+          )}
+          {canWrite && !deletedView && <Button className="h-11 !text-base" onClick={() => setForm({})}><Plus size={22} /> Thêm khách hàng</Button>}
         </FilterBar>
       </div>
       {clockError ? <ErrorState message="Không tải được thời gian hệ thống của tổ chức." onRetry={retryClock} traceId={clockTrace} /> : (
-      <div className="!mt-[30px] -mr-3 grid grid-cols-[minmax(0,1fr)_326px] items-stretch gap-3">
+      <div className={`!mt-[30px] -mr-3 grid ${deletedView ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)_326px]'} items-stretch gap-3`}>
         <DataTable
           caption="Khách hàng"
           columns={columns}
@@ -109,9 +125,9 @@ export default function CustomersPage() {
           error={!!error || (ready && !isLoading && !data) ? 'Không tải được danh sách khách hàng.' : false}
           errorTraceId={traceIdOf(error)}
           onRetry={() => void refetch()}
-          emptyTitle={filtered ? 'Không có khách hàng nào khớp bộ lọc.' : 'Chưa có khách hàng nào.'}
+          emptyTitle={deletedView ? 'Không có khách hàng nào đã xóa.' : filtered ? 'Không có khách hàng nào khớp bộ lọc.' : 'Chưa có khách hàng nào.'}
           emptyDescription={filtered ? undefined : canWrite ? 'Bấm “Thêm khách hàng” để bắt đầu.' : undefined}
-          selectable
+          selectable={!deletedView}
           density="compact"
           noun="khách hàng"
           formatRange={(a, b, n) => `Hiển thị ${a}–${b} trong ${formatNumber(n)} khách hàng`}
@@ -125,7 +141,9 @@ export default function CustomersPage() {
           onSortChange={(s) => { setSort(s); setPage(1); }}
           onRowClick={(c) => setSelectedId(c.id)}
           rowActionsHeader="Hành động"
-          rowActions={(c) => (
+          rowActions={(c) => deletedView ? (
+            <Button size="sm" variant="secondary" aria-label={`Khôi phục ${c.name}`} loading={restoreMut.isPending && restoreMut.variables === c.id} onClick={() => void restore(c)}>Khôi phục</Button>
+          ) : (
             <>
               <Link href={`/customers/${c.id}`} aria-label={`Xem ${c.name}`} className="inline-flex size-6 items-center justify-center rounded text-muted hover:bg-slate-100"><Eye size={16} /></Link>
               {canWrite && <button type="button" aria-label={`Sửa ${c.name}`} onClick={() => setForm({ customer: c })} className="inline-flex size-6 items-center justify-center rounded text-muted hover:bg-slate-100"><Pencil size={16} /></button>}
@@ -133,7 +151,7 @@ export default function CustomersPage() {
             </>
           )}
         />
-        {selected && <CustomerDetailPanel customer={selected} canWrite={canWrite} onEdit={() => setForm({ customer: selected })} onDelete={() => void remove(selected)} />}
+        {selected && !deletedView && <CustomerDetailPanel customer={selected} canWrite={canWrite} onEdit={() => setForm({ customer: selected })} onDelete={() => void remove(selected)} />}
       </div>
       )}
       {form && <CustomerForm customer={form.customer} onClose={() => setForm(null)} onSaved={(c) => { setSaved(c); setSelectedId(c.id); setForm(null); }} />}

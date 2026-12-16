@@ -20,6 +20,9 @@ export class CustomersController {
   @Patch(':id') @RequirePermissions(P.WRITE)
   update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: UpdateCustomerDto) { return this.customers.update(u, id, dto); }
 
+  @Post(':id/restore') @HttpCode(200) @RequirePermissions(P.WRITE)
+  restore(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.customers.restore(u, id); }
+
   @Delete(':id') @HttpCode(204) @RequirePermissions(P.WRITE)
   async remove(@CurrentUser() u: AuthUser, @Param('id') id: string) { await this.customers.remove(u, id); }
 }
