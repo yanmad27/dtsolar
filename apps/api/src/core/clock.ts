@@ -21,14 +21,14 @@ export class Clock {
   async demoNow(organizationId?: string, m?: EntityManager): Promise<Date | null> {
     const runner = m ?? this.ds;
     if (!organizationId || !runner || !/^\d+$/.test(organizationId)) return null;
-    const rows = await runner.query("SELECT DATE_FORMAT(`demo_now`, '%Y-%m-%dT%H:%i:%s.000Z') AS d FROM `organizations` WHERE `id` = ? LIMIT 1", [organizationId]);
-    return rows[0]?.d ? new Date(rows[0].d) : null;
+    const rows = await runner.query('SELECT "demo_now" AS d FROM "organizations" WHERE "id" = $1 LIMIT 1', [organizationId]);
+    return rows[0]?.d ? new Date(rows[0].d) : null; // timestamptz → pg returns a Date (session TZ is UTC)
   }
 
   /**
    * The cutoff for "rows that exist now" snapshots (KPI counts, summaries that compare `created_at <= cutoff`).
    * Demo org: the frozen `demo_now`, exactly as `now()`. Real-clock org: the DATABASE's UTC time, not Node's, because `created_at`
-   * is stamped by the DB (`DEFAULT CURRENT_TIMESTAMP(6)`): a row the DB already stamped can then never sit after the cutoff, whatever the
+   * is stamped by the DB (`DEFAULT now()`, microsecond precision): a row the DB already stamped can then never sit after the cutoff, whatever the
    * offset between the two machines' clocks. Rounded UP to the next millisecond: a JS `Date` holds milliseconds while the DB stores
    * microseconds, so truncating could put a row stamped inside the same millisecond after the cutoff.
    * (#183: seen as KPI counts omitting just-created rows; a DB-ahead-of-Node offset is the suspected, unconfirmed cause.)
@@ -39,9 +39,9 @@ export class Clock {
     if (frozen) return frozen;
     const runner = m ?? this.ds;
     if (!runner) return new Date();
-    const rows = await runner.query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6), '%Y-%m-%dT%H:%i:%s') AS s, MICROSECOND(UTC_TIMESTAMP(6)) AS us");
-    const ms = Date.parse(`${rows[0].s}.000Z`) + Math.ceil(Number(rows[0].us) / 1000);
-    return new Date(ms);
+    // epoch milliseconds rounded UP (numeric, exact): node-postgres would truncate a timestamptz's microseconds when building a Date.
+    const rows = await runner.query('SELECT ceil(extract(epoch FROM clock_timestamp()) * 1000) AS ms');
+    return new Date(Number(rows[0].ms));
   }
 }
 

@@ -6,8 +6,17 @@ import { trim } from './validators';
 
 /** Escape `\`, `%`, `_` so user input is matched literally by LIKE. */
 export const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (c) => `\\${c}`);
-/** `%term%` pattern, escaped. */
-export const likeContains = (s: string): string => `%${escapeLike(s)}%`;
+/** `%term%` pattern, escaped and NFC-normalised (decomposed Vietnamese input must match composed text). */
+export const likeContains = (s: string): string => `%${escapeLike(s.normalize('NFC'))}%`;
+
+/**
+ * Accent- and case-insensitive LIKE for PostgreSQL: `ciLike('c.name', ':q')` → SQL fragment; bind the param with `likeContains(term)`.
+ * `COLLATE "C"` strips a nondeterministic column collation (LIKE rejects those); unaccent runs before lower so the result does not
+ * depend on the server locale. `f_unaccent` (IMMUTABLE wrapper over `unaccent`) is created by the baseline migration.
+ * `param` is any placeholder text (`:q` for QueryBuilder, `$1` for raw SQL). `col` must be a trusted identifier/expression, never user input.
+ */
+export const ciLike = (col: string, param: string): string =>
+  `lower(f_unaccent(${col} COLLATE "C")) LIKE lower(f_unaccent(${param})) ESCAPE '\\'`;
 
 /** Extend per feature with its own filters; sort keys are whitelisted by the service. */
 export class PageQuery {

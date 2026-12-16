@@ -25,5 +25,8 @@ export function appError(key: ErrorKey, message?: string): HttpException {
   }
 }
 
-/** MySQL duplicate-key error (unique index violation). */
-export const isDupKey = (e: unknown): boolean => (e as { code?: string })?.code === 'ER_DUP_ENTRY';
+/** PostgreSQL unique violation (SQLSTATE 23505). TypeORM wraps the pg error in `QueryFailedError.driverError`; a raw pg error carries `code` itself. */
+export const isDupKey = (e: unknown): boolean => {
+  const x = e as { code?: string; driverError?: { code?: string } } | null | undefined;
+  return (x?.driverError?.code ?? x?.code) === '23505';
+};

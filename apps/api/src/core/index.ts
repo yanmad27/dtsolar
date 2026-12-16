@@ -10,3 +10,4 @@ export * from './queue';
 export * from './realtime';
 export * from './file-links';
 export * from './clock';
+export * from './sql';
