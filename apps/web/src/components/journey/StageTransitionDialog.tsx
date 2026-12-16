@@ -10,10 +10,10 @@ const FORM_ID = 'stage-transition-form';
 const NOTE_MAX = 500;
 
 
-export function StageTransitionDialog({ siteId, siteName, current, stageDates, onClose }: { siteId: string; siteName: string; current: SiteLifecycleStage | null | undefined; stageDates?: SiteStageDates | null; onClose: () => void }) {
+export function StageTransitionDialog({ siteId, siteName, current, stageDates, defaultStage, onClose }: { siteId: string; siteName: string; current: SiteLifecycleStage | null | undefined; stageDates?: SiteStageDates | null; defaultStage?: SiteLifecycleStage; onClose: () => void }) {
   const mutation = useStageTransition(siteId);
   const { toast } = useToast();
-  const [toStage, setToStage] = useState('');
+  const [toStage, setToStage] = useState<string>(defaultStage ?? '');
   const [date, setDate] = useState<string | null>(null); // null = untouched → real today
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
