@@ -296,6 +296,11 @@ export function useIsDemoOrg(): boolean {
   const q = useQuery({ queryKey: ['me'], queryFn: () => api<MeDto>('/auth/me'), staleTime: 60_000, refetchInterval: 60_000 });
   return q.data?.demoNow != null;
 }
+/** True when this (demo) org may hold one locked real vendor connection (`/auth/me.allowRealConnections`, set by migration only). Unknown counts as false. */
+export function useAllowRealConnections(): boolean {
+  const q = useQuery({ queryKey: ['me'], queryFn: () => api<MeDto>('/auth/me'), staleTime: 60_000, refetchInterval: 60_000 });
+  return q.data?.allowRealConnections === true;
+}
 
 export function useDebouncedValue<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);

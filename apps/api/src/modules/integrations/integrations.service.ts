@@ -8,11 +8,13 @@ import type { AuthUser } from '../../common/decorators';
 import { appError, isDupKey } from '../../core/errors';
 import { isDecimalId } from '../../core/validators';
 import { lockOwned } from '../../database/lock-owned';
+import { Organization } from '../../database/entities/organization.entity';
 import { Site } from '../../database/entities/site.entity';
 import { Device } from '../../database/entities/device.entity';
 import { VendorConnection } from '../../database/entities/vendor-connection.entity';
 import { VendorReading } from '../../database/entities/vendor-reading.entity';
 import { INTEGRATION_BRANDS } from './brands';
+import { DEMO_CAP_MESSAGE, DEMO_LOCK_MESSAGE, DEMO_NATIVE_ONLY_MESSAGE, isFlaggedDemoOrg } from './demo-allowance';
 import { CredentialVault } from './credential-vault';
 import { NativeAdapters } from './native-adapters';
 import { ReadingDto } from './integrations.dto';
@@ -24,17 +26,21 @@ const POLL_MS = 5 * 60_000;
 const METRICS = ['powerKw', 'energyTodayKwh', 'energyTotalKwh', 'voltageV', 'currentA', 'temperatureC', 'batterySocPercent', 'batteryPowerKw', 'gridPowerKw', 'loadPowerKw'] as const;
 const iso = (v: Date | null) => v ? new Date(v).toISOString() : null;
 
+export { DEMO_CAP_MESSAGE, DEMO_LOCK_MESSAGE };
+
 @Injectable()
 export class IntegrationsService {
   constructor(private readonly ds: DataSource, private readonly vault: CredentialVault, private readonly adapters: NativeAdapters) {}
 
   async list(u: AuthUser): Promise<IntegrationDto[]> {
+    const org = await this.ds.getRepository(Organization).findOneBy({ id: u.organizationId });
+    const locked = !!org?.isDemo && !!org.allowRealConnections;
     const rows = await this.ds.getRepository(VendorConnection).createQueryBuilder('c').addSelect('c.encryptedCredentials').where('c.organization_id = :org', { org: u.organizationId }).orderBy('c.id', 'DESC').take(200).getMany();
     const sites = rows.length ? await this.ds.getRepository(Site).find({ where: { organizationId: u.organizationId, id: In(rows.map((r) => r.siteId)) } }) : [];
     return rows.filter((c) => sites.some((s) => s.id === c.siteId)).map((c) => ({
       id: c.id, siteId: c.siteId, siteName: sites.find((s) => s.id === c.siteId)!.name, vendor: c.vendor, mode: c.mode,
       externalPlantId: c.externalPlantId, config: c.config, hasCredentials: !!c.encryptedCredentials, enabled: c.enabled, status: c.status, statusMessage: c.statusMessage,
-      lastAttemptAt: iso(c.lastAttemptAt), lastSuccessAt: iso(c.lastSuccessAt), lastSampleAt: iso(c.lastSampleAt), stale: !c.lastSampleAt || Date.now() - new Date(c.lastSampleAt).getTime() > 20 * 60_000,
+      lastAttemptAt: iso(c.lastAttemptAt), lastSuccessAt: iso(c.lastSuccessAt), lastSampleAt: iso(c.lastSampleAt), locked, stale: !c.lastSampleAt || Date.now() - new Date(c.lastSampleAt).getTime() > 20 * 60_000,
     }));
   }
 
@@ -62,10 +68,19 @@ export class IntegrationsService {
     if (dto.mode === 'native' && dto.vendor === 'deye' && !['eu', 'us'].includes(dto.config.region)) throw appError('VALIDATION', 'Máy chủ Deye phải là eu hoặc us');
     if (dto.mode === 'native') this.nativeRules(dto.vendor, dto.externalPlantId, dto.config);
     const encryptedCredentials = dto.mode === 'native' ? this.vault.seal(dto.credentials, u.organizationId, dto.siteId) : null;
+    // Flag read without a lock first; only a flagged demo org then takes the org row lock, BEFORE the site lock (same order as demo-reset: organizations, then sites).
+    const org = await this.ds.getRepository(Organization).findOneBy({ id: u.organizationId });
+    const flagged = !!org && org.isDemo && org.allowRealConnections;
     return this.ds.transaction(async (m) => {
+      if (flagged) await m.getRepository(Organization).createQueryBuilder('o').setLock('pessimistic_write').where('o.id = :id', { id: u.organizationId }).getOneOrFail();
       const site = await lockOwned(m, Site, dto.siteId, u.organizationId, 'Không tìm thấy công trình');
       if (site.status === 'ban_nhap') throw appError('CONFLICT', 'Cần xuất bản công trình trước khi kết nối');
-      if (u.isDemo) throw appError('CONFLICT', 'Hãy dùng tổ chức riêng để kết nối dữ liệu thật');
+      // Demo orgs may hold ONE real connection only when the org row carries the migration/seed-set allowance; every other demo org keeps the 409.
+      if (u.isDemo || org?.isDemo) {
+        if (!flagged) throw appError('CONFLICT', 'Hãy dùng tổ chức riêng để kết nối dữ liệu thật');
+        if (dto.mode !== 'native') throw appError('CONFLICT', DEMO_NATIVE_ONLY_MESSAGE); // bridge ingestion would target the real slot
+        if (await m.getRepository(VendorConnection).countBy({ organizationId: u.organizationId })) throw appError('CONFLICT', DEMO_CAP_MESSAGE);
+      }
       if (await m.getRepository(VendorConnection).findOneBy({ organizationId: u.organizationId, siteId: site.id })) throw appError('CONFLICT', 'Công trình đã có kết nối; cập nhật xác thực hoặc tạm dừng kết nối hiện có');
       const row = await m.save(m.create(VendorConnection, { organizationId: u.organizationId, siteId: site.id, vendor: dto.vendor, mode: dto.mode, externalPlantId: dto.externalPlantId,
         config: dto.config, encryptedCredentials, enabled: true, status: 'pending', createdBy: u.userId, updatedBy: u.userId }));
@@ -84,8 +99,14 @@ export class IntegrationsService {
     return c;
   }
 
+  /** The one real connection of an allowed demo org is read-only for every user (the demo login is public): rotation is an operator DB step. Sync and authorize stay open. */
+  private async assertNotLocked(organizationId: string): Promise<void> {
+    if (await isFlaggedDemoOrg(this.ds, organizationId)) throw appError('CONFLICT', DEMO_LOCK_MESSAGE);
+  }
+
   async setEnabled(u: AuthUser, id: string, enabled: boolean): Promise<void> {
     const c = await this.owned(u.organizationId, id);
+    await this.assertNotLocked(u.organizationId);
     await this.ds.transaction(async (m) => {
       await lockOwned(m, Site, c.siteId, u.organizationId, 'Không tìm thấy công trình');
       const row = await lockOwned(m, VendorConnection, id, u.organizationId, 'Không tìm thấy kết nối');
@@ -97,6 +118,7 @@ export class IntegrationsService {
 
   async credentials(u: AuthUser, id: string, values: Record<string, string>): Promise<void> {
     const c = await this.owned(u.organizationId, id);
+    await this.assertNotLocked(u.organizationId);
     if (c.mode !== 'native') throw appError('VALIDATION', 'Bridge không dùng thông tin xác thực của hãng');
     this.fields(values, INTEGRATION_BRANDS.find((b) => b.vendor === c.vendor)!.credentialFields);
     const encryptedCredentials = this.vault.seal(values, u.organizationId, c.siteId);
@@ -110,6 +132,7 @@ export class IntegrationsService {
 
   async configure(u: AuthUser, id: string, config: Record<string, string>, externalPlantId: string): Promise<void> {
     const c = await this.owned(u.organizationId, id);
+    await this.assertNotLocked(u.organizationId);
     this.fields(config, c.mode === 'native' ? INTEGRATION_BRANDS.find((b) => b.vendor === c.vendor)!.configFields : []);
     if (c.mode === 'native') this.nativeRules(c.vendor, externalPlantId, config);
     if (c.vendor === 'deye' && c.mode === 'native' && !['eu', 'us'].includes(config.region)) throw appError('VALIDATION', 'Máy chủ Deye phải là eu hoặc us');

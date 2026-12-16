@@ -16,12 +16,13 @@ import { CredentialVault } from './credential-vault';
 import { IntegrationsService } from './integrations.service';
 import { objectOf, vendorForm } from './vendor-http';
 import { solaxHost } from './solax-api';
+import { DEMO_OAUTH_DONE_MESSAGE, isFlaggedDemoOrg } from './demo-allowance';
 
 export const SOLAX_STATE_TTL_S = 600;
 export const SOLAX_PARAM_MAX = 512;
 const STATE_RE = /^[A-Za-z0-9_-]{43}$/;
 /** Fixed, non-secret failure reasons: the only thing the callback ever reports to the browser. */
-export type SolaxOauthReason = 'invalid_request' | 'invalid_state' | 'denied' | 'connection_busy' | 'connection_unavailable' | 'exchange_failed' | 'unavailable';
+export type SolaxOauthReason = 'invalid_request' | 'invalid_state' | 'denied' | 'connection_busy' | 'connection_unavailable' | 'oauth_completed' | 'exchange_failed' | 'unavailable';
 interface StatePayload { orgId: string; siteId: string; connectionId: string; userId: string }
 
 class CallbackFailure extends Error { constructor(readonly reason: SolaxOauthReason) { super(reason); } }
@@ -55,7 +56,10 @@ export class SolaxOauthService implements OnModuleDestroy {
     if (c.vendor !== 'solax' || c.mode !== 'native') throw appError('VALIDATION', 'Chỉ kết nối SolaX trực tiếp mới dùng ủy quyền OAuth');
     if (!c.enabled) throw appError('VALIDATION', 'Kết nối SolaX đang tạm dừng');
     if (!c.encryptedCredentials) throw appError('CONFLICT', 'Kết nối chưa có thông tin xác thực');
-    const clientId = this.vault.open(c.encryptedCredentials, u.organizationId, c.siteId).clientId;
+    const opened = this.vault.open(c.encryptedCredentials, u.organizationId, c.siteId);
+    // The single real connection of a flagged demo org (public login) may sign in with SolaX exactly once: afterwards no one can re-bind it to another account.
+    if (opened.refreshToken && (await isFlaggedDemoOrg(this.ds, u.organizationId))) throw appError('CONFLICT', DEMO_OAUTH_DONE_MESSAGE);
+    const clientId = opened.clientId;
     if (!clientId) throw appError('CONFLICT', 'Kết nối thiếu Client ID');
     const host = this.host(c); // validated before any Redis write: a bad region leaves no orphan state
     const state = randomBytes(32).toString('base64url');
@@ -112,6 +116,7 @@ export class SolaxOauthService implements OnModuleDestroy {
       creds = this.vault.open(conn.encryptedCredentials, p.orgId, conn.siteId);
       if (!creds.clientId || !creds.clientSecret) throw new Error('unusable');
     } catch { throw new CallbackFailure('connection_unavailable'); }
+    if (creds.refreshToken && (await isFlaggedDemoOrg(this.ds, p.orgId))) throw new CallbackFailure('oauth_completed'); // do not spend the code
     // Do not spend the single-use code while a sync holds the lease: the post-exchange write would be refused anyway.
     if (conn.leaseId && conn.lockedUntil && conn.lockedUntil > new Date()) throw new CallbackFailure('connection_busy');
 
@@ -134,6 +139,8 @@ export class SolaxOauthService implements OnModuleDestroy {
         const fresh = await m.getRepository(VendorConnection).createQueryBuilder('c').addSelect('c.encryptedCredentials').where('c.id = :id AND c.organization_id = :org', { id: conn.id, org: p.orgId }).getOne();
         const current = fresh?.encryptedCredentials ? this.vault.open(fresh.encryptedCredentials, p.orgId, conn.siteId) : null;
         if (!current || current.clientId !== creds.clientId || current.clientSecret !== creds.clientSecret) throw new Error('changed');
+        // Re-checked under the row lock: two concurrent callbacks cannot both bind a flagged demo org's connection.
+        if (current.refreshToken && (await isFlaggedDemoOrg(m, p.orgId))) throw new CallbackFailure('oauth_completed');
         await m.update(VendorConnection, { id: conn.id, organizationId: p.orgId }, { encryptedCredentials: this.vault.seal({ ...Object.fromEntries(Object.entries(current).filter(([k]) => k !== 'refreshFailed')), ...tokens }, p.orgId, conn.siteId), status: row.enabled ? 'pending' : 'paused', statusMessage: null, updatedBy: p.userId });
       });
     } catch (e) { throw e instanceof CallbackFailure ? e : new CallbackFailure('connection_unavailable'); }

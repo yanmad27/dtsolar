@@ -189,6 +189,14 @@ async function runLocked(ds: DataSource, opts: DemoResetOptions, token: string, 
     // the FK shared lock until we commit, by when the parent is gone and the insert fails instead of cascading.
     for (const t of plan.lockParents) await m.query(`SELECT 1 FROM ${esc(t)} WHERE organization_id IN (${marks}) FOR UPDATE`, ids);
     await preflightCrossTenantFks(m, plan.fks, ids);
+    const keep = await preservedSet(m, ids, marks);
+    if (keep.sites.length) {
+      // A preserved table must not depend on a table that is wiped (the delete would fail midway, or leave dangling rows): refuse up front.
+      const kept = new Set<string>(PRESERVED_TABLES);
+      const bad = plan.fks.find((f) => kept.has(f.child) && !kept.has(f.parent) && f.child !== f.parent);
+      if (bad) throw new DemoResetError(`Refusing demo reset: preserved table \`${bad.child}\` (FK ${bad.name}) references \`${bad.parent}\`, which a reset wipes.`);
+      log(`demo reset: preserving ${keep.sites.length} vendor-mode site(s) (${keep.sites.join(',')}) and ${keep.customers.length} customer(s) of demo orgs with allow_real_connections`);
+    }
     await opts.afterPreflight?.(m);
     manifest = ((await m.query(`SELECT relative_path AS p FROM \`files\` WHERE organization_id IN (${marks})`, ids)) as { p: string }[]).map((r) => r.p);
     try {
@@ -200,16 +208,61 @@ async function runLocked(ds: DataSource, opts: DemoResetOptions, token: string, 
     for (const t of plan.order) {
       const selfCols = plan.selfRef.get(t);
       if (selfCols) { // self-referencing FK: null the links first (fails safe via rollback when a column is NOT NULL)
-        for (const c of new Set(selfCols.filter((x) => x !== 'organization_id'))) await m.query(`UPDATE ${esc(t)} SET ${esc(c)} = NULL WHERE organization_id IN (${marks})`, ids);
+        const kc = keepClause(t, keep);
+        for (const c of new Set(selfCols.filter((x) => x !== 'organization_id'))) await m.query(`UPDATE ${esc(t)} SET ${esc(c)} = NULL WHERE organization_id IN (${marks})${kc.sql}`, [...ids, ...kc.params]);
       }
-      const r = (await m.query(`DELETE FROM ${esc(t)} WHERE organization_id IN (${marks})`, ids)) as { affectedRows: number };
+      const kc = keepClause(t, keep);
+      const r = (await m.query(`DELETE FROM ${esc(t)} WHERE organization_id IN (${marks})${kc.sql}`, [...ids, ...kc.params])) as { affectedRows: number };
       rows += r.affectedRows;
     }
+    if (keep.sites.length) await settlePreserved(m, keep, log);
     await opts.beforeCommit?.(m);
     return 'ok' as const;
   });
   if (outcome === 'raced') return runLocked(ds, opts, token, log); // re-read the ledger (we hold the named lock)
   return finish(ds, opts, tokenHash, orgCodes, manifest, rows, 'reset', log);
+}
+
+/** Tables whose rows of a preserved vendor-mode site survive a reset. Everything else hanging off that site is wiped as before. */
+export const PRESERVED_TABLES = ['sites', 'customers', 'devices', 'vendor_connections', 'vendor_readings'] as const;
+
+/**
+ * Vendor-mode sites (`telemetry_source = 'vendor'`, not soft-deleted) of demo orgs that carry `allow_real_connections` = 1, plus their customers.
+ * They hold the one real connection of the PoC; a reset must not destroy it. Keyed on the site's mode, never on a hard-coded id.
+ */
+async function preservedSet(m: EntityManager, ids: string[], marks: string): Promise<{ sites: string[]; customers: string[] }> {
+  const rows = (await m.query(`SELECT s.id AS id, s.customer_id AS customerId FROM \`sites\` s JOIN \`organizations\` o ON o.id = s.organization_id WHERE s.organization_id IN (${marks}) AND o.allow_real_connections = 1 AND s.telemetry_source = 'vendor' AND s.deleted_at IS NULL`, ids)) as { id: string; customerId: string }[];
+  return { sites: rows.map((r) => String(r.id)), customers: [...new Set(rows.map((r) => String(r.customerId)))] };
+}
+
+function keptWhere(t: string, keep: { sites: string[]; customers: string[] }): { sql: string; params: string[] } {
+  const list = t === 'customers' ? keep.customers : keep.sites;
+  const col = t === 'sites' || t === 'customers' ? 'id' : 'site_id';
+  return { sql: `\`${col}\` IN (${list.map(() => '?').join(',')})`, params: list };
+}
+
+/**
+ * Users are wiped and re-seeded with new ids, so `created_by`/`updated_by` of a preserved row would point at an unrelated (or missing) user: they carry no FK, and are
+ * nulled where nullable. Logs kept row counts per table (no values).
+ */
+async function settlePreserved(m: EntityManager, keep: { sites: string[]; customers: string[] }, log: (l: string) => void): Promise<void> {
+  const counts: string[] = [];
+  for (const t of PRESERVED_TABLES) {
+    const w = keptWhere(t, keep);
+    const cols = ((await m.query("SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN ('created_by', 'updated_by') AND IS_NULLABLE = 'YES'", [t])) as { c: string }[]).map((r) => r.c);
+    if (cols.length) await m.query(`UPDATE \`${t}\` SET ${cols.map((c) => `\`${c}\` = NULL`).join(', ')} WHERE ${w.sql}`, w.params);
+    const [n] = (await m.query(`SELECT COUNT(*) AS n FROM \`${t}\` WHERE ${w.sql}`, w.params)) as { n: string }[];
+    counts.push(`${t}=${n.n}`);
+  }
+  log(`demo reset: kept rows ${counts.join(' ')}`);
+}
+
+/** `AND NOT (...)` clause for DELETE/UPDATE of table `t` (empty when nothing is preserved there). */
+function keepClause(t: string, keep: { sites: string[]; customers: string[] }): { sql: string; params: string[] } {
+  const col = t === 'sites' ? 'id' : t === 'customers' ? 'id' : ['devices', 'vendor_connections', 'vendor_readings'].includes(t) ? 'site_id' : null;
+  const list = t === 'customers' ? keep.customers : keep.sites;
+  if (!col || !list.length) return { sql: '', params: [] };
+  return { sql: ` AND \`${col}\` NOT IN (${list.map(() => '?').join(',')})`, params: list };
 }
 
 async function finish(ds: DataSource, opts: DemoResetOptions, tokenHash: string, orgs: string[], manifest: string[], rows: number, kind: 'reset' | 'resumed', log: (l: string) => void): Promise<DemoResetResult> {

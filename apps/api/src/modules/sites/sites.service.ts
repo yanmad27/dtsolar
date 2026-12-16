@@ -15,6 +15,7 @@ import { ensureSimulation } from '../telemetry/telemetry.generator';
 import { Clock } from '../../core/clock';
 import { TelemetryQueue } from '../telemetry/telemetry.queue';
 import { DevicesService, toDeviceDto } from '../devices/devices.service';
+import { DEMO_SITE_LOCKED_MESSAGE, isFlaggedDemoOrg } from '../integrations/demo-allowance';
 import { StageHistoryService, buildStageDates } from './stage-history.service';
 import type { CreateSiteDto, ListSitesQuery, UpdateSiteDto } from './sites.dto';
 
@@ -196,6 +197,8 @@ export class SitesService extends TenantCrudService<Site> {
   async remove(u: AuthUser, id: string): Promise<void> {
     await this.repo.manager.transaction(async (m) => {
       const site = await lockOwned(m, Site, id, u.organizationId, this.notFoundMessage);
+      // The one real connection of a flagged demo org must outlive public demo users: its site cannot be deleted (and so neither can its customer).
+      if (site.telemetrySource === 'vendor' && (await isFlaggedDemoOrg(m, u.organizationId))) throw appError('CONFLICT', DEMO_SITE_LOCKED_MESSAGE);
       await m.update(Device, { siteId: site.id, organizationId: u.organizationId }, { updatedBy: u.userId });
       await m.softDelete(Device, { siteId: site.id, organizationId: u.organizationId });
       await m.update(Site, { id: site.id, organizationId: u.organizationId }, { updatedBy: u.userId });

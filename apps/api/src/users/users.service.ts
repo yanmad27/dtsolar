@@ -23,10 +23,10 @@ export class UsersService {
   ) {}
 
   async me(a: AuthUser): Promise<MeDto> {
-    const user = await this.get(a.organizationId, a.userId);
+    const { dto: user, org } = await this.load(a.organizationId, a.userId);
     const demo = await this.clock.demoNow(a.organizationId);
     const now = demo ?? (await this.clock.now(a.organizationId));
-    return { ...user, orgNow: now.toISOString(), demoNow: demo ? demo.toISOString() : null };
+    return { ...user, orgNow: now.toISOString(), demoNow: demo ? demo.toISOString() : null, allowRealConnections: org.allowRealConnections };
   }
 
   async list(organizationId: string): Promise<UserDto[]> {
@@ -38,10 +38,14 @@ export class UsersService {
 
   /** Always filtered by organization_id; cross-tenant ids look like missing rows (404). */
   async get(organizationId: string, id: string): Promise<UserDto> {
+    return (await this.load(organizationId, id)).dto;
+  }
+
+  private async load(organizationId: string, id: string): Promise<{ dto: UserDto; org: Organization }> {
     if (!/^\d+$/.test(id)) throw new NotFoundException('Không tìm thấy người dùng');
     const u = await this.users.findOne({ where: { organizationId, id }, relations: { role: true } });
     const org = u && (await this.orgs.findOne({ where: { id: organizationId } }));
     if (!u || !u.role || !org) throw new NotFoundException('Không tìm thấy người dùng');
-    return toUserDto(u, org);
+    return { dto: toUserDto(u, org), org };
   }
 }

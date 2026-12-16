@@ -29,6 +29,7 @@ describe('SolaxOauthService', () => {
   let logged: string[];
   let userRow: Record<string, unknown> | null;
   let lock: jest.Mock;
+  let orgRow: Record<string, unknown>;
 
   const sealCreds = (v: Record<string, string>) => vault.seal(v, '1', '5');
   const conn = (over: Record<string, unknown> = {}) => ({ id: '7', siteId: '5', vendor: 'solax', mode: 'native', enabled: true, config: { region: 'eu' }, encryptedCredentials: sealed, ...over });
@@ -37,10 +38,10 @@ describe('SolaxOauthService', () => {
 
   beforeEach(() => {
     userRow = { isActive: true, role: { permissions: ['sites:write'] } }; store.clear(); setCalls.length = 0; updates = []; logged = [];
-    sealed = sealCreds({ clientId: 'cid', clientSecret: 'csecret' });
+    sealed = sealCreds({ clientId: 'cid', clientSecret: 'csecret' }); orgRow = { isDemo: false, allowRealConnections: false };
     owned = jest.fn(async (org: string) => { if (org !== '1') throw Object.assign(new Error('nf'), { status: 404 }); return conn(); });
-    const ds = { getRepository: () => ({ findOne: async () => userRow }), transaction: async (cb: (m: unknown) => unknown) => cb({
-      getRepository: () => ({ createQueryBuilder: () => { const q: Record<string, unknown> = {}; q.addSelect = () => q; q.where = () => q; q.getOne = async () => ({ encryptedCredentials: sealed }); return q; } }),
+    const ds = { getRepository: () => ({ findOne: async () => userRow, findOneBy: async () => orgRow }), transaction: async (cb: (m: unknown) => unknown) => cb({
+      getRepository: () => ({ findOneBy: async () => orgRow, createQueryBuilder: () => { const q: Record<string, unknown> = {}; q.addSelect = () => q; q.where = () => q; q.getOne = async () => ({ encryptedCredentials: sealed }); return q; } }),
       update: async (_e: unknown, _w: unknown, set: Record<string, unknown>) => { updates.push(set); if (set.encryptedCredentials) sealed = set.encryptedCredentials as string; },
     }) };
     svc = new SolaxOauthService(env, ds as never, vault, { owned } as never);
@@ -184,6 +185,36 @@ describe('SolaxOauthService', () => {
     fetchMock.mockImplementation(async () => { sealed = sealCreds({ clientId: 'other', clientSecret: 'csecret' }); return { ok: true, headers: new Headers(), text: async () => JSON.stringify({ code: 0, result: { access_token: 'AT-1', refresh_token: 'RT-1', expires_in: 60 } }) }; });
     expect(await svc.callback(CODE, state)).toBe('/settings?solax=error&reason=connection_unavailable');
     expect(vault.open(sealed, '1', '5')).toEqual({ clientId: 'other', clientSecret: 'csecret' });
+  });
+
+  describe('flagged demo org (one sign-in only)', () => {
+    const tokens = { refreshToken: 'RT-0', accessToken: 'AT-0', accessTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+    beforeEach(() => { orgRow = { isDemo: true, allowRealConnections: true }; });
+    it('authorize works before OAuth completed, refuses with 409 afterwards and mints no state', async () => {
+      await expect(svc.authorize(user, '7')).resolves.toHaveProperty('authorizeUrl');
+      sealed = sealCreds({ clientId: 'cid', clientSecret: 'csecret', ...tokens });
+      setCalls.length = 0;
+      await expect(svc.authorize(user, '7')).rejects.toMatchObject({ status: 409 });
+      expect(setCalls).toHaveLength(0);
+    });
+    it('the callback refuses before spending the code when OAuth already completed', async () => {
+      const state = await stateFrom();
+      sealed = sealCreds({ clientId: 'cid', clientSecret: 'csecret', ...tokens });
+      expect(await svc.callback(CODE, state)).toBe('/settings?solax=error&reason=oauth_completed');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+    it('the callback re-checks inside the transaction (a concurrent sign-in finished during the exchange)', async () => {
+      tokenOk();
+      const state = await stateFrom();
+      fetchMock.mockImplementation(async () => { sealed = sealCreds({ clientId: 'cid', clientSecret: 'csecret', ...tokens }); return { ok: true, headers: new Headers(), text: async () => JSON.stringify({ code: 0, result: { access_token: 'AT-1', refresh_token: 'RT-1', expires_in: 86399 } }) }; });
+      expect(await svc.callback(CODE, state)).toBe('/settings?solax=error&reason=oauth_completed');
+      expect(updates).toHaveLength(0);
+    });
+    it('a non-demo org is not restricted', async () => {
+      orgRow = { isDemo: false, allowRealConnections: false };
+      sealed = sealCreds({ clientId: 'cid', clientSecret: 'csecret', ...tokens });
+      await expect(svc.authorize(user, '7')).resolves.toHaveProperty('authorizeUrl');
+    });
   });
 
   it('no log line contains the code, state or tokens, on success or failure', async () => {

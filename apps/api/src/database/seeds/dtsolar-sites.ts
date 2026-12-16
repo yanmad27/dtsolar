@@ -13,7 +13,7 @@ export const FIXTURE_DROP_PERCENT: Record<string, number> = { 'long-an-1': 18.7 
  * values, unchanged row counts. Re-arm the drop scenario on another day with `POST /sites/:id/telemetry/simulate`.
  */
 export async function seedDtsolarTelemetry(ds: DataSource, organizationId: string, now = new Date()): Promise<void> {
-  const sites = (await ds.getRepository(Site).find({ where: { organizationId }, select: { id: true, slug: true }, order: { id: 'ASC' } })).filter((s) => NAMED_SITE_SLUGS.includes(s.slug));
+  const sites = (await ds.getRepository(Site).find({ where: { organizationId, telemetrySource: 'simulated' }, select: { id: true, slug: true }, order: { id: 'ASC' } })).filter((s) => NAMED_SITE_SLUGS.includes(s.slug));
   for (const s of sites) {
     const done = Number((await ds.query('SELECT COUNT(*) AS n FROM `telemetry_daily` WHERE `site_id` = ?', [s.id]))[0].n) > 0;
     const fromDate = done ? addDays(localDateOf(now), -1) : undefined;

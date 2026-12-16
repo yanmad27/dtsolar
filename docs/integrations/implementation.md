@@ -19,7 +19,7 @@ Bridge là API nhận dữ liệu đã chuẩn hóa, **không phải adapter g�
 
 ## Chuẩn bị khi đến giai đoạn test
 
-1. Dùng môi trường pilot có MySQL 8, Redis và tổ chức riêng; demo org không nhận dữ liệu thật.
+1. Dùng môi trường pilot có MySQL 8, Redis và tổ chức riêng; demo org không nhận dữ liệu thật, trừ ngoại lệ PoC bên dưới.
 2. Chạy `npm run db:migrate` để áp dụng `VendorIntegrations1797500000000`; deployment demo đã áp dụng migration này.
 3. Với native, đặt `INTEGRATIONS_ENCRYPTION_KEY` là 64 ký tự hex ngẫu nhiên, cùng giá trị trên API và worker. Có thể tạo bằng `openssl rand -hex 32`. Không dùng JWT secret làm khóa. Sao lưu khóa qua kênh quản lý secret; mất/đổi khóa yêu cầu nhập lại credential. Biến đã được chuyển tiếp qua shared env trong compose Dokploy; không có thay đổi deployment đang chạy.
 4. Khởi động API, worker và web; vào **Cài đặt → Kết nối inverter**. OWNER/MANAGER có `sites:write` tạo/sửa; người có `sites:read` xem trạng thái. Có thể chọn công trình đã xuất bản.
@@ -130,3 +130,15 @@ SolaX Cloud là hãng native thứ ba (cùng Deye, Solis). Hiển thị là dữ
 - Giới hạn gói: 100 lượt gọi/phút (1.000.000/ngày). Adapter nghỉ ~0,7 giây giữa các lần gọi và dừng sau 85 giây. Mã 10406/11500 hoãn 2 phút, 10405 hoãn 1 giờ.
 - Chưa kiểm chứng trên thiết bị thật trên production; pull chỉ lấy snapshot mới nhất, không backfill lịch sử.
 - Công suất âm (nạp pin) được ghi nhận bằng 0; thay thế credential (`PATCH /integrations/:id/credentials`) xóa mọi token đã cache và token OAuth, nên phải ủy quyền lại (`authorize`) sau khi đổi Client ID/Secret. Ghi credential trong lúc đồng bộ chỉ thực hiện khi lease còn hiệu lực.
+
+
+## Ngoại lệ PoC: một kết nối thật trong org demo DTSOLAR (#284)
+
+- Cột `organizations.allow_real_connections` (migration `OrgAllowRealConnections1797700000000`, mặc định 0). Migration đặt 1 cho org `DTSOLAR` (`is_demo = 1`) đã tồn tại; trên DB mới (migration chạy trước khi seed tạo org) seed đặt cờ khi tạo hoặc hội tụ org `DTSOLAR`. Không đặt qua env hoặc API; các demo org khác vẫn bị 409 khi tạo kết nối.
+- **Chỉ native**: org demo được phép chỉ nhận `mode = 'native'` (409 `Tổ chức demo chỉ nhận kết nối API trực tiếp, không dùng bridge`), nên bridge ingestion không nhắm được vào kết nối thật.
+- **Một kết nối**: kết nối thứ hai trả 409 `Tổ chức demo chỉ được có một kết nối dữ liệu thật` (khóa dòng org, thứ tự organizations → sites như demo-reset).
+- **Khóa**: `PATCH /integrations/:id`, `/credentials`, `/config` trả 409 `Kết nối thật trong tổ chức demo đã được khóa; liên hệ quản trị viên để thay đổi`. Xóa công trình vendor trong org có cờ trả 409 `Công trình đang dùng kết nối dữ liệu thật của tổ chức demo nên không thể xóa`; khách hàng sở hữu công trình đó cũng không xóa được (còn công trình).
+- **OAuth một lần**: `solax/authorize` chỉ dùng được khi kết nối chưa từng hoàn tất OAuth (credentials đã seal chưa có `refreshToken`); callback kiểm lại điều kiện này (trước khi đổi code và lại trong transaction) và chuyển hướng với `reason=oauth_completed`. Sau một lần đăng nhập SolaX thành công, cả hai đều từ chối (authorize 409 `Kết nối thật trong tổ chức demo đã hoàn tất ủy quyền OAuth; không thể ủy quyền lại`).
+- Công trình `telemetry_source = 'vendor'` không bao giờ nhận dữ liệu mô phỏng (worker, endpoint simulate, mọi bước seed theo công trình đều bỏ qua).
+- `demo-reset` (DEMO_RESET_TOKEN mới) giữ lại trong org demo có cờ: công trình vendor-mode, `vendor_connections`, `devices`, `vendor_readings` và khách hàng của công trình đó; `created_by`/`updated_by` của các dòng giữ lại được đặt NULL (user bị xóa và seed lại với id mới; các cột này không có FK). Ticket, cảnh báo, lịch sử giai đoạn... gắn với công trình vendor vẫn bị xóa. Log ghi số dòng giữ lại theo bảng (không có giá trị). Reset từ chối chạy (không xóa gì) nếu bảng được giữ có FK tới bảng bị xóa; trên schema thật hiện nay các bảng đó chỉ có FK tới `organizations` và nhau.
+- **Giới hạn PoC đã biết**: (1) slot duy nhất là first-come cho tới khi vận hành tạo kết nối ngay sau deploy (bất kỳ người dùng demo có `sites:write` nào cũng có thể chiếm slot trước, bằng cách tạo kết nối native với công trình khác); (2) `sync` vẫn mở cho người dùng demo (tốn quota SolaX, giới hạn 5 phút/lần); (3) xoay credential, đổi trạm hoặc ủy quyền lại là bước quản trị trên DB (không có API), ví dụ thay `encrypted_credentials` bằng bản đã seal cho đúng `organization_id`/`site_id`; (4) một lần deploy với DEMO_RESET_TOKEN mới trước khi kết nối tồn tại sẽ xóa công trình 477 (simulated).

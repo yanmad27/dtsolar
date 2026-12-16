@@ -24,7 +24,7 @@ const step: SeedStep = {
     if (!org.demoNow) return seedDtsolarTelemetry(ds, organizationId, now);
     const demoNow = org.demoNow;
     const anchor = localDateOf(demoNow);
-    const sites = ((await ds.query('SELECT id, slug FROM `sites` WHERE `organization_id` = ? AND `deleted_at` IS NULL', [organizationId])) as { id: string; slug: string }[])
+    const sites = ((await ds.query('SELECT id, slug FROM `sites` WHERE `organization_id` = ? AND `deleted_at` IS NULL AND `telemetry_source` = \'simulated\'', [organizationId])) as { id: string; slug: string }[])
       .filter((s) => NAMED_SITE_SLUGS.includes(s.slug)).sort((a, b) => Number(a.id) - Number(b.id));
     for (const s of sites) {
       const dropPercent = FIXTURE_DROP_PERCENT[s.slug] ?? DEFAULT_DROP_PERCENT;

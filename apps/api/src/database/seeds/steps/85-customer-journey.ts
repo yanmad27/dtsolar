@@ -50,7 +50,7 @@ const at = (ymd: string, d: number, h: number): Date => new Date(Date.parse(`${y
  * Seed step 30 resets `lifecycle_stage` to the fixture value (van_hanh) just before this step on every run; this step then sets it again (keeping `updated_at`, so a second run changes nothing).
  */
 async function preOperationSite(ds: import('typeorm').DataSource, org: string): Promise<void> {
-  const [site] = (await ds.query('SELECT id, lifecycle_stage AS stage, DATE_FORMAT(commissioning_date, \'%Y-%m-%d\') AS c FROM `sites` WHERE `organization_id` = ? AND `slug` = ? AND `status` <> \'ban_nhap\' AND `deleted_at` IS NULL', [org, PRE_OP_SITE])) as { id: string; stage: string; c: string | null }[];
+  const [site] = (await ds.query('SELECT id, lifecycle_stage AS stage, DATE_FORMAT(commissioning_date, \'%Y-%m-%d\') AS c FROM `sites` WHERE `organization_id` = ? AND `telemetry_source` = \'simulated\' AND `slug` = ? AND `status` <> \'ban_nhap\' AND `deleted_at` IS NULL', [org, PRE_OP_SITE])) as { id: string; stage: string; c: string | null }[];
   if (!site?.c) return;
   const [manual] = (await ds.query('SELECT id FROM `site_stage_history` WHERE `organization_id` = ? AND `site_id` = ? AND `source` <> \'demo\' LIMIT 1', [org, site.id])) as { id: string }[];
   if (manual) return;
@@ -75,7 +75,7 @@ const step: SeedStep = {
     await preOperationSite(ds, org);
     const [cust] = (await ds.query('SELECT id FROM `customers` WHERE `organization_id` = ? AND `code` = ? AND `deleted_at` IS NULL', [org, CUSTOMER])) as { id: string }[];
     if (!cust) return;
-    const [site] = (await ds.query('SELECT id, DATE_FORMAT(commissioning_date, \'%Y-%m-%d\') AS c FROM `sites` WHERE `organization_id` = ? AND `customer_id` = ? AND `slug` = ? AND `deleted_at` IS NULL', [org, cust.id, SITE])) as { id: string; c: string | null }[];
+    const [site] = (await ds.query('SELECT id, DATE_FORMAT(commissioning_date, \'%Y-%m-%d\') AS c FROM `sites` WHERE `organization_id` = ? AND `telemetry_source` = \'simulated\' AND `customer_id` = ? AND `slug` = ? AND `deleted_at` IS NULL', [org, cust.id, SITE])) as { id: string; c: string | null }[];
     if (!site?.c) return;
     const [actor] = (await ds.query('SELECT id FROM `users` WHERE `organization_id` = ? AND `email` = ? AND `deleted_at` IS NULL', [org, 'manager@dtsolar.vn'])) as { id: string }[];
     const by = actor?.id ?? null;
