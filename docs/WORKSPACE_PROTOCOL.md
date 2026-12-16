@@ -63,7 +63,7 @@ Scripts below exist in the root and workspace `package.json` files. Run from the
 | Change | Required |
 |---|---|
 | Any code change | `npm run typecheck && npm run lint` (root `lint` is `eslint . && node tools/lint-fixtures/check-boundaries.mjs`; `typecheck` builds `@dt/shared` first) |
-| API (`apps/api`) | `npm run db:up`, `npm run db:migrate`, then `npm test` (root `test` builds `@dt/shared`, then runs `@dt/api` jest `--runInBand` and `@dt/web` vitest; API e2e specs are in `apps/api/test/` and need MySQL and Redis from `db:up`) |
+| API (`apps/api`) | `npm run db:up`, `npm run db:migrate`, then `npm test` (root `test` builds `@dt/shared`, then runs `@dt/api` jest `--runInBand` and `@dt/web` vitest; API e2e specs are in `apps/api/test/` and need PostgreSQL and Redis from `db:up`) |
 | Web (`apps/web`) | `npm test` covers vitest; plus the real UI proof below |
 | `@dt/shared` | `npm run typecheck` (builds and typechecks shared, api and web), then `npm test` |
 | Schema (entities or migrations) | Generate with `npm run migration:generate -w @dt/api` (name the file and review the SQL), then prove it runs and reverts: `npm run db:migrate`, `npm run migration:revert -w @dt/api`, `npm run db:migrate` again (all three scripts exist: `db:migrate` at the root; `migration:run`, `migration:revert`, `migration:generate` in `apps/api`). A migration that adds a permission also updates existing roles for all orgs (see the "Permissions" bullet in `docs/demo-flow-plan.md`) |
@@ -72,11 +72,11 @@ Scripts below exist in the root and workspace `package.json` files. Run from the
 | Anything before a PR | `npm run build` as well (the PR template lists lint, typecheck, test and build). Do not set `NODE_ENV` for the build (`docs/CONTRIBUTING.md`) |
 
 Docs-only changes need no build or test run, but every path, script and route you name must exist.
-CI (`.github/workflows/ci.yml`) runs lint, typecheck, `db:migrate`, test and build against mysql:8 and redis:7; local runs should mirror it.
+CI (`.github/workflows/ci.yml`) runs lint, typecheck, `db:migrate`, test and build against timescale/timescaledb:2.32.3-pg17 and redis:7; local runs should mirror it.
 
 ## 6. Handoff
 
-- Report what you ran and the actual results (commands, pass/fail, environment such as local MySQL/Redis), what you did not test, remaining limits, and any decision you made. In a PR this goes under the template's "Verification" and "Known limits / follow-ups" sections; otherwise in the issue/PR comment or your report to whoever assigned the work (per `CLAUDE.md`: progress, decisions and known limits go in issue/PR comments).
+- Report what you ran and the actual results (commands, pass/fail, environment such as local PostgreSQL/Redis), what you did not test, remaining limits, and any decision you made. In a PR this goes under the template's "Verification" and "Known limits / follow-ups" sections; otherwise in the issue/PR comment or your report to whoever assigned the work (per `CLAUDE.md`: progress, decisions and known limits go in issue/PR comments).
 - State plainly anything simulated ("mô phỏng"), skipped, or left for a follow-up issue.
 - Update `docs/STATUS.md` when the change alters what its readers rely on: delivered scope, known limits, open risks or decisions, next work, deploy or operational behaviour, or the demo flow. Add to the "Current handoff" section, dated. Do not rewrite the historical sections. Behaviour changes to the API contract go in `docs/api-contract.md` in the same PR (it is Lead-owned; change it only when the task covers it). Pure refactors and small fixes that change none of these need no STATUS.md edit.
 - Do not perform pushes, PRs, merges, issue labels or deploys unless your instruction grants them; report the local branch and commit instead.
