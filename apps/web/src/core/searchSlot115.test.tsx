@@ -11,9 +11,9 @@ afterEach(cleanup);
 
 const OPTS: ShellSearchOption[] = [{ key: 'a', label: 'Khách A' }, { key: 'b', label: 'Khách B' }, { key: 'c', label: 'Khách C' }];
 
-function Page({ onSelect = () => {}, options = OPTS, emptyText }: { onSelect?: (o: ShellSearchOption) => void; options?: ShellSearchOption[]; emptyText?: string }) {
+function Page({ onSelect = () => {}, options = OPTS, emptyText, auto }: { onSelect?: (o: ShellSearchOption) => void; options?: ShellSearchOption[]; emptyText?: string; auto?: boolean }) {
   const [q, setQ] = useState('');
-  useShellSearch({ value: q, onChange: setQ, results: { options, onSelect, emptyText } });
+  useShellSearch({ value: q, onChange: setQ, results: { options, onSelect, emptyText, autoHighlightFirst: auto } });
   return <p>trang</p>;
 }
 const shell = (page: React.ReactNode) => <AppShell nav={[]} onLogout={() => {}}>{page}</AppShell>;
@@ -178,5 +178,82 @@ describe('AppShell search results slot (#115)', () => {
     await u.keyboard('{ArrowDown}');
     expect(spy).toHaveBeenCalledWith({ block: 'nearest' });
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it('autoHighlightFirst: Enter alone selects the first option; ARIA reflects it', async () => {
+    const onSelect = vi.fn();
+    const u = userEvent.setup();
+    render(shell(<Page auto onSelect={onSelect} />));
+    await u.type(box(), 'k');
+    const opts = screen.getAllByRole('option');
+    expect(box().getAttribute('aria-activedescendant')).toBe(opts[0].id);
+    expect(opts[0].getAttribute('aria-selected')).toBe('true');
+    await u.keyboard('{Enter}');
+    expect(onSelect).toHaveBeenCalledWith(OPTS[0]);
+  });
+
+  it('autoHighlightFirst: ArrowDown moves from the first to the second; ArrowUp wraps', async () => {
+    const u = userEvent.setup();
+    render(shell(<Page auto />));
+    await u.type(box(), 'k');
+    await u.keyboard('{ArrowDown}');
+    expect(box().getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[1].id);
+    await u.keyboard('{ArrowUp}{ArrowUp}');
+    expect(box().getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[2].id);
+  });
+
+  it('autoHighlightFirst: resets to first on results change, keeps an arrowed key that still exists', async () => {
+    const u = userEvent.setup();
+    const { rerender } = render(shell(<Page auto />));
+    await u.type(box(), 'k');
+    rerender(shell(<Page auto options={[OPTS[2], OPTS[1]]} />));
+    expect(box().getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[0].id);
+    await u.keyboard('{ArrowDown}'); // -> OPTS[1]
+    rerender(shell(<Page auto options={[OPTS[0], OPTS[1]]} />));
+    expect(screen.getAllByRole('option')[1].getAttribute('aria-selected')).toBe('true');
+    rerender(shell(<Page auto options={[OPTS[2], OPTS[0]]} />)); // arrowed key gone
+    expect(screen.getAllByRole('option')[0].getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('autoHighlightFirst unset: Enter alone selects nothing', async () => {
+    const onSelect = vi.fn();
+    const u = userEvent.setup();
+    render(shell(<Page onSelect={onSelect} />));
+    await u.type(box(), 'k');
+    expect(box().getAttribute('aria-activedescendant')).toBeNull();
+    await u.keyboard('{Enter}');
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('autoHighlightFirst: Escape closes, no active descendant, Enter does nothing', async () => {
+    const onSelect = vi.fn();
+    const u = userEvent.setup();
+    render(shell(<Page auto onSelect={onSelect} />));
+    await u.type(box(), 'k');
+    await u.keyboard('{Escape}{Enter}');
+    expect(box().getAttribute('aria-activedescendant')).toBeNull();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('autoHighlightFirst: typing after arrowing resets the highlight to the first option', async () => {
+    const u = userEvent.setup();
+    render(shell(<Page auto />));
+    await u.type(box(), 'k');
+    await u.keyboard('{ArrowDown}');
+    const opts = screen.getAllByRole('option');
+    expect(box().getAttribute('aria-activedescendant')).toBe(opts[1].id);
+    await u.keyboard('a');
+    expect(box().getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[0].id);
+  });
+
+  it('autoHighlightFirst: IME Enter (isComposing / keyCode 229) does not select', async () => {
+    const onSelect = vi.fn();
+    const u = userEvent.setup();
+    render(shell(<Page auto onSelect={onSelect} />));
+    await u.type(box(), 'k');
+    expect(box().getAttribute('aria-activedescendant')).not.toBeNull();
+    fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(box(), { key: 'Enter', keyCode: 229 });
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });
