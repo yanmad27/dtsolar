@@ -134,7 +134,7 @@ export class SolaxOauthService implements OnModuleDestroy {
         const fresh = await m.getRepository(VendorConnection).createQueryBuilder('c').addSelect('c.encryptedCredentials').where('c.id = :id AND c.organization_id = :org', { id: conn.id, org: p.orgId }).getOne();
         const current = fresh?.encryptedCredentials ? this.vault.open(fresh.encryptedCredentials, p.orgId, conn.siteId) : null;
         if (!current || current.clientId !== creds.clientId || current.clientSecret !== creds.clientSecret) throw new Error('changed');
-        await m.update(VendorConnection, { id: conn.id, organizationId: p.orgId }, { encryptedCredentials: this.vault.seal({ ...current, ...tokens }, p.orgId, conn.siteId), status: row.enabled ? 'pending' : 'paused', statusMessage: null, updatedBy: p.userId });
+        await m.update(VendorConnection, { id: conn.id, organizationId: p.orgId }, { encryptedCredentials: this.vault.seal({ ...Object.fromEntries(Object.entries(current).filter(([k]) => k !== 'refreshFailed')), ...tokens }, p.orgId, conn.siteId), status: row.enabled ? 'pending' : 'paused', statusMessage: null, updatedBy: p.userId });
       });
     } catch (e) { throw e instanceof CallbackFailure ? e : new CallbackFailure('connection_unavailable'); }
     return `/sites/${conn.siteId}/monitoring?solax=connected`;

@@ -2,6 +2,8 @@ import { Logger } from '@nestjs/common';
 import { INTEGRATION_BRANDS } from './brands';
 import { solaxBusinessType, solaxHost, solaxPull, solaxStatus, SOLAX_PLANT_ID } from './solax-api';
 import { VendorError } from './vendor-http';
+import { leaseGuardedPersist } from './lease-persist';
+import { CredentialVault } from './credential-vault';
 
 // Fixtures copy the SHAPE of real SolaX responses; every identifier is fake.
 const PLANT = '1234567890123456789';
@@ -9,7 +11,7 @@ const sn = (i: number) => `TESTSN${String(i).padStart(10, '0')}`;
 const device = (i: number, over: Record<string, unknown> = {}) => ({ deviceModel: 102, armVersion: '1.00', dspVersion: '1.00', ratedPower: 6.0, deviceModelName: 'X1-Test-LV', gwDeviceModelName: 'X1-Test-LV',
   registerNo: `TESTREG${i}`, deviceSn: sn(i), plantId: PLANT, onlineStatus: 1, flag: 0, gwDeviceType: 9, gwDeviceModel: 9021, gwSoftwareVersion: '1.00', ...over });
 const live = (i: number, over: Record<string, unknown> = {}) => ({ deviceStatus: 102, dataTime: '2026-01-02T04:15:00.000+00:00', plantLocalTime: '2026-01-02 11:15:00', deviceSn: sn(i), registerNo: `TESTREG${i}`,
-  acPower1: 603, acPower2: null, acPower3: null, totalActivePower: null, inverterTemperature: 37.0, dailyYield: 5.6, totalYield: 5854.3, dailyACOutput: 1.9, totalACOutput: 4952.1, MPPTTotalInputPower: 2813, mpptMap: { MPPT1Power: 1406.0 }, ...over });
+  acPower1: 603, acPower2: null, acPower3: null, totalActivePower: null, inverterTemperature: 37.0, dailyYield: 5.6, totalYield: 1111.1, dailyACOutput: 1.9, totalACOutput: 2222.2, MPPTTotalInputPower: 2813, mpptMap: { MPPT1Power: 1406.0 }, ...over });
 const page = (records: unknown[], current = 1, pages = 1) => ({ code: 10000, result: { total: records.length, pages, current, records, size: 10 }, traceId: 'TESTTRACE' });
 const tokenOk = (access = 'APPTOKEN-1') => ({ code: 0, result: { access_token: access, token_type: 'bearer', expires_in: 2591999, scope: 'all', grant_type: 'client_credentials', auth_station: 'all' } });
 
@@ -47,7 +49,7 @@ describe('solaxPull', () => {
     expect(persisted).toHaveLength(1);
     expect(persisted[0]).toMatchObject({ appAccessToken: 'APPTOKEN-1' });
     expect(Date.parse(persisted[0].appAccessTokenExpiresAt)).toBeGreaterThan(Date.now() + 29 * 86_400_000);
-    expect(out).toEqual([{ serial: sn(1), model: 'X1-Test-LV', recordedAt: '2026-01-02T04:15:00.000Z', status: 'online', powerKw: 0.603, energyTodayKwh: 5.6, energyTotalKwh: 5854.3, temperatureC: 37 }]);
+    expect(out).toEqual([{ serial: sn(1), model: 'X1-Test-LV', recordedAt: '2026-01-02T04:15:00.000Z', status: 'online', powerKw: 0.603, energyTodayKwh: 5.6, energyTotalKwh: 1111.1, temperatureC: 37 }]);
   });
 
   it('reuses a cached token until less than a day before expiry, then re-mints', async () => {
@@ -101,12 +103,29 @@ describe('solaxPull', () => {
     expect(business('/openapi/v2/device/realtime_data')[0].url.searchParams.get('businessType')).toBe('4');
   });
 
+  it('clamps negative (charging) power to zero for the phase sum and the totalActivePower fallback', async () => {
+    routes = [() => tokenOk(), () => page([device(1), device(2), device(3)]), () => ({ code: 10000, result: [live(1, { acPower1: -300 }), live(2, { acPower1: null, totalActivePower: -2500 }), live(3, { acPower1: 300, acPower2: -100 })] })];
+    const out = await run();
+    expect(out.map((r) => r.powerKw)).toEqual([0, 0, 0.2]);
+    expect(out.every((r) => r.powerKw === null || r.powerKw >= 0)).toBe(true);
+  });
+
+  it('a missing or non-finite pages value is a structure error, not a silent stop after page 1', async () => {
+    for (const pages of [undefined, null, 'x']) {
+      calls = [];
+      routes = [() => ({ code: 10000, result: { total: 1, current: 1, records: [device(1)], size: 10, ...(pages === undefined ? {} : { pages }) } })];
+      await expect(run({ ...baseCreds, appAccessToken: 'C', appAccessTokenExpiresAt: farFuture() })).rejects.toThrow(/khác tài liệu/);
+    }
+  });
+
   it('maps statuses; unknown codes warn instead of crashing; offline devices have no power', async () => {
     expect(solaxStatus(102, 1)).toBe('online');
     expect(solaxStatus(100, 1)).toBe('online');
     expect(solaxStatus(103, 1)).toBe('warning');
     expect(solaxStatus(104, 1)).toBe('warning');
     expect(solaxStatus(131, 1)).toBe('online');
+    for (const c of [136, 137, 138, 139]) expect(solaxStatus(c, 1)).toBe('online');
+    expect(solaxStatus(140, 1)).toBe('warning');
     expect(solaxStatus(null, 1)).toBe('warning');
     expect(solaxStatus(102, 0)).toBe('offline');
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -203,7 +222,30 @@ describe('OAuth upkeep (refresh_token)', () => {
     routes = [() => ({ code: 10001, message: 'refresh RT-OLD rejected' }), ...snapshot()];
     const out = await run(upkeepCreds(-1000));
     expect(out).toHaveLength(1);
-    expect(logged).toEqual([JSON.stringify(['SolaX OAuth token refresh failed; snapshot continues'])]);
+    expect(logged).toEqual([JSON.stringify(['SolaX OAuth refresh rejected; marked for re-authorization'])]);
+  });
+  it('a rejected refresh leaves a marker and is skipped on the next sync; a network failure is retried', async () => {
+    routes = [() => ({ code: 10001, message: 'no' }), ...snapshot()];
+    await run(upkeepCreds(0));
+    expect(persisted).toEqual([{ refreshFailed: '1' }]);
+    calls = []; routes = snapshot();
+    await run({ ...upkeepCreds(0), refreshFailed: '1' });
+    expect(business('/openapi/auth/oauth/token')).toHaveLength(0);
+    calls = []; persisted = [];
+    global.fetch = jest.fn(async (u: string, init: RequestInit) => { calls.push({ url: new URL(u), init }); if (calls.length === 1) throw new Error('network'); return respond(routes.shift()!(new URL(u), init)); }) as never;
+    routes = snapshot();
+    await run(upkeepCreds(0));
+    expect(persisted).toEqual([]);
+  });
+  it('a refresh accepted by SolaX but not saved fails the sync visibly with a fixed message', async () => {
+    const logged: string[] = [];
+    jest.spyOn(Logger.prototype, 'error').mockImplementation((...a: unknown[]) => { logged.push(JSON.stringify(a)); });
+    routes = [() => ({ code: 0, result: { access_token: 'AT-NEW', refresh_token: 'RT-NEW', expires_in: 86399 } })];
+    const failing = async () => { throw new VendorError('Phiên đồng bộ đã hết hạn'); };
+    const e = await solaxPull(PLANT, cfg, upkeepCreds(0), failing, { pauseMs: 0 }).catch((x) => x);
+    expect(e).toBeInstanceOf(VendorError);
+    expect(e.message).toBe('SolaX đã làm mới token nhưng không lưu được; cần ủy quyền lại SolaX');
+    expect(logged).toEqual([JSON.stringify(['SolaX OAuth refresh accepted but credentials could not be saved'])]);
   });
   it('no token or secret reaches any log line across mint, re-mint, refresh and failure paths', async () => {
     const logged: string[] = [];
@@ -214,5 +256,23 @@ describe('OAuth upkeep (refresh_token)', () => {
     await run(upkeepCreds(10 * 3_600_000)).catch(() => undefined);
     const all = logged.join('\n');
     for (const secret of ['secret-test', 'APPTOKEN-LOG', 'STALE-LOG', 'AT-NEW', 'RT-NEW', 'RT-OLD', 'AT-OLD']) expect(all).not.toContain(secret);
+  });
+});
+
+describe('leaseGuardedPersist', () => {
+  const vault = new CredentialVault({ integrationsKey: 'a'.repeat(64) } as never);
+  const mk = (affected: number) => { const update = jest.fn(async () => ({ affected })); return { update, ds: { getRepository: () => ({ update }) } as never }; };
+  it('writes only under the same lease and an unexpired lock, and updates the in-memory credentials', async () => {
+    const { update, ds } = mk(1); const opened: Record<string, string> = { clientId: 'a', clientSecret: 'b' };
+    await leaseGuardedPersist(ds, vault, '1', '7', '5', 'lease-1', opened)({ appAccessToken: 'T' });
+    const where = (update.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+    expect(where).toMatchObject({ id: '7', organizationId: '1', leaseId: 'lease-1' });
+    expect((where.lockedUntil as { type: string }).type).toBe('moreThan');
+    expect(opened.appAccessToken).toBe('T');
+  });
+  it('an expired lease (no row affected) writes nothing, throws, and leaves memory untouched', async () => {
+    const { ds } = mk(0); const opened: Record<string, string> = { clientId: 'a' };
+    await expect(leaseGuardedPersist(ds, vault, '1', '7', '5', 'lease-1', opened)({ appAccessToken: 'T' })).rejects.toThrow(/hết hạn/);
+    expect(opened).toEqual({ clientId: 'a' });
   });
 });

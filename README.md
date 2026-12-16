@@ -36,7 +36,8 @@ Luồng khảo sát, báo giá, hợp đồng và kho chưa thành các module n
 |---|---|---|
 | Deye | Có code polling snapshot mới nhất; chờ pilot thật | Có |
 | Solis | Có code HMAC global, polling snapshot mới nhất; chờ pilot thật | Có |
-| Huawei, Sungrow, SolaX, LuxPower, GoodWe | Chưa triển khai adapter native | Có |
+| SolaX | Có code polling snapshot mới nhất (client_credentials); chờ pilot thật | Có |
+| Huawei, Sungrow, LuxPower, GoodWe | Chưa triển khai adapter native | Có |
 | Growatt | Chưa triển khai adapter native | Có |
 
 **Bridge là API nhận dữ liệu đã chuẩn hóa.** Chưa có tiến trình bridge riêng gọi API từng hãng trong repo. Không coi chọn tên hãng trên giao diện là đã kết nối được cloud của hãng.

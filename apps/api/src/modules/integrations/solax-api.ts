@@ -40,18 +40,19 @@ function tokenResult(res: JsonRecord): { accessToken: string; refreshToken?: str
   return { accessToken: r.access_token, refreshToken: refresh, expiresAt: new Date(Date.now() + ttl * 1000).toISOString() };
 }
 
-/** SolaX status codes (Appendix 6, inverter). Faults warn; unknown codes warn too; operating/standby modes are online. */
+/** SolaX status codes (Appendix 6, inverter; 136-139 = Normal(Gen)/Normal(BAT-E)/Normal(BAT-H)/EPS(BAT-H)). Faults warn; unknown codes warn too; operating/standby modes are online. */
 export function solaxStatus(code: unknown, onlineStatus: unknown): DeviceStatus {
   if (numeric(onlineStatus) === 0) return 'offline';
   const n = numeric(code);
   if (n === null) return 'warning';
   if ([103, 104].includes(n)) return 'warning';
-  if (n === 102 || (n >= 100 && n <= 114) || (n >= 130 && n <= 135)) return 'online';
+  if (n === 102 || (n >= 100 && n <= 114) || (n >= 130 && n <= 139)) return 'online';
   log.warn(`unknown SolaX deviceStatus code ${n}`);
   return 'warning';
 }
 
-const kw = (v: unknown, bt: '1' | '4'): number | null => { const n = numeric(v); return n === null ? null : bt === '1' ? n / 1000 : n; };
+/** Signed vendor power (negative = charging) is clamped to >= 0: readings are production only and ReadingDto rejects negatives. */
+const kw = (v: unknown, bt: '1' | '4'): number | null => { const n = numeric(v); return n === null ? null : Math.max(0, bt === '1' ? n / 1000 : n); };
 const kwh = (v: unknown): number | null => { const n = numeric(v); return n === null || n < 0 ? null : n; };
 
 export async function solaxPull(plantId: string, config: Record<string, string>, credentials: Credentials, persist: PersistCredentials, opts: SolaxOptions = {}): Promise<VendorReadingInput[]> {
@@ -64,15 +65,22 @@ export async function solaxPull(plantId: string, config: Record<string, string>,
   const creds = { ...credentials };
   const save = async (patch: Record<string, string>) => { Object.assign(creds, patch); await persist(patch); };
 
-  // OAuth relationship upkeep: refresh a user token that is expired or within 2 h of expiry. Never fails the snapshot.
-  if (creds.refreshToken) {
+  // OAuth relationship upkeep: refresh a user token that is expired or within 2 h of expiry. A refresh that fails never fails the
+  // snapshot; one that SolaX rejects leaves a fixed marker so a permanently failing refresh is not retried on every sync.
+  if (creds.refreshToken && !creds.refreshFailed) {
     const exp = Date.parse(creds.accessTokenExpiresAt ?? '');
     if (!Number.isFinite(exp) || exp - now() < 2 * 3_600_000) {
+      let t: ReturnType<typeof tokenResult> | undefined;
       try {
         const basic = Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString('base64');
-        const t = tokenResult(await vendorForm(`${host}/openapi/auth/oauth/token`, { grant_type: 'refresh_token', refresh_token: creds.refreshToken }, { Authorization: `basic ${basic}` }));
-        await save({ accessToken: t.accessToken, accessTokenExpiresAt: t.expiresAt, ...(t.refreshToken ? { refreshToken: t.refreshToken } : {}) });
+        const res = await vendorForm(`${host}/openapi/auth/oauth/token`, { grant_type: 'refresh_token', refresh_token: creds.refreshToken }, { Authorization: `basic ${basic}` });
+        try { t = tokenResult(res); } catch { log.warn('SolaX OAuth refresh rejected; marked for re-authorization'); await save({ refreshFailed: '1' }).catch(() => undefined); }
       } catch { log.warn('SolaX OAuth token refresh failed; snapshot continues'); }
+      if (t) {
+        // Accepted by SolaX: the old refresh token may already be rotated, so a lost save must be visible, not silent.
+        try { await save({ accessToken: t.accessToken, accessTokenExpiresAt: t.expiresAt, ...(t.refreshToken ? { refreshToken: t.refreshToken } : {}) }); }
+        catch { log.error('SolaX OAuth refresh accepted but credentials could not be saved'); throw new VendorError('SolaX đã làm mới token nhưng không lưu được; cần ủy quyền lại SolaX'); }
+      }
     }
   }
 
@@ -102,7 +110,8 @@ export async function solaxPull(plantId: string, config: Record<string, string>,
     const records = result.records === null || result.records === undefined ? [] : rowsOf(result.records);
     for (const d of records) if (externalId(d.plantId) !== plantId) throw new VendorError('SolaX trả thiết bị ngoài trạm được chọn');
     devices.push(...records);
-    const pages = numeric(result.pages) ?? 0;
+    const pages = numeric(result.pages);
+    if (pages === null) throw new VendorError('Cấu trúc dữ liệu API khác tài liệu; cần kiểm tra adapter');
     if (page >= pages) break;
     if (page === 20) throw new VendorError('Trạm vượt giới hạn discovery 200 thiết bị');
   }

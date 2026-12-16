@@ -17,6 +17,7 @@ import { CredentialVault } from './credential-vault';
 import { NativeAdapters } from './native-adapters';
 import { ReadingDto } from './integrations.dto';
 import { VendorError } from './vendor-http';
+import { leaseGuardedPersist } from './lease-persist';
 import { SOLAX_PLANT_ID, solaxBusinessType, solaxHost } from './solax-api';
 
 const POLL_MS = 5 * 60_000;
@@ -149,12 +150,8 @@ export class IntegrationsService {
       const c = await this.owned(org, id, true);
       if (!c.encryptedCredentials) throw new VendorError('Kết nối chưa có thông tin xác thực');
       const opened = this.vault.open(c.encryptedCredentials, org, c.siteId);
-      // Cached tokens are re-sealed into the connection's own credentials; the lease guards against concurrent writers.
-      const persist = async (patch: Record<string, string>) => {
-        Object.assign(opened, patch);
-        const r = await this.ds.getRepository(VendorConnection).update({ id, organizationId: org, leaseId }, { encryptedCredentials: this.vault.seal(opened, org, c.siteId) });
-        if (!r.affected) throw new VendorError('Phiên đồng bộ đã hết hạn');
-      };
+      // Cached tokens are re-sealed into the connection's own credentials while the lease is held and unexpired.
+      const persist = leaseGuardedPersist(this.ds, this.vault, org, id, c.siteId, leaseId, opened);
       const readings = await this.adapters.pull(c, { ...opened }, persist);
       return await this.ingest(org, id, readings, leaseId);
     } catch (e) {
