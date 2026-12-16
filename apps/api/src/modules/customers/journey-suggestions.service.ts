@@ -20,6 +20,7 @@ export class JourneySuggestionsService {
 
   async list(u: AuthUser, q: { customerId?: string; siteId?: string; limit?: string | number }): Promise<JourneySuggestionsResponse> {
     const org = u.organizationId;
+    if ([q.customerId, q.siteId, q.limit].some((v) => v !== undefined && typeof v !== 'string' && typeof v !== 'number')) throw appError('VALIDATION', 'Tham số truy vấn không hợp lệ');
     const limit = this.parseLimit(q.limit);
     const q1 = (sql: string, args: unknown[]) => this.ds.query(sql, args) as Promise<Record<string, unknown>[]>;
 

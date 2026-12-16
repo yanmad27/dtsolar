@@ -143,6 +143,19 @@ describe('stage suggestions', () => {
   });
 });
 
+describe('connection status is not live data', () => {
+  it('lap_dat + da_ket_noi without fresh data (stale vendor sample, simulated without telemetry) → no stage suggestion', async () => {
+    const c = await mkCustomer('Conn KH');
+    await activity(c, 'ghi_chu', 1);
+    const vend = await mkSite(c, 'ConnV', 'lap_dat', 3, { telemetrySource: 'vendor' });
+    const sim = await mkSite(c, 'ConnS', 'lap_dat', 3);
+    await ds.query("UPDATE sites SET telemetry_source = 'vendor', connection_status = 'da_ket_noi' WHERE id = ?", [vend]);
+    await ds.query("UPDATE sites SET connection_status = 'da_ket_noi' WHERE id = ?", [sim]);
+    await ds.query("INSERT INTO vendor_connections (organization_id, site_id, vendor, mode, external_plant_id, config, enabled, status, last_sample_at) VALUES (?, ?, 'deye', 'native', ?, '{}', 1, 'connected', ?)", [orgA, vend, `P${vend}`, new Date(Date.now() - 30 * 86_400_000)]);
+    expect((await suggest(`?customerId=${c}`)).items.filter((i) => i.kind === 'stage')).toEqual([]);
+  });
+});
+
 describe('reminders', () => {
   it('stuck_stage: > 30 days in a pre-operation stage (Clock-based), not at 30', async () => {
     const c = await mkCustomer('Stuck KH');
@@ -219,6 +232,7 @@ describe('scope, drafts and read-only', () => {
     expect(one.total).toBe(3);
     expect(one.items[0].days).toBe(42); // days desc
     expect((await suggest('?limit=100000')).items.length).toBeLessThanOrEqual(100);
+    await api().get('/api/v1/journey/suggestions?siteId=1&siteId=2').set(bearer(owner)).expect(400);
     for (const bad of ['0', '-1', 'abc', '1.5']) await api().get(`/api/v1/journey/suggestions?limit=${bad}`).set(bearer(owner)).expect(400);
   });
 

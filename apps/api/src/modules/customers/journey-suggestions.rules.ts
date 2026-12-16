@@ -153,8 +153,5 @@ function liveEvidence(s: RuleSite, i: RuleInput): { evidence: JourneySuggestionE
       return { since: t, simulated: true, evidence: [{ label: 'Dữ liệu sản lượng (mô phỏng)', value: `Mẫu gần nhất ${fmtDate(t)}` }, { label: 'Trạng thái kết nối', value: SITE_CONNECTION_STATUS_LABELS[s.connectionStatus] }] };
     }
   }
-  if (s.connectionStatus === 'da_ket_noi') {
-    return { since: i.stageEnteredAt.get(s.id) ?? s.createdAt, simulated: false, evidence: [{ label: 'Trạng thái kết nối', value: SITE_CONNECTION_STATUS_LABELS.da_ket_noi }] };
-  }
   return null;
 }

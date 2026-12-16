@@ -30,9 +30,11 @@ describe('journey suggestion rules', () => {
     expect(kinds(computeSuggestions(input({ ...base, vendorBySite: new Map([['11', { status: 'connected', lastSampleAt: day(1) }]]) })))).toEqual([]);
   });
 
-  it('connectionStatus da_ket_noi counts as live; only from lap_dat', () => {
-    expect(kinds(computeSuggestions(input({ sites: [site({ id: '12', connectionStatus: 'da_ket_noi' })], latestActivityByCustomer: new Map([['1', { type: 'ghi_chu', occurredAt: day(1) }]]) })))).toEqual(['stage:12:van_hanh']);
-    expect(computeSuggestions(input({ sites: [site({ id: '13', lifecycleStage: 'bao_gia', connectionStatus: 'da_ket_noi' })], stageEnteredAt: new Map([['13', day(2)]]), latestActivityByCustomer: new Map([['1', { type: 'ghi_chu', occurredAt: day(1) }]]) }))).toEqual([]);
+  it('connectionStatus alone is not live data (stale/missing telemetry, stale vendor sample)', () => {
+    const base = { stageEnteredAt: new Map([['12', day(5)]]), latestActivityByCustomer: new Map([['1', { type: 'ghi_chu' as const, occurredAt: day(1) }]]) };
+    expect(computeSuggestions(input({ ...base, sites: [site({ id: '12', connectionStatus: 'da_ket_noi' })] }))).toEqual([]);
+    expect(computeSuggestions(input({ ...base, sites: [site({ id: '12', connectionStatus: 'da_ket_noi' })], latestSampleBySite: new Map([['12', day(8)]]) }))).toEqual([]);
+    expect(computeSuggestions(input({ ...base, sites: [site({ id: '12', telemetrySource: 'vendor', connectionStatus: 'da_ket_noi' })], vendorBySite: new Map([['12', { status: 'connected', lastSampleAt: day(1) }]]) }))).toEqual([]);
   });
 
   it('van_hanh + open ticket → bao_tri with ticket evidence; bao_tri is never suggested again', () => {
@@ -74,7 +76,7 @@ describe('journey suggestion rules', () => {
     // draft: nothing, neither stage nor stuck nor customer reminder
     expect(computeSuggestions(input({ sites: [site({ id: '42', isDraft: true, connectionStatus: 'da_ket_noi', createdAt: day(90) })] }))).toEqual([]);
     // suggestion present → no stuck for that site
-    const both = computeSuggestions(input({ sites: [site({ id: '43', connectionStatus: 'da_ket_noi' })], stageEnteredAt: new Map([['43', day(90)]]), latestActivityByCustomer: recentAct }));
+    const both = computeSuggestions(input({ sites: [site({ id: '43' })], latestSampleBySite: new Map([['43', day(1)]]), stageEnteredAt: new Map([['43', day(90)]]), latestActivityByCustomer: recentAct }));
     expect(kinds(both)).toEqual(['stage:43:van_hanh']);
   });
 
