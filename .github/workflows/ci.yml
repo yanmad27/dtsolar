@@ -58,6 +58,18 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Migration timestamps unique and increasing (#105)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          node --test tools/
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch --depth=1 origin "$BASE_REF"
+            node tools/check-migration-timestamps.mjs --base-ref FETCH_HEAD
+          else
+            node tools/check-migration-timestamps.mjs
+          fi
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
