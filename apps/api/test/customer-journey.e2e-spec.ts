@@ -57,7 +57,7 @@ beforeAll(async () => {
     return out;
   };
   const a = await mkOrg('A');
-  const ownerRow = (await ds.query('SELECT id, organization_id AS org FROM users WHERE organization_id = ? AND email LIKE ?', [orgIds[0], 'owner@%'])) as { id: string; org: string }[];
+  const ownerRow = (await ds.query('SELECT id, organization_id AS org FROM users WHERE organization_id = $1 AND email COLLATE "C" LIKE $2', [orgIds[0], 'owner@%'])) as { id: string; org: string }[];
   custom = (perms) => jwt.signAsync({ sub: ownerRow[0].id, org: ownerRow[0].org, orgCode: 'JYA', role: 'VIEWER', perms });
   ({ OWNER: owner, MANAGER: manager, TECHNICIAN: tech, VIEWER: viewer } = a);
   other = (await mkOrg('B')).OWNER;
@@ -65,11 +65,11 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   // Remove throwaway orgs: repeat over every tenant table until FK order is satisfied.
-  const tables = ((await ds.query("SELECT DISTINCT TABLE_NAME t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'organization_id'")) as { t: string }[]).map((r) => r.t);
+  const tables = ((await ds.query("SELECT DISTINCT table_name AS t FROM information_schema.columns WHERE table_schema = current_schema() AND column_name = 'organization_id'")) as { t: string }[]).map((r) => r.t);
   for (const id of orgIds) {
     for (let pass = 0; pass < 6; pass++) {
-      for (const t of tables) await ds.query(`DELETE FROM \`${t}\` WHERE organization_id = ?`, [id]).catch(() => null);
-      await ds.query('DELETE FROM organizations WHERE id = ?', [id]).catch(() => null);
+      for (const t of tables) await ds.query(`DELETE FROM "${t}" WHERE organization_id = $1`, [id]).catch(() => null);
+      await ds.query('DELETE FROM organizations WHERE id = $1', [id]).catch(() => null);
     }
   }
   await ds.query("DELETE FROM customer_activities WHERE source = 'manual' AND note = 'manual after seed'");
@@ -142,10 +142,10 @@ describe('stage transitions', () => {
     const id = (await mkSite(owner, customerId, 'Race site', { lifecycleStage: 'tu_van' })).id;
     const res = await Promise.all(['khao_sat', 'bao_gia', 'lap_dat'].map((toStage) => api().post(`/api/v1/sites/${id}/stage-transitions`).set(bearer(owner)).send({ toStage })));
     expect(res.every((r) => r.status === 201)).toBe(true);
-    const rows = (await ds.query('SELECT from_stage, to_stage FROM site_stage_history WHERE site_id = ? ORDER BY id', [id])) as { from_stage: string | null; to_stage: string }[];
+    const rows = (await ds.query('SELECT from_stage, to_stage FROM site_stage_history WHERE site_id = $1 ORDER BY id', [id])) as { from_stage: string | null; to_stage: string }[];
     expect(rows).toHaveLength(4);
     for (let i = 1; i < rows.length; i++) expect(rows[i].from_stage).toBe(rows[i - 1].to_stage);
-    const [s] = (await ds.query('SELECT lifecycle_stage FROM sites WHERE id = ?', [id])) as { lifecycle_stage: string }[];
+    const [s] = (await ds.query('SELECT lifecycle_stage FROM sites WHERE id = $1', [id])) as { lifecycle_stage: string }[];
     expect(s.lifecycle_stage).toBe(rows[3].to_stage);
   });
 
@@ -268,11 +268,11 @@ describe('journey', () => {
   it('missing history: only the CURRENT stage gets an estimated date (site.createdAt)', async () => {
     const c = await mkCustomer(owner, 'Journey fallback');
     const s = await mkSite(owner, c, 'No history', { lifecycleStage: 'van_hanh' });
-    await ds.query('DELETE FROM site_stage_history WHERE site_id = ?', [s.id]); // legacy site created before the history existed
+    await ds.query('DELETE FROM site_stage_history WHERE site_id = $1', [s.id]); // legacy site created before the history existed
     const j = (await api().get(`/api/v1/customers/${c}/journey`).set(bearer(viewer)).expect(200)).body;
     const [js] = j.sites;
     expect(js).toMatchObject({ id: s.id, lifecycleStage: 'van_hanh', projectPath: `/projects/${s.id}` });
-    const [row] = (await ds.query('SELECT created_at FROM sites WHERE id = ?', [s.id])) as { created_at: Date }[];
+    const [row] = (await ds.query('SELECT created_at FROM sites WHERE id = $1', [s.id])) as { created_at: Date }[];
     expect(js.stageDates.van_hanh).toEqual({ enteredAt: row.created_at.toISOString(), estimated: true });
     for (const st of SITE_LIFECYCLE_STAGES.filter((x) => x !== 'van_hanh')) expect(js.stageDates[st]).toBeNull();
     const site = (await api().get(`/api/v1/sites/${s.id}`).set(bearer(owner))).body;
@@ -322,7 +322,7 @@ describe('journey', () => {
     const c = await mkCustomer(owner, 'Journey draft');
     const draft = (await api().post('/api/v1/sites').set(bearer(owner)).send({ customerId: c, name: `Draft ${uniq}`, status: 'ban_nhap' }).expect(201)).body as { id: string };
     const live = await mkSite(owner, c, 'Vendor');
-    await ds.query("UPDATE sites SET telemetry_source = 'vendor' WHERE id = ?", [live.id]);
+    await ds.query("UPDATE sites SET telemetry_source = 'vendor' WHERE id = $1", [live.id]);
     const k = (await api().get(`/api/v1/customers/${c}/journey`).set(bearer(owner)).expect(200)).body;
     const byId = (id: string) => k.sites.find((x: { id: string }) => x.id === id);
     expect(byId(draft.id)).toMatchObject({ isDraft: true, telemetrySource: 'simulated' });
@@ -337,8 +337,8 @@ describe('journey permissions and bounds', () => {
   it('omits alerts/tickets without alerts:read/tickets:read and everything site-derived without sites:read', async () => {
     const c = await mkCustomer(owner, 'Journey perms');
     const site = await mkSite(owner, c, 'Perm site');
-    await ds.query("INSERT INTO tickets (organization_id, code, site_id, title) SELECT organization_id, CONCAT('BT-T', id), id, 'T' FROM sites WHERE id = ?", [site.id]);
-    await ds.query("INSERT INTO alerts (organization_id, site_id, type, severity, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, threshold_pct, expected_slots, current_slots, baseline_days, fixture_key) SELECT organization_id, id, 'output_drop', 'cao', 'A', 'd', '2030-01-01', NOW(3), NOW(3), NOW(3), 1, 1, 1, 1, 1, 1, 7, CONCAT('jy-', id) FROM sites WHERE id = ?", [site.id]);
+    await ds.query("INSERT INTO tickets (organization_id, code, site_id, title) SELECT organization_id, CONCAT('BT-T', id), id, 'T' FROM sites WHERE id = $1", [site.id]);
+    await ds.query("INSERT INTO alerts (organization_id, site_id, type, severity, title, description, window_date, window_end, detected_at, last_detected_at, drop_pct, baseline_value, current_value, threshold_pct, expected_slots, current_slots, baseline_days, fixture_key) SELECT organization_id, id, 'output_drop', 'cao', 'A', 'd', '2030-01-01', NOW(), NOW(), NOW(), 1, 1, 1, 1, 1, 1, 7, CONCAT('jy-', id) FROM sites WHERE id = $1", [site.id]);
     await api().post(`/api/v1/customers/${c}/activities`).set(bearer(owner)).send({ type: 'ghi_chu' }).expect(201);
     const kinds = async (perms: string[]) => {
       const j = (await api().get(`/api/v1/customers/${c}/journey`).set(bearer(await custom(perms))).expect(200)).body;
@@ -356,7 +356,7 @@ describe('journey permissions and bounds', () => {
 
   it('sets truncated=true when a source exceeds its bound', async () => {
     const c = await mkCustomer(owner, 'Journey truncated');
-    const [row] = (await ds.query('SELECT organization_id AS org FROM customers WHERE id = ?', [c])) as { org: string }[];
+    const [row] = (await ds.query('SELECT organization_id AS org FROM customers WHERE id = $1', [c])) as { org: string }[];
     const vals = Array.from({ length: 101 }, (_, i) => `(${row.org}, ${c}, 'ghi_chu', '2030-03-01 00:00:${String(i % 60).padStart(2, '0')}.${String(i).padStart(3, '0')}', 'manual')`).join(',');
     await ds.query(`INSERT INTO customer_activities (organization_id, customer_id, type, occurred_at, source) VALUES ${vals}`);
     const j = (await api().get(`/api/v1/customers/${c}/journey`).set(bearer(viewer)).expect(200)).body;
@@ -368,11 +368,11 @@ describe('journey permissions and bounds', () => {
 describe('KH-0009 demo history', () => {
   it('is present, marked demo, and re-seeding neither duplicates nor drops manual rows', async () => {
     const [cu] = (await ds.query("SELECT c.id, c.organization_id AS org FROM customers c JOIN organizations o ON o.id = c.organization_id WHERE o.code = 'DTSOLAR' AND c.code = 'KH-0009'")) as { id: string; org: string }[];
-    const [site] = (await ds.query("SELECT id FROM sites WHERE organization_id = ? AND slug = 'long-an-1'", [cu.org])) as { id: string }[];
+    const [site] = (await ds.query("SELECT id FROM sites WHERE organization_id = $1 AND slug = 'long-an-1'", [cu.org])) as { id: string }[];
     const manual = (await api().post(`/api/v1/customers/${cu.id}/activities`).set(bearer(dt)).send({ type: 'ghi_chu', note: 'manual after seed' }).expect(201)).body.id;
     const count = async () => ({
-      demoHist: Number(((await ds.query("SELECT COUNT(*) n FROM site_stage_history WHERE site_id = ? AND source = 'demo'", [site.id])) as { n: string }[])[0].n),
-      demoAct: Number(((await ds.query("SELECT COUNT(*) n FROM customer_activities WHERE customer_id = ? AND source = 'demo'", [cu.id])) as { n: string }[])[0].n),
+      demoHist: Number(((await ds.query("SELECT COUNT(*) n FROM site_stage_history WHERE site_id = $1 AND source = 'demo'", [site.id])) as { n: string }[])[0].n),
+      demoAct: Number(((await ds.query("SELECT COUNT(*) n FROM customer_activities WHERE customer_id = $1 AND source = 'demo'", [cu.id])) as { n: string }[])[0].n),
     });
     const before = await count();
     expect(before.demoHist).toBe(6);
@@ -384,7 +384,7 @@ describe('KH-0009 demo history', () => {
     expect(await count()).toEqual(before);
     const list = (await api().get(`/api/v1/customers/${cu.id}/activities?pageSize=100`).set(bearer(dt))).body.items as { id: string; source: string }[];
     expect(list.find((a) => a.id === manual)?.source).toBe('manual');
-    const [{ n }] = (await ds.query('SELECT COUNT(*) n FROM customer_activities WHERE customer_id = ? AND deleted_at IS NULL AND source = "manual" AND id = ?', [cu.id, manual])) as { n: string }[];
+    const [{ n }] = (await ds.query("SELECT COUNT(*) n FROM customer_activities WHERE customer_id = $1 AND deleted_at IS NULL AND source = 'manual' AND id = $2", [cu.id, manual])) as { n: string }[];
     expect(Number(n)).toBe(1);
   });
 
@@ -395,17 +395,17 @@ describe('KH-0009 demo history', () => {
       const t = await api().post(`/api/v1/sites/${site.id}/stage-transitions`).set(bearer(dt)).send({ toStage: 'van_hanh', enteredAt: '2030-01-01T00:00:00.000Z', note: 'manual after seed' }).expect(201);
       manualId = t.body.id;
       await runSeed(ds); await runSeed(ds);
-      const [cur] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = ?', [site.id])) as { s: string }[];
+      const [cur] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = $1', [site.id])) as { s: string }[];
       expect(cur.s).toBe('van_hanh'); // step 30 must not revert it
       const hist = (await api().get(`/api/v1/sites/${site.id}/stage-history`).set(bearer(dt)).expect(200)).body as { id: string; toStage: string; source: string }[];
       expect(hist[hist.length - 1]).toMatchObject({ id: manualId, toStage: 'van_hanh', source: 'manual' });
       expect(hist.filter((h) => h.source === 'demo')).toHaveLength(6);
     } finally {
-      if (manualId) await ds.query('DELETE FROM site_stage_history WHERE id = ?', [manualId]);
-      await ds.query("UPDATE sites SET lifecycle_stage = 'bao_tri' WHERE id = ?", [site.id]);
+      if (manualId) await ds.query('DELETE FROM site_stage_history WHERE id = $1', [manualId]);
+      await ds.query("UPDATE sites SET lifecycle_stage = 'bao_tri' WHERE id = $1", [site.id]);
     }
     await runSeed(ds); // back to the fixture: no non-demo history left, stage stays bao_tri
-    const [back] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = ?', [site.id])) as { s: string }[];
+    const [back] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = $1', [site.id])) as { s: string }[];
     expect(back.s).toBe('bao_tri');
   });
 });
@@ -415,7 +415,7 @@ describe('stage change with activity + bulk stage change (#271)', () => {
   const T0 = '2027-03-01T08:00:00.000Z';
   const post = (url: string, token: string, body: object) => api().post(url).set(bearer(token)).send(body);
   const bulk = (token: string, body: object, c = cust) => post(`/api/v1/customers/${c}/stage-transitions`, token, body);
-  const acts = async (siteId: string) => (await ds.query('SELECT type, note, occurred_at o, created_by cb, customer_id c FROM customer_activities WHERE site_id = ? AND deleted_at IS NULL', [siteId])) as { type: string; note: string | null; o: Date; cb: string; c: string }[];
+  const acts = async (siteId: string) => (await ds.query('SELECT type, note, occurred_at o, created_by cb, customer_id c FROM customer_activities WHERE site_id = $1 AND deleted_at IS NULL', [siteId])) as { type: string; note: string | null; o: Date; cb: string; c: string }[];
   beforeAll(async () => {
     cust = await mkCustomer(owner, 'Bulk KH');
     [s1, s2, s3] = await Promise.all(['A', 'B', 'C'].map(async (n) => (await mkSite(owner, cust, `Bulk ${n}`, { lifecycleStage: 'tu_van' })).id));
@@ -446,7 +446,7 @@ describe('stage change with activity + bulk stage change (#271)', () => {
   it('activity without customers:activity_write → 403 (no stage change), same body without activity is fine', async () => {
     const onlyStage = await custom(['sites:stage_write', 'sites:read']);
     await post(`/api/v1/sites/${s2}/stage-transitions`, onlyStage, { toStage: 'khao_sat', activity: { type: 'khao_sat' } }).expect(403);
-    const [row] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = ?', [s2])) as { s: string }[];
+    const [row] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = $1', [s2])) as { s: string }[];
     expect(row.s).toBe('tu_van');
     await bulk(onlyStage, { siteIds: [s2], toStage: 'khao_sat', logActivity: { type: 'khao_sat' } }).expect(403);
     await post(`/api/v1/sites/${s2}/stage-transitions`, onlyStage, { toStage: 'khao_sat' }).expect(201);
@@ -478,7 +478,7 @@ describe('stage change with activity + bulk stage change (#271)', () => {
     expect(r.body.statusCode).toBe(409);
     expect((r.body.details as string[]).map((d) => d.split(':')[0]).sort()).toEqual([f2, f3].sort());
     for (const [id, st] of [[f1, 'tu_van'], [f2, 'khao_sat'], [f3, 'bao_gia']]) {
-      const [row] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = ?', [id])) as { s: string }[];
+      const [row] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = $1', [id])) as { s: string }[];
       expect(row.s).toBe(st);
       expect(await acts(id)).toHaveLength(0);
     }
@@ -498,7 +498,7 @@ describe('stage change with activity + bulk stage change (#271)', () => {
     await bulk(owner, { siteIds: ['abc'], toStage: 'lap_dat' }).expect(400);
     await bulk(owner, { siteIds: [s1], toStage: 'nope' }).expect(400);
     await api().post(`/api/v1/customers/${cust}/stage-transitions`).send({ siteIds: [s1], toStage: 'lap_dat' }).expect(401);
-    const [row] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = ?', [s1])) as { s: string }[];
+    const [row] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = $1', [s1])) as { s: string }[];
     expect(row.s).toBe('bao_gia');
   });
 });

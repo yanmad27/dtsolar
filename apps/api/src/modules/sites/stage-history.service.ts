@@ -54,7 +54,7 @@ export class StageHistoryService {
 
   /** Latest history `entered_at` of a site (null = no history). */
   async latestEntered(m: EntityManager, organizationId: string, siteId: string): Promise<Date | null> {
-    const [row] = (await m.query('SELECT MAX(`entered_at`) AS latest FROM `site_stage_history` WHERE `organization_id` = ? AND `site_id` = ? AND `deleted_at` IS NULL', [organizationId, siteId])) as { latest: Date | null }[];
+    const [row] = (await m.query('SELECT MAX(entered_at) AS latest FROM site_stage_history WHERE organization_id = $1 AND site_id = $2 AND deleted_at IS NULL', [organizationId, siteId])) as { latest: Date | null }[];
     return row?.latest ? new Date(row.latest) : null;
   }
 

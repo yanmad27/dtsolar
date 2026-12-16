@@ -14,8 +14,8 @@ import type { CreateTechnicianDto } from './technicians.dto';
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const generateTemporaryPassword = (length = 12): string => Array.from({ length }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
 
-interface Row { id: string; fullName: string; email: string; isActive: number; openTickets: string }
-const toDto = (r: Row): TechnicianDto => ({ id: String(r.id), fullName: r.fullName, email: r.email, isActive: !!Number(r.isActive), openTickets: Number(r.openTickets) });
+interface Row { id: string; fullName: string; email: string; isActive: boolean; openTickets: string }
+const toDto = (r: Row): TechnicianDto => ({ id: String(r.id), fullName: r.fullName, email: r.email, isActive: !!r.isActive, openTickets: Number(r.openTickets) });
 
 @Injectable()
 export class TechniciansService {
@@ -24,7 +24,7 @@ export class TechniciansService {
   /** Users of the caller's org whose role is TECHNICIAN (active or not), with their open ticket count. */
   async list(u: AuthUser): Promise<TechnicianDto[]> {
     const rows: Row[] = await this.ds.query(
-      "SELECT u.`id` AS id, u.`full_name` AS fullName, u.`email` AS email, u.`is_active` AS isActive, (SELECT COUNT(*) FROM `tickets` t WHERE t.`organization_id` = u.`organization_id` AND t.`assignee_id` = u.`id` AND t.`deleted_at` IS NULL AND t.`status` <> 'hoan_thanh') AS openTickets FROM `users` u JOIN `roles` r ON r.`id` = u.`role_id` AND r.`organization_id` = u.`organization_id` AND r.`deleted_at` IS NULL WHERE u.`organization_id` = ? AND u.`deleted_at` IS NULL AND r.`code` = ? ORDER BY u.`full_name` ASC, u.`id` ASC",
+      `SELECT u.id AS id, u.full_name AS "fullName", u.email AS email, u.is_active AS "isActive", (SELECT COUNT(*) FROM tickets t WHERE t.organization_id = u.organization_id AND t.assignee_id = u.id AND t.deleted_at IS NULL AND t.status <> 'hoan_thanh') AS "openTickets" FROM users u JOIN roles r ON r.id = u.role_id AND r.organization_id = u.organization_id AND r.deleted_at IS NULL WHERE u.organization_id = $1 AND u.deleted_at IS NULL AND r.code = $2 ORDER BY u.full_name COLLATE "vi_icu" ASC, u.id ASC`,
       [u.organizationId, RoleCode.TECHNICIAN],
     );
     return rows.map(toDto);
