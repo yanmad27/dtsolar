@@ -60,6 +60,12 @@ export interface AppEnv {
   fileSweepGraceHours: number;
   fileSweepMaxSample: number;
   fileSweepMaxDelete: number;
+  /** Raw telemetry retention (#41): days kept (per org clock), rows per delete batch, max batches per org and table per run. Lenient: bad values fall back. */
+  /** `off` | `dry-run` (default: log would-delete counts, delete nothing) | `delete`. Strict: anything else (blank, typo, wrong case) is `dry-run`, never `delete`. */
+  telemetryRetentionMode: 'off' | 'dry-run' | 'delete';
+  telemetryRawRetentionDays: number;
+  telemetryRetentionBatchSize: number;
+  telemetryRetentionMaxBatches: number;
 }
 
 export interface GithubAppEnv {
@@ -263,6 +269,11 @@ function lenientInt(v: string | undefined, def: number, min: number, max: number
   return Number.isInteger(n) && n >= min && n <= max ? n : def;
 }
 
+function parseRetentionMode(v: string | undefined): 'off' | 'dry-run' | 'delete' {
+  const t = v?.trim(); // exact match after trim: no case folding, so DELETE / Delete / OFF are dry-run
+  return t === 'off' || t === 'delete' ? t : 'dry-run';
+}
+
 export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
   const integrationsKey = e.INTEGRATIONS_ENCRYPTION_KEY?.trim() || undefined;
   const solaxRedirectUri = parseSolaxRedirectUri(e);
@@ -316,6 +327,10 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     fileSweepGraceHours: lenientInt(e.FILE_SWEEP_GRACE_HOURS, 24, 1, 24 * 365),
     fileSweepMaxSample: lenientInt(e.FILE_SWEEP_MAX_SAMPLE, 20, 0, 200),
     fileSweepMaxDelete: lenientInt(e.FILE_SWEEP_MAX_DELETE, 1000, 0, 100_000),
+    telemetryRetentionMode: parseRetentionMode(e.TELEMETRY_RETENTION_MODE),
+    telemetryRawRetentionDays: lenientInt(e.TELEMETRY_RAW_RETENTION_DAYS, 30, 1, 3650),
+    telemetryRetentionBatchSize: lenientInt(e.TELEMETRY_RETENTION_BATCH_SIZE, 5000, 100, 100_000),
+    telemetryRetentionMaxBatches: lenientInt(e.TELEMETRY_RETENTION_MAX_BATCHES, 200, 1, 10_000),
   };
 }
 
