@@ -118,10 +118,10 @@ describe('BulkStageBar', () => {
     expect((screen.getByLabelText('Giai đoạn') as HTMLSelectElement).value).toBe('bao_tri');
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
     await waitFor(() => expect(body('/customers/13/stage-transitions')).not.toBeNull());
-    expect(body('/customers/13/stage-transitions')).toEqual({ siteIds: ['1', '2'], toStage: 'bao_tri', logActivity: { type: 'ghi_chu' } });
+    expect(body('/customers/13/stage-transitions')).toEqual({ siteIds: ['1', '2'], toStage: 'bao_tri', enteredAt: '2026-12-14T05:00:00.000Z', logActivity: { type: 'ghi_chu' } });
     await waitFor(() => expect(done).toHaveBeenCalled());
   });
-  it('sends enteredAt only when the user picked a date', async () => {
+  it('untouched date sends the real current instant; a picked date sends its VN midnight', async () => {
     const { BulkStageBar } = await import('./BulkStageBar');
     wrap(<BulkStageBar customerId="13" selected={sites.slice(0, 2)} onDone={() => {}} />);
     fireEvent.change(screen.getByLabelText(/^Ngày/), { target: { value: '10/12/2026' } });
