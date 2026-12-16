@@ -149,6 +149,8 @@ useShellSearch({
 - Input: `role=combobox`, `aria-autocomplete=list`, `aria-expanded`, `aria-controls` (listbox id, only while the list is shown), `aria-activedescendant` (active option id). Options: `role=option`, `aria-selected`. Ids come from `useId`, so they are unique per AppShell.
 - Keys: ArrowDown/ArrowUp move (wrapping) and open, Enter selects the active option, Escape closes; typing opens; blur outside closes. Focus stays on the input (options use `mousedown.preventDefault`).
 - Anchoring: the popover is `absolute top-full` inside a `relative` wrapper around the input, so it scrolls with the page (no `position: fixed`).
+- `results` may be built inline, but memoise it on hot pages (it re-registers on every render of the caller). A component that consumes the shell search config must not itself call `useShellSearch` with inline `results`.
+- IME composition keys (`isComposing`/keyCode 229) are ignored, so Telex/VNI input is never hijacked. The active option is tracked by `key` (survives result refreshes) and scrolled into view; option ids are `useId` + index.
 - Exports: `ShellSearchResults`, `ShellSearchOption` from `@/core`. Tests: `core/searchSlot115.test.tsx`.
 
 ## Files: upload and attachment list (`core/files`)

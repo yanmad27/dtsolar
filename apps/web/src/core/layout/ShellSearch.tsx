@@ -89,15 +89,22 @@ export function ShellSearchInput({ icon }: { icon: ReactNode }) {
 function ComboboxField({ icon, c, results, controlled }: { icon: ReactNode; c: ShellSearchConfig; results: ShellSearchResults; controlled: boolean }) {
   const uid = useId();
   const listId = `${uid}-listbox`;
-  const optId = (key: string) => `${uid}-opt-${key}`;
+  const optId = (i: number) => `${uid}-opt-${i}`;
   const [open, setOpen] = useState(false);
-  const [raw, setActive] = useState(-1);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
   const { options } = results;
   const hasList = options.length > 0;
   const expanded = open && (hasList || !!results.emptyText);
-  const active = expanded && raw >= 0 && raw < options.length ? raw : -1;
+  const active = expanded && activeKey !== null ? options.findIndex((o) => o.key === activeKey) : -1;
+  const setActive = (i: number) => setActiveKey(i >= 0 && i < options.length ? options[i].key : null);
   const select = (o: ShellSearchOption) => { setOpen(false); setActive(-1); results.onSelect(o); };
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const el = active >= 0 ? listRef.current?.children[active] : undefined;
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+  }, [active]);
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return; // IME composition (Telex/VNI) owns these keys
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (!hasList) return;
       e.preventDefault();
@@ -117,7 +124,7 @@ function ComboboxField({ icon, c, results, controlled }: { icon: ReactNode; c: S
         <input
           key={controlled ? 'c' : 'u'} type="search" role="combobox" aria-autocomplete="list" aria-haspopup="listbox"
           aria-expanded={expanded} aria-controls={expanded && hasList ? listId : undefined}
-          aria-activedescendant={active >= 0 ? optId(options[active].key) : undefined}
+          aria-activedescendant={active >= 0 ? optId(active) : undefined}
           aria-label={c.label ?? 'Tìm kiếm'} className={inputClass} placeholder={c.placeholder ?? DEFAULT_SEARCH_PLACEHOLDER}
           {...(controlled ? { value: c.value } : {})}
           onChange={(e) => { setOpen(true); setActive(-1); if (controlled) c.onChange!(e.target.value); }}
@@ -126,12 +133,12 @@ function ComboboxField({ icon, c, results, controlled }: { icon: ReactNode; c: S
         />
       </label>
       {expanded && (
-        <div data-testid="shell-search-results" className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-auto rounded-card border border-line bg-surface py-1 shadow-lg">
+        <div data-testid="shell-search-results" onMouseDown={(e) => e.preventDefault()} className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-auto rounded-card border border-line bg-surface py-1 shadow-lg">
           {hasList ? (
-            <ul id={listId} role="listbox" aria-label={results.listLabel ?? 'Kết quả tìm kiếm'}>
+            <ul ref={listRef} id={listId} role="listbox" aria-label={results.listLabel ?? 'Kết quả tìm kiếm'}>
               {options.map((o, i) => (
-                <li key={o.key} id={optId(o.key)} role="option" aria-selected={i === active}
-                  onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => select(o)}
+                <li key={o.key} id={optId(i)} role="option" aria-selected={i === active}
+                  onMouseMove={() => setActive(i)} onClick={() => select(o)}
                   className={cn('cursor-pointer px-4 py-2 text-sm text-ink', i === active && 'bg-slate-100')}>
                   {results.renderOption ? results.renderOption(o, { active: i === active }) : o.label}
                 </li>
