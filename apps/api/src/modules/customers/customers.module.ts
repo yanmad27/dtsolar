@@ -5,6 +5,8 @@ import { FileLinkRegistry } from '../../core/file-links';
 import { CustomerActivity } from '../../database/entities/customer-activity.entity';
 import { DemoSummariesModule } from '../demo-summaries/demo-summaries.module';
 import { SitesModule } from '../sites/sites.module';
+import { StageBulkController } from './stage-bulk.controller';
+import { StageBulkService } from './stage-bulk.service';
 import { ActivitiesController } from './activities.controller';
 import { ActivitiesService } from './activities.service';
 import { CustomersController } from './customers.controller';
@@ -14,8 +16,8 @@ import { JourneySuggestionsController } from './journey-suggestions.controller';
 import { JourneySuggestionsService } from './journey-suggestions.service';
 
 @Module({
-  imports: [DemoSummariesModule, SitesModule], controllers: [CustomersController, ActivitiesController, JourneySuggestionsController],
-  providers: [CustomersService, ActivitiesService, JourneyService, JourneySuggestionsService, Clock], exports: [CustomersService],
+  imports: [DemoSummariesModule, SitesModule], controllers: [CustomersController, ActivitiesController, JourneySuggestionsController, StageBulkController],
+  providers: [CustomersService, ActivitiesService, JourneyService, JourneySuggestionsService, StageBulkService, Clock], exports: [CustomersService],
 })
 export class CustomersModule implements OnModuleInit {
   constructor(private readonly links: FileLinkRegistry) {}
