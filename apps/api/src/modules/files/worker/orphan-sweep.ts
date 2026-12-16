@@ -54,7 +54,7 @@ export interface SweepResult {
   rowScanSkipped: boolean;
   /** Directories the walk could not read; any > 0 suppresses row deletion. */
   scanErrors: number;
-  /** Why row deletion was withheld although dryRun is false (reporting continues). */
+  /** Why row deletion is (live run) or would be (dry-run) withheld; reporting continues. */
   rowDeleteSuppressed?: 'no-blobs-seen' | 'scan-errors' | 'majority-missing';
 }
 
@@ -79,6 +79,10 @@ async function* walk(dir: string, errors: { n: number }): AsyncGenerator<{ abs: 
     }
   }
 }
+
+/** A path counts as present unless lstat says it is definitely absent (EACCES/EIO etc. => present, never deleted). */
+const isPresent = (abs: string): Promise<boolean> =>
+  lstat(abs).then(() => true, (e: NodeJS.ErrnoException) => e.code !== 'ENOENT' && e.code !== 'ENOTDIR');
 
 /** Contained absolute path or null (invalid / escaping paths are never touched). */
 function contained(storage: FileStorageService, rel: string): string | null {
@@ -153,7 +157,7 @@ export async function sweepOrphanFiles(ds: DataSource, storage: FileStorageServi
       const abs = contained(storage, r.relativePath);
       if (!abs) continue; // invalid path: leave alone
       // lstat: a dangling or replaced path is judged without following links; any existing entry counts as present.
-      if (await lstat(abs).then(() => true, (e: NodeJS.ErrnoException) => e.code !== 'ENOENT' && e.code !== 'ENOTDIR')) continue;
+      if (await isPresent(abs)) continue;
       res.orphanRows++;
       if (res.orphanRowSample.length < cfg.maxSample) res.orphanRowSample.push({ id: r.id, path: r.relativePath });
       if (!cfg.dryRun && toDelete.length < cfg.maxDelete) toDelete.push({ id: r.id, abs });
@@ -161,15 +165,16 @@ export async function sweepOrphanFiles(ds: DataSource, storage: FileStorageServi
   }
 
   // Deletion guards: a wrong/empty/remounted storage root or a partial walk makes live rows look orphaned.
-  if (!cfg.dryRun && toDelete.length) {
+  if (res.orphanRows > 0) {
     if (res.scanErrors > 0) res.rowDeleteSuppressed = 'scan-errors';
     else if (res.blobsScanned === 0 && res.rowsChecked > 0) res.rowDeleteSuppressed = 'no-blobs-seen';
     else if (res.rowsChecked >= 10 && res.orphanRows / res.rowsChecked > 0.5) res.rowDeleteSuppressed = 'majority-missing';
     if (res.rowDeleteSuppressed) {
-      Logger.warn(`files.orphan-sweep: row deletion suppressed (${res.rowDeleteSuppressed}); ${res.orphanRows}/${res.rowsChecked} rows missing, ${res.blobsScanned} blobs seen, ${res.scanErrors} scan errors. Check STORAGE_ROOT.`, 'OrphanSweep');
-    } else {
+      const msg = `files.orphan-sweep: row deletion ${cfg.dryRun ? 'would be' : 'was'} suppressed (${res.rowDeleteSuppressed}); ${res.orphanRows}/${res.rowsChecked} rows missing, ${res.blobsScanned} blobs seen, ${res.scanErrors} scan errors. Check STORAGE_ROOT.`;
+      if (cfg.dryRun) Logger.log(msg, 'OrphanSweep'); else Logger.warn(msg, 'OrphanSweep');
+    } else if (!cfg.dryRun) {
       for (const d of toDelete) {
-        if (await lstat(d.abs).then(() => true, () => false)) continue; // reappeared
+        if (await isPresent(d.abs)) continue; // reappeared
         const del = await repo.createQueryBuilder().delete().from(File)
           .where('id = :id', { id: d.id }).andWhere('createdAt < :cutoff', { cutoff }).andWhere('deletedAt IS NULL').execute();
         res.deletedRows += del.affected ?? 0;

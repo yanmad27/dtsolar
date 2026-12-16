@@ -150,6 +150,8 @@ describe('files.orphan-sweep', () => {
     try {
       const ids = [await row(rel('e1'), 30), await row(rel('e2'), 30)];
       mkdirSync(storage.resolveContained(`organizations/${o}`), { recursive: true }); // exists, but empty
+      const dry = await run();
+      expect(dry.rowDeleteSuppressed).toBe('no-blobs-seen'); // dry-run shows what a live run would withhold
       const r = await run({ dryRun: false });
       expect(r.orphanRows).toBe(2);
       expect(r.deletedRows).toBe(0);
@@ -184,7 +186,8 @@ describe('files.orphan-sweep', () => {
       const id = await row(rel('gone'), 30);
       chmodSync(locked, 0o000);
       const r = await run({ dryRun: false });
-      if (r.scanErrors === 0) return; // running as root: chmod does not block readdir
+      if (process.getuid?.() === 0) return; // root: chmod does not block readdir
+      expect(r.scanErrors).toBeGreaterThan(0);
       expect(r.rowDeleteSuppressed).toBe('scan-errors');
       expect(r.deletedRows).toBe(0);
       expect(await rowExists(id)).toBe(true);
