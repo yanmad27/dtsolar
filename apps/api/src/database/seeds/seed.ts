@@ -58,7 +58,8 @@ export async function runSeed(ds: DataSource): Promise<void> {
     });
   }
   const dt = await ds.getRepository(Organization).findOneByOrFail({ code: 'DTSOLAR' });
-  // Telemetry/alerts stay on the real clock until F4c re-anchors simulation on demo_now (K1); ctx.now is the real time for now.
+  // ctx.now is the REAL time of the run. DTSOLAR's data is anchored on its own frozen clock (organizations.demo_now, set by steps/10-org-clock),
+  // which the steps read from the org row; ctx.now only feeds an org WITHOUT demo_now (real-clock behaviour). See docs/api-contract.md "Demo clock".
   const now = new Date();
   for (const step of await loadSeedSteps()) await step.run({ ds, organizationId: dt.id, now });
 }

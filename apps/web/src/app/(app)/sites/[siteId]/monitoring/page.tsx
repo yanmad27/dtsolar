@@ -5,7 +5,7 @@ import { CONNECTOR_VENDOR_LABELS, MONITORING_RANGES, type MonitoringRange } from
 import { DayNavigator, EmptyState, ErrorState, LinkButton, LoadingSkeleton, PageHeader, SegmentedControl, vnDateOf } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useReportMonitoringViewed } from '@/lib/api/onboarding-hooks';
-import { useIsDemoOrg, useSiteDaySummary, useSiteDetail, useSiteDevices, useSiteEvents } from '@/lib/api/hooks';
+import { useIsDemoOrg, useOrgNow, useSiteDaySummary, useSiteDetail, useSiteDevices, useSiteEvents } from '@/lib/api/hooks';
 import { DayCurveCard, DayKpis, DevicesCard, EventsCard, WeatherCard } from '@/components/monitoring/DayView';
 import { PeriodView } from '@/components/monitoring/PeriodView';
 import { SiteHeaderCard } from '@/components/monitoring/SiteHeaderCard';
@@ -42,6 +42,7 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
   const { range, date, setRange, setDate } = useMonitoringQuery();
   useReportMonitoringViewed();
   const demo = useIsDemoOrg();
+  const orgNow = useOrgNow().now;
   const summary = useSiteDaySummary(siteId, range === 'day' ? date : '');
   const detail = useSiteDetail(siteId);
   const devices = useSiteDevices(siteId, 1, FEATURED_DEVICES);
@@ -58,7 +59,7 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
         <PageHeader title="Giám sát công trình" actions={(
           <>
             <SegmentedControl label="Khoảng thời gian" value={range} onChange={setRange} options={MONITORING_RANGES.map((r) => ({ value: r, label: RANGE_LABELS[r] }))} />
-            <DateField committed={date || vnDateOf(new Date())} range={range} onCommit={setDate} />
+            {(date || orgNow) && <DateField committed={date || vnDateOf(orgNow!)} range={range} onCommit={setDate} />}
           </>
         )} />
         <ErrorState message="Không tải được dữ liệu giám sát." {...errorStateProps(summary.error)} onRetry={() => void summary.refetch()} />
