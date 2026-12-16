@@ -1,6 +1,6 @@
 # Status — MVP delivery handoff
 
-Updated: 2026-12-14. Audience: someone new who must run, demo, redeploy and own the product.
+Updated: 2026-12-16. Audience: someone new who must run, demo, redeploy and own the product.
 
 ## Current handoff (2026-12-14)
 
@@ -9,8 +9,15 @@ Start with the root [README](../README.md). Earlier sections below are the histo
 - PR #245 added the configurable OpenAI-compatible support chat / bug-summary provider; root-cause analysis remains rule-based.
 - [PR #249](https://github.com/yanmad27/dtsolar/pull/249) merged as `1eff367` and deployed to the public demo (then https://dtsolar.rsrm.dev, now a legacy host) on 14/12/2026. CI (including migrations and API/web tests) passed. Browser verification: demo login → Settings → all seven requested brands plus Growatt; correct native/bridge modes, public-demo save disabled, no page errors/HTTP 5xx; health DB/Redis/realtime OK.
 - Settings now manages vendor connections. Deye/Solis/SolaX have initial native latest-snapshot adapters; Huawei/Sungrow/LuxPower/GoodWe and existing Growatt have normalized authenticated bridge ingestion only. Per-brand bridge processes and those native adapters are not implemented. Vendor credential/hardware tests remain pending.
-- Demo real-connection allowance (#284): `organizations.allow_real_connections` (DTSOLAR only, set by migration) lets the demo org hold ONE locked real connection (SolaX PoC, site 477); demo-reset preserves vendor-mode sites, their connection/devices/readings and customer; seed and simulator never touch vendor sites. See docs/integrations/implementation.md.
-- Native SolaX snapshot adapter (#278): client_credentials token cached sealed in the connection, device list + realtime_data in batches, OAuth refresh upkeep; production verification pending. SolaX OAuth2 redirect callback + authorize endpoint (#274): token pair sealed in the credential vault; reachable end to end only after the native SolaX adapter lands (SolaX is still bridge-only; refresh and snapshot adapter pending).
+- Demo real-connection allowance (#286): `organizations.allow_real_connections` (DTSOLAR only, set by migration) lets the demo org hold ONE locked real connection (SolaX PoC, site 477); demo-reset preserves vendor-mode sites, their connection/devices/readings and customer; seed and simulator never touch vendor sites. See docs/integrations/implementation.md.
+- SolaX is native, not bridge-only. Landed on main: OAuth2 callback `GET /api/v1/integrations/solax/oauth/callback` and `POST /integrations/:id/solax/authorize` ([#276](https://github.com/yanmad27/dtsolar/pull/276)); native snapshot adapter with client_credentials, config region eu|cn|in and businessType, behind the connector interface like Deye/Solis ([#280](https://github.com/yanmad27/dtsolar/pull/280)); per-org `allow_real_connections` for the DTSOLAR demo org ([#286](https://github.com/yanmad27/dtsolar/pull/286)).
+- DTSOLAR real-data PoC (verified 2026-12-16): site 477 "Hệ thống SolaX X1 – dữ liệu thật" holds one native SolaX connection, which syncs. Monitoring shows "Dữ liệu thật · SolaX Cloud", and the values match SolaX realtime data. Known limits:
+  1. The SolaX OAuth sign-in is not completed. SolaX rejects our account at login with "User type is restricted" (installer account). OAuth is deferred; data uses client_credentials polling.
+  2. Until an OAuth sign-in completes, any demo owner could bind their own SolaX account (one-time slot, first come).
+  3. Credential rotation or removal of the locked connection needs an admin/DB step.
+  4. The web has no copy yet for the OAuth reasons `oauth_completed` / `connection_busy`.
+  5. The SolaX banner shows a single snapshot point per sync; total energy and PR show "—".
+  6. Simulated sites' monitoring pages lack the "mô phỏng" label; only the dashboard has it. This predates this work.
 - Live readings are isolated from simulator data; vendor sites block simulation and simulator-only drop detection. Missing metrics stay unknown; native historical backfill and alarm ingestion remain open in [#248](https://github.com/yanmad27/dtsolar/issues/248).
 - Production encryption key is configured and privately backed up. Keep it stable; no credential/key values belong in this repo. See [integration runbook](integrations/implementation.md).
 - Release Please is not configured; no tags or GitHub Releases as of this handoff. Merging main auto-deploys independently of release/version automation.
