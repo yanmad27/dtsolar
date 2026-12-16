@@ -39,7 +39,7 @@ async function signup(): Promise<Tenant> {
   const code = uniq(); created.push(code);
   const res = await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty phiếu', organizationCode: code, fullName: 'Chủ', email: 'o@pb.vn', password: 'matkhau123' }).expect(201);
   const token = res.body.accessToken as string;
-  const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
+  const org = String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
   const customer = (await http.post('/api/v1/customers').set(bearer(token)).send({ name: 'KH phiếu', contactName: 'Anh Ba', phone: '0901234567' }).expect(201)).body.id as string;
   return { token, org, code, customer, site: await mkSite({ token, org, customer }) };
 }
@@ -62,10 +62,10 @@ async function alertOf(t: Tenant, siteId = t.site.id): Promise<{ alert: AlertDto
 /** A user of an arbitrary role inside a throwaway org (password demo123). */
 async function mkUser(t: Tenant, role: RoleCode, opts: { active?: boolean } = {}): Promise<{ id: string; token: string; email: string }> {
   const email = `${role.toLowerCase()}-${Math.random().toString(36).slice(2, 8)}@pb.vn`;
-  const [r] = await ds.query('SELECT id FROM roles WHERE organization_id = ? AND code = ?', [t.org, role]);
+  const [r] = await ds.query('SELECT id FROM roles WHERE organization_id = $1 AND code = $2', [t.org, role]);
   const hash = await bcrypt.hash('demo123', 4);
-  const ins = await ds.query('INSERT INTO users (organization_id, email, password_hash, full_name, role_id, is_active) VALUES (?, ?, ?, ?, ?, ?)', [t.org, email, hash, `${role} ${email}`, r.id, opts.active === false ? 0 : 1]);
-  return { id: String(ins.insertId), token: await login(t.code, email), email };
+  const ins = await ds.query('INSERT INTO users (organization_id, email, password_hash, full_name, role_id, is_active) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id', [t.org, email, hash, `${role} ${email}`, r.id, opts.active !== false]);
+  return { id: String(ins[0].id), token: await login(t.code, email), email };
 }
 const mkTech = async (t: Tenant, fullName = 'Kỹ thuật viên A') => {
   const res = await http.post('/api/v1/technicians').set(bearer(t.token)).send({ fullName, email: `kt-${Math.random().toString(36).slice(2, 8)}@pb.vn` }).expect(201);
@@ -74,7 +74,7 @@ const mkTech = async (t: Tenant, fullName = 'Kỹ thuật viên A') => {
 const post = (t: string, path: string, body: object = {}) => http.post(`/api/v1${path}`).set(bearer(t)).send(body);
 const mkTicket = async (t: Tenant, body: object = {}): Promise<TicketDto> =>
   (await post(t.token, '/tickets', { siteId: t.site.id, title: 'Kiểm tra inverter', ...body }).expect(201)).body;
-const setStatus = (id: string, status: TicketStatus) => ds.query('UPDATE tickets SET status = ? WHERE id = ?', [status, id]);
+const setStatus = (id: string, status: TicketStatus) => ds.query('UPDATE tickets SET status = $1 WHERE id = $2', [status, id]);
 const detail = async (t: string, id: string) => (await http.get(`/api/v1/tickets/${id}`).set(bearer(t)).expect(200)).body as TicketDetailDto;
 const count = async (sql: string, args: unknown[]) => Number((await ds.query(`SELECT COUNT(*) n FROM ${sql}`, args))[0].n);
 
@@ -110,11 +110,11 @@ beforeAll(async () => {
 afterAll(async () => {
   sockets.forEach((s) => s.close());
   for (const code of created) {
-    const org = '(SELECT id FROM organizations WHERE code = ?)';
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
     for (const t of ['ticket_events', 'tickets', 'ticket_sequences', 'alert_analyses', 'alerts', 'telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'devices', 'sites', 'customers', 'refresh_tokens', 'refresh_token_families', 'files', 'users', 'roles']) {
       await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
     }
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app?.close();
 });
@@ -125,7 +125,7 @@ describe('technicians', () => {
     expect(raw.headers['cache-control']).toBe('no-store');
     expect(techA.temporaryPassword).toMatch(/^[A-Za-z0-9]{12}$/);
     expect(techA.technician).toMatchObject({ isActive: true, openTickets: 0 });
-    const [u] = await ds.query('SELECT u.organization_id o, u.password_hash h, r.code c FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?', [techA.technician.id]);
+    const [u] = await ds.query('SELECT u.organization_id o, u.password_hash h, r.code c FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = $1', [techA.technician.id]);
     expect(String(u.o)).toBe(A.org);
     expect(u.c).toBe('TECHNICIAN');
     expect(u.h).not.toContain(techA.temporaryPassword);
@@ -174,8 +174,8 @@ describe('create from an alert (idempotent)', () => {
     const again = await post(A.token, '/tickets', { alertId: alertA.id, title: 'Tiêu đề khác' }).expect(200);
     expect(again.body.id).toBe(t1.id);
     expect(again.body.title).toBe(t1.title);
-    expect(await count('tickets WHERE alert_id = ?', [alertA.id])).toBe(1);
-    expect(await count('ticket_events WHERE ticket_id = ?', [t1.id])).toBe(2);
+    expect(await count('tickets WHERE alert_id = $1', [alertA.id])).toBe(1);
+    expect(await count('ticket_events WHERE ticket_id = $1', [t1.id])).toBe(2);
   });
 
   it('concurrent creates for one alert -> exactly one 201, the rest 200 with the same id', async () => {
@@ -184,7 +184,7 @@ describe('create from an alert (idempotent)', () => {
     expect(rs.filter((r) => r.status === 201)).toHaveLength(1);
     expect(rs.filter((r) => r.status === 200)).toHaveLength(5);
     expect(new Set(rs.map((r) => r.body.id)).size).toBe(1);
-    expect(await count('tickets WHERE alert_id = ?', [a2.id])).toBe(1);
+    expect(await count('tickets WHERE alert_id = $1', [a2.id])).toBe(1);
   });
 
   it('concurrent creates (no alert) get unique, gap-free codes for the day', async () => {
@@ -208,11 +208,11 @@ describe('create from an alert (idempotent)', () => {
 
   it('the 10 000th ticket of a day is refused (409) and the counter stays at 9999', async () => {
     const t = await signup();
-    await ds.query("INSERT INTO ticket_sequences (organization_id, `day`, `last_value`) VALUES (?, '260615', 9999)", [t.org]);
+    await ds.query("INSERT INTO ticket_sequences (organization_id, day, last_value) VALUES ($1, '260615', 9999)", [t.org]);
     const r = await post(t.token, '/tickets', { siteId: t.site.id, title: 'Quá giới hạn' }).expect(409);
     expect(r.body.message).toBe('Đã đạt giới hạn 9999 phiếu bảo trì trong ngày');
-    expect(Number((await ds.query("SELECT `last_value` v FROM ticket_sequences WHERE organization_id = ? AND `day` = '260615'", [t.org]))[0].v)).toBe(9999);
-    expect(await count('tickets WHERE organization_id = ?', [t.org])).toBe(0);
+    expect(Number((await ds.query("SELECT last_value v FROM ticket_sequences WHERE organization_id = $1 AND day = '260615'", [t.org]))[0].v)).toBe(9999);
+    expect(await count('tickets WHERE organization_id = $1', [t.org])).toBe(0);
   });
 
   it('validates the body: a site or an alert is required, a title when there is no alert, ids, dates, analysis without alert', async () => {
@@ -236,7 +236,7 @@ describe('references are verified to the caller org', () => {
     const t1 = await mkTicket(t);
     await mkTicket(t, { siteId: other.id });
     await mkTicket(t, { siteId: other.id, title: 'Phiếu thứ hai' });
-    await setStatus(t1.id, 'hoan_thanh'); await ds.query('UPDATE tickets SET completed_at = NOW() WHERE id = ?', [t1.id]);
+    await setStatus(t1.id, 'hoan_thanh'); await ds.query('UPDATE tickets SET completed_at = NOW() WHERE id = $1', [t1.id]);
     const sum = async (qs: string) => (await http.get(`/api/v1/tickets?pageSize=1${qs}`).set(bearer(t.token)).expect(200)).body.summary;
     const all = await sum('');
     expect(Object.values(all.byStatus).reduce((a: number, b) => a + (b as number), 0)).toBe(3);
@@ -252,8 +252,8 @@ describe('references are verified to the caller org', () => {
     const t = await signup();
     const sites = http;
     const draft = (await sites.post('/api/v1/sites').set(bearer(t.token)).send({ customerId: t.customer, name: 'Nháp phiếu', status: 'ban_nhap' }).expect(201)).body;
-    const count = async () => Number((await ds.query('SELECT COUNT(*) n FROM tickets WHERE organization_id = (SELECT organization_id FROM sites WHERE id = ?)', [draft.id]))[0].n);
-    const events = async () => Number((await ds.query('SELECT COUNT(*) n FROM ticket_events WHERE organization_id = (SELECT organization_id FROM sites WHERE id = ?)', [draft.id]))[0].n);
+    const count = async () => Number((await ds.query('SELECT COUNT(*) n FROM tickets WHERE organization_id = (SELECT organization_id FROM sites WHERE id = $1)', [draft.id]))[0].n);
+    const events = async () => Number((await ds.query('SELECT COUNT(*) n FROM ticket_events WHERE organization_id = (SELECT organization_id FROM sites WHERE id = $1)', [draft.id]))[0].n);
     const summary = async () => JSON.stringify((await http.get('/api/v1/dashboard').set(bearer(t.token)).expect(200)).body.tickets);
     const [c0, e0, s0] = [await count(), await events(), await summary()];
     const res = await post(t.token, '/tickets', { siteId: draft.id, title: 'x' }).expect(409);
@@ -281,9 +281,9 @@ describe('references are verified to the caller org', () => {
     await post(A.token, '/tickets', { siteId: A.site.id, title: 'x', assigneeId: viewerA.id }).expect(400);
     const inactive = await mkUser(A, RoleCode.TECHNICIAN, { active: false }).catch(() => null);
     expect(inactive).toBeNull(); // an inactive account cannot even log in
-    const [r] = await ds.query("SELECT id FROM roles WHERE organization_id = ? AND code = 'TECHNICIAN'", [A.org]);
-    const ins = await ds.query("INSERT INTO users (organization_id, email, password_hash, full_name, role_id, is_active) VALUES (?, 'off@pb.vn', 'x', 'Nghỉ việc', ?, 0)", [A.org, r.id]);
-    const res = await post(A.token, '/tickets', { siteId: A.site.id, title: 'x', assigneeId: String(ins.insertId) }).expect(400);
+    const [r] = await ds.query("SELECT id FROM roles WHERE organization_id = $1 AND code = 'TECHNICIAN'", [A.org]);
+    const ins = await ds.query("INSERT INTO users (organization_id, email, password_hash, full_name, role_id, is_active) VALUES ($1, 'off@pb.vn', 'x', 'Nghỉ việc', $2, false) RETURNING id", [A.org, r.id]);
+    const res = await post(A.token, '/tickets', { siteId: A.site.id, title: 'x', assigneeId: String(ins[0].id) }).expect(400);
     expect(res.body.message).toContain('không thể được giao');
   });
   it('reading, patching and moving a ticket of another org -> 404; a malformed id -> 404', async () => {
@@ -361,7 +361,7 @@ describe('status transitions (server-validated, Vietnamese 409)', () => {
     const t = await mkTicket(A, { assigneeId: techA.technician.id });
     const rs = await Promise.all([post(A.token, `/tickets/${t.id}/status`, { status: 'dang_xu_ly' }), post(A.token, `/tickets/${t.id}/status`, { status: 'dang_xu_ly' })]);
     expect(rs.map((r) => r.status).sort()).toEqual([200, 409]);
-    expect(await count("ticket_events WHERE ticket_id = ? AND type = 'status_changed'", [t.id])).toBe(1);
+    expect(await count("ticket_events WHERE ticket_id = $1 AND type = 'status_changed'", [t.id])).toBe(1);
   });
 
   it('completing the ticket resolves its alert (da_xu_ly); re-detection does not reopen it; a new ticket for it is refused', async () => {
@@ -379,9 +379,9 @@ describe('status transitions (server-validated, Vietnamese 409)', () => {
     const again = (await http.post(`/api/v1/sites/${t.site.id}/detect`).set(bearer(t.token)).expect(200)).body as DetectResult;
     expect(again.created).toEqual([]);
     expect((await http.get(`/api/v1/alerts/${alert.id}`).set(bearer(t.token)).expect(200)).body.status).toBe('da_xu_ly');
-    expect(await count('tickets WHERE alert_id = ? AND status <> ?', [alert.id, 'hoan_thanh'])).toBe(0);
-    expect(await count('tickets WHERE alert_id = ?', [alert.id])).toBe(1);
-    const [row] = await ds.query('SELECT open_alert_id o FROM tickets WHERE id = ?', [tk.id]);
+    expect(await count('tickets WHERE alert_id = $1 AND status <> $2', [alert.id, 'hoan_thanh'])).toBe(0);
+    expect(await count('tickets WHERE alert_id = $1', [alert.id])).toBe(1);
+    const [row] = await ds.query('SELECT open_alert_id o FROM tickets WHERE id = $1', [tk.id]);
     expect(row.o).toBeNull();
   });
 });
@@ -394,7 +394,7 @@ describe('PATCH (fields only)', () => {
     expect(res.body).toMatchObject({ title: 'Tiêu đề mới', priority: 'cao', notes: 'Ghi chú', issue: 'Mô tả', dueDate: '2026-06-30', status: 'moi_tao', code: t.code, completedAt: null });
     expect(res.body.checklist).toEqual([{ text: 'Đo điện áp', done: true }]);
     expect(res.body.assignee.id).toBe(techA.technician.id);
-    const [row] = await ds.query('SELECT organization_id o FROM tickets WHERE id = ?', [t.id]);
+    const [row] = await ds.query('SELECT organization_id o FROM tickets WHERE id = $1', [t.id]);
     expect(String(row.o)).toBe(A.org);
     const cleared = (await http.patch(`/api/v1/tickets/${t.id}`).set(bearer(A.token)).send({ assigneeId: null, dueDate: null, notes: null }).expect(200)).body;
     expect(cleared).toMatchObject({ assignee: null, dueDate: null, notes: null });

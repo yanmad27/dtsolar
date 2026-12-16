@@ -10,11 +10,6 @@ const PG_PENDING = [
   'test/integrations-due.e2e-spec.ts',
   'test/logs.e2e-spec.ts',
   'test/onboarding.e2e-spec.ts',
-  'test/search-bell.e2e-spec.ts',
-  'test/seed-alerts-tickets.e2e-spec.ts',
-  'test/sites.e2e-spec.ts',
-  'test/tickets-kpi.e2e-spec.ts',
-  'test/tickets.e2e-spec.ts',
   'test/worker.e2e-spec.ts',
 ];
 

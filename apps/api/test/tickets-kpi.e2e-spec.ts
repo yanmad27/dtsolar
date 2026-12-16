@@ -33,7 +33,7 @@ const login = async (code: string, email: string) =>
 async function mkOrg(): Promise<Org> {
   const code = `KP${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase(); created.push(code);
   const token = (await http.post('/api/v1/auth/signup').send({ organizationName: 'Công ty KPI', organizationCode: code, fullName: 'Chủ', email: 'o@kpi.vn', password: 'matkhau123' }).expect(201)).body.accessToken as string;
-  const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [code]))[0].id);
+  const org = String((await ds.query('SELECT id FROM organizations WHERE code = $1', [code]))[0].id);
   const customer = (await http.post('/api/v1/customers').set(bearer(token)).send({
     name: 'KH liên hệ', contactName: 'Trần Quốc Bảo', contactSalutation: 'Anh', contactTitle: 'Giám đốc kỹ thuật', phone: '0912 345 678', email: 'bao.tran@dtsolar.com.vn',
   }).expect(201)).body.id as string;
@@ -45,9 +45,9 @@ async function mkOrg(): Promise<Org> {
 }
 async function mkUser(o: Org, role: RoleCode, fullName: string): Promise<{ id: string; token: string }> {
   const email = `${role.toLowerCase()}-${Math.random().toString(36).slice(2, 8)}@kpi.vn`;
-  const [r] = await ds.query('SELECT id FROM roles WHERE organization_id = ? AND code = ?', [o.org, role]);
-  const ins = await ds.query('INSERT INTO users (organization_id, email, password_hash, full_name, role_id, is_active) VALUES (?, ?, ?, ?, ?, 1)', [o.org, email, await bcrypt.hash('demo123', 4), fullName, r.id]);
-  return { id: String(ins.insertId), token: await login(o.code, email) };
+  const [r] = await ds.query('SELECT id FROM roles WHERE organization_id = $1 AND code = $2', [o.org, role]);
+  const ins = await ds.query('INSERT INTO users (organization_id, email, password_hash, full_name, role_id, is_active) VALUES ($1, $2, $3, $4, $5, true) RETURNING id', [o.org, email, await bcrypt.hash('demo123', 4), fullName, r.id]);
+  return { id: String(ins[0].id), token: await login(o.code, email) };
 }
 
 interface Fx {
@@ -58,12 +58,12 @@ interface Fx {
 /** Hand-built ticket + ticket_events (what a real history leaves behind). */
 async function build(o: Org, fx: Fx): Promise<string> {
   const ins = await ds.query(
-    'INSERT INTO tickets (organization_id, code, site_id, title, issue, priority, status, assignee_id, due_date, completed_at, created_at, updated_at, checklist) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO tickets (organization_id, code, site_id, title, issue, priority, status, assignee_id, due_date, completed_at, created_at, updated_at, checklist) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id',
     [o.org, `BT-${fx.key}`, o.site, fx.title ?? `Phiếu ${fx.key}`, fx.issue ?? null, 'trung_binh', fx.status, fx.assignee ?? null, fx.due ?? null, fx.completed ?? null, fx.created, fx.updated ?? fx.created, '[]'],
   );
-  const id = String(ins.insertId);
+  const id = String(ins[0].id);
   const ev = (type: string, from: string | null, to: string | null, at: Date) =>
-    ds.query('INSERT INTO ticket_events (organization_id, ticket_id, type, from_status, to_status, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', [o.org, id, type, from, to, at, at]);
+    ds.query('INSERT INTO ticket_events (organization_id, ticket_id, type, from_status, to_status, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7)', [o.org, id, type, from, to, at, at]);
   await ev('created', null, 'moi_tao', fx.created);
   let prev: TicketStatus = 'moi_tao';
   for (const [to, at] of fx.moves ?? []) { await ev('status_changed', prev, to, at); prev = to; }
@@ -85,11 +85,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const code of created) {
-    const org = '(SELECT id FROM organizations WHERE code = ?)';
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
     for (const t of ['ticket_events', 'tickets', 'ticket_sequences', 'telemetry_samples', 'site_weather_samples', 'telemetry_daily', 'telemetry_device_daily', 'site_simulations', 'devices', 'sites', 'customers', 'refresh_tokens', 'refresh_token_families', 'files', 'users', 'roles']) {
       await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
     }
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app?.close();
   rmSync(STORAGE, { recursive: true, force: true });
@@ -171,7 +171,7 @@ describe('KPI snapshots rebuilt from ticket_events + board range', () => {
 
   it('board ties on updated_at are ordered by id DESC (asc when asked)', async () => {
     const at = vn('2026-06-12 15:00');
-    await ds.query('UPDATE tickets SET updated_at = ? WHERE id IN (?, ?, ?)', [at, ids.T4, ids.T5, ids.T6]);
+    await ds.query('UPDATE tickets SET updated_at = $1 WHERE id IN ($2, $3, $4)', [at, ids.T4, ids.T5, ids.T6]);
     const r = await get(`from=${FROM}&to=${TO}&pageSize=50`);
     const tied = r.items.filter((t: TicketDto) => ['T4', 'T5', 'T6'].includes(t.code.replace('BT-', ''))).map((t: TicketDto) => t.id);
     expect(tied).toEqual([ids.T6, ids.T5, ids.T4]); // creation order T4 < T5 < T6 => ids ascend, so DESC
@@ -262,7 +262,7 @@ describe('KPI snapshots rebuilt from ticket_events + board range', () => {
   it('events written by the API carry the org clock, so a ticket created and completed now is in the KPIs of today', async () => {
     const t = (await http.post('/api/v1/tickets').set(bearer(o.token)).send({ siteId: o.site, title: 'Qua API', assigneeId: tech.id }).expect(201)).body as TicketDto;
     expect(t.createdAt).toBe(NOW.toISOString());
-    const [e] = await ds.query('SELECT created_at c FROM ticket_events WHERE ticket_id = ? AND type = ?', [t.id, 'created']);
+    const [e] = await ds.query('SELECT created_at c FROM ticket_events WHERE ticket_id = $1 AND type = $2', [t.id, 'created']);
     expect(new Date(e.c).toISOString()).toBe(NOW.toISOString());
     for (const s of ['dang_xu_ly', 'cho_khach_xac_nhan', 'hoan_thanh']) await http.post(`/api/v1/tickets/${t.id}/status`).set(bearer(o.token)).send({ status: s }).expect(200);
     const r = await get('pageSize=50');
@@ -309,11 +309,11 @@ describe('KPI snapshots rebuilt from ticket_events + board range', () => {
     await http.get(`/api/v1/files/${f3}/download`).set(bearer(tech2.token)).expect(200);
     // a soft-deleted ticket: the technician is refused (404, like the list); a manager still passes (orphan cleanup)
     const manager = await mkUser(o, RoleCode.MANAGER, 'Quản lý');
-    await ds.query('UPDATE tickets SET deleted_at = NOW() WHERE id = ?', [mine]);
+    await ds.query('UPDATE tickets SET deleted_at = NOW() WHERE id = $1', [mine]);
     await http.get(`/api/v1/files/${f1}/download`).set(bearer(tech.token)).expect(404);
     await http.delete(`/api/v1/files/${f1}`).set(bearer(tech.token)).expect(404);
     await http.get(`/api/v1/files/${f1}/download`).set(bearer(manager.token)).expect(200);
-    await ds.query('UPDATE tickets SET deleted_at = NULL WHERE id = ?', [mine]);
+    await ds.query('UPDATE tickets SET deleted_at = NULL WHERE id = $1', [mine]);
   });
 });
 

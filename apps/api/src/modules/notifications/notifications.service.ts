@@ -29,7 +29,7 @@ export class NotificationsService {
     const rows = await this.ds.getRepository(Alert).createQueryBuilder('a')
       .innerJoin(Site, 's', ACTIVE_SITE)
       .leftJoin(AlertSeenState, 'x', 'x.organizationId = a.organizationId AND x.alertId = a.id AND x.userId = :uid', { uid: u.userId })
-      .select(['a.id AS id', 'a.type AS type', 'a.severity AS severity', 'a.title AS title', 'a.siteId AS siteId', 's.name AS siteName', 'a.detectedAt AS detectedAt', 'x.id AS seenId'])
+      .select(['a.id AS id', 'a.type AS type', 'a.severity AS severity', 'a.title AS title', 'a.siteId AS "siteId"', 's.name AS "siteName"', 'a.detectedAt AS "detectedAt"', 'x.id AS "seenId"'])
       .where('a.organizationId = :org AND a.status = :open', { org: u.organizationId, open: 'mo' })
       .orderBy('a.detectedAt', 'DESC').addOrderBy('a.id', 'DESC').limit(NOTIFICATIONS_LIMIT)
       .getRawMany<{ id: string; type: AlertType; severity: Severity; title: string; siteId: string; siteName: string | null; detectedAt: Date; seenId: string | null }>();
