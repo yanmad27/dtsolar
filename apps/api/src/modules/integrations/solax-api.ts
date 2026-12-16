@@ -8,6 +8,8 @@ export const SOLAX_PLANT_ID = /^[1-9]\d{0,29}$/;
 const log = new Logger('SolaxAdapter');
 const DAY = 86_400_000;
 const AUTH_FAILURE = new Set([10400, 10402]);
+/** Definitive refresh rejections (authentication failures); transient codes (11500, 10405, 10406) and network errors never set the marker. */
+const REFRESH_REJECTED = new Set([10400, 10401, 10402]);
 type Credentials = Record<string, string>;
 export type PersistCredentials = (patch: Record<string, string>) => Promise<void>;
 export interface SolaxOptions { pauseMs?: number; now?: () => number }
@@ -74,7 +76,10 @@ export async function solaxPull(plantId: string, config: Record<string, string>,
       try {
         const basic = Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString('base64');
         const res = await vendorForm(`${host}/openapi/auth/oauth/token`, { grant_type: 'refresh_token', refresh_token: creds.refreshToken }, { Authorization: `basic ${basic}` });
-        try { t = tokenResult(res); } catch { log.warn('SolaX OAuth refresh rejected; marked for re-authorization'); await save({ refreshFailed: '1' }).catch(() => undefined); }
+        try { t = tokenResult(res); } catch {
+          if (REFRESH_REJECTED.has(Number(res.code))) { log.warn('SolaX OAuth refresh rejected; marked for re-authorization'); await save({ refreshFailed: '1' }).catch(() => undefined); }
+          else log.warn('SolaX OAuth token refresh failed; snapshot continues');
+        }
       } catch { log.warn('SolaX OAuth token refresh failed; snapshot continues'); }
       if (t) {
         // Accepted by SolaX: the old refresh token may already be rotated, so a lost save must be visible, not silent.

@@ -8,10 +8,10 @@ import { CredentialVault } from './credential-vault';
 // Fixtures copy the SHAPE of real SolaX responses; every identifier is fake.
 const PLANT = '1234567890123456789';
 const sn = (i: number) => `TESTSN${String(i).padStart(10, '0')}`;
-const device = (i: number, over: Record<string, unknown> = {}) => ({ deviceModel: 102, armVersion: '1.00', dspVersion: '1.00', ratedPower: 6.0, deviceModelName: 'X1-Test-LV', gwDeviceModelName: 'X1-Test-LV',
+const device = (i: number, over: Record<string, unknown> = {}) => ({ deviceModel: 11, armVersion: '1.00', dspVersion: '1.00', ratedPower: 1.5, deviceModelName: 'X1-Test-LV', gwDeviceModelName: 'X1-Test-LV',
   registerNo: `TESTREG${i}`, deviceSn: sn(i), plantId: PLANT, onlineStatus: 1, flag: 0, gwDeviceType: 9, gwDeviceModel: 9021, gwSoftwareVersion: '1.00', ...over });
 const live = (i: number, over: Record<string, unknown> = {}) => ({ deviceStatus: 102, dataTime: '2026-01-02T04:15:00.000+00:00', plantLocalTime: '2026-01-02 11:15:00', deviceSn: sn(i), registerNo: `TESTREG${i}`,
-  acPower1: 603, acPower2: null, acPower3: null, totalActivePower: null, inverterTemperature: 37.0, dailyYield: 5.6, totalYield: 1111.1, dailyACOutput: 1.9, totalACOutput: 2222.2, MPPTTotalInputPower: 2813, mpptMap: { MPPT1Power: 777.0 }, ...over });
+  acPower1: 1234, acPower2: null, acPower3: null, totalActivePower: null, inverterTemperature: 33.3, dailyYield: 11.1, totalYield: 1111.1, dailyACOutput: 22.2, totalACOutput: 2222.2, MPPTTotalInputPower: 1234, mpptMap: { MPPT1Power: 111, MPPT1Voltage: 222, MPPT1Current: 3.3 }, ...over });
 const page = (records: unknown[], current = 1, pages = 1) => ({ code: 10000, result: { total: records.length, pages, current, records, size: 10 }, traceId: 'TESTTRACE' });
 const tokenOk = (access = 'APPTOKEN-1') => ({ code: 0, result: { access_token: access, token_type: 'bearer', expires_in: 2591999, scope: 'all', grant_type: 'client_credentials', auth_station: 'all' } });
 
@@ -49,7 +49,7 @@ describe('solaxPull', () => {
     expect(persisted).toHaveLength(1);
     expect(persisted[0]).toMatchObject({ appAccessToken: 'APPTOKEN-1' });
     expect(Date.parse(persisted[0].appAccessTokenExpiresAt)).toBeGreaterThan(Date.now() + 29 * 86_400_000);
-    expect(out).toEqual([{ serial: sn(1), model: 'X1-Test-LV', recordedAt: '2026-01-02T04:15:00.000Z', status: 'online', powerKw: 0.603, energyTodayKwh: 5.6, energyTotalKwh: 1111.1, temperatureC: 37 }]);
+    expect(out).toEqual([{ serial: sn(1), model: 'X1-Test-LV', recordedAt: '2026-01-02T04:15:00.000Z', status: 'online', powerKw: 1.234, energyTodayKwh: 11.1, energyTotalKwh: 1111.1, temperatureC: 33.3 }]);
   });
 
   it('reuses a cached token until less than a day before expiry, then re-mints', async () => {
@@ -219,13 +219,21 @@ describe('OAuth upkeep (refresh_token)', () => {
   it('a refresh failure is logged with a fixed message and does not fail the snapshot', async () => {
     const logged: string[] = [];
     for (const m of ['log', 'warn', 'error', 'debug', 'verbose'] as const) jest.spyOn(Logger.prototype, m).mockImplementation((...a: unknown[]) => { logged.push(JSON.stringify(a)); });
-    routes = [() => ({ code: 10001, message: 'refresh RT-OLD rejected' }), ...snapshot()];
+    routes = [() => ({ code: 10401, message: 'refresh RT-OLD rejected' }), ...snapshot()];
     const out = await run(upkeepCreds(-1000));
     expect(out).toHaveLength(1);
     expect(logged).toEqual([JSON.stringify(['SolaX OAuth refresh rejected; marked for re-authorization'])]);
   });
-  it('a rejected refresh leaves a marker and is skipped on the next sync; a network failure is retried', async () => {
-    routes = [() => ({ code: 10001, message: 'no' }), ...snapshot()];
+  it.each([11500, 10405, 10406, 10001])('a transient/other refresh code %s sets no marker and is retried next sync', async (code) => {
+    routes = [() => ({ code, message: 'no' }), ...snapshot()];
+    await run(upkeepCreds(0));
+    expect(persisted).toEqual([]);
+    calls = []; routes = [() => ({ code, message: 'no' }), ...snapshot()];
+    await run(upkeepCreds(0));
+    expect(business('/openapi/auth/oauth/token')).toHaveLength(1);
+  });
+  it.each([10400, 10401, 10402])('a definitive rejection %s leaves a marker and is skipped on the next sync; a network failure is retried', async (code) => {
+    routes = [() => ({ code, message: 'no' }), ...snapshot()];
     await run(upkeepCreds(0));
     expect(persisted).toEqual([{ refreshFailed: '1' }]);
     calls = []; routes = snapshot();
