@@ -77,6 +77,7 @@ export function SuggestionsList({ customerId, siteId, limit, hideWhenEmpty = fal
   const q = useJourneySuggestions({ customerId, siteId, limit });
   if (!allowed) return null;
   if (q.isPending) return hideWhenEmpty ? null : <Card title={title} icon={<Lightbulb size={18} />} className={className}><LoadingSkeleton lines={2} /></Card>;
+  if ((q.error || !q.data) && hideWhenEmpty) return null;
   if (q.error || !q.data) return <Card title={title} icon={<Lightbulb size={18} />} className={className}><ErrorState message="Không tải được danh sách cần cập nhật." {...errorStateProps(q.error)} onRetry={() => void q.refetch()} /></Card>;
   const { items, total } = q.data;
   if (items.length === 0 && hideWhenEmpty) return null;

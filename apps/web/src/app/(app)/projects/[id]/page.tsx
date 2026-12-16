@@ -13,7 +13,8 @@ import { VendorBadges } from '@/components/monitoring/VendorBadges';
 import { HttpError } from '@/lib/api/client';
 import { errorStateProps, traceIdOf } from '@/lib/api/errors';
 import { useAlerts, useSiteDetail, useTicketList } from '@/lib/api/hooks';
-import { StageTransitionButton } from '@/components/journey/StageTransitionDialog';
+import { QuickAdvance } from '@/components/journey/QuickAdvance';
+import { SiteActivityCard } from '@/components/journey/SiteActivityCard';
 import { deriveLifecycleSteps } from './lifecycleLogic';
 
 function Info({ label, children }: { label: string; children: React.ReactNode }) {
@@ -70,11 +71,14 @@ export default function ProjectHubPage() {
         <p className="text-sm"><Link href={`/customers/${s.customer.id}`} className={link}>{s.customer.name}</Link> <span className="text-muted">· {s.customer.code}{s.customer.province ? ` · ${s.customer.province}` : ''}</span></p>
       </Card>
 
-      <Card title="Vòng đời công trình" actions={s.isDraft ? undefined : <StageTransitionButton siteId={s.id} siteName={s.name} current={s.lifecycleStage} stageDates={s.stageDates} size="sm" />}>
+      <Card title="Vòng đời công trình">
         <Stepper steps={steps} />
+        {!s.isDraft && <div className="mt-3"><QuickAdvance siteId={s.id} siteName={s.name} current={s.lifecycleStage} stageDates={s.stageDates} /></div>}
         {hasEstimate && <p className="mt-3 text-xs text-muted">~ ngày ước tính (chưa có lịch sử chuyển giai đoạn).</p>}
         {note && <p className="mt-3 text-sm text-muted">{note}</p>}
       </Card>
+
+      {!s.isDraft && <SiteActivityCard customerId={s.customer.id} siteId={s.id} stage={s.lifecycleStage} />}
 
       <SuggestionsList siteId={s.id} hideWhenEmpty showCustomer={false} />
 
