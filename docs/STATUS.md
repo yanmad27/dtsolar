@@ -6,6 +6,14 @@ Updated: 2026-12-16. Audience: someone new who must run, demo, redeploy and own 
 
 Start with the root [README](../README.md). Earlier sections below are the historical MVP handoff; this section records subsequent changes.
 
+### Impact metrics /reports (16/12/2026)
+
+- **Shipped (#11):** `GET /api/v1/reports/impact` (`reports:read`, granted to OWNER/MANAGER/VIEWER) and the `/reports` page with "mô phỏng" chips, a "Cách tính" card, the survey table, and an empty state.
+- **Data caveat:** the seeded DTSOLAR demo has only simulated sites, so measured "Công trình quản lý" reads 0 and simulated reads 158.
+- **Placeholders:** estimate constants (0,1 giờ/site/day, 0,5 giờ/incident, 80.000 ₫/giờ) are not validated business numbers.
+- **Survey:** the numbers are mock rows in `impact_survey_items`; replace them with SQL UPDATE as documented in [api-contract](api-contract.md) "Impact metrics".
+- **Proof:** `docs/design/proof/reports-dtsolar.png` and `docs/design/proof/reports-new-org.png`.
+
 ### Quick lifecycle updates (16/12/2026)
 
 - **Goal:** staff found manual lifecycle tracking too slow. Progress now takes very few actions.
