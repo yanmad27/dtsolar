@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const { RealtimeClient, RealtimeProvider, useOrgEvent, registerInvalidations, keysForEvent, defaultInvalidations, recoveryDelay, MAX_RECOVERY_ATTEMPTS } = await import('./index');
+const { RealtimeClient, RealtimeProvider, useOrgEvent, registerInvalidations, keysForEvent, defaultInvalidations, recoveryDelay, MAX_RECOVERY_ATTEMPTS, GIVE_UP_RETRY_MS } = await import('./index');
 
 class FakeSocket {
   listeners = new Map<string, ((...a: unknown[]) => void)[]>();
@@ -74,7 +74,7 @@ describe('RealtimeClient', () => {
       expect(onUnauthorized).toHaveBeenCalledTimes(n);
     }
     sockets[0].fire('connect_error', new Error('unauthorized'));
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(GIVE_UP_RETRY_MS - 1_000); // before the slow probe
     expect(onUnauthorized).toHaveBeenCalledTimes(MAX_RECOVERY_ATTEMPTS); expect(onGiveUp).toHaveBeenCalledTimes(1);
     c.reconnect(); expect(c.down).toBe(true); // reconnect() keeps the budget
     c.reset(); expect(c.down).toBe(false); sockets[1].active = false; sockets[1].fire('connect_error', new Error('unauthorized'));
@@ -106,9 +106,8 @@ describe('RealtimeClient', () => {
     vi.useFakeTimers();
     const onUnauthorized = vi.fn().mockResolvedValue(null); const onGiveUp = vi.fn(); const token = 'tok';
     const c = mk({ getToken: () => token, onUnauthorized, onGiveUp }); c.connect(); sockets[0].active = false;
-    for (let n = 0; n < MAX_RECOVERY_ATTEMPTS; n++) { await vi.advanceTimersByTimeAsync(30_000); sockets[0].fire('connect_error', new Error('unauthorized')); await vi.advanceTimersByTimeAsync(30_000); }
     sockets[0].fire('connect_error', new Error('unauthorized'));
-    await vi.advanceTimersByTimeAsync(120_000);
+    await vi.advanceTimersByTimeAsync(GIVE_UP_RETRY_MS - 1_000); // transient retries exhaust the budget, still before the slow probe
     expect(onUnauthorized).toHaveBeenCalledTimes(MAX_RECOVERY_ATTEMPTS); expect(sockets[0].connect).not.toHaveBeenCalled();
     expect(c.down).toBe(true); expect(onGiveUp).toHaveBeenCalledTimes(1); expect(token).toBe('tok'); // session untouched
   });
@@ -122,6 +121,62 @@ describe('RealtimeClient', () => {
     sockets[0].fire('connect');
     for (let n = 0; n < MAX_RECOVERY_ATTEMPTS; n++) { sockets[0].fire('connect_error', new Error('unauthorized')); await vi.advanceTimersByTimeAsync(30_000); }
     expect(c.down).toBe(false); // budget was reset by connect, so the full cap is available again
+  });
+  it('after give-up it probes every GIVE_UP_RETRY_MS (refresh + reconnect) and clears down on connect', async () => {
+    vi.useFakeTimers();
+    const onUnauthorized = vi.fn().mockResolvedValue(undefined);
+    const c = mk({ onUnauthorized }); c.connect();
+    for (let n = 0; n < MAX_RECOVERY_ATTEMPTS; n++) {
+      sockets[0].active = false; sockets[0].fire('connect_error', new Error('unauthorized'));
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
+    sockets[0].active = false; sockets[0].fire('connect_error', new Error('unauthorized'));
+    expect(c.down).toBe(true);
+    const calls = onUnauthorized.mock.calls.length; const conns = sockets[0].connect.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(GIVE_UP_RETRY_MS - 1);
+    expect(onUnauthorized).toHaveBeenCalledTimes(calls);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onUnauthorized).toHaveBeenCalledTimes(calls + 1); expect(sockets[0].connect).toHaveBeenCalledTimes(conns + 1);
+    sockets[0].active = false; sockets[0].fire('connect_error', new Error('unauthorized')); // probe failed: stays down, re-armed
+    expect(c.down).toBe(true);
+    await vi.advanceTimersByTimeAsync(GIVE_UP_RETRY_MS);
+    expect(onUnauthorized).toHaveBeenCalledTimes(calls + 2);
+    sockets[0].fire('connect');
+    expect(c.down).toBe(false);
+    await vi.advanceTimersByTimeAsync(3 * GIVE_UP_RETRY_MS);
+    expect(onUnauthorized).toHaveBeenCalledTimes(calls + 2); // no more probes once connected
+  });
+  it('server disconnect at expiry does not refresh again when the token was already refreshed elsewhere', async () => {
+    vi.useFakeTimers();
+    let token = 'a';
+    const onUnauthorized = vi.fn().mockResolvedValue(undefined);
+    const c = mk({ onUnauthorized, getToken: () => token }); c.connect();
+    sockets[0].opts.auth(() => {}); sockets[0].fire('connect');
+    token = 'b'; // a REST 401 refreshed the session before the server's exp disconnect
+    sockets[0].active = false; sockets[0].fire('disconnect', 'io server disconnect');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(sockets[0].connect).toHaveBeenCalledTimes(1);
+    sockets[0].opts.auth(() => {}); sockets[0].fire('connect');
+    sockets[0].active = false; sockets[0].fire('disconnect', 'io server disconnect'); // genuinely expired token: refresh is legitimate
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+  it('keeps probing when a probe ends in a non-unauthorized connect_error (e.g. a gateway error)', async () => {
+    vi.useFakeTimers();
+    const onUnauthorized = vi.fn().mockResolvedValue(undefined);
+    const c = mk({ onUnauthorized }); c.connect();
+    for (let n = 0; n <= MAX_RECOVERY_ATTEMPTS; n++) {
+      sockets[0].active = false; sockets[0].fire('connect_error', new Error('unauthorized'));
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
+    expect(c.down).toBe(true);
+    await vi.advanceTimersByTimeAsync(GIVE_UP_RETRY_MS); // probe 1
+    const calls = onUnauthorized.mock.calls.length;
+    sockets[0].fire('connect_error', new Error('websocket error')); // gateway error, not auth
+    await vi.advanceTimersByTimeAsync(GIVE_UP_RETRY_MS);
+    expect(onUnauthorized).toHaveBeenCalledTimes(calls + 1); // probe 2 still fires
+    expect(c.down).toBe(true);
   });
   it('recoveryDelay grows exponentially with jitter, capped at 30s', () => {
     expect(recoveryDelay(1, () => 1)).toBe(1000); expect(recoveryDelay(1, () => 0)).toBe(500);
@@ -149,21 +204,49 @@ describe('RealtimeProvider', () => {
     r.rerender(wrap(c, qc, null, { enabled: false, sessionKey: 2 }));
     expect(sockets[1].disconnect).toHaveBeenCalled(); expect(sockets).toHaveLength(2);
   });
-  it('keeps the budget across refresh-driven session key changes: recovery still stops', async () => {
+  it('keeps the budget across a token refresh (the session key is the user, not the token): recovery still stops', async () => {
     vi.useFakeTimers();
-    let key = 0; let bump: (k: number) => void = () => {};
-    const onUnauthorized = vi.fn().mockImplementation(async () => { bump(++key); }); // the refresh itself changes the session key
+    const onUnauthorized = vi.fn().mockResolvedValue(undefined);
     const c = mk({ onUnauthorized });
-    const qc = new QueryClient();
-    const Host = () => { const [k, set] = useState(0); bump = set; return wrap(c, qc, null, { sessionKey: k }); };
-    render(<Host />);
-    for (let n = 0; n < MAX_RECOVERY_ATTEMPTS + 3; n++) {
+    render(wrap(c, new QueryClient(), null, { sessionKey: 7 }));
+    for (let n = 0; n < MAX_RECOVERY_ATTEMPTS + 1; n++) {
       const s = sockets[sockets.length - 1]; s.active = false;
       act(() => s.fire('connect_error', new Error('unauthorized')));
       await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     }
     expect(onUnauthorized).toHaveBeenCalledTimes(MAX_RECOVERY_ATTEMPTS);
     expect(c.down).toBe(true);
+  });
+  it('a sessionKey change while enabled resets give-up: the new user does not inherit it', async () => {
+    vi.useFakeTimers();
+    const c = mk({ onUnauthorized: vi.fn().mockResolvedValue(undefined) });
+    const qc = new QueryClient();
+    const r = render(wrap(c, qc, null, { sessionKey: 1 }));
+    for (let n = 0; n < MAX_RECOVERY_ATTEMPTS + 1; n++) {
+      const s = sockets[sockets.length - 1]; s.active = false;
+      act(() => s.fire('connect_error', new Error('unauthorized')));
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    }
+    expect(c.down).toBe(true);
+    r.rerender(wrap(c, qc, null, { sessionKey: 2 }));
+    expect(c.down).toBe(false);
+  });
+  it('no probe runs after the session is disabled following give-up', async () => {
+    vi.useFakeTimers();
+    const onUnauthorized = vi.fn().mockResolvedValue(undefined);
+    const c = mk({ onUnauthorized }); const qc = new QueryClient();
+    const r = render(wrap(c, qc, null, { sessionKey: 1 }));
+    for (let n = 0; n < MAX_RECOVERY_ATTEMPTS + 1; n++) {
+      const s = sockets[sockets.length - 1]; s.active = false;
+      act(() => s.fire('connect_error', new Error('unauthorized')));
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    }
+    expect(c.down).toBe(true);
+    const calls = onUnauthorized.mock.calls.length; const count = sockets.length; const conns = sockets[count - 1].connect.mock.calls.length;
+    r.rerender(wrap(c, qc, null, { enabled: false, sessionKey: 1 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3 * GIVE_UP_RETRY_MS); });
+    expect(onUnauthorized).toHaveBeenCalledTimes(calls);
+    expect(sockets).toHaveLength(count); expect(sockets[count - 1].connect).toHaveBeenCalledTimes(conns);
   });
   it('does not connect while disabled', () => {
     render(wrap(mk(), new QueryClient(), null, { enabled: false })); expect(sockets).toHaveLength(0);

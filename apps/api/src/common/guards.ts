@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { WsException } from '@nestjs/websockets';
 import type { Request } from 'express';
 import type { Socket } from 'socket.io';
+import { isAccessTokenPayload, type AccessTokenPayload } from './access-token';
 import { AUTH_ONLY, IS_PUBLIC, PERMISSIONS_KEY, userOf, type AuthUser } from './decorators';
 import { appError } from '../core/errors';
 import { setContext } from '../core/request-context';
@@ -65,8 +66,9 @@ export class JwtAuthGuard implements CanActivate {
     const [scheme, token] = (req.headers.authorization ?? '').split(' ');
     if (scheme !== 'Bearer' || !token) throw appError('UNAUTHENTICATED');
     try {
-      const p = await this.jwt.verifyAsync<{ sub: string; org: string; orgCode: string; demo?: boolean; role: AuthUser['role']; perms: string[] }>(token);
-      req.user = { userId: p.sub, organizationId: p.org, organizationCode: p.orgCode, isDemo: p.demo === true, role: p.role, permissions: p.perms };
+      const p = await this.jwt.verifyAsync<AccessTokenPayload>(token);
+      if (!isAccessTokenPayload(p)) throw new Error('not an access token');
+      req.user = { userId: p.sub, organizationId: p.org, organizationCode: p.orgCode ?? '', isDemo: p.demo === true, role: p.role, permissions: p.perms };
     } catch {
       throw appError('SESSION_INVALID');
     }

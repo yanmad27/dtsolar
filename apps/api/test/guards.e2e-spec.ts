@@ -89,6 +89,25 @@ describe('F1: class-level @Public does not override handler-level requirements',
   });
 });
 
+describe('access-token shape (#98): a validly signed JWT with the wrong shape is a 401 on HTTP', () => {
+  it('rejects bad shapes with the normal 401 body; a real access token still passes', async () => {
+    const jwt = app.get(JwtService);
+    const good = { sub: '1', org: '1', orgCode: 'X', demo: false, role: 'admin', perms: [] as string[] };
+    const bad: Record<string, Record<string, unknown>> = {
+      'non-decimal sub': { ...good, sub: 'abc' },
+      'no org': { ...good, org: undefined },
+      'no perms': { ...good, perms: undefined },
+      'perms not an array': { ...good, perms: 'files:write' },
+      'no role': { ...good, role: undefined },
+    };
+    for (const [name, payload] of Object.entries(bad)) {
+      const r = await request(app.getHttpServer()).get('/api/v1/guard-test/auth').set(bearer(await jwt.signAsync(payload))).expect(401);
+      expect({ name, ...r.body }).toMatchObject({ name, statusCode: 401, error: expect.any(String), message: expect.any(String) });
+    }
+    await request(app.getHttpServer()).get('/api/v1/guard-test/auth').set(bearer(await jwt.signAsync(good))).expect(200);
+  });
+});
+
 describe('F2: guards are ws-aware (socket message handlers)', () => {
   it('runs JWT + tenant + permission checks from socket data on every message', async () => {
     const owner = await connect(await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn'));
