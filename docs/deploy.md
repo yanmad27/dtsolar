@@ -7,15 +7,15 @@ The `worker` must run as a single instance (one container, PM2 fork with `instan
 
 ## PostgreSQL cutover (#304, P4)
 The compose file is inert until `POSTGRES_PASSWORD` is set, so merging #304 to `main` cannot switch production by itself; the owner arms it in Dokploy. Backup commands: [backup.md](backup.md) (§1 MySQL, §1b PostgreSQL).
-1. Merge. The auto-deploy fails at compose interpolation ("set POSTGRES_PASSWORD") and the old MySQL stack keeps running (Dokploy behaviour unverified: check it).
-2. Take and keep a MySQL backup per backup.md §1, plus a copy of `storage_data`.
-3. In Dokploy only, set `POSTGRES_PASSWORD`: strong, generated, never in the repo, issues or logs. Keep `DB_NAME` and `DB_USER`.
+1. **Before the merge:** take and keep the MySQL backup (backup.md §1) and a copy of `storage_data` (backup.md §2).
+2. Merge. The auto-deploy fails at compose interpolation ("set POSTGRES_PASSWORD") and the old MySQL stack keeps running (Dokploy behaviour unverified: check it).
+3. In Dokploy only, set `POSTGRES_PASSWORD`: strong, generated, never in the repo, issues or logs. Keep `DB_NAME` and `DB_USER`. The value is applied only when `pg_data` is first initialised: if the first redeploy fails after postgres has initialised, retry with the SAME value. To change it, recreate this project's new, still-empty `pg_data` volume first. Never touch `mysql_data`.
 4. Clear `DEMO_RESET_TOKEN`; `SEED_DEMO` must not be `false` (the new database needs the seed).
-5. BullMQ: flush the Redis queues or set a new `QUEUE_PREFIX`; old jobs carry MySQL ids.
+5. BullMQ: MySQL-era queued jobs are discarded (their ids are MySQL ids): flush the Redis queues or set a new `QUEUE_PREFIX`. Note the original `QUEUE_PREFIX` value (empty means `dtsolar-<DB_NAME>`) for rollback.
 6. Redeploy. `migrate` runs the PG baseline and the seed; the app is down meanwhile, all users are logged out, and uploads in `storage_data` become orphans (no rows reference them).
 7. Verify: `GET /api/v1/health` (db up) and the demo flow (login, site, alert, ticket).
 8. After cutover: an admin re-authorizes SolaX (`solax_oauth_enabled`); re-create non-demo tenants if needed.
-9. Rollback: revert the merge and redeploy. The `mysql` service returns on the intact `mysql_data`; data created on PostgreSQL after the cutover is lost. Flush or re-prefix Redis again. Never drop `mysql_data` or the MySQL database during the rollback window.
+9. Rollback: revert the merge and redeploy. The `mysql` service returns on the intact `mysql_data`; data created on PostgreSQL after the cutover is lost. Before redeploying, restore the ORIGINAL `QUEUE_PREFIX` value or flush Redis (PG-era jobs carry PG ids). Never drop `mysql_data` or the MySQL database during the rollback window.
 
 ## Routing
 One Dokploy domain (Traefik, HTTPS) → service `web`, port `3000`, path `/`. No path rules needed: `web` proxies `/api/*` and `/socket.io/*`
@@ -193,6 +193,7 @@ The real path is Cloudflare → Traefik → web (Next rewrite proxy) → api, i.
 Auto-deploy from the `main` branch (Dokploy webhook/GitHub). Images are rebuilt from the repo; data lives in the named volumes and survives redeploys.
 
 ## Local smoke test
+The test env file needs `POSTGRES_PASSWORD` (plus `REDIS_PASSWORD`, `JWT_SECRET`, `CORS_ORIGIN`); without it compose refuses to start.
 ```
 docker compose -p dtsolar-deploytest -f docker-compose.dokploy.yml -f <override publishing web/api ports> --env-file <test env> up -d --build --wait
 docker compose -p dtsolar-deploytest -f docker-compose.dokploy.yml --env-file <test env> down -v
