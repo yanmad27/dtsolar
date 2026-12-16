@@ -1,7 +1,7 @@
 # Deploy (Dokploy, Docker Compose)
 
 Production stack: `docker-compose.dokploy.yml` + `Dockerfile` (targets `api`, `web`). Services: `postgres` (`timescale/timescaledb:2.32.3-pg17`), `redis:7`, `migrate` (one-shot), `api`, `worker`, `web`.
-Production runs this PostgreSQL stack once armed (set `POSTGRES_PASSWORD`, see [PostgreSQL cutover](#postgresql-cutover-304-p4)); it is armed in Dokploy before the final merge; see the cutover section.
+Production runs this PostgreSQL stack once the #304 cutover is done; it is armed in Dokploy (`POSTGRES_PASSWORD`) before the final merge, see [PostgreSQL cutover](#postgresql-cutover-304-p4).
 Named volumes: `pg_data`, `redis_data`, `storage_data` (uploaded files, mounted at `/data/storage` in api and worker). `mysql_data` is still declared but unused: it is the #304 rollback data, never remove or prune it until the rollback window closes.
 The `worker` must run as a single instance (one container, PM2 fork with `instances: 1`): the `support` queue relies on one consumer for the ≥ 1 s spacing of GitHub writes and the `attempt_epoch` re-enqueue safety.
 
