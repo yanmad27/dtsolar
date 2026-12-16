@@ -34,6 +34,7 @@ export function GlobalSearch() {
   const results = useMemo(() => ({
     options,
     emptyText,
+    autoHighlightFirst: true,
     onSelect: (o: ShellSearchOption) => {
       const r = byKey.get(o.key);
       const href = r && searchHitHref(r.section, r.hit);

@@ -53,11 +53,9 @@ describe('GlobalSearch', () => {
     expect(screen.getByText('Bản nháp')).toBeTruthy();
     expect(screen.getByText('Khách hàng')).toBeTruthy();
     expect(box.getAttribute('aria-expanded')).toBe('true');
-    fireEvent.keyDown(box, { key: 'ArrowDown' });
-    fireEvent.keyDown(box, { key: 'ArrowDown' });
-    expect(box.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[1].id);
+    expect(box.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[0].id); // top hit highlighted, no arrow
     fireEvent.keyDown(box, { key: 'Enter' });
-    expect(push).toHaveBeenCalledWith('/sites/3/monitoring');
+    expect(push).toHaveBeenCalledWith('/customers/7');
   });
   it('shows the empty state and closes on Escape', async () => {
     api.mockResolvedValue(empty);
@@ -85,7 +83,6 @@ describe('GlobalSearch readiness and scrolling', () => {
     const box = screen.getByRole('combobox');
     fireEvent.change(box, { target: { value: 'ab' } });
     await waitFor(() => expect(screen.getAllByTestId('search-hit')).toHaveLength(2));
-    fireEvent.keyDown(box, { key: 'ArrowDown' });
     fireEvent.keyDown(box, { key: 'ArrowDown' });
     await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'nearest' }));
     const options = screen.getAllByRole('option');
