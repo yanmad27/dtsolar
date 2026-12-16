@@ -96,6 +96,7 @@ An invalid value (for example a non-numeric cap) stops api and worker at boot wi
    ```
    `GET /logs` returns `{items, nextCursor}`, newest first. Filters: `traceId`, `sessionId`, `userId`, `level`, `from`/`to` (ISO instants), `q` (max 100 chars, needs `from`), `limit` (default 50, max 200) and `cursor`. With no `from`/`to` it covers the last 24 hours; the range is at most 14 days. `GET /logs/trace/:traceId` returns the entries for one trace as an array.
 4. Pre-auth rows show fewer fields (no context, user, stack or fields).
+5. With observability enabled (below), the same request is also searchable in VictoriaLogs by `request.id` (= the `X-Request-Id` above) and by the OTel `traceId`. The two ids differ on purpose: `request.id` is the user-facing "Mã theo dõi"; `traceId` is the 32-hex id of the trace in VictoriaTraces. Find a trace from a "Mã theo dõi": query logs by `request.id`, read its `traceId`, open that trace.
 
 Pending or failed support reports keep the trace id; the reporter's own session trace is attached when `SUPPORT_TRACE_WINDOW_MIN` allows.
 
@@ -104,6 +105,23 @@ Pending or failed support reports keep the trace id; the reporter's own session 
 - **Public publishing.** A bug report is created as a **public** issue plus comments in the GitHub repository `GITHUB_ISSUES_REPO` (default `yanmad27/dtsolar`). It contains the description, route, redacted session log and redacted server trace. Anyone can read it. Do not report sensitive customer data.
 - **User control.** The reporter sees a preview of the diagnostic data before sending and can untick **"Đính kèm dữ liệu chẩn đoán"** (`includeDiagnostics=false`). The server then stores no client events and no server trace for that report.
 - **Retention.** `app_logs` is purged after `LOG_RETENTION_DAYS` (default 14). Report data (`SUPPORT_REPORT_RETENTION_DAYS`, default 180) is cleared by the same daily job for finished reports (metadata and GitHub link are kept); once a GitHub issue is created, its content stays in GitHub until someone closes or deletes it there.
+
+### Observability locally (#302, optional)
+Off by default. VictoriaLogs and VictoriaTraces run under the compose profile `observability`, so `npm run db:up` does not start them.
+```
+npm run obs:up                      # victoria-logs :9428, victoria-traces :10428 (127.0.0.1 only; VICTORIALOGS_PORT / VICTORIATRACES_PORT override)
+OBSERVABILITY_ENABLED=true npm run dev    # api + worker; set the variable in .env or the shell
+npm run obs:down
+```
+Variables (all optional, `.env.example`): `OBSERVABILITY_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://127.0.0.1:10428/insert/opentelemetry`, `/v1/traces` is appended), `VICTORIALOGS_URL` (default `http://127.0.0.1:9428`), `OTEL_SERVICE_NAME` (base name, default `dtsolar`; becomes `dtsolar-api` / `dtsolar-worker`), `OTEL_EXPORT_TIMEOUT_MS` (2000), `OTEL_QUEUE_MAX` (2048). Unreachable endpoints never block or crash the app: data is dropped.
+
+Find a request after e.g. creating a site (takes ~10-20 s until VictoriaTraces can read a new trace):
+```
+curl -s http://127.0.0.1:9428/select/logsql/query --data-urlencode 'query=request.id:"<X-Request-Id>"'    # logs: traceId, spanId, organizationId, userId
+curl -s http://127.0.0.1:9428/select/logsql/query --data-urlencode 'query=traceId:<traceId>'             # api + worker logs of the same trace
+curl -s "http://127.0.0.1:10428/select/jaeger/api/traces/<traceId>?start=<µs>&end=<µs>"                  # spans (Jaeger API; UIs: http://127.0.0.1:9428/select/vmui, http://127.0.0.1:10428/select/vmui)
+```
+Spans carry `request.id`, `organization.id`, `user.id`. Details and limits: `docs/stack.md` "Observability (#302)".
 
 ### Existing production deployment: pinned names
 Production keeps its original physical DB name, DB user, queue prefix and compose `appName`/volumes. They are pinned through the Dokploy env keys `DB_NAME`, `DB_USER` and `QUEUE_PREFIX`, so the repo defaults above do not repoint it. **Never change the compose `appName`** (it names the volumes). The pinned values live only in the Dokploy env, not in this repo.

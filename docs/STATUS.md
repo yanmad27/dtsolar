@@ -14,6 +14,10 @@ Start with the root [README](../README.md). Earlier sections below are the histo
 - **Blocked** (label `blocked:pg-freeze`): #15, #22, #14, #21 wait for the PG port. #41, #105, #18 and #12 are redone on PG after the merge or cutover.
 - **Obsolete:** #19 (tinyint noise). It closes with #304.
 
+### Observability (#302)
+- Optional VictoriaLogs + VictoriaTraces for local debugging: `npm run obs:up`, then `OBSERVABILITY_ENABLED=true`. Off by default; no production wiring. See [deploy](deploy.md) "Observability locally" and [stack](stack.md) "Observability (#302)".
+- `request.id` (= "Mã theo dõi") is a span/log attribute; OTel trace ids are separate. Known gaps: no socket.io message context, no Next.js server tracing.
+
 ### socket.io across instances (#17)
 - `AppIoAdapter` uses `@socket.io/redis-adapter` (key `<QUEUE_PREFIX>:socket.io`, pub/sub clients on the existing Redis config). An emit made inside one API instance (e.g. tickets) now reaches sockets on every instance. The worker→API relay (`RealtimeRelay`) runs on every instance, so it now emits `server.local` to avoid N-fold duplicates.
 - Redis down: the API still boots; local sockets keep receiving events; cross-instance delivery resumes on reconnect (events during the outage are not replayed). Same for worker events (already best-effort).

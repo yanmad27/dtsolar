@@ -29,6 +29,25 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  # Local observability (#302). Opt-in via the `observability` profile: `npm run obs:up`. `npm run db:up` does not start these.
+  victoria-logs:
+    profiles: ["observability"]
+    image: victoriametrics/victoria-logs:v1.56.0
+    command: ["-storageDataPath=/vlogs", "-retentionPeriod=7d"]
+    ports:
+      - "127.0.0.1:${VICTORIALOGS_PORT:-9428}:9428"
+    volumes:
+      - victoria_logs_data:/vlogs
+  victoria-traces:
+    profiles: ["observability"]
+    image: victoriametrics/victoria-traces:v0.13.0
+    command: ["-storageDataPath=/vtraces", "-retentionPeriod=7d"]
+    ports:
+      - "127.0.0.1:${VICTORIATRACES_PORT:-10428}:10428"
+    volumes:
+      - victoria_traces_data:/vtraces
 volumes:
   pg_data:
   redis_data:
+  victoria_logs_data:
+  victoria_traces_data:
