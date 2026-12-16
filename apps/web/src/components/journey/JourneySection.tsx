@@ -122,7 +122,7 @@ export function JourneySection({ customerId }: { customerId: string }) {
               <h3 className="text-sm font-semibold text-ink">Dòng thời gian</h3>
               {j.sites.length > 1 && <Select id="journey-site" label="Công trình" placeholder="Tất cả công trình" options={j.sites.map((s) => ({ value: s.id, label: s.name }))} value={siteFilter} onChange={(e) => setSiteFilter(e.target.value)} />}
             </div>
-            {(() => { const target = j.sites.find((x) => x.id === siteFilter) ?? (j.sites.length === 1 ? j.sites[0] : undefined); return <QuickActivity key={target?.id ?? 'all'} customerId={customerId} siteId={target?.id ?? null} stage={target?.lifecycleStage} />; })()}
+            {(() => { const target = j.sites.find((x) => x.id === siteFilter) ?? (j.sites.length === 1 ? j.sites[0] : undefined); return <div className="space-y-1"><QuickActivity key={target?.id ?? 'all'} customerId={customerId} siteId={target?.id ?? null} stage={target?.lifecycleStage} />{canWrite && <p className="text-xs text-muted" data-testid="quick-activity-scope">{target ? `Áp dụng cho công trình: ${target.name}` : 'Áp dụng cho: cấp khách hàng (không gắn công trình). Chọn công trình ở bên trên để gắn vào công trình.'}</p>}</div>; })()}
             {items.length === 0 ? <EmptyState title="Chưa có sự kiện nào." description="Thêm hoạt động để bắt đầu ghi lại hành trình." /> : <Timeline items={items} />}
             {j.truncated && <p className="text-xs text-muted">Chỉ hiển thị các sự kiện gần nhất; một số sự kiện cũ hơn đã được ẩn.</p>}
             {dialog && <ActivityDialog customerId={customerId} sites={j.sites} onClose={() => setDialog(null)} />}

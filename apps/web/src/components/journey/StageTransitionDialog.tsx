@@ -4,6 +4,7 @@ import { SITE_LIFECYCLE_LABELS, SITE_LIFECYCLE_STAGES, SiteStagePermission, type
 import { Button, Can, DatePicker, Modal, Select, Textarea, formatVnDate, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useStageTransition } from '@/lib/api/hooks';
+import { LogActivityCheckbox, recordedToast, useLogActivity } from './LogActivityOption';
 import { dayToIso, latestStageEntry, realToday } from './journeyLogic';
 
 const FORM_ID = 'stage-transition-form';
@@ -17,6 +18,7 @@ export function StageTransitionDialog({ siteId, siteName, current, stageDates, d
   const [date, setDate] = useState<string | null>(null); // null = untouched → real today
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const log = useLogActivity(toStage as SiteLifecycleStage | '');
   const day = date ?? realToday();
   const latest = latestStageEntry(stageDates);
   const minDay = latest?.day ?? null;
@@ -30,8 +32,8 @@ export function StageTransitionDialog({ siteId, siteName, current, stageDates, d
     if (!day) { setError('Vui lòng nhập ngày hợp lệ (dd/MM/yyyy).'); return; }
     if (minDay && day < minDay) { setError(`Ngày chuyển không được trước ${formatVnDate(minDay)} (mốc giai đoạn gần nhất).`); return; }
     try {
-      await mutation.mutateAsync({ toStage: toStage as SiteLifecycleStage, enteredAt: latest && day === latest.day ? latest.iso : dayToIso(day), note: note.trim() || null });
-      toast({ title: `Đã chuyển sang giai đoạn ${SITE_LIFECYCLE_LABELS[toStage as SiteLifecycleStage]}`, tone: 'success' });
+      await mutation.mutateAsync({ toStage: toStage as SiteLifecycleStage, enteredAt: latest && day === latest.day ? latest.iso : dayToIso(day), note: note.trim() || null, ...(log.activity ? { activity: log.activity } : {}) });
+      toast({ title: recordedToast(SITE_LIFECYCLE_LABELS[toStage as SiteLifecycleStage], !!log.activity), tone: 'success' });
       onClose();
     } catch (err) {
       setError(err instanceof HttpError ? (err.status === 409 ? err.message || 'Công trình đã ở giai đoạn này.' : err.details?.join('; ') ?? err.message) : 'Không chuyển được giai đoạn. Vui lòng thử lại.');
@@ -45,6 +47,7 @@ export function StageTransitionDialog({ siteId, siteName, current, stageDates, d
         <Select id="stage-to" label="Giai đoạn mới" required options={options} value={toStage} onChange={(e) => setToStage(e.target.value)} />
         <DatePicker id="stage-date" label="Ngày chuyển" required value={day} onChange={setDate} hint={minDay ? `Không sớm hơn ${formatVnDate(minDay)}.` : undefined} />
         <Textarea id="stage-note" label="Ghi chú" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={NOTE_MAX} />
+        <LogActivityCheckbox id="stage-log" stage={toStage as SiteLifecycleStage | ''} checked={log.checked} onChange={log.setChecked} allowed={log.allowed} />
         {error && <p role="alert" className="text-sm text-sev-high">{error}</p>}
       </form>
     </Modal>

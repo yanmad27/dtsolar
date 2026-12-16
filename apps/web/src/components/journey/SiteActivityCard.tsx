@@ -1,5 +1,5 @@
 'use client';
-import { CUSTOMER_ACTIVITY_LABELS, CustomerPermission, type SiteLifecycleStage } from '@dt/shared';
+import { CUSTOMER_ACTIVITY_LABELS, CustomerActivityPermission, CustomerPermission, type SiteLifecycleStage } from '@dt/shared';
 import { Badge, Card, formatVnInstant, usePermission } from '@/core';
 import { useCustomerJourney } from '@/lib/api/hooks';
 import { QuickActivity } from './QuickActivity';
@@ -7,8 +7,10 @@ import { QuickActivity } from './QuickActivity';
 /** Hub card "Hoạt động": inline logging for this site + its 5 latest activities (list needs customers:read). */
 export function SiteActivityCard({ customerId, siteId, stage }: { customerId: string; siteId: string; stage?: SiteLifecycleStage | null }) {
   const canRead = usePermission(CustomerPermission.READ);
+  const canWrite = usePermission(CustomerActivityPermission.WRITE);
   const journey = useCustomerJourney(canRead ? customerId : null);
   const latest = (journey.data?.events ?? []).filter((e) => e.kind === 'activity' && e.siteId === siteId).slice(-5).reverse();
+  if (!canRead && !canWrite) return null;
   return (
     <Card title="Hoạt động">
       <div className="space-y-3">
