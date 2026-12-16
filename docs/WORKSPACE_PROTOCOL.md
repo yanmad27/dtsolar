@@ -45,7 +45,7 @@ Read the first item of your area before writing code; the rest as needed.
 Name the relevant docs from section 1, the write scope, and the invariants below (the full text is in `CLAUDE.md`; state them so the Peer cannot miss them):
 
 - `organizationId` comes only from the verified JWT; cross-tenant access → 404; every cross-entity reference in a request (customerId, siteId, deviceId, alertId, assigneeId) is checked against the caller's org, and tested.
-- IDs are BIGINT UNSIGNED in the DB and decimal strings in DTOs. Errors are `{statusCode, error, message, details?}`.
+- IDs are BIGINT (identity) in the DB and decimal strings in DTOs. Errors are `{statusCode, error, message, details?}`.
 - All UI copy is Vietnamese; dates `dd/MM/yyyy`; numbers vi-VN (`1.000,00`, `86,24 MWp`). Use the helpers in `apps/web/src/core/format.ts` and `date.ts`. Code, identifiers and commits are English.
 - Schema changes only through migrations (`synchronize: false`); seeds are idempotent; tenant indexes start with `organization_id`.
 - Simulated or estimated data is marked "mô phỏng". The simulator and vendor data are isolated: never run the simulator on a vendor site, and never present bridge ingestion as a native vendor cloud adapter (see `docs/integrations/implementation.md`).

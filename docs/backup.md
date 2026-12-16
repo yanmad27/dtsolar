@@ -35,6 +35,8 @@ mysqldump \
 
 ## 1b. PostgreSQL 17 + TimescaleDB (#304 target)
 
+Load the variables first (the host shell does not read the compose `.env`): `set -a; . ./.env; set +a`, or export `DB_USER` and `DB_NAME` yourself.
+
 Compose service `postgres` (`timescale/timescaledb:2.32.3-pg17`, volume
 `pg_data`). Database and user come from `DB_NAME` and `DB_USER` (defaults
 `dtsolar`); the password is read from `DB_PASSWORD` and never written in a
