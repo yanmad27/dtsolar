@@ -55,9 +55,9 @@ beforeAll(async () => {
 afterAll(async () => {
   const ds = app.get(DataSource);
   for (const code of created) {
-    const org = '(SELECT id FROM organizations WHERE code = ?)';
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
     for (const t of ['site_simulations', 'devices', 'sites', 'customers']) await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code]).catch(() => undefined);
-    await ds.query('DELETE FROM organizations WHERE code = ?', [code]).catch(() => undefined);
+    await ds.query('DELETE FROM organizations WHERE code = $1', [code]).catch(() => undefined);
   }
   await app.close();
 });
@@ -100,7 +100,7 @@ describe('draft and publish', () => {
     expect(list.items.map((s: { id: string }) => s.id)).toContain(res.body.id);
     expect(list.summary).toEqual(before);
     const ds = app.get(DataSource);
-    expect((await ds.query('SELECT COUNT(*) n FROM site_simulations WHERE site_id = ?', [res.body.id]))[0].n).toBe('0'); // scenario starts on publish
+    expect((await ds.query('SELECT COUNT(*) n FROM site_simulations WHERE site_id = $1', [res.body.id]))[0].n).toBe('0'); // scenario starts on publish
   });
   it('a draft still needs customerId + name and validates the fields it does have', async () => {
     await post(owner, { name: 'x', status: 'ban_nhap' }).expect(400);
@@ -121,7 +121,7 @@ describe('draft and publish', () => {
     const ok = await http.post(`/api/v1/sites/${d.id}/publish`).set(bearer(owner)).expect(200);
     expect(ok.body).toMatchObject({ status: 'dang_hoat_dong', isDraft: false, systemType: 'mat_dat', connectorVendor: 'sungrow' });
     const ds = app.get(DataSource);
-    expect((await ds.query('SELECT COUNT(*) n FROM site_simulations WHERE site_id = ?', [d.id]))[0].n).toBe('1');
+    expect((await ds.query('SELECT COUNT(*) n FROM site_simulations WHERE site_id = $1', [d.id]))[0].n).toBe('1');
     await http.post(`/api/v1/sites/${d.id}/publish`).set(bearer(owner)).expect(409); // already published
   });
   it('PATCH cannot publish a draft or turn a published site into a draft', async () => {
@@ -160,18 +160,18 @@ describe('GET /connectors', () => {
 describe('drafts never enter operations', () => {
   it('no telemetry, simulate, monitoring, detection or dashboard energy for a draft; normal after publish', async () => {
     const ds = app.get(DataSource);
-    const org = String((await ds.query('SELECT id FROM organizations WHERE code = ?', [created[0]]))[0].id);
+    const org = String((await ds.query('SELECT id FROM organizations WHERE code = $1', [created[0]]))[0].id);
     const d = (await post(owner, {
       customerId: cust, name: 'Nháp vận hành', status: 'ban_nhap', capacityKwp: 500, inverterCount: 2, address: 'Long An', systemType: 'ap_mai', connectorVendor: 'huawei_fusionsolar', commissioningDate: '2025-01-20',
       devices: [{ type: 'inverter', vendor: 'huawei_fusionsolar', serial: `DR-${uniq()}-1` }, { type: 'inverter', vendor: 'huawei_fusionsolar', serial: `DR-${uniq()}-2` }],
     }).expect(201)).body;
-    const samples = async () => Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE site_id = ?', [d.id]))[0].n);
+    const samples = async () => Number((await ds.query('SELECT COUNT(*) n FROM telemetry_samples WHERE site_id = $1', [d.id]))[0].n);
     const processor = new TelemetryProcessor(app.get(AppConfig), ds, app.get(Clock));
 
     await processor.refreshAll(undefined, [org]); // scheduled refresh skips drafts (the org's other published sites are processed)
     expect(await generateSite(ds, org, d.id)).toBeNull(); // generator takes no draft under the lock
     expect(await samples()).toBe(0);
-    expect((await ds.query('SELECT COUNT(*) n FROM site_simulations WHERE site_id = ?', [d.id]))[0].n).toBe('0');
+    expect((await ds.query('SELECT COUNT(*) n FROM site_simulations WHERE site_id = $1', [d.id]))[0].n).toBe('0');
     await http.post(`/api/v1/sites/${d.id}/telemetry/simulate`).set(bearer(owner)).send({}).expect(409);
     await http.get(`/api/v1/sites/${d.id}/monitoring?range=day`).set(bearer(owner)).expect(404);
     await http.post(`/api/v1/sites/${d.id}/detect`).set(bearer(owner)).expect(409);

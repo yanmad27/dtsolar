@@ -36,16 +36,16 @@ beforeAll(async () => {
   const mk = async (name: string) => (await http.post('/api/v1/sites').set(bearer(token)).send({ customerId, name, capacityKwp: 50, connectorVendor: 'solax', simulationProfile: 'output_drop' }).expect(201)).body.id as string;
   vendorSite = await mk('VDD vendor');
   simSite = await mk('VDD sim');
-  orgId = (await ds.query('SELECT organization_id o FROM sites WHERE id = ?', [vendorSite]))[0].o;
-  await ds.query("UPDATE sites SET telemetry_source = 'vendor' WHERE id = ?", [vendorSite]);
-  prevDemoNow = (await ds.query('SELECT demo_now d FROM organizations WHERE id = ?', [orgId]))[0].d;
-  await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', [`${FAKE_DAY} 05:45:00`, orgId]);
+  orgId = (await ds.query('SELECT organization_id o FROM sites WHERE id = $1', [vendorSite]))[0].o;
+  await ds.query("UPDATE sites SET telemetry_source = 'vendor' WHERE id = $1", [vendorSite]);
+  prevDemoNow = (await ds.query('SELECT demo_now d FROM organizations WHERE id = $1', [orgId]))[0].d;
+  await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2', [`${FAKE_DAY} 05:45:00`, orgId]);
 }, 60_000);
 
 afterAll(async () => {
-  if (orgId) await ds.query('UPDATE organizations SET demo_now = ? WHERE id = ?', [prevDemoNow, orgId]);
-  for (const id of [vendorSite, simSite].filter(Boolean)) await ds.query('DELETE FROM sites WHERE id = ?', [id]);
-  if (customerId) await ds.query('DELETE FROM customers WHERE id = ?', [customerId]);
+  if (orgId) await ds.query('UPDATE organizations SET demo_now = $1 WHERE id = $2', [prevDemoNow, orgId]);
+  for (const id of [vendorSite, simSite].filter(Boolean)) await ds.query('DELETE FROM sites WHERE id = $1', [id]);
+  if (customerId) await ds.query('DELETE FROM customers WHERE id = $1', [customerId]);
   await app.close();
 });
 

@@ -68,19 +68,19 @@ export class TelemetryProcessor extends QueueProcessor {
   }
 
   private async pendingFrom(siteId: string, fallback: string): Promise<string | null> {
-    const r = (await this.ds.query("SELECT DATE_FORMAT(`pending_from`, '%Y-%m-%d') AS f FROM `site_simulations` WHERE `site_id` = ? AND `generation_status` = 'pending'", [siteId]))[0];
+    const r = (await this.ds.query("SELECT to_char(pending_from, 'YYYY-MM-DD') AS f FROM site_simulations WHERE site_id = $1 AND generation_status = 'pending'", [siteId]))[0];
     return r ? (r.f ?? fallback) : null;
   }
 
   private async needsFullHistory(org: string, siteId: string): Promise<boolean> {
     const r = (await this.ds.query(
       `SELECT
-         (SELECT COUNT(*) FROM \`telemetry_daily\` WHERE \`site_id\` = ?) AS daily,
-         (SELECT COUNT(*) FROM \`site_weather_samples\` WHERE \`site_id\` = ?) AS wx,
-         (SELECT COUNT(*) FROM \`devices\` WHERE \`organization_id\` = ? AND \`site_id\` = ? AND \`deleted_at\` IS NULL AND \`type\` = 'inverter') AS inv,
-         (SELECT COUNT(*) FROM \`devices\` d WHERE d.\`organization_id\` = ? AND d.\`site_id\` = ? AND d.\`deleted_at\` IS NULL AND d.\`type\` IN ('inverter', 'meter')
-            AND NOT EXISTS (SELECT 1 FROM \`telemetry_samples\` t WHERE t.\`device_id\` = d.\`id\`)) AS missing`,
-      [siteId, siteId, org, siteId, org, siteId],
+         (SELECT COUNT(*) FROM telemetry_daily WHERE site_id = $1) AS daily,
+         (SELECT COUNT(*) FROM site_weather_samples WHERE site_id = $1) AS wx,
+         (SELECT COUNT(*) FROM devices WHERE organization_id = $2 AND site_id = $1 AND deleted_at IS NULL AND type = 'inverter') AS inv,
+         (SELECT COUNT(*) FROM devices d WHERE d.organization_id = $2 AND d.site_id = $1 AND d.deleted_at IS NULL AND d.type IN ('inverter', 'meter')
+            AND NOT EXISTS (SELECT 1 FROM telemetry_samples t WHERE t.device_id = d.id)) AS missing`,
+      [siteId, org],
     ))[0];
     return Number(r.wx) === 0 || (Number(r.inv) > 0 && Number(r.daily) === 0) || Number(r.missing) > 0;
   }
