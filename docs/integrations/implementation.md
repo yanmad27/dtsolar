@@ -104,3 +104,13 @@ Tạo connection mode `bridge`, config `{}`, credentials `{}`; không cần encr
 ## Kiểm chứng và phần còn lại
 
 Typecheck/lint/build, CI unit/e2e, migration MySQL và smoke test giao diện demo đã qua trước/sau merge. Chưa gọi API hãng có xác thực hoặc thử thiết bị thật. Các kiểm tra riêng cho integration vẫn cần bổ sung trước pilot: test migration trên DB copy, RBAC/tenant isolation, crypto/credential redaction, SQL JSON/null/window functions, duplicate/out-of-order readings, race với simulator, pause/resume, 429/lease, counter reset, chữ ký Solis và Deye measurement keys/timezone. Sau đó đối chiếu plant → device → latest và tổng ngày với portal trên mỗi hãng có quyền được cấp. Không đóng #248 như đã tích hợp native đủ 7 hãng.
+
+## SolaX OAuth2 callback (#274)
+
+Endpoint đã có, nhưng chưa có adapter native SolaX nên trên prod chỉ chạy được các nhánh lỗi cho tới khi adapter được thêm (SolaX vẫn là bridge trong `brands.ts`).
+
+- `POST /api/v1/integrations/:id/solax/authorize` (JWT, `SitePermission.WRITE`): kết nối phải thuộc org, vendor `solax`, mode `native`, đã có `clientId`/`clientSecret` (credential vault) và `config.region` là `eu`/`cn`/`in` (mặc định `eu`). Tạo `state` ngẫu nhiên 32 byte, lưu Redis 10 phút (khóa là SHA-256 của state) cùng `{orgId, siteId, connectionId, userId}`, trả `{authorizeUrl}`.
+- `GET /api/v1/integrations/solax/oauth/callback?code&state` (public, throttle 30/phút/IP): kiểm tra độ dài (≤512) và định dạng trước khi chạm Redis, dùng `GETDEL` để state chỉ dùng một lần, đổi code lấy token (form-encoded, cùng `redirect_uri`), rồi seal lại credential kèm `accessToken`, `refreshToken`, `accessTokenExpiresAt`. Luôn trả 302 tới đường dẫn tương đối do server dựng: `/sites/<siteId>/monitoring?solax=connected` hoặc `/settings?solax=error&reason=<invalid_request|invalid_state|connection_unavailable|exchange_failed|unavailable>`.
+- Không ghi code/state/token/nội dung lỗi của SolaX vào log, response hay exception. Access log chỉ ghi path, không ghi query.
+- Env tùy chọn `SOLAX_OAUTH_REDIRECT_URI` (mặc định `https://energy-ai.dtsolar.vn/api/v1/integrations/solax/oauth/callback`, phải là https, khớp URL đã đăng ký trên SolaX developer portal). Không cần đổi Dokploy.
+- Làm mới token (refresh_token) và adapter snapshot là việc của task native adapter sau này. Access log của Nginx phía host có thể ghi query string của callback; code chỉ dùng được một lần trong 10 phút và state đã bị tiêu thụ, nhưng nên tắt/che query cho route này nếu cần.

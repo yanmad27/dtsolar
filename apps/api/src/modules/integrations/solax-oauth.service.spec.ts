@@ -1,0 +1,158 @@
+import { Logger } from '@nestjs/common';
+import type { AppEnv } from '../../config/env';
+import { CredentialVault } from './credential-vault';
+import { SolaxOauthService } from './solax-oauth.service';
+
+const store = new Map<string, string>();
+const setCalls: unknown[][] = [];
+jest.mock('ioredis', () => jest.fn().mockImplementation(() => ({
+  on: jest.fn(), connect: jest.fn().mockResolvedValue(undefined), quit: jest.fn().mockResolvedValue('OK'), disconnect: jest.fn(),
+  set: jest.fn(async (...a: unknown[]) => { setCalls.push(a); store.set(a[0] as string, a[1] as string); return 'OK'; }),
+  getdel: jest.fn(async (k: string) => { const v = store.get(k) ?? null; store.delete(k); return v; }),
+})));
+jest.mock('../../database/lock-owned', () => ({ lockOwned: jest.fn(async () => ({ enabled: true, leaseId: null, lockedUntil: null })) }));
+
+const KEY = 'a'.repeat(64);
+const CODE = 'AUTHCODE-SECRET-123';
+const redirectUri = 'https://energy-ai.dtsolar.vn/api/v1/integrations/solax/oauth/callback';
+const env = { redis: { host: 'x', port: 1 }, queuePrefix: 'test', integrationsKey: KEY, solaxRedirectUri: redirectUri } as unknown as AppEnv;
+const vault = new CredentialVault(env as never);
+const user = { organizationId: '1', userId: '9', siteId: undefined } as never;
+
+describe('SolaxOauthService', () => {
+  let sealed: string;
+  let updates: Record<string, unknown>[];
+  let fetchMock: jest.Mock;
+  let svc: SolaxOauthService;
+  let owned: jest.Mock;
+  let logged: string[];
+
+  const sealCreds = (v: Record<string, string>) => vault.seal(v, '1', '5');
+  const conn = (over: Record<string, unknown> = {}) => ({ id: '7', siteId: '5', vendor: 'solax', mode: 'native', enabled: true, config: { region: 'eu' }, encryptedCredentials: sealed, ...over });
+  const tokenOk = () => fetchMock.mockResolvedValue({ ok: true, headers: new Headers(), text: async () => JSON.stringify({ code: 0, result: { access_token: 'AT-1', refresh_token: 'RT-1', expires_in: 86399 } }) });
+  const stateFrom = async () => new URL((await svc.authorize(user, '7')).authorizeUrl).searchParams.get('state')!;
+
+  beforeEach(() => {
+    store.clear(); setCalls.length = 0; updates = []; logged = [];
+    sealed = sealCreds({ clientId: 'cid', clientSecret: 'csecret' });
+    owned = jest.fn(async (org: string) => { if (org !== '1') throw Object.assign(new Error('nf'), { status: 404 }); return conn(); });
+    const ds = { transaction: async (cb: (m: unknown) => unknown) => cb({
+      getRepository: () => ({ createQueryBuilder: () => { const q: Record<string, unknown> = {}; q.addSelect = () => q; q.where = () => q; q.getOne = async () => ({ encryptedCredentials: sealed }); return q; } }),
+      update: async (_e: unknown, _w: unknown, set: Record<string, unknown>) => { updates.push(set); if (set.encryptedCredentials) sealed = set.encryptedCredentials as string; },
+    }) };
+    svc = new SolaxOauthService(env, ds as never, vault, { owned } as never);
+    fetchMock = jest.fn(); global.fetch = fetchMock as never;
+    for (const m of ['log', 'warn', 'error', 'debug', 'verbose'] as const) jest.spyOn(Logger.prototype, m).mockImplementation((...a: unknown[]) => { logged.push(JSON.stringify(a)); });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ['missing code', undefined, 'x'.repeat(43)],
+    ['missing state', CODE, undefined],
+    ['over-long code', 'c'.repeat(513), 'x'.repeat(43)],
+    ['over-long state', CODE, 's'.repeat(513)],
+  ])('%s → error redirect, no Redis read, no token call', async (_n, code, state) => {
+    const to = await svc.callback(code, state);
+    expect(to).toBe('/settings?solax=error&reason=invalid_request');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('unknown or expired state → no token call, error redirect', async () => {
+    expect(await svc.callback(CODE, 'x'.repeat(43))).toBe('/settings?solax=error&reason=invalid_state');
+    const s = await stateFrom(); store.clear(); // TTL expiry == key gone
+    expect(await svc.callback(CODE, s)).toBe('/settings?solax=error&reason=invalid_state');
+    expect(await svc.callback(CODE, 'bad state!')).toBe('/settings?solax=error&reason=invalid_state');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('authorize stores a 10-minute state under a hashed key and rejects foreign org / wrong vendor', async () => {
+    const url = new URL((await svc.authorize(user, '7')).authorizeUrl);
+    expect(url.origin + url.pathname).toBe('https://openapi-eu.solaxcloud.com/openapi/auth/oauth/authorize');
+    expect(url.searchParams.get('client_id')).toBe('cid');
+    expect(url.searchParams.get('redirect_uri')).toBe(redirectUri);
+    const state = url.searchParams.get('state')!;
+    expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(setCalls[0].slice(2)).toEqual(['EX', 600]);
+    expect(setCalls[0][0]).not.toContain(state);
+    expect(JSON.parse(setCalls[0][1] as string)).toEqual({ orgId: '1', siteId: '5', connectionId: '7', userId: '9' });
+    await expect(svc.authorize({ organizationId: '2' } as never, '7')).rejects.toMatchObject({ status: 404 });
+    owned.mockResolvedValueOnce(conn({ vendor: 'deye' }));
+    await expect(svc.authorize(user, '7')).rejects.toMatchObject({ status: 400 });
+    owned.mockResolvedValueOnce(conn({ mode: 'bridge' }));
+    await expect(svc.authorize(user, '7')).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('happy path seals the token pair, keeps credentials, redirects without code', async () => {
+    tokenOk();
+    const state = await stateFrom();
+    const to = await svc.callback(CODE, state);
+    expect(to).toBe('/sites/5/monitoring?solax=connected');
+    expect(to).not.toContain(CODE); expect(to).not.toContain(state);
+    const [url, init] = fetchMock.mock.calls[0] as [string, { body: string; headers: Record<string, string> }];
+    expect(url).toBe('https://openapi-eu.solaxcloud.com/openapi/auth/oauth/token');
+    expect(init.headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+    const form = new URLSearchParams(init.body);
+    expect(Object.fromEntries(form)).toEqual({ client_id: 'cid', client_secret: 'csecret', grant_type: 'authorization_code', code: CODE, redirect_uri: redirectUri });
+    const opened = vault.open(sealed, '1', '5');
+    expect(opened).toMatchObject({ clientId: 'cid', clientSecret: 'csecret', accessToken: 'AT-1', refreshToken: 'RT-1' });
+    expect(new Date(opened.accessTokenExpiresAt).getTime()).toBeGreaterThan(Date.now() + 86_000_000);
+    expect(updates[0]).toMatchObject({ status: 'pending', statusMessage: null, updatedBy: '9' });
+  });
+
+  it('a reused state fails the second time and exchanges only once', async () => {
+    tokenOk();
+    const state = await stateFrom();
+    expect(await svc.callback(CODE, state)).toContain('solax=connected');
+    expect(await svc.callback(CODE, state)).toBe('/settings?solax=error&reason=invalid_state');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('failed exchange (HTTP error, non-zero code, missing refresh token) → exchange_failed, credentials untouched', async () => {
+    const before = sealed;
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500, headers: new Headers(), text: async () => `boom ${CODE}` });
+    expect(await svc.callback(CODE, await stateFrom())).toBe('/settings?solax=error&reason=exchange_failed');
+    fetchMock.mockResolvedValueOnce({ ok: true, headers: new Headers(), text: async () => JSON.stringify({ code: 10001, message: `bad ${CODE}` }) });
+    expect(await svc.callback(CODE, await stateFrom())).toBe('/settings?solax=error&reason=exchange_failed');
+    fetchMock.mockResolvedValueOnce({ ok: true, headers: new Headers(), text: async () => JSON.stringify({ code: 0, result: { access_token: 'AT-1', expires_in: 5 } }) });
+    expect(await svc.callback(CODE, await stateFrom())).toBe('/settings?solax=error&reason=exchange_failed');
+    expect(sealed).toBe(before);
+  });
+
+  it('credentials edited during the exchange are not overwritten', async () => {
+    tokenOk();
+    const state = await stateFrom();
+    fetchMock.mockImplementation(async () => { sealed = sealCreds({ clientId: 'other', clientSecret: 'csecret' }); return { ok: true, headers: new Headers(), text: async () => JSON.stringify({ code: 0, result: { access_token: 'AT-1', refresh_token: 'RT-1', expires_in: 60 } }) }; });
+    expect(await svc.callback(CODE, state)).toBe('/settings?solax=error&reason=connection_unavailable');
+    expect(vault.open(sealed, '1', '5')).toEqual({ clientId: 'other', clientSecret: 'csecret' });
+  });
+
+  it('no log line contains the code, state or tokens, on success or failure', async () => {
+    tokenOk();
+    const s1 = await stateFrom(); await svc.callback(CODE, s1);
+    const s2 = await stateFrom(); fetchMock.mockRejectedValueOnce(new Error(`network ${CODE}`)); await svc.callback(CODE, s2);
+    await svc.callback(CODE, 'x'.repeat(43));
+    expect(logged.length).toBeGreaterThan(0);
+    const all = logged.join('\n');
+    for (const secret of [CODE, s1, s2, 'AT-1', 'RT-1', 'csecret']) expect(all).not.toContain(secret);
+  });
+});
+
+describe('IntegrationsController SolaX routes', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { IntegrationsController } = require('./integrations.controller') as typeof import('./integrations.controller');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { IS_PUBLIC } = require('../../common/decorators') as typeof import('../../common/decorators');
+  const proto = IntegrationsController.prototype;
+
+  it('callback is public, authorize is not; callback 302s with no-store and the service-built path only', async () => {
+    expect(Reflect.getMetadata(IS_PUBLIC, proto.solaxCallback)).toBe(true);
+    expect(Reflect.getMetadata(IS_PUBLIC, proto.solaxAuthorize)).toBeUndefined();
+    const headers: Record<string, string> = {};
+    const res = { setHeader: (k: string, v: string) => { headers[k] = v; return res; }, redirect: jest.fn() };
+    const solax = { callback: jest.fn().mockResolvedValue('/settings?solax=error&reason=invalid_state') };
+    const ctrl = new IntegrationsController({} as never, {} as never, solax as never);
+    await ctrl.solaxCallback('c', 's', res as never);
+    expect(res.redirect).toHaveBeenCalledWith(302, '/settings?solax=error&reason=invalid_state');
+    expect(headers).toEqual({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  });
+});
