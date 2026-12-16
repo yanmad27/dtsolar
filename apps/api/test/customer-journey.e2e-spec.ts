@@ -430,3 +430,96 @@ describe('KH-0009 demo history', () => {
     expect(back.s).toBe('bao_tri');
   });
 });
+
+describe('stage change with activity + bulk stage change (#271)', () => {
+  let cust: string, s1: string, s2: string, s3: string, foreign: string;
+  const T0 = '2027-03-01T08:00:00.000Z';
+  const post = (url: string, token: string, body: object) => api().post(url).set(bearer(token)).send(body);
+  const bulk = (token: string, body: object, c = cust) => post(`/api/v1/customers/${c}/stage-transitions`, token, body);
+  const acts = async (siteId: string) => (await ds.query('SELECT type, note, occurred_at o, created_by cb, customer_id c FROM customer_activities WHERE site_id = ? AND deleted_at IS NULL', [siteId])) as { type: string; note: string | null; o: Date; cb: string; c: string }[];
+  beforeAll(async () => {
+    cust = await mkCustomer(owner, 'Bulk KH');
+    [s1, s2, s3] = await Promise.all(['A', 'B', 'C'].map(async (n) => (await mkSite(owner, cust, `Bulk ${n}`, { lifecycleStage: 'tu_van' })).id));
+    foreign = (await mkSite(other, await mkCustomer(other, 'Bulk foreign'), 'Bulk foreign site')).id;
+  });
+
+  it('single transition + activity: one call writes history and activity with the same occurredAt, note falls back to the transition note', async () => {
+    const r = await post(`/api/v1/sites/${s1}/stage-transitions`, owner, { toStage: 'khao_sat', enteredAt: T0, note: 'Đã khảo sát', activity: { type: 'khao_sat' } }).expect(201);
+    expect(r.body).toMatchObject({ siteId: s1, fromStage: 'tu_van', toStage: 'khao_sat', source: 'manual' });
+    const a = await acts(s1);
+    expect(a).toHaveLength(1);
+    expect(a[0]).toMatchObject({ type: 'khao_sat', note: 'Đã khảo sát', c: cust });
+    expect(new Date(a[0].o).toISOString()).toBe(T0);
+    const r2 = await post(`/api/v1/sites/${s1}/stage-transitions`, manager, { toStage: 'bao_gia', enteredAt: T0, activity: { type: 'gui_bao_gia', note: 'Gửi bản 1' } }).expect(201);
+    expect(r2.body.actor.fullName).toBe(NAMES.MANAGER);
+    expect((await acts(s1)).map((x) => x.note).sort()).toEqual(['Gửi bản 1', 'Đã khảo sát']);
+    await post(`/api/v1/sites/${s1}/stage-transitions`, owner, { toStage: 'bao_gia', activity: { type: 'khao_sat' } }).expect(409); // same stage: nothing written
+    expect(await acts(s1)).toHaveLength(2);
+  });
+
+  it('without activity the response and behaviour are unchanged; bad activity type → 400', async () => {
+    const r = await post(`/api/v1/sites/${s3}/stage-transitions`, owner, { toStage: 'khao_sat' }).expect(201);
+    expect(Object.keys(r.body).sort()).toEqual(['actor', 'createdAt', 'enteredAt', 'fromStage', 'id', 'note', 'siteId', 'source', 'toStage']);
+    expect(await acts(s3)).toHaveLength(0);
+    await post(`/api/v1/sites/${s3}/stage-transitions`, owner, { toStage: 'bao_gia', activity: { type: 'nope' } }).expect(400);
+  });
+
+  it('activity without customers:activity_write → 403 (no stage change), same body without activity is fine', async () => {
+    const onlyStage = await custom(['sites:stage_write', 'sites:read']);
+    await post(`/api/v1/sites/${s2}/stage-transitions`, onlyStage, { toStage: 'khao_sat', activity: { type: 'khao_sat' } }).expect(403);
+    const [row] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = ?', [s2])) as { s: string }[];
+    expect(row.s).toBe('tu_van');
+    await bulk(onlyStage, { siteIds: [s2], toStage: 'khao_sat', logActivity: { type: 'khao_sat' } }).expect(403);
+    await post(`/api/v1/sites/${s2}/stage-transitions`, onlyStage, { toStage: 'khao_sat' }).expect(201);
+  });
+
+  it('bulk happy path: several sites, one activity each, ids as decimal strings, MANAGER allowed, TECHNICIAN 403', async () => {
+    await mkSite(owner, cust, 'Bulk D', { lifecycleStage: 'tu_van' }).then(async (d) => {
+      const r = await bulk(manager, { siteIds: [d.id, s2], toStage: 'lap_dat', enteredAt: T0, note: 'Ký xong', logActivity: { type: 'ky_hop_dong' } }).expect(201);
+      expect(r.body).toHaveLength(2);
+      expect(r.body.map((h: { siteId: string }) => h.siteId).sort()).toEqual([d.id, s2].sort());
+      for (const h of r.body) { expect(typeof h.id).toBe('string'); expect(h).toMatchObject({ toStage: 'lap_dat', source: 'manual', note: 'Ký xong' }); }
+      for (const id of [d.id, s2]) {
+        const a = await acts(id);
+        expect(a).toHaveLength(1);
+        expect(a[0]).toMatchObject({ type: 'ky_hop_dong', note: 'Ký xong' });
+        expect(new Date(a[0].o).toISOString()).toBe(T0);
+      }
+    });
+    await bulk(tech, { siteIds: [s3], toStage: 'lap_dat' }).expect(403);
+    await bulk(owner, { siteIds: [s3], toStage: 'lap_dat' }).expect(201);
+  });
+
+  it('bulk 409: same stage or older enteredAt rejects the whole batch and lists the offending siteIds; nothing is written', async () => {
+    const f1 = (await mkSite(owner, cust, 'Bulk F1', { lifecycleStage: 'tu_van' })).id;
+    const f2 = (await mkSite(owner, cust, 'Bulk F2', { lifecycleStage: 'khao_sat' })).id;
+    const f3 = (await mkSite(owner, cust, 'Bulk F3', { lifecycleStage: 'tu_van' })).id;
+    await post(`/api/v1/sites/${f3}/stage-transitions`, owner, { toStage: 'bao_gia', enteredAt: '2027-06-01T00:00:00.000Z' }).expect(201);
+    const r = await bulk(owner, { siteIds: [f1, f2, f3], toStage: 'khao_sat', enteredAt: '2027-05-01T00:00:00.000Z', logActivity: { type: 'khao_sat' } }).expect(409);
+    expect(r.body.statusCode).toBe(409);
+    expect((r.body.details as string[]).map((d) => d.split(':')[0]).sort()).toEqual([f2, f3].sort());
+    for (const [id, st] of [[f1, 'tu_van'], [f2, 'khao_sat'], [f3, 'bao_gia']]) {
+      const [row] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = ?', [id])) as { s: string }[];
+      expect(row.s).toBe(st);
+      expect(await acts(id)).toHaveLength(0);
+    }
+  });
+
+  it('bulk guards: cross-tenant / foreign-customer / unknown ids → 404, drafts 400, siteIds 1..50 unique, bad body 400, 401', async () => {
+    await bulk(owner, { siteIds: [s1, foreign], toStage: 'lap_dat' }).expect(404);
+    await bulk(other, { siteIds: [s1], toStage: 'lap_dat' }).expect(404);
+    await bulk(owner, { siteIds: [s1], toStage: 'lap_dat' }, '999999999').expect(404);
+    const otherCust = await mkCustomer(owner, 'Bulk other KH');
+    await bulk(owner, { siteIds: [s1], toStage: 'lap_dat' }, otherCust).expect(404); // site of another customer
+    const draft = (await api().post('/api/v1/sites').set(bearer(owner)).send({ customerId: cust, name: `Bulk draft ${uniq}`, status: 'ban_nhap' }).expect(201)).body as { id: string };
+    await bulk(owner, { siteIds: [draft.id], toStage: 'lap_dat' }).expect(400);
+    await bulk(owner, { siteIds: [], toStage: 'lap_dat' }).expect(400);
+    await bulk(owner, { siteIds: Array.from({ length: 51 }, (_, i) => String(i + 1)), toStage: 'lap_dat' }).expect(400);
+    await bulk(owner, { siteIds: [s1, s1], toStage: 'lap_dat' }).expect(400);
+    await bulk(owner, { siteIds: ['abc'], toStage: 'lap_dat' }).expect(400);
+    await bulk(owner, { siteIds: [s1], toStage: 'nope' }).expect(400);
+    await api().post(`/api/v1/customers/${cust}/stage-transitions`).send({ siteIds: [s1], toStage: 'lap_dat' }).expect(401);
+    const [row] = (await ds.query('SELECT lifecycle_stage s FROM sites WHERE id = ?', [s1])) as { s: string }[];
+    expect(row.s).toBe('bao_gia');
+  });
+});
