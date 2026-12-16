@@ -49,6 +49,7 @@ const row = async (relativePath: string, ageH: number, deleted = false) => {
 const run = (over: Partial<SweepConfig> = {}) => sweepOrphanFiles(ds, storage, cfg(over), Date.now(), orgId);
 const rowExists = async (id: string) => (await ds.getRepository(File).count({ where: { id }, withDeleted: true })) === 1;
 const cleanupOrg = async (id: string) => {
+  if (!id) return;
   await ds.getRepository(File).delete({ organizationId: id });
   await ds.getRepository(Organization).delete({ id });
 };

@@ -22,6 +22,8 @@ export interface ShellSearchResults {
   emptyText?: string;
   /** Accessible name of the listbox; default "Kết quả tìm kiếm". */
   listLabel?: string;
+  /** Opt-in: while the list is open the first option is active by default (Enter alone selects it). Resets to the first option after results change unless the user arrowed to a key that still exists. */
+  autoHighlightFirst?: boolean;
 }
 
 export interface ShellSearchConfig {
@@ -95,7 +97,8 @@ function ComboboxField({ icon, c, results, controlled }: { icon: ReactNode; c: S
   const { options } = results;
   const hasList = options.length > 0;
   const expanded = open && (hasList || !!results.emptyText);
-  const active = expanded && activeKey !== null ? options.findIndex((o) => o.key === activeKey) : -1;
+  const tracked = expanded && activeKey !== null ? options.findIndex((o) => o.key === activeKey) : -1;
+  const active = tracked >= 0 ? tracked : expanded && hasList && results.autoHighlightFirst ? 0 : -1;
   const setActive = (i: number) => setActiveKey(i >= 0 && i < options.length ? options[i].key : null);
   const select = (o: ShellSearchOption) => { setOpen(false); setActive(-1); results.onSelect(o); };
   const listRef = useRef<HTMLUListElement>(null);
