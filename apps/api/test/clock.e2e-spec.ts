@@ -84,6 +84,11 @@ describe('Clock.snapshotNow (#183)', () => {
     expect(await at('1772600767001')).toBe('2026-03-04T05:06:07.001Z');
     expect(await at('1772600768000')).toBe('2026-03-04T05:06:08.000Z'); // second rollover
     expect(await at('1798761600000')).toBe('2027-01-01T00:00:00.000Z'); // day + year rollover
+    // The exact SQL expression of core/clock.ts snapshotNow, evaluated on fixed instants (ceil, never floor).
+    const ms = async (ts: string) => String((await ds.query(`SELECT ceil(extract(epoch FROM TIMESTAMPTZ '${ts}') * 1000) AS ms`))[0].ms);
+    expect(await ms('2026-03-04 05:06:07.0001234+00')).toBe('1772600767001'); // 123.4 us past the ms boundary -> next ms
+    expect(await ms('2026-03-04 05:06:07.001+00')).toBe('1772600767001'); // exactly on a ms boundary: unchanged
+    expect(await ms('2026-03-04 05:06:07.9999999+00')).toBe('1772600768000'); // second rollover
   });
   it('real-clock org: DB UTC time rounded UP to the ms, so every row the DB already stamped is <= the cutoff', async () => {
     const clock = app.get(Clock);

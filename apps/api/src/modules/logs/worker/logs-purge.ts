@@ -36,7 +36,11 @@ export async function purgeSupportReports(ds: DataSource, cutoff: Date, chunk = 
          SELECT id FROM support_reports
          WHERE created_at < $2 AND status IN ('created', 'failed')
            AND (client_events IS NOT NULL OR server_trace IS NOT NULL OR summary IS NOT NULL OR description <> $1)
-         LIMIT $3))`,
+         LIMIT $3))
+         -- Repeated on purpose: under READ COMMITTED PG re-checks only the outer quals on a row another tx changed (e.g. a failed report
+         -- requeued by the support sweep), while MySQL re-checked the whole predicate. Keep identical to the inner WHERE.
+         AND created_at < $2 AND status IN ('created', 'failed')
+         AND (client_events IS NOT NULL OR server_trace IS NOT NULL OR summary IS NOT NULL OR description <> $1)`,
       [REPORT_PURGED_PLACEHOLDER, cutoff, chunk],
     )) as [unknown, number];
     const n = res[1] ?? 0;
