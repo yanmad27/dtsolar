@@ -47,7 +47,8 @@ export class RealtimeRelay implements OnModuleInit, OnModuleDestroy {
     const m = decodeBusMessage(raw);
     if (!m) return void this.log.warn('dropped malformed realtime bus message');
     try {
-      this.realtime.emitToOrg(m.organizationId, m.event, m.payload);
+      // every instance gets the bus message: deliver to its own sockets only, or the Redis adapter would multiply it by N
+      this.realtime.emitToOrgLocal(m.organizationId, m.event, m.payload);
     } catch (e) {
       this.log.warn(`dropped realtime message ${m.event}: ${(e as Error).message}`);
     }

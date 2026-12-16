@@ -14,6 +14,11 @@ Start with the root [README](../README.md). Earlier sections below are the histo
 - **Blocked** (label `blocked:pg-freeze`): #15, #22, #14, #21 wait for the PG port. #41, #105, #18 and #12 are redone on PG after the merge or cutover.
 - **Obsolete:** #19 (tinyint noise). It closes with #304.
 
+### socket.io across instances (#17)
+- `AppIoAdapter` uses `@socket.io/redis-adapter` (key `<QUEUE_PREFIX>:socket.io`, pub/sub clients on the existing Redis config). An emit made inside one API instance (e.g. tickets) now reaches sockets on every instance. The worker→API relay (`RealtimeRelay`) runs on every instance, so it now emits `server.local` to avoid N-fold duplicates.
+- Redis down: the API still boots; local sockets keep receiving events; cross-instance delivery resumes on reconnect (events during the outage are not replayed). Same for worker events (already best-effort).
+- **Sticky sessions are required for more than one API instance**: the web client uses socket.io defaults (HTTP long-polling first, then upgrade), so every polling request of one session must hit the same instance. In production Traefik reaches only `web:3000`; the `/socket.io` hop to `api:3001` goes through Next's rewrite, so stickiness must be added at that web→api hop (not by a Traefik cookie on the api service), or the web client must use the websocket transport only (a separate core-web change, `apps/web/src/core`). A single api container needs nothing. Not applied here (compose/deploy docs frozen for the PostgreSQL migration).
+
 ### Impact metrics /reports (16/12/2026)
 
 - **Shipped (#11):** `GET /api/v1/reports/impact` (`reports:read`, granted to OWNER/MANAGER/VIEWER) and the `/reports` page with "mô phỏng" chips, a "Cách tính" card, the survey table, and an empty state.
@@ -157,7 +162,7 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 - Very large KPI values can overflow cards (demo data fits).
 - GitHub Actions warns that Node 20 is deprecated for checkout/setup-node.
 - Customer codes are max(KH-####)+1 per org with unique-index retry (#199); KH-0127 on two environments was a per-org count, not a duplicate.
-- Older residuals: auth/integrations throttle counters now live in the shared Redis (`<QUEUE_PREFIX>:throttle:*`, #13) and fail OPEN: if Redis is unreachable requests are not rate-limited and one rate-limited warning per minute is logged; two tabs refreshing together log the user out (#14); uploads are buffered in memory with a 50 MB cap, no scan, no delete endpoint (#15, #16); socket.io is single-instance (#17); known follow-ups #18-#22, #156-#158, #169, #170.
+- Older residuals: auth/integrations throttle counters now live in the shared Redis (`<QUEUE_PREFIX>:throttle:*`, #13) and fail OPEN: if Redis is unreachable requests are not rate-limited and one rate-limited warning per minute is logged; two tabs refreshing together log the user out (#14); uploads are buffered in memory with a 50 MB cap, no scan, no delete endpoint (#15, #16); socket.io is now multi-instance safe via the Redis adapter (#17, see "socket.io across instances" under the current handoff); known follow-ups #18-#22, #156-#158, #169, #170.
 #197 resolved by #199.
 
 ## 8. Open risks / decisions
