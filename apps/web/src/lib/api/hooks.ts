@@ -13,7 +13,7 @@ import type { CustomerDetailDto, CustomerDto, CustomerInput, CustomerListRespons
 import type {
   ConnectorInfo, ConnectorTestResult, ConnectorVendor, SiteDetailDto, SiteDraftInput, SiteInput, SiteLifecycleStage, SiteListResponse, SiteStatus,
 } from '@dt/shared';
-import type { MonitoringRange, SimulateTelemetryResult, SiteMonitoringDto } from '@dt/shared';
+import type { DemoScenarioResetResult, MonitoringRange, SimulateTelemetryResult, SiteMonitoringDto } from '@dt/shared';
 import type {
   AlertAnalysisDto, AlertDto, AlertListResponse, AlertStatus, AlertType, DetectResult, Severity, UpdateAlertInput,
 } from '@dt/shared';
@@ -198,6 +198,17 @@ export const useSiteMonitoring = (siteId: string, range: MonitoringRange, date: 
       const qs = new URLSearchParams({ range });
       if (date) qs.set('date', date);
       return api<SiteMonitoringDto>(`/sites/${siteId}/monitoring?${qs}`);
+    },
+  });
+};
+
+/** Reopens the seeded demo alert after a completed run (per-scenario reset); refreshes everything that shows alerts/tickets. */
+export const useResetDemoScenario = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<DemoScenarioResetResult>('/demo/scenario/reset', json('POST', {})),
+    onSuccess: () => {
+      for (const k of ['alerts', 'alert', 'alert-analyses', 'notifications', 'dashboard', 'tickets', 'ticket', 'ticket-summary', 'reports']) void qc.invalidateQueries({ queryKey: [k] });
     },
   });
 };

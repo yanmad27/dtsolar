@@ -182,7 +182,7 @@ When editing env through the API, follow the read-modify-write rule above.
 
 ## Demo reset
 
-The public demo is consumable (for example, completing a ticket linked to a seeded alert resolves that alert for good). The operator can restore the demo orgs (`organizations.is_demo = 1`: DTSOLAR, DEMO2) to their seeded state without recreating the stack. The migrate step runs `migrations → demo reset → seed`.
+The public demo is consumable (for example, completing a ticket linked to a seeded alert resolves that alert for good). The operator can restore the demo orgs (`organizations.is_demo = 1`: DTSOLAR, DEMO2) to their seeded state without recreating the stack. The migrate step runs `migrations → demo reset → seed`. To re-run only the seeded alert → AI analysis → ticket flow, an OWNER/MANAGER can use Settings → "Công cụ demo" → "Đặt lại kịch bản demo" (`POST /api/v1/demo/scenario/reset`, reopens the alert, deletes nothing) instead of an operator reset.
 
 **Before you reset**: take a backup (see `docs/backup.md`). A reset **logs out demo users** (their sessions are deleted) and **changes demo IDs** (rows are deleted and re-created), so open demo links and tokens stop working.
 

@@ -164,6 +164,7 @@ L = fresh local stack, P = production. Full evidence was kept in the run's worki
 - Notes of a completed ticket are `readOnly` (checklist `disabled`); the API rejects edits with 409.
 - The AI is a rule-based stub behind `RootCauseAnalyzer`; FusionSolar and other vendors are simulated and data is marked "mô phỏng".
 - A demo reset changes demo IDs (look the alert up by `fixtureKey=alert-la1-output-drop`) and logs demo users out.
+- Settings → "Công cụ demo" → "Đặt lại kịch bản demo" (#386, `POST /demo/scenario/reset`) reopens the completed seeded alert without an operator reset: IDs and sessions are kept, the completed ticket stays as history.
 - #192 reset limits: the `GET_LOCK` name is server-wide; file cleanup is best-effort; FK protection covers tenant-to-tenant FKs only.
 - #185 snapshot cutoff: rows stamped up to 1 ms after the DB clock read can be included, the snapshot queries are not atomic, and the database session must stay in UTC.
 - #196: the card's 409 recovery re-runs the analysis even when detect was skipped or is on cooldown.
