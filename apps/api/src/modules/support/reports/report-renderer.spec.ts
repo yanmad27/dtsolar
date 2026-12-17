@@ -131,7 +131,7 @@ describe('OTel trace ids and lookup block (#394)', () => {
   it('a client id that the server also saw is listed as server-derived only', () => {
     const b = renderIssue(input({ serverTrace: [srv(1, H('b'))], clientEvents: [{ t: 1, type: 'net', method: 'GET', path: '/', status: 500, ms: 1, otelTraceId: H('b') }] })).body;
     expect(b).toContain(`| OTel trace (yêu cầu liên quan) | \`${H('b')}\` |`);
-    expect(b).toContain('| OTel trace (trình duyệt, chưa xác minh) |  |');
+    expect(b).not.toContain('OTel trace (trình duyệt');
     expect(b).not.toContain('# Từ trình duyệt');
   });
 
@@ -140,7 +140,7 @@ describe('OTel trace ids and lookup block (#394)', () => {
     const cli = Array.from({ length: 5 }, (_, i): ClientEvent => ({ t: 1, type: 'net', method: 'GET', path: '/', status: 500, ms: 1, otelTraceId: i.toString(16).padStart(32, '3') }));
     const b = renderIssue(input({ serverTrace: many, clientEvents: cli, createdAt: new Date('2026-01-02T03:04:05Z') })).body;
     expect(b.match(/\| OTel trace \(yêu cầu liên quan\) \| (.*) \|/)![1].split(' ')).toHaveLength(10);
-    expect(b).toContain('| OTel trace (trình duyệt, chưa xác minh) |  |');
+    expect(b).not.toContain('OTel trace (trình duyệt');
     const start = Number(b.match(/start=(\d+)/)![1]) / 1000;
     expect(start).toBe(Date.parse('2026-01-02T03:04:05Z') - 6 * 3_600_000);
   });
@@ -161,7 +161,8 @@ describe('OTel trace ids and lookup block (#394)', () => {
     const b = renderIssue(input({ serverTrace: [row(1)] })).body;
     expect(b).not.toMatch(/traceId:|jaeger/);
     expect(b).toContain('request.id:"trace-1"');
-    expect(b).toContain('| OTel trace (báo cáo) |  |');
+    expect(b).not.toContain('| OTel trace');
+    expect(b).toContain('`dtsolar-web`');
     expect(renderIssue(input()).body).toContain('request.id:"req-abcdefgh"');
   });
 

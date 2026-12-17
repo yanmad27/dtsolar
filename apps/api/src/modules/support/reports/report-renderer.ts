@@ -110,7 +110,7 @@ export function lookupBlock(i: RenderInput, requestIds: string[], otelIds: strin
   ];
   return [
     '## Tra cứu (cho người bảo trì)',
-    'Chạy các truy vấn dưới đây trong VictoriaLogs / VictoriaTraces (cách truy cập: mục "Tracing a problem" trong `docs/deploy.md`). Nhật ký có thể trễ 10–20 giây; dịch vụ: `dtsolar-api`, `dtsolar-worker`.',
+    'Chạy các truy vấn dưới đây trong VictoriaLogs / VictoriaTraces (cách truy cập: mục "Tracing a problem" trong `docs/deploy.md`). Nhật ký có thể trễ 10–20 giây; dịch vụ: `dtsolar-api`, `dtsolar-worker`, `dtsolar-web`.',
     fenceCode(lines.join('\n')),
     '_Lưu ý: tác vụ tạo issue có thể chạy trong một trace khác nếu bộ quét thử lại; trace của yêu cầu gửi báo cáo là giá trị "OTel trace (báo cáo)"._',
   ].join('\n\n');
@@ -206,7 +206,7 @@ export function renderIssue(i: RenderInput): RenderedIssue {
         ['OTel trace (báo cáo)', reportOtel ? `\`${reportOtel}\`` : ''],
         ['OTel trace (yêu cầu liên quan)', otelIds.map((t) => `\`${t}\``).join(' ')],
         ['OTel trace (trình duyệt, chưa xác minh)', clientOtelIds.map((t) => `\`${t}\``).join(' ')],
-      ].map(([k, v]) => `| ${k} | ${v} |`).join('\n'),
+      ].filter(([k, v]) => v || !k.startsWith('OTel trace')).map(([k, v]) => `| ${k} | ${v} |`).join('\n'),
       lookupBlock(i, traceIds, [...(reportOtel ? [reportOtel] : []), ...otelIds], clientOtelIds),
       errors.length ? `## Lỗi nổi bật\n| Thời gian | Yêu cầu | Mã | Mã theo dõi | Nội dung |\n|---|---|---|---|---|\n${errors.join('\n')}` : '',
       timeline.length ? `<details><summary>Dòng thời gian trình duyệt (${timeline.length} dòng đầu)</summary>\n\n${fenceCode(timeline.join('\n'))}\n\n</details>` : '',
