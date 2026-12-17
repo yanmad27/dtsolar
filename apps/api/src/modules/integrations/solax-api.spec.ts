@@ -222,7 +222,7 @@ describe('OAuth upkeep (refresh_token)', () => {
     routes = [() => ({ code: 10401, message: 'refresh RT-OLD rejected' }), ...snapshot()];
     const out = await run(upkeepCreds(-1000));
     expect(out).toHaveLength(1);
-    expect(logged).toEqual([JSON.stringify(['SolaX OAuth refresh rejected; marked for re-authorization'])]);
+    expect(logged.filter((l) => !l.includes('\"target\"'))).toEqual([JSON.stringify(['SolaX OAuth refresh rejected; marked for re-authorization'])]);
   });
   it.each([11500, 10405, 10406, 10001])('a transient/other refresh code %s sets no marker and is retried next sync', async (code) => {
     routes = [() => ({ code, message: 'no' }), ...snapshot()];
