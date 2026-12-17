@@ -1,8 +1,8 @@
 {
  "dtsolar/dashboard": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
-  "moPhong": 0,
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
+  "moPhong": 3,
   "duLieuMoPhong": false,
   "vendors": [],
   "ascii": [
@@ -14,27 +14,33 @@
    "Trung",
    "Trang",
    "sinh",
-   "trong"
+   "trong",
+   "Theo",
+   "sang",
+   "giai",
+   "Giai",
+   "nhanh"
   ]
  },
  "dtsolar/customers": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
   "moPhong": 0,
   "duLieuMoPhong": false,
   "vendors": [],
   "ascii": [
    "quan",
+   "trong",
    "doanh",
    "Doanh",
    "Minh",
    "Trang",
    "Long",
-   "trong",
    "trang",
    "minh",
    "nguyen",
    "abcsolar",
+   "nhanh",
    "theo",
    "thao",
    "Thao"
@@ -42,7 +48,7 @@
  },
  "dtsolar/projects": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
   "moPhong": 0,
   "duLieuMoPhong": false,
   "vendors": [
@@ -54,6 +60,12 @@
   "ascii": [
    "quan",
    "Giai",
+   "SolisCloud",
+   "SolaX",
+   "LuxPower",
+   "GoodWe",
+   "SEMS",
+   "nhanh",
    "theo",
    "trang",
    "Trang"
@@ -61,7 +73,7 @@
  },
  "dtsolar/projects/add": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
   "moPhong": 0,
   "duLieuMoPhong": false,
   "vendors": [
@@ -74,18 +86,27 @@
    "quan",
    "Long",
    "hybrid",
+   "SolisCloud",
+   "SolaX",
+   "LuxPower",
+   "GoodWe",
+   "solis",
+   "solax",
+   "luxpower",
+   "goodwe",
    "model",
    "file",
    "upload",
    "giai",
+   "nhanh",
    "Quay",
    "danh"
   ]
  },
  "dtsolar/monitoring": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
-  "moPhong": 0,
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
+  "moPhong": 10,
   "duLieuMoPhong": false,
   "vendors": [
    "Huawei",
@@ -95,7 +116,13 @@
   ],
   "ascii": [
    "quan",
+   "SolisCloud",
+   "SolaX",
+   "LuxPower",
+   "GoodWe",
+   "SEMS",
    "Minh",
+   "nhanh",
    "theo",
    "trang",
    "Trang"
@@ -103,7 +130,7 @@
  },
  "dtsolar/alerts-analysis": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
   "moPhong": 0,
   "duLieuMoPhong": false,
   "vendors": [],
@@ -115,6 +142,7 @@
    "Quang",
    "kinh",
    "doanh",
+   "Giai",
    "Trung",
    "gian",
    "Danh",
@@ -125,12 +153,13 @@
    "trong",
    "sinh",
    "Theo",
+   "nhanh",
    "Thao"
   ]
  },
  "dtsolar/maintenance": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
   "moPhong": 0,
   "duLieuMoPhong": false,
   "vendors": [],
@@ -146,87 +175,125 @@
    "Thay",
    "thay",
    "theo",
+   "nhanh",
    "gian",
    "Thao"
   ]
  },
  "dtsolar/reports": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
-  "moPhong": 0,
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
+  "moPhong": 14,
   "duLieuMoPhong": false,
   "vendors": [],
   "ascii": [
    "quan",
-   "Trang"
+   "chip",
+   "thay",
+   "gian",
+   "trung",
+   "nhau",
+   "trong",
+   "doanh",
+   "Doanh",
+   "nhanh"
   ]
  },
  "dtsolar/settings": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
-  "moPhong": 1,
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
+  "moPhong": 3,
   "duLieuMoPhong": false,
-  "vendors": [],
+  "vendors": [
+   "Huawei",
+   "Growatt",
+   "Deye",
+   "Sungrow"
+  ],
   "ascii": [
    "quan",
+   "theo",
+   "Solis",
+   "SolaX",
+   "bridge",
    "demo",
+   "giao",
    "Khang",
    "Long",
    "Minh",
    "Quang",
-   "danh"
+   "kinh",
+   "doanh",
+   "Giai",
+   "VLXD",
+   "Trang",
+   "SolisCloud",
+   "LuxPower",
+   "GoodWe",
+   "SEMS",
+   "Bridge",
+   "measurement",
+   "points",
+   "model",
+   "sang",
+   "Measurement",
+   "Secret",
+   "Company",
+   "nhanh"
   ]
  },
  "dtsolar/sites/1/monitoring": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
-  "moPhong": 0,
-  "duLieuMoPhong": false,
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
+  "moPhong": 2,
+  "duLieuMoPhong": true,
   "vendors": [
    "Sungrow"
   ],
   "ascii": [
    "quan",
    "Long",
+   "demo",
    "trung",
    "cong",
    "trong",
    "Danh",
    "theo",
+   "nhanh",
    "gian",
    "danh",
    "Thao"
   ]
  },
  "dtsolar#tenantMenu": {
-  "text": "Nguyễn Minh Quân\n\nCông ty DTSOLAR\n\nDữ liệu mô phỏng\n\nĐăng xuất"
+  "text": "Nguyễn Minh Quân | Công ty DTSOLAR | Dữ liệu mô phỏng | Đăng xuất"
  },
  "neworg/dashboard": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
   "moPhong": 0,
   "duLieuMoPhong": false,
   "vendors": [],
   "ascii": [
    "quan",
-   "ECULATC",
    "doanh",
-   "gian"
+   "gian",
+   "nhanh"
   ]
  },
  "neworg/customers": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
   "moPhong": 0,
   "duLieuMoPhong": false,
   "vendors": [],
   "ascii": [
    "quan",
-   "ECULATC",
+   "trong",
    "doanh",
    "Doanh",
-   "trong",
    "trang",
+   "nhanh",
    "theo",
    "thao",
    "Trang",
@@ -235,7 +302,7 @@
  },
  "neworg/projects": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
   "moPhong": 0,
   "duLieuMoPhong": false,
   "vendors": [
@@ -246,14 +313,19 @@
   ],
   "ascii": [
    "quan",
-   "ECULATC",
    "Giai",
+   "SolisCloud",
+   "SolaX",
+   "LuxPower",
+   "GoodWe",
+   "SEMS",
+   "nhanh",
    "theo"
   ]
  },
  "neworg/projects/add": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
   "moPhong": 0,
   "duLieuMoPhong": false,
   "vendors": [
@@ -264,21 +336,29 @@
   ],
   "ascii": [
    "quan",
-   "ECULATC",
    "hybrid",
+   "SolisCloud",
+   "SolaX",
+   "LuxPower",
+   "GoodWe",
+   "solis",
+   "solax",
+   "luxpower",
+   "goodwe",
    "Long",
    "model",
    "file",
    "upload",
    "giai",
+   "nhanh",
    "Quay",
    "danh"
   ]
  },
  "neworg/monitoring": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
-  "moPhong": 0,
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
+  "moPhong": 1,
   "duLieuMoPhong": false,
   "vendors": [
    "Huawei",
@@ -288,76 +368,109 @@
   ],
   "ascii": [
    "quan",
-   "ECULATC",
+   "SolisCloud",
+   "SolaX",
+   "LuxPower",
+   "GoodWe",
+   "SEMS",
+   "nhanh",
    "theo"
   ]
  },
  "neworg/alerts-analysis": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
   "moPhong": 0,
   "duLieuMoPhong": false,
   "vendors": [],
   "ascii": [
    "quan",
-   "ECULATC",
    "Trung",
    "gian",
    "Danh",
-   "trong"
+   "trong",
+   "nhanh"
   ]
  },
  "neworg/maintenance": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
   "moPhong": 0,
   "duLieuMoPhong": false,
   "vendors": [],
   "ascii": [
    "quan",
-   "ECULATC",
    "Danh",
+   "nhanh",
    "gian"
   ]
  },
  "neworg/reports": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
-  "moPhong": 0,
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
+  "moPhong": 9,
   "duLieuMoPhong": false,
   "vendors": [],
   "ascii": [
    "quan",
-   "ECULATC",
-   "Trang"
+   "chip",
+   "thay",
+   "gian",
+   "trung",
+   "nhau",
+   "trong",
+   "doanh",
+   "nhanh"
   ]
  },
  "neworg/settings": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
-  "moPhong": 1,
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
+  "moPhong": 3,
   "duLieuMoPhong": false,
-  "vendors": [],
+  "vendors": [
+   "Huawei",
+   "Growatt",
+   "Deye",
+   "Sungrow"
+  ],
   "ascii": [
    "quan",
-   "ECULATC",
-   "demo"
+   "theo",
+   "Solis",
+   "SolaX",
+   "bridge",
+   "SolisCloud",
+   "LuxPower",
+   "GoodWe",
+   "SEMS",
+   "Bridge",
+   "measurement",
+   "points",
+   "model",
+   "sang",
+   "Measurement",
+   "Secret",
+   "Company",
+   "demo",
+   "nhanh"
   ]
  },
- "neworg/sites/159/monitoring": {
+ "neworg/sites/162/monitoring": {
   "lang": "vi",
-  "title": "DT ENERGY AI",
-  "moPhong": 6,
-  "duLieuMoPhong": false,
+  "title": "DT ENERGY AI - Nền tảng quản lý thông minh cho doanh nghiệp điện mặt trời",
+  "moPhong": 8,
+  "duLieuMoPhong": true,
   "vendors": [
    "Huawei"
   ],
   "ascii": [
    "quan",
-   "ECULATC",
+   "demo",
    "cong",
    "trong",
    "Danh",
+   "nhanh",
    "gian",
    "danh",
    "Thao",
@@ -365,11 +478,11 @@
   ]
  },
  "neworg#tenantMenu": {
-  "text": "Võ Chủ Ba\n\nCông ty E2E Ba\n\nĐăng xuất"
+  "text": "Võ Chủ Ba | Công ty E2E Ba | Đăng xuất"
  },
  "public/": {
   "moPhong": 1,
-  "marker": false,
+  "marker": true,
   "ascii": [
    "trong",
    "xanh",
@@ -380,7 +493,7 @@
  },
  "public/login": {
   "moPhong": 1,
-  "marker": false,
+  "marker": true,
   "ascii": [
    "doanh",
    "trong"

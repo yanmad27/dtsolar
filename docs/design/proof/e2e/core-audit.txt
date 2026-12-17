@@ -1,0 +1,118 @@
+# Criterion 8: PRs merged after #167 (f642447, 2026-12-10T00:49:17Z) up to 67ef435; files via `gh pr view --json files` / `gh api pulls/N/files`; labels via gh.
+# columns: PR | merge commit | merged | files | core-path files | label `core` | title
+#150 | 8d90191 | 2026-12-10 | 90 | 0 | - | docs(e2e): final end-to-end acceptance run for #12
+#173 | 94b50fc | 2026-12-10 | 35 | 13 | core | feat(web-core): shell, type, table, pager, badge, StatCard exact-match
+#172 | 5beec93 | 2026-12-10 | 18 | 6 | core | feat(web-core): exact-match chart, Kanban and Checklist props (#171)
+#174 | 6e7c818 | 2026-12-10 | 9 | 0 | - | fix: #156 WEB_PORT, #169 all sites in Settings, #170 dirty-DB seed spe
+#178 | 4770d0c | 2026-12-10 | 3 | 2 | core | fix(web-core): PageHeader vertical metrics match the designs (#177)
+#175 | 6da6476 | 2026-12-10 | 15 | 0 | - | feat(web): exact-match pass for alerts-analysis, maintenance, site-mon
+#179 | e803dd0 | 2026-12-10 | 15 | 0 | - | fix(web): measured exact-match follow-up for 02/05/06 + KpiCard delta 
+#180 | 7b10238 | 2026-12-10 | 3 | 0 | - | fix(seed): keep developer analysis versions on reseed (#176)
+#184 | 7a0f05c | 2026-12-10 | 3 | 2 | core | feat(web-core): SidePanel dividerInset opt-in (#182)
+#181 | 80406e0 | 2026-12-10 | 18 | 0 | - | feat(web): exact-match pass 07/04/01 (Refs #133)
+#188 | 920825d | 2026-12-10 | 13 | 0 | - | fix: seed oddities (#157) and partial-day PR dip (#158)
+#185 | 67bf897 | 2026-12-10 | 10 | 1 | core | fix(api): DB-authoritative snapshot cutoff for dashboard/customer summ
+#187 | 92c50d0 | 2026-12-10 | 6 | 0 | - | feat(deploy): Dokploy production Dockerfile + compose (Refs #12)
+#190 | 7125be3 | 2026-12-10 | 6 | 0 | - | fix(web): visible defects from #189
+#192 | c26d709 | 2026-12-10 | 7 | 0 | - | feat(api,deploy): safe one-shot demo reset scoped to demo orgs
+#195 | bd2ea34 | 2026-12-10 | 6 | 0 | - | fix(web): dead or erroring controls from the MVP control audit (#194)
+#196 | e580c5f | 2026-12-10 | 6 | 0 | - | fix(api,web): AI analysis works on a fresh deploy; dashboard card hand
+#199 | 1d97863 | 2026-12-10 | 5 | 0 | - | fix: dashboard AI card shows latest analysis; customer code max+1
+#198 | 17574d1 | 2026-12-10 | 1 | 0 | - | docs: MVP delivery handoff in STATUS.md
+#202 | 3dd34e7 | 2026-12-10 | 1 | 0 | - | fix(web): show pointer cursor on interactive controls
+#203 | 8ed962f | 2026-12-10 | 1 | 0 | - | fix(web): bound the landing hero and put pillars on white cards
+#205 | 45391c3 | 2026-12-10 | 1 | 0 | - | fix(web): maintenance kanban fills viewport height and uniform column 
+#208 | 2468c5b | 2026-12-11 | 3 | 3 | core | refactor(web-core): rename helio-map CSS classes to dtsolar-map
+#209 | 9e07e5c | 2026-12-11 | 26 | 0 | - | chore: rename helio to dtsolar (repo side) + legacy-host 301
+#212 | ab765e0 | 2026-12-11 | 15 | 13 | core | feat(core): request tracing, shared redaction and trace id in error UI
+#214 | e9fb4a7 | 2026-12-11 | 37 | 0 | - | chore: scaffolding for onboarding, log-trace and support (contracts, m
+#226 | 899a7dd | 2026-12-11 | 5 | 0 | - | feat(api): onboarding progress API (#217)
+#224 | 9fb3f09 | 2026-12-11 | 8 | 0 | - | feat(web): onboarding tour and setup checklist
+#223 | 852757a | 2026-12-11 | 9 | 0 | - | feat(web): client diagnostics buffer, trace headers and HttpError.trac
+#225 | 3bae0d8 | 2026-12-11 | 13 | 0 | - | feat(api): persist structured logs, org-scoped log API and retention
+#229 | 0c48c02 | 2026-12-11 | 19 | 0 | - | feat(web): show trace id on failed actions and loads
+#227 | 3bd15ef | 2026-12-11 | 19 | 0 | - | feat(support): AI support chat, BugSummarizer and Anthropic client fac
+#228 | 7cecb09 | 2026-12-11 | 5 | 0 | - | feat(web): support chat widget and fast bug report form
+#231 | 140241e | 2026-12-11 | 14 | 6 | core | feat(web): show trace id on failed DataTable, AttachmentList and FileU
+#234 | bcbd489 | 2026-12-11 | 6 | 2 | core | fix(api): standard error body for body-parser errors (413/400)
+#232 | e2c13c2 | 2026-12-11 | 17 | 0 | - | feat(support): bug reports API, GitHub issue worker and sweeper
+#236 | a905da0 | 2026-12-11 | 3 | 0 | - | docs: onboarding, log trace and AI support — status, deploy env, trace
+#238 | fc8770d | 2026-12-11 | 5 | 0 | - | feat(logs): enforce SUPPORT_REPORT_RETENTION_DAYS in the daily purge
+#240 | a78e554 | 2026-12-11 | 9 | 0 | - | fix: onboarding/trace gaps from live verification (#239)
+#244 | f4b78a3 | 2026-12-11 | 2 | 0 | - | fix(support): plain-text GitHub issue titles
+#245 | 6dfb85e | 2026-12-11 | 17 | 0 | - | feat(support): OpenAI-compatible LLM provider for chat and bug summary
+#249 | 1eff367 | 2026-12-14 | 52 | 0 | - | feat(integrations): native Deye/Solis polling and normalized vendor br
+#251 | 6d51194 | 2026-12-14 | 7 | 0 | - | docs: README and deployed integration handoff
+#253 | 47cda84 | 2026-12-14 | 3 | 0 | - | docs: switch public domain to energy-ai.dtsolar.vn
+#256 | 706c8b1 | 2026-12-14 | 1 | 1 | core | fix(web-core): sidebar navy fills full page height
+#257 | b2d4e8b | 2026-12-14 | 18 | 0 | - | feat(projects): project detail hub connecting customer, site, alerts a
+#259 | 1b71ebf | 2026-12-14 | 22 | 0 | - | feat: customer journey API — stage history, activity log, journey endp
+#261 | 7002439 | 2026-12-14 | 18 | 0 | - | feat(web): customer journey timeline, activity log and stage change (#
+#264 | 21fc022 | 2026-12-14 | 3 | 0 | - | chore(deploy): pass GITHUB_APP_* env names to api and worker
+#265 | fb544c3 | 2026-12-14 | 20 | 0 | - | fix: customer code search, journey date default, hub simulated flag, s
+#267 | 2f9107e | 2026-12-16 | 14 | 0 | - | feat(support): create bug-report issues as the GitHub App (dtsolar-sup
+#269 | e2cf05f | 2026-12-16 | 2 | 0 | - | feat(web): add favicon and update application title
+#275 | f800f8c | 2026-12-16 | 10 | 0 | - | feat(journey): lifecycle suggestions and reminders endpoint (API)
+#276 | 4a6ae53 | 2026-12-16 | 9 | 0 | - | feat(integrations): SolaX OAuth callback endpoint
+#279 | fad3292 | 2026-12-16 | 17 | 0 | - | feat(web): lifecycle suggestions and reminders where staff look
+#280 | cf3a91b | 2026-12-16 | 12 | 0 | - | feat(integrations): native SolaX snapshot adapter
+#282 | 05c37b1 | 2026-12-16 | 17 | 0 | - | feat(web): one-click stage advance and inline activity logging
+#285 | 55e9adb | 2026-12-16 | 3 | 0 | - | fix(monitoring): PR delta computed from displayed rounded values
+#273 | 42faaf4 | 2026-12-16 | 9 | 0 | - | feat(journey): stage change with activity log + bulk stage change (API
+#288 | c9feae7 | 2026-12-16 | 17 | 0 | - | feat(web): stage change with activity log and bulk stage change
+#286 | b91ba00 | 2026-12-16 | 28 | 0 | - | feat(integrations): per-org real-connection allowance for the DTSOLAR 
+#290 | 013d57a | 2026-12-16 | 10 | 0 | - | docs: STATUS handoff for quick lifecycle updates
+#292 | 77741b7 | 2026-12-16 | 1 | 0 | - | docs: STATUS for SolaX native adapter and DTSOLAR real-data PoC
+#294 | a18937e | 2026-12-16 | 4 | 0 | - | fix(monitoring): vendor sites default to the real day; fix native poll
+#298 | 96ab7c5 | 2026-12-16 | 12 | 0 | - | feat(integrations): SolaX OAuth off-switch for the flagged demo org
+#297 | 0da87ba | 2026-12-16 | 5 | 0 | - | feat(web): label simulated sites 'mô phỏng' on monitoring pages
+#301 | 8fbe4dd | 2026-12-16 | 2 | 0 | - | docs: add workspace protocol for coding agents
+#303 | a233fe6 | 2026-12-16 | 19 | 0 | - | feat(reports): D7 impact metrics API and /reports page
+#306 | 7eb78f9 | 2026-12-16 | 4 | 3 | core | feat(core): trace-context hooks for logging and queue (#305)
+#307 | f9d205f | 2026-12-16 | 1 | 0 | - | docs(status): announce PostgreSQL migration freeze (#304)
+#309 | 3cf51aa | 2026-12-16 | 2 | 0 | - | docs(stack): ADR for PostgreSQL + TimescaleDB migration (#304 sub-PR 1
+#310 | fad825e | 2026-12-16 | 10 | 0 | - | build(db): switch driver and CI to PostgreSQL + TimescaleDB (#304 sub-
+#311 | 8651cda | 2026-12-16 | 10 | 9 | core | feat(core): PostgreSQL dialect seams for #304 (#308)
+#312 | 0389420 | 2026-12-16 | 74 | 0 | - | feat(db): PostgreSQL entities and baseline migration with TimescaleDB 
+#313 | d63a105 | 2026-12-16 | 26 | 0 | - | feat(db): port seeds and telemetry generator to PostgreSQL (#304 PR-A)
+#314 | 6f3864f | 2026-12-16 | 16 | 0 | - | feat(api): port CRM raw SQL to PostgreSQL (#304 PR-B)
+#316 | 8fcbfaa | 2026-12-16 | 4 | 2 | core | fix(core): bound decimal ids to PostgreSQL bigint (#315, #304 core-2)
+#317 | e8448ca | 2026-12-16 | 11 | 0 | - | feat(api): port dashboard and impact SQL to PostgreSQL (#304 PR-C)
+#318 | 00eecdf | 2026-12-16 | 10 | 0 | - | feat(api): port monitoring and telemetry SQL to PostgreSQL (#304 PR-D)
+#319 | 3542d42 | 2026-12-16 | 7 | 0 | - | feat(api): port alerts, notifications and search SQL to PostgreSQL (#3
+#320 | c9f7e83 | 2026-12-16 | 12 | 0 | - | feat(api): port tickets SQL to PostgreSQL (#304 PR-F1)
+#321 | c4e1a5c | 2026-12-16 | 11 | 0 | - | feat(api): port logs, purges and onboarding SQL to PostgreSQL (#304 PR
+#322 | 9fe6d1f | 2026-12-16 | 18 | 0 | - | feat(api): finish PostgreSQL port and empty PG_PENDING (#304 PR-G)
+#323 | cb205ef | 2026-12-16 | 17 | 0 | - | test(api): PostgreSQL demo-flow proof and accent/case search spec (#30
+#324 | 1fcd4b9 | 2026-12-16 | 11 | 0 | - | docs: describe the PostgreSQL + TimescaleDB stack (#304 item 9)
+#325 | 904ec06 | 2026-12-16 | 2 | 0 | - | feat(deploy): PostgreSQL production compose, armed before the final me
+#327 | 416cc2b | 2026-12-16 | 3 | 0 | - | fix(web): raise the /api proxy body cap to the file upload limit (#210
+#328 | ce28c80 | 2026-12-16 | 3 | 0 | - | chore: sync main into issue-304-postgres (#210 fix)
+#329 | f628c70 | 2026-12-16 | 5 | 4 | core | fix(web): realtime client recovery after give-up and user switch (#102
+#330 | ae65315 | 2026-12-16 | 6 | 3 | core | fix(api): share one access-token payload check between the guard and t
+#331 | c3b208c | 2026-12-16 | 11 | 7 | core | chore: sync main into issue-304-postgres (#102, #98)
+#332 | 20d5e79 | 2026-12-16 | 6 | 0 | - | feat(api): share the auth throttle across instances via Redis (#13)
+#333 | 70362f0 | 2026-12-16 | 8 | 0 | - | feat(api): deliver realtime events across API instances (#17)
+#334 | d2b167b | 2026-12-16 | 13 | 0 | - | chore: sync main into issue-304-postgres (#13, #17)
+#336 | 8594780 | 2026-12-16 | 4 | 3 | core | feat(web/core): AppShell search results slot with combobox semantics (
+#335 | 605ea3e | 2026-12-16 | 7 | 0 | - | feat(api): orphan file sweeper job, dry-run by default (#16)
+#339 | cd0ee64 | 2026-12-16 | 3 | 2 | core | feat(web/core): opt-in autoHighlightFirst for the shell search slot (#
+#340 | 5a15b4e | 2026-12-16 | 2 | 0 | - | feat(web): GlobalSearch uses the core shell search slot (#115)
+#341 | 0151108 | 2026-12-16 | 1 | 0 | - | test(api): portable SQL in the orphan-sweep e2e test (#16)
+#338 | 2a35bdc | 2026-12-16 | 11 | 3 | core | chore: sync main into issue-304-postgres (#16, #115 core)
+#342 | 3c941b2 | 2026-12-16 | 6 | 2 | core | chore: sync main into issue-304-postgres (#339, #340, #341)
+#326 | b12a6a3 | 2026-12-16 | 201 | 10 | core | feat: migrate MySQL 8 to PostgreSQL 17 + TimescaleDB (#304)
+#343 | bc13404 | 2026-12-16 | 19 | 0 | - | feat(api): opt-in OpenTelemetry → VictoriaTraces + VictoriaLogs (#302)
+#344 | 6b12937 | 2026-12-16 | 1 | 0 | - | test(api): scope sites tx-site rollback count to the test org (#97)
+#345 | 5f3ca8f | 2026-12-16 | 5 | 0 | core | ci: check migration timestamps are unique and increasing (#105)
+#346 | 1abb189 | 2026-12-16 | 1 | 0 | - | docs: verify two-tab refresh fix and mark #14 resolved
+#354 | d5bd2ff | 2026-12-16 | 3 | 2 | core | feat(web-core): option groups and configurable error role for the shel
+#347 | ee01c28 | 2026-12-16 | 4 | 0 | - | docs: offline deploy checks (nginx -t, local PG restore drill), Dokplo
+#349 | 9817e04 | 2026-12-16 | 9 | 0 | - | feat(telemetry): opt-in raw-sample retention job, default dry-run (#41
+#352 | fab2593 | 2026-12-16 | 13 | 0 | - | test(web): committed Playwright smoke e2e (login → dashboard → custome
+#356 | d4322e1 | 2026-12-16 | 2 | 0 | - | feat(web): GlobalSearch uses core search groups instead of aria-hidden
+#348 | eacb4d5 | 2026-12-16 | 11 | 0 | - | feat(customers): restore soft-deleted customers + clarify newLast7Days
+#350 | fd0e56f | 2026-12-16 | 6 | 0 | - | docs+fix: document frozen demo clock, org-clock fallback date in site 
+#351 | 65eac04 | 2026-12-16 | 7 | 0 | - | feat(files): stream uploads to disk, delete removes blob, document vir
+#353 | 6ea367f | 2026-12-16 | 13 | 0 | - | feat(files): per-org quota, upload rate limit, opt-in reclaim + stagin
+#357 | 67ef435 | 2026-12-16 | 4 | 0 | - | fix(files): limit unlinked file download to uploader or admin (#99)
