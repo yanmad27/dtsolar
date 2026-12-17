@@ -67,13 +67,14 @@ export class IntegrationsService {
     this.fields(dto.credentials, dto.mode === 'native' ? brand.credentialFields : []);
     if (dto.mode === 'native' && dto.vendor === 'deye' && !['eu', 'us'].includes(dto.config.region)) throw appError('VALIDATION', 'Máy chủ Deye phải là eu hoặc us');
     if (dto.mode === 'native') this.nativeRules(dto.vendor, dto.externalPlantId, dto.config);
-    const encryptedCredentials = dto.mode === 'native' ? this.vault.seal(dto.credentials, u.organizationId, dto.siteId) : null;
     // Flag read without a lock first; only a flagged demo org then takes the org row lock, BEFORE the site lock (same order as demo-reset: organizations, then sites).
     const org = await this.ds.getRepository(Organization).findOneBy({ id: u.organizationId });
     const flagged = !!org && org.isDemo && org.allowRealConnections;
     return this.ds.transaction(async (m) => {
       if (flagged) await m.getRepository(Organization).createQueryBuilder('o').setLock('pessimistic_write').where('o.id = :id', { id: u.organizationId }).getOneOrFail();
       const site = await lockOwned(m, Site, dto.siteId, u.organizationId, 'Không tìm thấy công trình');
+      // Sealed with the canonical id: the vault binds org:siteId as AAD and every later open uses the stored site id, never the request spelling ('007').
+      const encryptedCredentials = dto.mode === 'native' ? this.vault.seal(dto.credentials, u.organizationId, site.id) : null;
       if (site.status === 'ban_nhap') throw appError('CONFLICT', 'Cần xuất bản công trình trước khi kết nối');
       // Demo orgs may hold ONE real connection only when the org row carries the migration/seed-set allowance; every other demo org keeps the 409.
       if (u.isDemo || org?.isDemo) {
