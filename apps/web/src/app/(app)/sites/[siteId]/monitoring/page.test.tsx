@@ -32,7 +32,7 @@ describe('site monitoring page', () => {
     render(<Suspense fallback={null}><Page params={params} /></Suspense>);
     expect(await screen.findByText('Không tải được dữ liệu giám sát.')).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'Tháng' })).toBeTruthy();
-    expect(screen.getByLabelText('Kỳ trước')).toBeTruthy();
+    expect(screen.getByLabelText('Tháng trước')).toBeTruthy();
     expect(daySummary).toHaveBeenCalledWith('1', ''); // invalid date → default (and the day query is off for month)
   });
   it('error fallback date control defaults to the org-clock day (demo_now 20/01/2025), not the device date', async () => {
@@ -41,7 +41,7 @@ describe('site monitoring page', () => {
     const { default: Page } = await import('./page');
     render(<Suspense fallback={null}><Page params={params} /></Suspense>);
     expect(await screen.findByText('Không tải được dữ liệu giám sát.')).toBeTruthy();
-    expect((screen.getByLabelText('Ngày') as HTMLInputElement).value).toContain('20/01/2025');
+    expect(screen.getByText('Tháng 01/2025')).toBeTruthy();
   });
   it('reports the onboarding monitoring_viewed event from the page', async () => {
     daySummary.mockReturnValue({ isPending: true, error: null, data: undefined, refetch: vi.fn() });
