@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Suspense } from 'react';
 
 let search = '';
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/sites/1/monitoring', useSearchParams: () => new URLSearchParams(search) }));
+const replace = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace }), usePathname: () => '/sites/1/monitoring', useSearchParams: () => new URLSearchParams(search) }));
 const daySummary = vi.fn();
 const dev = (id: string, vendor: string) => ({ id, code: `INV-0${id}`, label: `INV-0${id} (String ${id})`, serial: id, model: null, vendor, health: 'healthy', voltageV: 1, currentA: 1, temperatureC: 1, powerKw: 1, sampleAt: null });
 vi.mock('@/lib/api/hooks', () => ({
@@ -20,7 +21,7 @@ vi.mock('@/components/monitoring/DayView', async (orig) => ({ ...(await orig<obj
 vi.mock('@/components/monitoring/SiteHeaderCard', () => ({ SiteHeaderCard: () => null }));
 const viewed = vi.fn();
 vi.mock('@/lib/api/onboarding-hooks', () => ({ useReportMonitoringViewed: () => viewed() }));
-afterEach(() => { cleanup(); search = ''; daySummary.mockReset(); viewed.mockReset(); });
+afterEach(() => { cleanup(); search = ''; replace.mockReset(); daySummary.mockReset(); viewed.mockReset(); });
 const params = Promise.resolve({ siteId: '1' });
 Object.assign(params, { status: 'fulfilled', value: { siteId: '1' } }); // React `use()` reads a settled promise synchronously
 
@@ -32,7 +33,7 @@ describe('site monitoring page', () => {
     render(<Suspense fallback={null}><Page params={params} /></Suspense>);
     expect(await screen.findByText('Không tải được dữ liệu giám sát.')).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'Tháng' })).toBeTruthy();
-    expect(screen.getByLabelText('Kỳ trước')).toBeTruthy();
+    expect(screen.getByLabelText('Tháng trước')).toBeTruthy();
     expect(daySummary).toHaveBeenCalledWith('1', ''); // invalid date → default (and the day query is off for month)
   });
   it('error fallback date control defaults to the org-clock day (demo_now 20/01/2025), not the device date', async () => {
@@ -41,7 +42,7 @@ describe('site monitoring page', () => {
     const { default: Page } = await import('./page');
     render(<Suspense fallback={null}><Page params={params} /></Suspense>);
     expect(await screen.findByText('Không tải được dữ liệu giám sát.')).toBeTruthy();
-    expect((screen.getByLabelText('Ngày') as HTMLInputElement).value).toContain('20/01/2025');
+    expect(screen.getByText('Tháng 01/2025')).toBeTruthy();
   });
   it('reports the onboarding monitoring_viewed event from the page', async () => {
     daySummary.mockReturnValue({ isPending: true, error: null, data: undefined, refetch: vi.fn() });
@@ -69,5 +70,27 @@ describe('site monitoring page', () => {
     render(<Suspense fallback={null}><Page params={params} /></Suspense>);
     expect(await screen.findByText(/Dữ liệu thật/)).toBeTruthy();
     expect(screen.queryByText(/mô phỏng/)).toBeNull();
+  });
+  it('stepping into the current month/year clears `date` from the URL; stepping away keeps it', async () => {
+    const { default: Page } = await import('./page');
+    for (const [q, label, expected] of [
+      ['range=month&date=2024-12-01', 'Tháng sau', '/sites/1/monitoring?range=month'],
+      ['range=year&date=2024-01-01', 'Năm sau', '/sites/1/monitoring?range=year'],
+      ['range=month&date=2025-01-01', 'Tháng trước', '/sites/1/monitoring?range=month&date=2024-12-01'],
+    ] as const) {
+      search = q; replace.mockReset(); cleanup();
+      daySummary.mockReturnValue(summary());
+      render(<Suspense fallback={null}><Page params={params} /></Suspense>);
+      fireEvent.click(await screen.findByLabelText(label));
+      expect(replace).toHaveBeenCalledWith(expected, { scroll: false });
+    }
+  });
+  it('error-state header also clears `date` when stepping into the current month', async () => {
+    search = 'range=month&date=2024-12-01';
+    daySummary.mockReturnValue({ isPending: false, error: new Error('x'), data: undefined, refetch: vi.fn() });
+    const { default: Page } = await import('./page');
+    render(<Suspense fallback={null}><Page params={params} /></Suspense>);
+    fireEvent.click(await screen.findByLabelText('Tháng sau'));
+    expect(replace).toHaveBeenCalledWith('/sites/1/monitoring?range=month', { scroll: false });
   });
 });

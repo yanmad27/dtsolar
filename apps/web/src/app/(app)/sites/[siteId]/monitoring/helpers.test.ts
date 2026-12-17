@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmt, fmtDelta, fmtEnergy, normalizeUrlDate, shiftDate, toChartRows } from './helpers';
+import { fmt, fmtDelta, fmtEnergy, normalizeUrlDate, toChartRows } from './helpers';
 
 describe('monitoring helpers', () => {
   it('renders null energy as an em dash, never 0', () => {
@@ -17,12 +17,6 @@ describe('monitoring helpers', () => {
     expect(fmtDelta(6.2)).toBe('+6,2%');
     expect(fmtDelta(-15)).toBe('-15,0%');
     expect(fmtDelta(null)).toBeNull();
-  });
-  it('shifts dates by range', () => {
-    expect(shiftDate('2025-03-01', 'day', -1)).toBe('2025-02-28');
-    expect(shiftDate('2025-03-31', 'month', -1)).toBe('2025-02-28');
-    expect(shiftDate('2025-01-15', 'month', -1)).toBe('2024-12-15');
-    expect(shiftDate('2024-02-29', 'year', 1)).toBe('2025-02-28');
   });
   it('keeps null power in chart rows', () => {
     const rows = toChartRows([{ at: 'x', label: '05:00', powerKw: null, energyKwh: 0, irradianceWm2: null, prPercent: null }]);

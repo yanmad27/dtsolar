@@ -25,22 +25,6 @@ export const CHART_TITLES: Record<MonitoringRange, string> = {
   day: 'Đường cong công suất trong ngày', month: 'Sản lượng theo ngày', year: 'Sản lượng theo tháng',
 };
 
-/** Step an ISO day by one period of `range` (day → ±1 day, month → ±1 month, year → ±1 year), clamped to the last day of the month. */
-export function shiftDate(iso: string, range: MonitoringRange, delta: 1 | -1): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  if (!y || !m || !d) return iso;
-  if (range === 'day') {
-    const t = new Date(Date.UTC(y, m - 1, d + delta));
-    return t.toISOString().slice(0, 10);
-  }
-  const months = range === 'month' ? delta : 12 * delta;
-  const idx = y * 12 + (m - 1) + months;
-  const ny = Math.floor(idx / 12);
-  const nm = (idx % 12) + 1;
-  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
-  return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
-}
-
 /**
  * URL `date` → a full valid ISO day, or '' (the default). Accepts a real calendar day `yyyy-MM-dd`, and for coarser ranges
  * `yyyy-MM` (month, year) or `yyyy` (year), expanded to the first day. A coarser value than the range needs (e.g. `2025-01`
