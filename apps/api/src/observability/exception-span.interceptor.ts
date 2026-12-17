@@ -1,6 +1,7 @@
 import { CallHandler, ExecutionContext, HttpException, Injectable, Module, NestInterceptor } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { SpanStatusCode, trace } from '@opentelemetry/api';
+import { WsException } from '@nestjs/websockets';
 import { redactValue } from '@dt/shared';
 import { catchError, throwError, type Observable } from 'rxjs';
 
@@ -12,7 +13,8 @@ export function recordExceptionOnSpan(err: unknown): void {
     const span = trace.getActiveSpan();
     if (!span) return;
     const e = err instanceof Error ? err : new Error(String(err));
-    const status = err instanceof HttpException ? err.getStatus() : 500;
+    // WsException is a client error like a 4xx; anything else non-HTTP/non-Ws is unexpected.
+    const status = err instanceof HttpException ? err.getStatus() : err instanceof WsException ? 400 : 500;
     const message = redactValue(e.message) as string;
     const stack = e.stack ? (redactValue(e.stack, { maxString: STACK_MAX }) as string) : undefined;
     span.recordException({ name: e.name, message, stack });

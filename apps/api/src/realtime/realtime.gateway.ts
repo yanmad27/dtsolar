@@ -43,12 +43,13 @@ export class RealtimeGateway implements OnGatewayInit {
       const timer = setTimeout(() => socket.disconnect(true), ms);
       const user = socket.data.user as AuthUser;
       const ctx = (): RequestContext => ({ requestId: randomUUID(), organizationId: user.organizationId, userId: user.userId });
-      runWithContext(ctx(), () => this.log.log('socket connected'));
+      const f = { socketId: socket.id };
+      runWithContext(ctx(), () => this.log.log('socket connected', f));
       // Every @SubscribeMessage handler runs inside its own context (new request id, org/user from the verified token).
-      socket.use((_packet, next) => runWithContext(ctx(), () => next()));
+      socket.use((packet, next) => runWithContext(ctx(), () => { this.log.log('socket event', { ...f, event: typeof packet[0] === 'string' ? packet[0].slice(0, 64) : undefined }); next(); }));
       socket.on('disconnect', (reason) => {
         clearTimeout(timer);
-        runWithContext(ctx(), () => this.log.log(`socket disconnected (${reason})`));
+        runWithContext(ctx(), () => this.log.log(`socket disconnected (${reason})`, f));
       });
     });
     this.log.log(`gateway ready on ${REALTIME_NAMESPACE}`);

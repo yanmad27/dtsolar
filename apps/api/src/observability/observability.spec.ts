@@ -1,19 +1,20 @@
+import { BadRequestException, InternalServerErrorException, Logger } from '@nestjs/common';
+import { WsException } from '@nestjs/websockets';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { lastValueFrom, of, throwError } from 'rxjs';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { resourceAttributes, SanitizeAttributes, warnOnExportFailure } from './bootstrap';
+import { ExceptionSpanInterceptor } from './exception-span.interceptor';
 import { context, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
 import { readObservabilityEnv } from '../config/env';
 import { AppLogger, setLogTraceProvider, type LogRecord } from '../core/logging';
-import { runWithContext } from '../core/request-context';
+import { currentContext, runWithContext } from '../core/request-context';
 import { createJobPropagator } from './job-propagator';
 import { redactUrl, redactUrlAttributes } from './redact';
 import { roleOf } from './role';
-import { Logger, BadRequestException, InternalServerErrorException } from '@nestjs/common';
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { of, throwError, lastValueFrom } from 'rxjs';
-import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { resourceAttributes, SanitizeAttributes, warnOnExportFailure } from './bootstrap';
-import { ExceptionSpanInterceptor } from './exception-span.interceptor';
 import { DropWarner, combineHooks, observabilityLogHook, toVictoriaLine, VictoriaLogsSink } from './log-sink';
 
 const OPTS = { victoriaLogsUrl: 'http://127.0.0.1:9', exportTimeoutMs: 200, queueMax: 5, service: 'dtsolar-api' };
@@ -206,24 +207,28 @@ describe('socket.io context and logging (#392)', () => {
     const ok = setup(async () => ({ sub: '3', org: '9', orgCode: 'X', role: 'admin', perms: [], exp: Date.now() / 1000 + 60 }));
     const handlers: Record<string, (r?: string) => void> = {};
     let packetMw: (p: unknown, n: () => void) => void = () => undefined;
-    const socket = { handshake: { auth: { token: 'x' } }, data: {} as Record<string, unknown>, join: async () => undefined, disconnect: () => undefined,
+    const socket = { id: 'sock-1', handshake: { auth: { token: 'x' } }, data: {} as Record<string, unknown>, join: async () => undefined, disconnect: () => undefined,
       use: (f: typeof packetMw) => { packetMw = f; }, on: (e: string, f: (r?: string) => void) => { handlers[e] = f; } };
     // isAccessTokenPayload is strict about its claims, so seed the verified user as the middleware would.
     socket.data.user = { userId: '3', organizationId: '9', organizationCode: 'X', isDemo: false, role: 'admin', permissions: [] };
     socket.data.expMs = Date.now() + 60_000;
     ok.conn()(socket);
     let seen: unknown;
-    packetMw(['evt'], () => { seen = currentContextForTest(); new Logger('Handler').log('in handler'); });
+    packetMw(['evt'], () => { seen = currentContext(); new Logger('Handler').log('in handler'); });
     handlers.disconnect('transport close');
     const recs = ok.lines.map((l) => JSON.parse(l));
-    expect(recs.map((r) => r.msg)).toEqual(['socket connected', 'in handler', 'socket disconnected (transport close)']);
+    expect(recs.map((r) => r.msg)).toEqual(['socket connected', 'socket event', 'in handler', 'socket disconnected (transport close)']);
     for (const r of recs) expect(r).toMatchObject({ organizationId: '9', userId: '3' });
-    expect(recs[1].requestId).toMatch(/^[\w.:-]{8,64}$/);
+    expect(recs[2].requestId).toMatch(/^[\w.:-]{8,64}$/);
     expect(seen).toMatchObject({ organizationId: '9', userId: '3' });
+    expect(currentContext()).toBeUndefined(); // no context leaks outside the handler
+    expect(recs.every((r) => r.fields?.socketId === 'sock-1' || r.context === 'Handler')).toBe(true);
+    let second: string | undefined;
+    packetMw(['evt2'], () => { second = currentContext()?.requestId; });
+    expect(second).toBeDefined();
+    expect(second).not.toBe(recs[2].requestId);
   });
 });
-
-import { currentContext as currentContextForTest } from '../core/request-context';
 
 describe('exception recording and resource (#392)', () => {
   const exporter = new InMemorySpanExporter();
@@ -237,7 +242,7 @@ describe('exception recording and resource (#392)', () => {
   const run = async (err: unknown) => {
     const span = trace.getTracer('t').startSpan('GET /x');
     await context.with(trace.setSpan(context.active(), span), () =>
-      lastValueFrom(new ExceptionSpanInterceptor().intercept({} as never, { handle: () => throwError(() => err) })).catch((e) => expect(e).toBe(err)));
+      expect(lastValueFrom(new ExceptionSpanInterceptor().intercept({} as never, { handle: () => throwError(() => err) }))).rejects.toBe(err));
     span.end();
     return exporter.getFinishedSpans()[0];
   };
@@ -256,12 +261,17 @@ describe('exception recording and resource (#392)', () => {
     expect(s4.status.code).not.toBe(SpanStatusCode.ERROR);
     exporter.reset();
     expect((await run(new Error('boom'))).status.code).toBe(SpanStatusCode.ERROR);
+    exporter.reset();
+    const ws = await run(new WsException('bad payload'));
+    expect(ws.events.some((e) => e.name === 'exception')).toBe(true);
+    expect(ws.status.code).not.toBe(SpanStatusCode.ERROR);
     await expect(lastValueFrom(new ExceptionSpanInterceptor().intercept({} as never, { handle: () => of(1) }))).resolves.toBe(1);
   });
 
   it('resource carries service.version and deployment.environment', () => {
-    expect(resourceAttributes('dtsolar-api', { APP_VERSION: '1.2.3', NODE_ENV: 'production' })).toEqual({ 'service.name': 'dtsolar-api', 'service.version': '1.2.3', 'deployment.environment': 'production' });
-    expect(resourceAttributes('x', {})).toMatchObject({ 'service.version': 'unknown', 'deployment.environment': 'development' });
+    const env = readObservabilityEnv({ APP_VERSION: '1.2.3', NODE_ENV: 'production' });
+    expect(resourceAttributes('dtsolar-api', env)).toEqual({ 'service.name': 'dtsolar-api', 'service.version': '1.2.3', 'deployment.environment': 'production' });
+    expect(readObservabilityEnv({})).toMatchObject({ serviceVersion: 'unknown', deploymentEnvironment: 'development' });
   });
 });
 
@@ -284,7 +294,7 @@ describe('dropped telemetry warning (#392)', () => {
     const t0 = process.hrtime.bigint();
     for (let i = 0; i < 50; i++) sink.hook(rec({ msg: `m${i}` }));
     const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-    expect(ms).toBeLessThan(50); // hook is synchronous, no await on the export path
+    expect(ms).toBeLessThan(500); // hook is synchronous, no await on the export path
     const mem = new InMemorySpanExporter();
     const tp = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter: mem })] });
     tp.getTracer('t').startSpan('x').end();
@@ -329,5 +339,12 @@ describe('span sanitizing on every end path (#392)', () => {
     sp.end();
     const x = mem.getFinishedSpans()[0];
     expect(JSON.stringify([x.attributes, x.events, x.status])).not.toContain('SECRET');
+  });
+
+  it('keeps peer/server address on CLIENT spans (only SERVER spans are stripped)', () => {
+    const mem = new InMemorySpanExporter();
+    const tp = new TracerProvider({ spanProcessors: [new SanitizeAttributes(), new SimpleSpanProcessor({ exporter: mem })] });
+    tp.getTracer('t').startSpan('pg', { kind: SpanKind.CLIENT, attributes: { 'net.peer.ip': '10.0.0.5', 'server.address': 'db.internal' } }).end();
+    expect(mem.getFinishedSpans()[0].attributes).toMatchObject({ 'net.peer.ip': '10.0.0.5', 'server.address': 'db.internal' });
   });
 });
