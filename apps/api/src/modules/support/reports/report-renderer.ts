@@ -105,7 +105,8 @@ export function lookupBlock(i: RenderInput, requestIds: string[], otelIds: strin
     ...reqs.map((r) => `request.id:"${r}"`),
     ...(traces.length ? [`traceId:in(${traces.map((t) => `"${t}"`).join(',')})`, `{service="dtsolar-api"} traceId:${traces[0]}`] : []),
     ...(clientTraces.length ? ['# Từ trình duyệt (chưa xác minh)', `traceId:in(${clientTraces.map((t) => `"${t}"`).join(',')})`] : []),
-    ...(validTime && (traces.length || clientTraces.length) ? ['# VictoriaTraces (Jaeger API)', ...[...traces, ...clientTraces].slice(0, TRACE_URL_MAX).map(jaeger)] : []),
+    ...(validTime && traces.length ? ['# VictoriaTraces (Jaeger API)', ...traces.slice(0, TRACE_URL_MAX).map(jaeger)] : []),
+    ...(validTime && clientTraces.length && traces.length < TRACE_URL_MAX ? ['# VictoriaTraces — từ trình duyệt (chưa xác minh)', ...clientTraces.slice(0, TRACE_URL_MAX - traces.length).map(jaeger)] : []),
   ];
   return [
     '## Tra cứu (cho người bảo trì)',
