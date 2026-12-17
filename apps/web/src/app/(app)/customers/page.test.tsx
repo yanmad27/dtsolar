@@ -260,6 +260,18 @@ describe('customers list: errors, clock and edit', () => {
     expect(await screen.findByText('Đã khôi phục khách hàng')).toBeTruthy();
   });
 
+  it('deleted chip shows the Vietnam calendar day of deletedAt, not the UTC day', async () => {
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/customers?') && url.includes('deleted=true')) return list([cust(8, { name: 'Khách xóa muộn', deletedAt: '2025-01-19T18:30:00.000Z' })], 1);
+      return base(url, init);
+    });
+    await page();
+    fireEvent.change(screen.getByLabelText('Hiển thị:'), { target: { value: 'deleted' } });
+    expect(await screen.findByText('Khách xóa muộn', { selector: 'b' })).toBeTruthy();
+    expect(screen.getByText('Đã xóa 20/01/2025')).toBeTruthy();
+  });
+
   it('empty "Đã xóa" view does not point at the hidden add button', async () => {
     const base = api.getMockImplementation()!;
     api.mockImplementation(async (url: string, init?: RequestInit) => {

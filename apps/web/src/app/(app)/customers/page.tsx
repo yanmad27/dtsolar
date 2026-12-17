@@ -7,7 +7,7 @@ import {
   type CustomerDto, type CustomerStatus, type CustomerType,
 } from '@dt/shared';
 import {
-  Badge, Button, DataTable, PageHeader, ErrorState, FilterBar, Input, Menu, Select, formatDate, formatMWp, formatNumber, resolvePreset, toApiRange, usePermission, useToast,
+  Badge, Button, DataTable, PageHeader, ErrorState, FilterBar, Input, Menu, Select, formatMWp, formatNumber, formatVnInstant, resolvePreset, toApiRange, usePermission, useToast,
   type Column, type SortState,
 } from '@/core';
 import { useCustomers, useDeleteCustomer, useRestoreCustomer, useJourneySuggestions, useOrgNow } from '@/lib/api/hooks';
@@ -87,7 +87,7 @@ export default function CustomersPage() {
     { key: 'province', header: 'Khu vực', sortable: true, className: nw, cell: (c) => c.province ?? '—' },
     { key: 'siteCount', header: 'Số công trình', align: 'right', className: nw, cell: (c) => <span className="block pr-11">{formatNumber(c.siteCount || 0)}</span> },
     { key: 'capacity', header: 'Công suất', sortable: true, align: 'right', className: nw, cell: (c) => (c.capacityMwp === null ? '—' : formatMWp(c.capacityMwp)) },
-    { key: 'status', header: 'Trạng thái', className: nw, cell: (c) => deletedView ? <Badge size="sm" dark tone="neutral">Đã xóa{c.deletedAt ? ` ${formatDate(c.deletedAt)}` : ''}</Badge> : <StatusChip s={c.status} /> },
+    { key: 'status', header: 'Trạng thái', className: nw, cell: (c) => deletedView ? <Badge size="sm" dark tone="neutral">Đã xóa{c.deletedAt ? ` ${formatVnInstant(new Date(c.deletedAt))}` : ''}</Badge> : <StatusChip s={c.status} /> },
   ];
 
   return (
