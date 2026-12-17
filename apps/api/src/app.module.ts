@@ -33,11 +33,12 @@ import { LogsModule } from './modules/logs/logs.module';
 import { SupportModule } from './modules/support/support.module';
 import { DemoScenarioModule } from './modules/demo-scenario/demo-scenario.module';
 import { RealtimeModule } from './realtime/realtime.module';
+import { ObservabilityModule } from './observability/exception-span.interceptor';
 
 @Module({
   imports: [
     IntegrationsModule, ConfigModule, DatabaseModule, CommonModule, AuthModule, UsersModule, OrganizationsModule, HealthModule, AiModule,
-    FilesModule, RealtimeModule, SearchModule, NotificationsModule,
+    ObservabilityModule, FilesModule, RealtimeModule, SearchModule, NotificationsModule,
     CustomersModule, LeadsModule, SurveysModule, QuotationsModule, ProjectsModule, SitesModule, InventoryModule, DocumentsModule, DevicesModule, ConnectorsModule, TelemetryModule, MonitoringModule, AlertsModule, TicketsModule, TechniciansModule, MaintenanceModule, ReportsModule,
     OnboardingModule, LogsModule, SupportModule, DemoScenarioModule,
   ],
