@@ -96,11 +96,8 @@ export function warnOnExportFailure<T extends SpanExporter>(exporter: T, warner:
   return exporter;
 }
 
-// APP_VERSION/NODE_ENV are read here, not via readEnv(): this runs before Nest config exists and readEnv() throws on missing required vars.
-const { env: processEnv } = process;
-export function resourceAttributes(service: string, e: NodeJS.ProcessEnv = processEnv): Record<string, string> {
-  return { 'service.name': service, 'service.version': e.APP_VERSION?.trim() || 'unknown', 'deployment.environment': e.NODE_ENV || 'development' };
-}
+export const resourceAttributes = (service: string, env: Pick<ObservabilityEnv, 'serviceVersion' | 'deploymentEnvironment'>): Record<string, string> =>
+  ({ 'service.name': service, 'service.version': env.serviceVersion, 'deployment.environment': env.deploymentEnvironment });
 
 const IGNORED_PATH = /^\/(api\/v1\/health|socket\.io)(\/|\?|$)/;
 
@@ -108,7 +105,7 @@ export function startObservability(role: 'api' | 'worker', env: ObservabilityEnv
   const service = `${env.serviceName}-${role}`;
   const exporter = warnOnExportFailure(new OTLPTraceExporter({ url: `${env.otlpEndpoint}/v1/traces`, timeoutMillis: env.exportTimeoutMs }));
   const provider = new TracerProvider({
-    resource: resourceFromAttributes(resourceAttributes(service)),
+    resource: resourceFromAttributes(resourceAttributes(service, env)),
     spanProcessors: [
       new ContextAttributes(),
       new SanitizeAttributes(),
