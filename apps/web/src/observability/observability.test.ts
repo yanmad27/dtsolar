@@ -26,7 +26,7 @@ function setup() {
   const mem = { getFinishedSpans: () => done };
   // Capture on onEnd (what an exporter would receive), after SanitizeSpans ran in onEnding.
   const capture: SpanProcessor = { onStart() {}, onEnd: (s) => { done.push(s); }, forceFlush: async () => {}, shutdown: async () => {} };
-  const provider = new TracerProvider({ sampler: new ParentBasedSampler({ root: untracedSampler }), spanProcessors: [new SanitizeSpans(), capture] });
+  const provider = new TracerProvider({ sampler: new ParentBasedSampler({ root: untracedSampler, remoteParentSampled: untracedSampler }), spanProcessors: [new SanitizeSpans(), capture] });
   return { mem, tracer: provider.getTracer('t') };
 }
 const DIRTY = { 'http.url': 'http://h/api/v1/a?token=SECRET1', 'url.full': 'http://h/api/v1/a?code=SECRET2', 'http.target': '/api/v1/a?x=SECRET3', 'url.query': 'token=SECRET4', 'next.route': '/a?y=SECRET5', 'next.span_name': 'GET /a?z=SECRET6', 'http.client_ip': '10.1.2.3', 'client.address': '10.1.2.3', 'net.peer.ip': '10.1.2.3', 'network.peer.address': '10.1.2.3', 'http.user_agent': 'Mozilla UA', 'user_agent.original': 'Mozilla UA' };
@@ -53,6 +53,38 @@ describe('SanitizeSpans (every outcome)', () => {
     tracer.startSpan('render route (app) /dashboard', undefined, trace.setSpan(context.active(), page)).end();
     page.end();
     expect(mem.getFinishedSpans().map((s) => s.name).sort()).toEqual(['GET /dashboard', 'render route (app) /dashboard']);
+  });
+});
+
+describe('SanitizeSpans: events, status, array attributes', () => {
+  it('leaves no SECRET in exception events, status message or string arrays', async () => {
+    const { mem, tracer } = setup();
+    const span = tracer.startSpan('GET /api/v1/x', { attributes: { 'http.urls': ['/api/v1/x?token=SECRET7', 'ok'] } });
+    const err = new Error('connect ECONNREFUSED /api/v1/x?token=SECRET8');
+    err.stack = 'Error: boom /api/v1/x?token=SECRET9\n    at f (file.js:1:1)';
+    span.recordException(err);
+    span.addEvent('custom', { note: 'GET /api/v1/x?token=SECRET10' });
+    span.setStatus({ code: SpanStatusCode.ERROR, message: 'proxy failed /api/v1/x?token=SECRET11' });
+    span.end();
+    const s = mem.getFinishedSpans()[0];
+    expect(JSON.stringify({ e: s.events, st: s.status, a: s.attributes })).not.toContain('SECRET');
+    expect(JSON.stringify(s.events)).toContain('token=[redacted]');
+    expect(s.attributes['http.urls']).toEqual(['/api/v1/x?token=[redacted]', 'ok']);
+  });
+});
+
+describe('sampler with a sampled remote parent', () => {
+  const remote = (tracer: ReturnType<typeof setup>['tracer'], name: string, target: string) => {
+    const ctx = trace.setSpanContext(context.active(), { traceId: '0af7651916cd43dd8448eb211c80319c', spanId: 'b7ad6b7169203331', traceFlags: 1, isRemote: true });
+    tracer.startSpan(name, { attributes: { 'http.target': target } }, ctx).end();
+  };
+  it('drops static/health under a sampled inbound traceparent but keeps /api and pages', () => {
+    const { mem, tracer } = setup();
+    remote(tracer, 'GET /_next/static/a.js', '/_next/static/a.js');
+    remote(tracer, 'GET /api/v1/health', '/api/v1/health');
+    remote(tracer, 'GET /api/v1/sites', '/api/v1/sites');
+    remote(tracer, 'GET /dashboard', '/dashboard');
+    expect(mem.getFinishedSpans().map((s) => s.name).sort()).toEqual(['GET /api/v1/sites', 'GET /dashboard']);
   });
 });
 

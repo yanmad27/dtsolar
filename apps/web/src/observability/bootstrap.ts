@@ -27,7 +27,7 @@ export function startWebObservability(e: NodeJS.ProcessEnv): void {
 
   const provider = new TracerProvider({
     resource: resourceFromAttributes({ 'service.name': service }),
-    sampler: new ParentBasedSampler({ root: untracedSampler }),
+    sampler: new ParentBasedSampler({ root: untracedSampler, remoteParentSampled: untracedSampler }) // an inbound sampled traceparent must not bypass the static/health filter,
     spanProcessors: [new SanitizeSpans(), new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: `${otlp}/v1/traces`, timeoutMillis: timeoutMs }), maxQueueSize: queueMax, maxExportBatchSize: 256, scheduledDelayMillis: 2000, exportTimeoutMillis: timeoutMs })],
   });
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());

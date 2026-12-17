@@ -18,8 +18,8 @@ export function sanitizeAttributes(attrs: Record<string, unknown> | undefined): 
   if (!attrs) return;
   for (const k of PII_ATTRS) delete attrs[k];
   for (const [k, v] of Object.entries(attrs)) {
-    if (typeof v !== 'string') continue;
-    attrs[k] = k === 'url.query' ? redactQuery(v.replace(/^\?/, '')) : redactQueriesInText(v);
+    if (typeof v === 'string') attrs[k] = k === 'url.query' ? redactQuery(v.replace(/^\?/, '')) : redactQueriesInText(v);
+    else if (Array.isArray(v)) attrs[k] = v.map((x) => (typeof x === 'string' ? redactQueriesInText(x) : x));
   }
 }
 

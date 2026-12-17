@@ -1,7 +1,7 @@
 import type { Context } from '@opentelemetry/api';
 import type { Sampler, SamplingResult, Span, SpanProcessor } from '@opentelemetry/sdk-trace';
 import { isUntracedSpan } from './filters';
-import { sanitizeAttributes, sanitizeSpanName } from './redact';
+import { redactQueriesInText, sanitizeAttributes, sanitizeSpanName } from './redact';
 
 /** Drops root spans for static assets / health / socket.io (children follow their parent through ParentBasedSampler). */
 export const untracedSampler: Sampler = {
@@ -21,6 +21,12 @@ export class SanitizeSpans implements SpanProcessor {
   onEnding(span: Span): void {
     try { const n = sanitizeSpanName(span.name); if (n !== span.name) span.updateName(n); } catch { /* never break the request path */ }
     try { sanitizeAttributes((span as unknown as { attributes?: Record<string, unknown> }).attributes); } catch { /* never break the request path */ }
+    // Exceptions (message + stack) and the status message carry request URLs too (e.g. "ECONNREFUSED … /api/v1/x?token=…").
+    try {
+      const sp = span as unknown as { events?: { attributes?: Record<string, unknown> }[]; status?: { message?: string } };
+      for (const ev of sp.events ?? []) sanitizeAttributes(ev.attributes);
+      if (sp.status?.message) sp.status.message = redactQueriesInText(sp.status.message);
+    } catch { /* never break the request path */ }
   }
   onEnd(): void { /* nothing */ }
   forceFlush(): Promise<void> { return Promise.resolve(); }
