@@ -130,22 +130,25 @@ describe('request-supplied ids use the core decimal-id validator (#368)', () => 
 describe('POST /integrations seals native credentials with the canonical site id (#368)', () => {
   const stamp = Date.now().toString(36);
   const native = (siteId: string) => ({ siteId, vendor: 'solax', mode: 'native', externalPlantId: '12345', config: { region: 'eu' }, credentials: { clientId: 'cid-test', clientSecret: 'secret-test' } });
-  let ds: DataSource; let customerId = ''; let siteId = ''; let connId = '';
+  // Isolated in a freshly signed-up (non-demo) org so nothing is left in the seeded DTSOLAR org (exact-count specs run later in the same DB).
+  let ds: DataSource; let customerId = ''; let siteId = ''; let connId = ''; let orgCode = ''; let otoken = '';
   beforeAll(async () => {
     ds = app.get(DataSource);
-    customerId = (await request(app.getHttpServer()).post('/api/v1/customers').set(bearer(token)).send({ name: `Khách ID ${stamp}` }).expect(201)).body.id;
-    siteId = (await request(app.getHttpServer()).post('/api/v1/sites').set(bearer(token)).send({ customerId, name: `ID ${stamp}`, capacityKwp: 50, connectorVendor: 'growatt', simulationProfile: 'output_drop' }).expect(201)).body.id;
+    orgCode = `D${stamp}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
+    otoken = (await request(app.getHttpServer()).post('/api/v1/auth/signup').send({ organizationName: 'Công ty ID', organizationCode: orgCode, fullName: 'Chủ', email: 'o@id.vn', password: 'matkhau123' }).expect(201)).body.accessToken as string;
+    customerId = (await request(app.getHttpServer()).post('/api/v1/customers').set(bearer(otoken)).send({ name: `Khách ID ${stamp}` }).expect(201)).body.id;
+    siteId = (await request(app.getHttpServer()).post('/api/v1/sites').set(bearer(otoken)).send({ customerId, name: `ID ${stamp}`, capacityKwp: 50, connectorVendor: 'growatt', simulationProfile: 'output_drop' }).expect(201)).body.id;
   });
   afterAll(async () => {
-    if (connId) await ds.query('DELETE FROM vendor_connections WHERE id = $1', [connId]);
-    if (siteId) await ds.query('UPDATE sites SET telemetry_source = \'simulator\', connector_vendor = \'growatt\' WHERE id = $1', [siteId]).catch(() => undefined);
+    const org = '(SELECT id FROM organizations WHERE code = $1)';
+    for (const t of ['vendor_connections', 'sites', 'customers']) await ds.query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [orgCode]).catch(() => undefined);
   });
   it("siteId '0' → 404", async () => {
-    const r = await request(app.getHttpServer()).post('/api/v1/integrations').set(bearer(token)).send(native('0'));
+    const r = await request(app.getHttpServer()).post('/api/v1/integrations').set(bearer(otoken)).send(native('0'));
     expect(r.status).toBe(404);
   });
   it('a zero-padded siteId stores credentials that open with the canonical site id', async () => {
-    const r = await request(app.getHttpServer()).post('/api/v1/integrations').set(bearer(token)).send(native(`00${siteId}`));
+    const r = await request(app.getHttpServer()).post('/api/v1/integrations').set(bearer(otoken)).send(native(`00${siteId}`));
     expect(r.status).toBe(201);
     connId = r.body.id;
     const [row] = (await ds.query('SELECT site_id::text AS "siteId", organization_id::text AS "orgId", encrypted_credentials AS "enc" FROM vendor_connections WHERE id = $1', [connId])) as { siteId: string; orgId: string; enc: string }[];
