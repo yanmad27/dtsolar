@@ -69,35 +69,43 @@ const REQ_QUERY_MAX = 5;
 const TRACE_URL_MAX = 3;
 const WINDOW_BEFORE_MS = 60 * 60_000;
 const WINDOW_AFTER_MS = 10 * 60_000;
+const WINDOW_MAX_BACK_MS = 6 * 60 * 60_000;
 
-/** Failed requests first (server rows with error/status>=400, client net events that failed), then the rest; only validated 32-hex ids, de-duplicated, capped. */
-export function collectOtelIds(i: Pick<RenderInput, 'otelTraceId' | 'serverTrace' | 'clientEvents'>): string[] {
-  const failedS = i.serverTrace.filter(isFailed).map((r) => r.otelTraceId);
-  const failedC = i.clientEvents.flatMap((e) => (e.type === 'net' && (e.status >= 400 || !e.status || e.error) ? [e.otelTraceId] : []));
-  const otherS = i.serverTrace.map((r) => r.otelTraceId);
-  const otherC = i.clientEvents.flatMap((e) => (e.type === 'net' ? [e.otelTraceId] : []));
-  const out: string[] = [];
-  for (const id of [...failedS, ...failedC, ...otherS, ...otherC]) {
-    if (isOtelTraceId(id) && id !== i.otelTraceId && !out.includes(id)) out.push(id);
-    if (out.length >= OTEL_IDS_MAX) break;
-  }
-  return out;
+/**
+ * Validated 32-hex ids, de-duplicated, server-derived first (failed rows first), then ids seen only in client net events
+ * (unverified: any browser can claim any id). The cap applies to both together, server ids first.
+ */
+export function collectOtelIds(i: Pick<RenderInput, 'otelTraceId' | 'serverTrace' | 'clientEvents'>): { server: string[]; client: string[] } {
+  const net = i.clientEvents.flatMap((e) => (e.type === 'net' ? [e] : []));
+  const serverIds = [...i.serverTrace.filter(isFailed), ...i.serverTrace].map((r) => r.otelTraceId);
+  const clientIds = [...net.filter((e) => e.status >= 400 || !e.status || e.error), ...net].map((e) => e.otelTraceId);
+  const server: string[] = []; const client: string[] = [];
+  for (const id of serverIds) if (isOtelTraceId(id) && id !== i.otelTraceId && !server.includes(id) && server.length < OTEL_IDS_MAX) server.push(id);
+  for (const id of clientIds) if (isOtelTraceId(id) && id !== i.otelTraceId && !server.includes(id) && !client.includes(id) && server.length + client.length < OTEL_IDS_MAX) client.push(id);
+  return { server, client };
 }
 
 /** Copy-paste lookup block built ONLY from validated ids (request ids by ID_RE, trace ids by isOtelTraceId); no hosts, ports or user text. */
-export function lookupBlock(i: RenderInput, requestIds: string[], otelIds: string[]): string {
+export function lookupBlock(i: RenderInput, requestIds: string[], otelIds: string[], clientOtelIds: string[] = []): string {
   const reqs = requestIds.filter((t) => ID_RE.test(t)).slice(0, REQ_QUERY_MAX);
   const traces = otelIds.filter(isOtelTraceId);
-  if (!reqs.length && !traces.length) return '';
-  const times = [i.createdAt.getTime(), ...i.serverTrace.map((r) => Date.parse(r.ts))].filter(Number.isFinite);
-  const start = Math.min(...times) - WINDOW_BEFORE_MS; const end = i.createdAt.getTime() + WINDOW_AFTER_MS;
+  const clientTraces = clientOtelIds.filter((t) => isOtelTraceId(t) && !traces.includes(t));
+  if (!reqs.length && !traces.length && !clientTraces.length) return '';
+  // Window: oldest server line −1h .. report +10m, never further back than report −6h. Invalid report time → no window, no trace URLs.
+  const created = i.createdAt.getTime();
+  const validTime = Number.isFinite(created);
+  const olds = i.serverTrace.map((r) => Date.parse(r.ts)).filter(Number.isFinite);
+  const start = validTime ? Math.max(Math.min(created, ...olds) - WINDOW_BEFORE_MS, created - WINDOW_MAX_BACK_MS) : 0;
+  const end = validTime ? created + WINDOW_AFTER_MS : 0;
   const iso = (ms: number): string => new Date(ms).toISOString();
+  const jaeger = (t: string): string => `/select/jaeger/api/traces/${t}?start=${start * 1000}&end=${end * 1000}`;
   const lines = [
-    `# Cửa sổ thời gian: ${iso(start)} → ${iso(end)} (UTC)`,
+    ...(validTime ? [`# Cửa sổ thời gian: ${iso(start)} → ${iso(end)} (UTC)`] : []),
     '# VictoriaLogs (LogsQL)',
     ...reqs.map((r) => `request.id:"${r}"`),
     ...(traces.length ? [`traceId:in(${traces.map((t) => `"${t}"`).join(',')})`, `{service="dtsolar-api"} traceId:${traces[0]}`] : []),
-    ...(traces.length ? ['# VictoriaTraces (Jaeger API)', ...traces.slice(0, TRACE_URL_MAX).map((t) => `/select/jaeger/api/traces/${t}?start=${start * 1000}&end=${end * 1000}`)] : []),
+    ...(clientTraces.length ? ['# Từ trình duyệt (chưa xác minh)', `traceId:in(${clientTraces.map((t) => `"${t}"`).join(',')})`] : []),
+    ...(validTime && (traces.length || clientTraces.length) ? ['# VictoriaTraces (Jaeger API)', ...[...traces, ...clientTraces].slice(0, TRACE_URL_MAX).map(jaeger)] : []),
   ];
   return [
     '## Tra cứu (cho người bảo trì)',
@@ -174,7 +182,7 @@ export function renderIssue(i: RenderInput): RenderedIssue {
   const failed = i.serverTrace.filter(isFailed);
   const failedIds = [...new Set(failed.map((r) => safeId(r.traceId)).filter(Boolean))].slice(0, 10);
   const otherIds = [...new Set(i.serverTrace.map((r) => safeId(r.traceId)).filter((t) => t && !failedIds.includes(t)))].slice(0, 10 - failedIds.length);
-  const otelIds = collectOtelIds(i);
+  const { server: otelIds, client: clientOtelIds } = collectOtelIds(i);
   const reportOtel = isOtelTraceId(i.otelTraceId) ? i.otelTraceId : '';
   const traceIds = [...failedIds, ...otherIds, ...(safeId(i.traceId) && ![...failedIds, ...otherIds].includes(i.traceId) ? [i.traceId] : [])].slice(0, 12);
 
@@ -192,12 +200,13 @@ export function renderIssue(i: RenderInput): RenderedIssue {
       `## Bối cảnh\n| | |\n|---|---|\n` + [
         ['Tổ chức', `${cell(i.orgCode, 50)} (id ${cell(i.orgId, 20)})`], ['Người dùng (id)', cell(i.userId, 20)], ['Màn hình', cell(i.route, 120)],
         ['Phiên bản', cell(i.appVersion, 40)], ['Trình duyệt', cell(i.userAgent, 200)], ['Viewport', cell(i.viewport, 20)],
-        ['Session', safeId(i.sessionId) ? `\`${i.sessionId}\`` : ''], ['Thời gian', cell(fmtTs(i.createdAt.toISOString()), 30)],
+        ['Session', safeId(i.sessionId) ? `\`${i.sessionId}\`` : ''], ['Thời gian', cell(fmtTs(i.createdAt.getTime()), 30)],
         ['Mã theo dõi', traceIds.map((t) => `\`${t}\``).join(' ')],
         ['OTel trace (báo cáo)', reportOtel ? `\`${reportOtel}\`` : ''],
         ['OTel trace (yêu cầu liên quan)', otelIds.map((t) => `\`${t}\``).join(' ')],
+        ['OTel trace (trình duyệt, chưa xác minh)', clientOtelIds.map((t) => `\`${t}\``).join(' ')],
       ].map(([k, v]) => `| ${k} | ${v} |`).join('\n'),
-      lookupBlock(i, traceIds, [...(reportOtel ? [reportOtel] : []), ...otelIds]),
+      lookupBlock(i, traceIds, [...(reportOtel ? [reportOtel] : []), ...otelIds], clientOtelIds),
       errors.length ? `## Lỗi nổi bật\n| Thời gian | Yêu cầu | Mã | Mã theo dõi | Nội dung |\n|---|---|---|---|---|\n${errors.join('\n')}` : '',
       timeline.length ? `<details><summary>Dòng thời gian trình duyệt (${timeline.length} dòng đầu)</summary>\n\n${fenceCode(timeline.join('\n'))}\n\n</details>` : '',
       `_Nhật ký đầy đủ nằm trong các bình luận bên dưới và được lưu trong ứng dụng (báo cáo ${ref(i.reportId)})._`,
