@@ -17,7 +17,7 @@ Start with the root [README](../README.md). Earlier sections below are the histo
 - **Unlinked file download (#99):** `GET /files/:id/download` of a file without `entityId` is allowed only to its uploader or a `users:write` holder (OWNER); others get 404. Linked files unchanged.
 
 ### Observability (#302)
-- Optional VictoriaLogs + VictoriaTraces for local debugging: `npm run obs:up`, then `OBSERVABILITY_ENABLED=true`. Off by default; no production wiring. See [deploy](deploy.md) "Observability locally" and [stack](stack.md) "Observability (#302)".
+- Optional VictoriaLogs + VictoriaTraces for local debugging: `npm run obs:up`, then `OBSERVABILITY_ENABLED=true`. Off by default locally. Production (#388): `victoria-logs`/`victoria-traces` run in `docker-compose.dokploy.yml` (private network, 14d + 5GiB cap each), on by default for api/worker; query via SSH, see [deploy](deploy.md) "Observability in production". See [deploy](deploy.md) "Observability locally" and [stack](stack.md) "Observability (#302)".
 - `request.id` (= "Mã theo dõi") is a span/log attribute; OTel trace ids are separate. Known gaps: no socket.io message context, no Next.js server tracing.
 
 ### socket.io across instances (#17)

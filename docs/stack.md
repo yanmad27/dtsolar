@@ -43,7 +43,7 @@ Status: **accepted, in progress on `issue-304-postgres`**. Tracking issue: #304.
 **Consequences.** `core` files change in sub-PR 3 (separate `core` issue). Until the final merge, `main` still runs MySQL; this document describes the PostgreSQL target on `issue-304-postgres`.
 
 ## Observability (#302)
-**Decision:** VictoriaLogs (logs) + VictoriaTraces (traces), fed by OpenTelemetry in the API and the worker. Local/dev only for now; production wiring is out of scope.
+**Decision:** VictoriaLogs (logs) + VictoriaTraces (traces), fed by OpenTelemetry in the API and the worker. Local/dev, and production since #388 (`docker-compose.dokploy.yml`: private network only, 14d retention plus a 5GiB disk cap per service, api/worker do not depend on it; see `docs/deploy.md` "Observability in production").
 - **Off by default** (`OBSERVABILITY_ENABLED=false`): `src/instrumentation.ts` (first import of `main.ts`/`worker.ts`) returns before loading anything OpenTelemetry. On: `http`, `express`, `pg`, `ioredis` (BullMQ) and best-effort `socket.io` are instrumented; spans go over OTLP/HTTP to VictoriaTraces.
 - **Ids:** `requestId` (`X-Request-Id`, "Mã theo dõi") is unchanged and is stored as the span/log attribute `request.id`; the OTel trace id comes from the SDK and is `traceId` in logs. No web `traceparent`. Persisted logs (`app_logs`, `GET /logs?traceId=`), support reports and the web UI are untouched and keep using `requestId`.
 - **Queue:** the producer stores the W3C context as `traceCarrier` in the job data; the worker runs the job as a `bullmq.job` consumer span in the same trace (core hooks `setJobContextPropagator`, `setLogTraceProvider`; no core change).

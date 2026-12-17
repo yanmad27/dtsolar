@@ -125,6 +125,23 @@ curl -s "http://127.0.0.1:10428/select/jaeger/api/traces/<traceId>?start=<µs>&e
 ```
 Spans carry `request.id`, `organization.id`, `user.id`. Details and limits: `docs/stack.md` "Observability (#302)".
 
+### Observability in production (#388)
+`docker-compose.dokploy.yml` runs `victoria-logs` (`victoriametrics/victoria-logs:v1.56.0`) and `victoria-traces` (`victoriametrics/victoria-traces:v0.13.0`) next to api and worker, and api and worker export to them (web is not traced). The defaults are non-secret compose values, so no Dokploy env edit is needed: `OBSERVABILITY_ENABLED=true`, `OTEL_EXPORTER_OTLP_ENDPOINT=http://victoria-traces:10428/insert/opentelemetry`, `VICTORIALOGS_URL=http://victoria-logs:9428`.
+- **Exposure:** private compose network only. No `ports`, no Traefik labels/domain, not on the Dokploy network, so nothing is reachable from the internet and there is no auth to bypass. Operators go through the Dokploy host (below).
+- **Data:** named volumes `victoria_logs_data` (`/vlogs`) and `victoria_traces_data` (`/vtraces`), separate from Postgres/Redis/storage. Logs carry the same redacted `AppLogger` records as `app_logs` (see "Data kept out of telemetry" in `docs/stack.md`).
+- **Retention and disk:** `-retentionPeriod=14d` and `-retention.maxDiskSpaceUsageBytes=5GiB` on each service (older daily partitions are dropped first), so at most about 10 GiB in total.
+- **Failure mode:** api and worker have no `depends_on` on Victoria. If Victoria is down or slow, exports time out (`OTEL_EXPORT_TIMEOUT_MS`) and data is dropped; startup and requests are not affected. Telemetry is lost for the gap.
+- **Health:** each container runs the image's own `-healthcheck` (the images have no shell or wget); `docker ps` on the host shows `healthy`.
+- **Query via SSH** (replace `<user>`, `<dokploy-host>`; the network is `<appName>_default`, the container names come from `docker ps --filter name=victoria`):
+```
+ssh <user>@<dokploy-host>
+docker run --rm --network <appName>_default curlimages/curl -s http://victoria-logs:9428/select/logsql/query --data-urlencode 'query=request.id:"<X-Request-Id>"'
+docker run --rm --network <appName>_default curlimages/curl -s http://victoria-logs:9428/select/logsql/query --data-urlencode 'query=traceId:<traceId>'
+docker run --rm --network <appName>_default curlimages/curl -s "http://victoria-traces:10428/select/jaeger/api/traces/<traceId>?start=<µs>&end=<µs>"
+```
+  For the web UIs, tunnel to the container IP: `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' <victoria-logs container>` on the host, then `ssh -L 9428:<ip>:9428 <user>@<dokploy-host>` and open `http://127.0.0.1:9428/select/vmui` (traces: port 10428). The IP changes when the container is recreated.
+- **Turn off:** set `OBSERVABILITY_ENABLED=false` in the Dokploy env and redeploy (api and worker stop exporting; the Victoria containers and volumes stay until removed from the compose file).
+
 ### Existing production deployment: pinned names
 Production keeps its original physical DB name, DB user, queue prefix and compose `appName`/volumes. They are pinned through the Dokploy env keys `DB_NAME`, `DB_USER` and `QUEUE_PREFIX`, so the repo defaults above do not repoint it. **Never change the compose `appName`** (it names the volumes). The pinned values live only in the Dokploy env, not in this repo.
 
