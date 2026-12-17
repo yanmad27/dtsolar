@@ -144,3 +144,17 @@ describe('KpiCard value sizing', () => {
     expect(delta?.parentElement?.className).toContain('-mr-[15px]');
   });
 });
+
+describe('fmtEnergyU (small sites)', () => {
+  it('stays in kWh below 1.000 and switches to MWh from 1.000 (4, 5 and 6 digit days)', async () => {
+    const { fmtEnergyU } = await import('./format');
+    const nbsp = (t: string) => t.replace(/\u00a0/g, ' ');
+    expect(nbsp(fmtEnergyU(999.94, true))).toBe('999,9 kWh');
+    expect(nbsp(fmtEnergyU(1000, true))).toBe('1,00 MWh');
+    expect(nbsp(fmtEnergyU(1041.3, true))).toBe('1,04 MWh');
+    expect(nbsp(fmtEnergyU(12345, true))).toBe('12,35 MWh');
+    expect(nbsp(fmtEnergyU(123456, true))).toBe('123,46 MWh');
+    expect(nbsp(fmtEnergyU(1041.3, false))).toBe('1,0 MWh');
+    expect(fmtEnergyU(null, true)).toBe('—');
+  });
+});

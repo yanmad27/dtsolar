@@ -9,7 +9,12 @@ const ok = (n: number | null | undefined): n is number => n !== null && n !== un
 export const fmtMwp = (kw: number | null | undefined, digits = 1) => (ok(kw) ? `${formatNumber(kw / 1000, digits)} MWp` : DASH);
 /** Power / energy in the site's display scale: MWp / MWh for MWp-scale sites (design 06), kW / kWh below 1 MWp. */
 export const fmtPowerU = (kw: number | null | undefined, small: boolean, digits = 1) => (small ? (ok(kw) ? `${formatNumber(kw, digits)} kW` : DASH) : fmtMwp(kw, digits));
-export const fmtEnergyU = (kwh: number | null | undefined, small: boolean, digits = 1) => (small ? (ok(kwh) ? `${formatNumber(kwh, digits)} kWh` : DASH) : fmtMwh(kwh, digits));
+export const fmtEnergyU = (kwh: number | null | undefined, small: boolean, digits = 1) => {
+  if (!ok(kwh)) return DASH;
+  if (!small) return fmtMwh(kwh, digits);
+  // Small sites switch to MWh from 1.000 kWh so a daily total never needs more than "999,9 kWh" / "123,46 MWh" of width.
+  return Math.abs(kwh) >= 1000 ? fmtMwh(kwh, 2) : `${formatNumber(kwh, digits)} kWh`;
+};
 /** kWh → "405,8 MWh". */
 export const fmtMwh = (kwh: number | null | undefined, digits = 1) => (ok(kwh) ? `${formatNumber(kwh / 1000, digits)} MWh` : DASH);
 export const fmtPct = (p: number | null | undefined, digits = 1) => (ok(p) ? `${formatNumber(p, digits)} %` : DASH);
