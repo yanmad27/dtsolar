@@ -12,7 +12,7 @@ const DAY = 86_400_000;
 
 export const toDto = (r: AppLog): LogEntryDto => ({
   id: String(r.id), ts: new Date(r.ts).toISOString(), level: r.level as LogLevel, source: r.source as LogSource, context: r.context,
-  message: r.message, traceId: r.traceId, sessionId: r.sessionId, userId: r.userId == null ? null : String(r.userId),
+  message: r.message, traceId: r.traceId, otelTraceId: r.otelTraceId ?? null, sessionId: r.sessionId, userId: r.userId == null ? null : String(r.userId),
   method: r.method, path: r.path, status: r.status, durationMs: r.durationMs, jobName: r.jobName, stack: r.stack, fields: r.fields,
 });
 /** Pre-auth rows are shown with limited fields only. */
