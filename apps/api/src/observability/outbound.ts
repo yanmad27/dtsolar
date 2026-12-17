@@ -5,7 +5,7 @@ import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 export interface OutboundMeta {
   /** 'vendor' | 'llm' | 'github' | 'github:app-token' ... */
   target: string;
-  /** Static path with ids replaced by placeholders, supplied by the caller. Never derived from the URL; "unknown" when omitted. */
+  /** Static path with ids replaced by placeholders, supplied by the caller. Must be a static literal: never built from ids, URLs or user data, never derived from the URL; "unknown" when omitted. */
   pathTemplate?: string;
   /** 0-based retry counter of the logical call; reported 1-based. */
   attempt?: number;

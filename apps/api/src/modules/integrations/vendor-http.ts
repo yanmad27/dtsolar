@@ -41,11 +41,14 @@ async function vendorRequest(url: string, template: string, init: RequestInit): 
     throw new VendorError('Không đọc được API hãng; kiểm tra kết nối và quyền truy cập');
   }
 }
+/** `template` must be a static literal path (e.g. '/openapi/auth/oauth/token'); never build it from ids, URLs or user data. */
 export const vendorPost = (url: string, template: string, body: string, headers: Record<string, string> = {}): Promise<JsonRecord> =>
   vendorRequest(url, template, { method: 'POST', body, headers: { 'Content-Type': 'application/json', ...headers } });
+/** `template` must be a static literal path (e.g. '/openapi/auth/oauth/token'); never build it from ids, URLs or user data. */
 /** application/x-www-form-urlencoded POST (OAuth token endpoints). */
 export const vendorForm = (url: string, template: string, form: Record<string, string>, headers: Record<string, string> = {}): Promise<JsonRecord> =>
   vendorRequest(url, template, { method: 'POST', body: new URLSearchParams(form).toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers } });
+/** `template` must be a static literal path (e.g. '/openapi/auth/oauth/token'); never build it from ids, URLs or user data. */
 /** GET with a query string; the query never carries secrets (credentials go in headers). */
 export const vendorGet = (url: string, template: string, query: Record<string, string>, headers: Record<string, string> = {}): Promise<JsonRecord> =>
   vendorRequest(`${url}?${new URLSearchParams(query).toString()}`, template, { method: 'GET', headers });
