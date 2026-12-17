@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { createReadStream, type ReadStream } from 'node:fs';
+import { createReadStream, lstatSync, realpathSync, type ReadStream } from 'node:fs';
 import { mkdir, rename, stat, unlink } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { APP_ENV } from '../../config/config.module';
@@ -44,7 +44,34 @@ export class FileStorageService {
     const abs = resolve(this.root, relativePath);
     const rel = relative(this.root, abs);
     if (rel === '' || rel.startsWith('..') || isAbsolute(rel) || rel.split(sep).includes('..')) throw new Error('Path escapes storage root');
+    this.assertAncestorsContained(abs);
     return abs;
+  }
+
+  /**
+   * Defence in depth: no EXISTING directory between the root and the target may be a symlink or realpath outside the root.
+   * Missing directories are fine (first upload into a new org/entity dir); the nearest existing ancestor must stay inside
+   * the realpath of the root. The root itself may be a symlink (deployment choice).
+   */
+  private assertAncestorsContained(abs: string): void {
+    let rootReal: string;
+    try { rootReal = realpathSync(this.root); } catch { return; } // root missing: nothing under it exists yet
+    let nearestExisting: string | null = null;
+    for (let dir = dirname(abs); dir !== this.root && dir !== dirname(dir); dir = dirname(dir)) {
+      let st;
+      try { st = lstatSync(dir); } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') continue;
+        throw new Error('Path escapes storage root');
+      }
+      if (st.isSymbolicLink()) throw new Error('Path escapes storage root');
+      nearestExisting ??= dir;
+    }
+    if (!nearestExisting) return;
+    let real: string;
+    try { real = realpathSync(nearestExisting); } catch { throw new Error('Path escapes storage root'); }
+    const rel = relative(rootReal, real);
+    if (rel.startsWith('..') || isAbsolute(rel)) throw new Error('Path escapes storage root');
   }
 
   /** organizations/{orgId}/{module}/{yyyy}/{mm}/{uuid}.ext — orgId comes from the JWT (digits only). */
