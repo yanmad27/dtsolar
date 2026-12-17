@@ -77,6 +77,16 @@ describe('GlobalSearch', () => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'zzz' } });
     expect(await screen.findByText('Không thể tìm kiếm lúc này. Vui lòng thử lại.')).toBeTruthy();
   });
+  it('announces a failed search as an alert, while the empty result stays a polite status', async () => {
+    api.mockRejectedValue(new Error('x'));
+    wrap(<Harness />);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'zzz' } });
+    expect((await screen.findByRole('alert')).textContent).toBe('Không thể tìm kiếm lúc này. Vui lòng thử lại.');
+    api.mockResolvedValue(empty);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'zzzz' } });
+    expect((await screen.findByText('Không tìm thấy kết quả phù hợp')).getAttribute('role')).toBe('status');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
 
 describe('GlobalSearch readiness and scrolling', () => {

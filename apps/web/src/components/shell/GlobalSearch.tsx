@@ -25,15 +25,18 @@ export function GlobalSearch() {
   const options = useMemo<ShellSearchOption[]>(() => rows.map((r) => ({ key: `${r.section}-${r.hit.id}`, label: r.hit.label, group: TITLES[r.section] })), [rows]);
 
   let emptyText: string | undefined;
+  let errorText: string | undefined;
   if (trimmed.length === 0 || options.length) emptyText = undefined;
   else if (trimmed.length < SEARCH_MIN_LENGTH) emptyText = `Nhập ít nhất ${SEARCH_MIN_LENGTH} ký tự để tìm kiếm`;
   else if (trimmed !== debounced || query.isFetching) emptyText = 'Đang tìm kiếm…';
-  else if (query.isError) emptyText = 'Không thể tìm kiếm lúc này. Vui lòng thử lại.';
+  else if (query.isError) errorText = 'Không thể tìm kiếm lúc này. Vui lòng thử lại.';
   else emptyText = 'Không tìm thấy kết quả phù hợp';
 
   const results = useMemo(() => ({
     options,
     emptyText,
+    errorText,
+    errorRole: 'alert' as const,
     autoHighlightFirst: true,
     onSelect: (o: ShellSearchOption) => {
       const r = byKey.get(o.key);
@@ -51,7 +54,7 @@ export function GlobalSearch() {
         </span>
       );
     },
-  }), [options, emptyText, byKey, router]);
+  }), [options, emptyText, errorText, byKey, router]);
 
   useShellSearch({ value: q, onChange: setQ, results });
   return null;
