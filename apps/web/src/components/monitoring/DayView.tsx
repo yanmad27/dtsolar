@@ -55,13 +55,15 @@ function BarsGlyph() {
   );
 }
 
-export function DayKpis({ d, demo }: { d: SiteDaySummaryDto; demo: boolean }) {
+/** `date` is the selected day (ISO); omitted or equal to the org's today means the live view. */
+export function DayKpis({ d, demo, date }: { d: SiteDaySummaryDto; demo: boolean; date?: string }) {
+  const past = !!date && date !== d.today;
   const sim = !demo && d.simulated;
   const small = powerUnitOf(d.capacityKwp.value) === 'kW';
   return (
     <div className="grid grid-cols-2 gap-5 min-[1400px]:grid-cols-4">
-      <KpiCard label="Công suất hiện tại" value={fmtPowerU(d.power.value, small)} icon={<Zap size={28} fill="currentColor" />} tone="green" delta={powerDelta(d.power, small)} simulated={sim} />
-      <KpiCard label="Sản lượng hôm nay" value={fmtEnergyU(d.energy.value, small)} icon={<BarsGlyph />} tone="blue" delta={energyDelta(d.energy)} simulated={sim} />
+      <KpiCard label="Công suất hiện tại" value={fmtPowerU(d.power.value, small)} icon={<Zap size={28} fill="currentColor" />} tone="green" delta={past ? null : powerDelta(d.power, small)} note={past ? 'Chỉ áp dụng cho hôm nay' : undefined} simulated={sim} />
+      <KpiCard label={past ? `Sản lượng ngày ${shortDay(date)}` : 'Sản lượng hôm nay'} value={fmtEnergyU(d.energy.value, small)} icon={<BarsGlyph />} tone="blue" delta={energyDelta(d.energy)} simulated={sim} />
       <KpiCard label="PR" value={fmtPct(d.pr.percent)} icon={<Layers size={28} fill="currentColor" fillOpacity={0.3} />} tone="teal" delta={prDelta(d.pr)} simulated={sim} />
       <KpiCard label="Nhiệt độ inverter" value={d.inverterTemp.meanC === null ? DASH : `${formatNumber(d.inverterTemp.meanC, 1)} °C`} icon={<Thermometer size={28} fill="currentColor" fillOpacity={0.35} />} tone="red" note={tempNote(d.inverterTemp.meanC)} simulated={sim} />
     </div>

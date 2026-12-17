@@ -94,7 +94,7 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
       </p>}
       {range === 'day' ? (
         <>
-          <DayKpis d={d} demo={demo} />
+          <DayKpis d={d} demo={demo} date={picked} />
           <div className="grid grid-cols-[709fr_415fr] gap-[18px]">
             <div className="min-w-0 space-y-5">
               <DayCurveCard d={d} demo={demo} />
