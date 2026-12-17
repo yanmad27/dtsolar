@@ -7,7 +7,7 @@ import { HttpError } from '@/lib/api/client';
 import { useReportMonitoringViewed } from '@/lib/api/onboarding-hooks';
 import { useIsDemoOrg, useOrgNow, useSiteDaySummary, useSiteDetail, useSiteDevices, useSiteEvents } from '@/lib/api/hooks';
 import { DayCurveCard, DayKpis, DevicesCard, EventsCard, WeatherCard } from '@/components/monitoring/DayView';
-import { PeriodNavigator } from '@/components/monitoring/PeriodNavigator';
+import { PeriodNavigator, periodStart } from '@/components/monitoring/PeriodNavigator';
 import { PeriodView } from '@/components/monitoring/PeriodView';
 import { SiteHeaderCard } from '@/components/monitoring/SiteHeaderCard';
 import { RANGE_LABELS, normalizeUrlDate } from './helpers';
@@ -61,7 +61,7 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
             <SegmentedControl label="Khoảng thời gian" value={range} onChange={setRange} options={MONITORING_RANGES.map((r) => ({ value: r, label: RANGE_LABELS[r] }))} />
             {range === 'day'
               ? (date || orgNow) && <DayNavigator value={date || vnDateOf(orgNow!)} today={orgNow ? vnDateOf(orgNow) : undefined} max={orgNow ? vnDateOf(orgNow) : undefined} onChange={setDate} />
-              : (date || orgNow) && <PeriodNavigator value={date || vnDateOf(orgNow!)} range={range} today={orgNow ? vnDateOf(orgNow) : undefined} onChange={setDate} />}
+              : (date || orgNow) && <PeriodNavigator value={date || vnDateOf(orgNow!)} range={range} today={orgNow ? vnDateOf(orgNow) : undefined} onChange={(v) => setDate(orgNow && periodStart(v, range) === periodStart(vnDateOf(orgNow), range) ? '' : v)} />}
           </>
         )} />
         <ErrorState message="Không tải được dữ liệu giám sát." {...errorStateProps(summary.error)} onRetry={() => void summary.refetch()} />
@@ -81,7 +81,7 @@ function SiteMonitoring({ params }: { params: Promise<{ siteId: string }> }) {
             <SegmentedControl label="Khoảng thời gian" value={range} onChange={setRange} options={MONITORING_RANGES.map((r) => ({ value: r, label: RANGE_LABELS[r] }))} />
             {range === 'day'
               ? <DayNavigator value={picked} today={d.today} max={d.today} onChange={(v) => setDate(v === d.today ? '' : v)} />
-              : <PeriodNavigator value={picked} range={range} today={d.today} onChange={setDate} />}
+              : <PeriodNavigator value={picked} range={range} today={d.today} onChange={(v) => setDate(periodStart(v, range) === periodStart(d.today, range) ? '' : v)} />}
           </>
         )}
       />
