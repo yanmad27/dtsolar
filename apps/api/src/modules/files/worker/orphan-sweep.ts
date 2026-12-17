@@ -214,13 +214,18 @@ async function reclaimSoftDeleted(repo: Repository<File>, storage: FileStorageSe
   let lastId = '0';
   const pending: Array<{ id: string; rel: string; abs: string }> = [];
   for (;;) {
-    const qb = repo.createQueryBuilder('f').withDeleted().select(['f.id', 'f.relativePath'])
+    const qb = repo.createQueryBuilder('f').withDeleted().select(['f.id', 'f.relativePath', 'f.organizationId'])
       .where('f.id > :lastId', { lastId }).andWhere('f.deletedAt IS NOT NULL').andWhere('f.deletedAt < :cutoff', { cutoff });
     if (onlyOrganizationId) qb.andWhere('f.organizationId = :org', { org: onlyOrganizationId });
     const rows = await qb.orderBy('f.id', 'ASC').limit(BATCH).getMany();
     if (!rows.length) break;
     lastId = rows[rows.length - 1].id;
     for (const r of rows) {
+      // Defence in depth: a row may only reclaim a blob under its own organization's prefix (before any disk access).
+      if (!r.relativePath.startsWith(`organizations/${r.organizationId}/`)) {
+        Logger.warn(`files.orphan-sweep: reclaim skipped file ${r.id}: path is outside its organization prefix`, 'OrphanSweep');
+        continue;
+      }
       const abs = contained(storage, r.relativePath);
       if (!abs) continue;
       const st = await lstat(abs).catch(() => null);

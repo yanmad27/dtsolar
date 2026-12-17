@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { loadEnv } from '../src/config/env';
@@ -290,6 +291,22 @@ describe('files.orphan-sweep: reclaim of soft-deleted blobs (#15)', () => {
     expect(existsSync(target)).toBe(true);
     expect(existsSync(abs)).toBe(true);
     await ds.getRepository(File).delete({ id });
+  });
+
+  it('a row whose path is outside its own organization prefix is skipped and logged, nothing unlinked (#376)', async () => {
+    const warn = jest.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    try {
+      const path = `organizations/${Number(orgId) + 999999}/documents/2026/01/foreign-${++n}.pdf`; // another org's prefix
+      const abs = blob(path, 100);
+      const id = await row(path, 100);
+      await ds.getRepository(File).update(id, { deletedAt: new Date(Date.now() - 30 * H) });
+      const r = await run({ dryRun: false, reclaimDeleted: true });
+      expect(r.softDeletedBlobs).toBe(0);
+      expect(r.reclaimedBlobs).toBe(0);
+      expect(existsSync(abs)).toBe(true);
+      expect(warn.mock.calls.some(([m]) => String(m).includes(`reclaim skipped file ${id}`))).toBe(true);
+      await ds.getRepository(File).delete({ id });
+    } finally { warn.mockRestore(); }
   });
 
   it('a path that escapes the storage root is never touched', async () => {

@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { mkdtempSync, existsSync, mkdirSync, readFileSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, rmSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BadRequestException, Logger, NotFoundException, type INestApplication } from '@nestjs/common';
@@ -173,6 +173,40 @@ describe('files', () => {
     const row = await app.get<Repository<File>>(getRepositoryToken(File)).findOneByOrFail({ id: up.body.id });
     expect(readFileSync(join(STORAGE, row.relativePath)).equals(big)).toBe(true);
     expect(staged()).toEqual([]);
+  });
+});
+
+describe('parent-directory symlink guard (#376)', () => {
+  const OUTSIDE = mkdtempSync(join(tmpdir(), 'dt-files-outside-'));
+  afterAll(() => rmSync(OUTSIDE, { recursive: true, force: true }));
+
+  it('first upload into a fresh org dir still works (missing directories are fine)', async () => {
+    const fx = await mkFx('FR');
+    expect(existsSync(join(STORAGE, 'organizations', fx.orgId))).toBe(false);
+    const up = await upload(fx.token, 'a.pdf', { entityType: 'customer', entityId: fx.customerId }).expect(201);
+    const row = await app.get<Repository<File>>(getRepositoryToken(File)).findOneByOrFail({ id: up.body.id });
+    expect(readFileSync(join(STORAGE, row.relativePath), 'utf8')).toBe('hello dtsolar');
+  });
+
+  it('a symlinked org dir pointing outside the root is rejected on upload (nothing written outside) and download', async () => {
+    const fx = await mkFx('SL');
+    mkdirSync(join(STORAGE, 'organizations'), { recursive: true });
+    symlinkSync(OUTSIDE, join(STORAGE, 'organizations', fx.orgId));
+    const before = readdirSync(OUTSIDE);
+    const r = await upload(fx.token, 'a.pdf', { entityType: 'customer', entityId: fx.customerId });
+    expect(r.status).toBeGreaterThanOrEqual(400);
+    expect(readdirSync(OUTSIDE)).toEqual(before);
+
+    // download: a row whose path crosses a symlinked directory is a clean 404 even though the blob exists outside
+    writeFileSync(join(OUTSIDE, 'secret.txt'), 'outside-secret');
+    const f = await app.get<Repository<File>>(getRepositoryToken(File)).save({
+      organizationId: fx.orgId, module: 'documents', entityType: 'customer', entityId: fx.customerId, originalName: 'x.txt',
+      storedName: 'secret.txt', mimeType: 'text/plain', fileSize: '14', relativePath: `organizations/${fx.orgId}/secret.txt`, uploadedBy: '1',
+    });
+    const dl = await request(app.getHttpServer()).get(`/api/v1/files/${f.id}/download`).set(bearer(fx.token));
+    expect(dl.status).toBe(404);
+    expect(dl.text).not.toContain('outside-secret');
+    expect(() => app.get(FileStorageService).resolveContained(`organizations/${fx.orgId}/secret.txt`)).toThrow();
   });
 });
 

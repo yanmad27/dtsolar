@@ -3,6 +3,7 @@ import { TenantEntity } from '../../core/tenant.entity';
 
 @Entity('files')
 @Index('idx_files_org_entity', ['organizationId', 'module', 'entityType', 'entityId'])
+@Index('idx_files_org_path', ['organizationId', 'relativePath'])
 export class File extends TenantEntity {
   @Column({ type: 'varchar', length: 50 }) module: string;
   @Column({ type: 'varchar', length: 50 }) entityType: string;
