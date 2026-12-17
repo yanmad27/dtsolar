@@ -35,6 +35,17 @@ describe('site monitoring day view', () => {
     expect(screen.getByText('Ổn định (trung bình)')).toBeTruthy();
     expect(screen.queryByText('mô phỏng')).toBeNull();
   });
+  it('today keeps the live labels; a past day relabels energy and notes the power tile (#362)', () => {
+    const { unmount } = render(<DayKpis d={{ ...d, today: '2026-05-10' }} demo date="2026-05-10" />);
+    expect(screen.getByText('Sản lượng hôm nay')).toBeTruthy();
+    expect(screen.getByText('61,2 MWp')).toBeTruthy();
+    expect(screen.queryByText('Chỉ áp dụng cho hôm nay')).toBeNull();
+    unmount();
+    render(<DayKpis d={{ ...d, today: '2026-05-10' }} demo date="2026-05-09" />);
+    expect(screen.getByText('Sản lượng ngày 09/05')).toBeTruthy();
+    expect(screen.queryByText('Sản lượng hôm nay')).toBeNull();
+    expect(screen.getByText('Chỉ áp dụng cho hôm nay')).toBeTruthy();
+  });
   it('shows per-widget mô phỏng badges for non-demo orgs and ▼ for decreases', () => {
     render(<DayKpis d={d} demo={false} />);
     expect(screen.getAllByText('mô phỏng')).toHaveLength(4);
