@@ -120,6 +120,10 @@ export function fenceCode(text: string, lang = ''): string {
 
 const isPlainish = (v: object): boolean => { const p = Object.getPrototypeOf(v); return p === Object.prototype || p === null; };
 
+/** OpenTelemetry ids are not secrets: `traceId`/`otelTraceId` = exactly 32 lowercase hex, `spanId` = exactly 16. Any other key or shape is masked as usual. */
+const isOtelId = (k: string, v: unknown): v is string =>
+  typeof v === 'string' && ((k === 'traceId' || k === 'otelTraceId') ? /^[0-9a-f]{32}$/.test(v) : k === 'spanId' && /^[0-9a-f]{16}$/.test(v));
+
 /** Deep-redact any value into a JSON-safe copy. Depth/size limited, circular-safe, never throws. */
 export function redactValue(value: unknown, options: RedactOptions = {}): unknown {
   const o = { ...LIMITS, ...options };
@@ -156,6 +160,7 @@ export function redactValue(value: unknown, options: RedactOptions = {}): unknow
           let val: unknown;
           try { val = (obj as Record<string, unknown>)[k]; } catch { val = '[UNREDACTABLE]'; }
           const counter = (typeof val === 'number' || typeof val === 'boolean') && !sensitiveKey(k, false); // tokenCount, maxTokens
+          if (isOtelId(k, val)) { out[k] = val; continue; }
           out[k] = isSensitiveKey(k) && val !== null && val !== undefined && !counter ? REDACTED : walk(val, depth + 1);
         }
         if (keys.length > o.maxKeys) out['…'] = `[+${keys.length - o.maxKeys} more keys]`;

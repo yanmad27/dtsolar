@@ -131,3 +131,17 @@ describe('review repairs', () => {
     expect(redactString(p)).toBe(p);
   });
 });
+
+describe('OpenTelemetry id exemption (#390)', () => {
+  const t = '0af7651916cd43dd8448eb211c80319c'; const s = 'b7ad6b7169203331';
+  it('keeps exact-shape ids under traceId/otelTraceId/spanId', () => {
+    expect(redactValue({ traceId: t, otelTraceId: t, spanId: s })).toEqual({ traceId: t, otelTraceId: t, spanId: s });
+  });
+  it('still masks the same hex under other keys and in free text', () => {
+    expect(redactValue({ apiKey: t, token: t, note: t, other: s + s })).toEqual({ apiKey: R, token: R, note: R, other: R });
+    expect(redactValue({ msg: `trace ${t}` })).toEqual({ msg: `trace ${R}` });
+  });
+  it('masks exempt keys holding wrong shapes', () => {
+    expect(redactValue({ traceId: t + 'ab', spanId: t, otelTraceId: t.toUpperCase(), a: { traceId: 'zz'.repeat(16) } })).toEqual({ traceId: R, spanId: R, otelTraceId: R, a: { traceId: 'zz'.repeat(16) } });
+  });
+});
