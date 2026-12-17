@@ -37,6 +37,11 @@ describe('search slot option groups and error role (#337)', () => {
     expect(screen.getAllByRole('option')).toHaveLength(4);
     expect(screen.queryByRole('option', { name: 'Khách hàng' })).toBeNull();
     expect(screen.getByRole('listbox')).toBeTruthy();
+    // name is announced once: group carries aria-label, visual heading is aria-hidden
+    const heading = screen.getByText('Khách hàng');
+    expect(heading.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.getByRole('group', { name: 'Khách hàng' }).getAttribute('aria-label')).toBe('Khách hàng');
+    expect(screen.getByRole('group', { name: 'Khách hàng' }).hasAttribute('aria-labelledby')).toBe(false);
   });
 
   it('arrow keys move linearly across groups (headings skipped); Enter selects the active option', async () => {
@@ -47,7 +52,7 @@ describe('search slot option groups and error role (#337)', () => {
     const opts = screen.getAllByRole('option');
     await u.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
     expect(box().getAttribute('aria-activedescendant')).toBe(opts[2].id);
-    expect(opts[2].closest('[role="group"]')?.getAttribute('aria-labelledby')).toBeTruthy();
+    expect(opts[2].closest('[role="group"]')?.getAttribute('aria-label')).toBe('Công trình');
     await u.keyboard('{ArrowUp}');
     expect(box().getAttribute('aria-activedescendant')).toBe(opts[1].id);
     await u.keyboard('{ArrowDown}{Enter}');

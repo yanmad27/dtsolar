@@ -160,13 +160,13 @@ function ComboboxField({ icon, c, results, controlled }: { icon: ReactNode; c: S
           {hasList ? (
             <ul id={listId} role="listbox" aria-label={results.listLabel ?? 'Kết quả tìm kiếm'}>
               {segments.map((seg) => seg.group === undefined ? optionEl(options[seg.items[0]], seg.items[0]) : (
-                <li key={`g-${options[seg.items[0]].key}`} role="group" aria-labelledby={`${uid}-grp-${seg.items[0]}`}>
-                  <div id={`${uid}-grp-${seg.items[0]}`} role="presentation" className="px-4 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted">{seg.group}</div>
+                <li key={`g-${options[seg.items[0]].key}`} role="group" aria-label={seg.group}>
+                  <div aria-hidden="true" className="px-4 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted">{seg.group}</div>
                   <ul role="presentation">{seg.items.map((i) => optionEl(options[i], i))}</ul>
                 </li>
               ))}
             </ul>
-          ) : <p role={!hasList && results.errorText ? (results.errorRole ?? 'status') : 'status'} className="px-4 py-2 text-sm text-muted">{message}</p>}
+          ) : <p role={results.errorText ? (results.errorRole ?? 'status') : 'status'} className="px-4 py-2 text-sm text-muted">{message}</p>}
         </div>
       )}
     </div>
