@@ -1,19 +1,30 @@
 /** Starts OpenTelemetry in the Next server (#393). Loaded lazily by instrumentation.ts only when OBSERVABILITY_ENABLED. */
 import { context, propagation, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
-import { suppressTracing, W3CTraceContextPropagator } from '@opentelemetry/core';
+import { ExportResultCode, suppressTracing, W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { registerInstrumentations } from '@opentelemetry/instrumentation';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
-import { BatchSpanProcessor, ParentBasedSampler, TracerProvider } from '@opentelemetry/sdk-trace';
+import { BatchSpanProcessor, ParentBasedSampler, TracerProvider, type SpanExporter } from '@opentelemetry/sdk-trace';
 import { IGNORED, PROXIED } from './filters';
 import { SanitizeSpans, untracedSampler } from './span-processors';
+import { dropWarner, type DropWarner } from './drop-warner';
 import { VictoriaLogsSink } from './log-sink';
 
 const int = (v: string | undefined, d: number, lo: number, hi: number) => { const n = Number.parseInt(v ?? '', 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const url = (v: string | undefined, d: string) => { try { return new URL(v?.trim() || d).toString().replace(/\/$/, ''); } catch { return d; } };
 let started = false;
+
+/** Reports failed OTLP exports (spans dropped, never retried) through the throttled stderr warner; the result is passed on unchanged. */
+export function warnOnExportFailure<T extends SpanExporter>(exporter: T, warner: DropWarner = dropWarner): T {
+  const orig = exporter.export.bind(exporter);
+  exporter.export = (spans, cb) => orig(spans, (r) => {
+    if (r.code !== ExportResultCode.SUCCESS) warner.warn('otlp traces', spans.length);
+    cb(r);
+  });
+  return exporter;
+}
 
 export function startWebObservability(e: NodeJS.ProcessEnv): void {
   if (started) return;
@@ -28,7 +39,7 @@ export function startWebObservability(e: NodeJS.ProcessEnv): void {
   const provider = new TracerProvider({
     resource: resourceFromAttributes({ 'service.name': service }),
     sampler: new ParentBasedSampler({ root: untracedSampler, remoteParentSampled: untracedSampler }), // an inbound sampled traceparent must not bypass the static/health filter
-    spanProcessors: [new SanitizeSpans(), new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: `${otlp}/v1/traces`, timeoutMillis: timeoutMs }), maxQueueSize: queueMax, maxExportBatchSize: 256, scheduledDelayMillis: 2000, exportTimeoutMillis: timeoutMs })],
+    spanProcessors: [new SanitizeSpans(), new BatchSpanProcessor({ exporter: warnOnExportFailure(new OTLPTraceExporter({ url: `${otlp}/v1/traces`, timeoutMillis: timeoutMs })), maxQueueSize: queueMax, maxExportBatchSize: 256, scheduledDelayMillis: 2000, exportTimeoutMillis: timeoutMs })],
   });
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
   propagation.setGlobalPropagator(new W3CTraceContextPropagator());

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { trace, SpanStatusCode, context } from '@opentelemetry/api';
 import { ParentBasedSampler, TracerProvider, type ReadableSpan, type SpanProcessor } from '@opentelemetry/sdk-trace';
 import { IGNORED, PROXIED, isUntracedSpan } from './filters';
+import { warnOnExportFailure } from './bootstrap';
+import { DropWarner } from './drop-warner';
 import { VictoriaLogsSink } from './log-sink';
 import { SanitizeSpans, untracedSampler } from './span-processors';
 
@@ -85,6 +87,32 @@ describe('sampler with a sampled remote parent', () => {
     remote(tracer, 'GET /api/v1/sites', '/api/v1/sites');
     remote(tracer, 'GET /dashboard', '/dashboard');
     expect(mem.getFinishedSpans().map((s) => s.name).sort()).toEqual(['GET /api/v1/sites', 'GET /dashboard']);
+  });
+});
+
+describe('DropWarner', () => {
+  it('writes at most one line per minute (injected clock), counting everything dropped since the last line', () => {
+    let t = 1_000_000; const out: string[] = [];
+    const w = new DropWarner((l) => out.push(l), () => t, 60_000);
+    w.warn('otlp traces', 5); w.warn('victorialogs', 2); t += 30_000; w.warn('victorialogs', 1);
+    expect(out).toEqual(['[observability] WARN telemetry dropped (otlp traces): 5 item(s) since last warning; backend unreachable or slow\n']);
+    t += 31_000; w.warn('victorialogs');
+    expect(out).toHaveLength(2);
+    expect(out[1]).toContain('(victorialogs): 4 item(s)');
+  });
+  it('never throws when the writer fails', () => {
+    expect(() => new DropWarner(() => { throw new Error('x'); }, () => 0).warn('a')).not.toThrow();
+  });
+  it('log sink and OTLP exporter report drops through it', async () => {
+    const out: string[] = []; const w = new DropWarner((l) => out.push(l), () => 0);
+    const sink = new VictoriaLogsSink({ url: 'http://v', timeoutMs: 50, queueMax: 16 }, async () => { throw new Error('down'); }, w);
+    sink.push({ a: 1 }); await sink.flush();
+    expect(out[0]).toContain('telemetry dropped (victorialogs): 1 item(s)');
+    const w2Out: string[] = []; const w2 = new DropWarner((l) => w2Out.push(l), () => 0);
+    const exp = warnOnExportFailure({ export: (_s: unknown[], cb: (r: { code: number }) => void) => cb({ code: 1 }), shutdown: async () => {} } as never, w2) as unknown as { export: (s: unknown[], cb: (r: { code: number }) => void) => void };
+    let res = -1; exp.export([{}, {}], (r) => { res = r.code; });
+    expect(res).toBe(1);
+    expect(w2Out[0]).toContain('(otlp traces): 2 item(s)');
   });
 });
 
