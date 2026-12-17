@@ -137,11 +137,16 @@ describe('telemetry retention (#41)', () => {
     afterEach(() => jest.restoreAllMocks());
     const run = async (mode: string) => {
       const real = mod.purgeRawTelemetry;
-      jest.spyOn(mod, 'purgeRawTelemetry').mockImplementation((d, c, cf, n) => real(d, c, cf, n, orgs));
+      const scopes: (string[] | undefined)[] = [];
+      const purgeSpy = jest.spyOn(mod, 'purgeRawTelemetry').mockImplementation((d, c, cf, n) => { scopes.push(orgs); return real(d, c, cf, n, orgs); });
       const proc = new TelemetryProcessor({ ...appCfg, ...readEnv({ JWT_SECRET: 'x'.repeat(40), DB_NAME: 'd', DB_USER: 'u', DB_PASSWORD: 'p', TELEMETRY_RETENTION_MODE: mode } as never) } as AppConfig, ds, clock);
       const log = jest.spyOn((proc as unknown as { log: { log: (m: string) => void } }).log, 'log').mockImplementation(() => undefined);
       const handlers = (proc as unknown as { handlers: Record<string, (j: unknown) => Promise<unknown>> }).handlers;
       const res = (await handlers['telemetry.purge-raw']({ data: {} })) as Awaited<ReturnType<typeof purgeRawTelemetry>>;
+      // The handler must actually have run the purge (once), and it ran confined to this test's orgs.
+      expect(purgeSpy).toHaveBeenCalledTimes(1);
+      expect(scopes).toEqual([orgs]);
+      expect(orgs.length).toBeGreaterThanOrEqual(3);
       return { res, logged: log.mock.calls.map((c) => String(c[0])).join('\n') };
     };
     const ago = (d: number) => new Date(Date.now() - d * DAY);

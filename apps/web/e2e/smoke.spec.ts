@@ -13,19 +13,26 @@ test('login → dashboard → customers', async ({ page }) => {
   await page.getByLabel('Mã doanh nghiệp').fill(ORG);
   await page.getByLabel('Email').fill(EMAIL);
   await page.getByLabel('Mật khẩu').fill(PASSWORD);
+  const onboarding = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith('/onboarding'));
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 
   // Dashboard: headings, KPI with a value, chart card rendered.
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole('heading', { name: 'Tổng quan doanh nghiệp' })).toBeVisible();
-  // First-run Tour may overlay the page; dismiss it when it appears (it renders after data loads, so wait for the KPI first).
+  // First-run Tour: the server auto-starts it only for non-demo users (the seeded DTSOLAR admin is a demo user, so it normally
+  // stays closed). Wait for the onboarding response and the Tour's render, then dismiss it if it opened; never race a non-waiting check.
   const kpi = page.getByText('Tổng khách hàng', { exact: true });
   await expect(kpi).toBeVisible();
-  const skip = page.getByRole('button', { name: 'Bỏ qua' });
-  if (await skip.isVisible()) await skip.click();
-  await expect(skip).toBeHidden();
-  const kpiValue = kpi.locator('xpath=following::*[normalize-space(text())!=""][1]');
-  await expect(kpiValue).toHaveText(/\d/);
+  const tour = page.getByRole('dialog');
+  const { tour: tourState } = await (await onboarding).json();
+  if (tourState.shouldAutoStart) {
+    await expect(tour).toBeVisible();
+    await tour.getByRole('button', { name: 'Bỏ qua' }).click();
+  }
+  await expect(tour).toBeHidden();
+  // KPI tile (innermost container holding the label) shows a numeric value, no positional XPath.
+  const tile = page.locator('div').filter({ has: kpi }).last();
+  await expect(tile.getByText(/^\d[\d.,]*$/).first()).toBeVisible();
   await expect(page.getByText(/^Sản lượng điện \d+ ngày$/).first()).toBeVisible();
   await expect(page.getByText('Trạng thái công trình', { exact: true }).first()).toBeVisible();
   await expect(page.locator('svg.recharts-surface').first()).toBeVisible();
