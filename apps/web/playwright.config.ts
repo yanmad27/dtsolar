@@ -6,8 +6,10 @@ import { defineConfig, devices } from '@playwright/test';
  * Ports/URL are env-driven; defaults match the dev stack (API 3001, web 3000).
  */
 const apiPort = process.env.E2E_API_PORT ?? '3001';
-const webPort = process.env.E2E_WEB_PORT ?? '3000';
-const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${webPort}`;
+// One source of truth for the web origin: E2E_BASE_URL wins, else http://localhost:$E2E_WEB_PORT. The web dev server's port
+// and the API's CORS origin are derived from that same URL, so they cannot drift apart.
+const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${process.env.E2E_WEB_PORT ?? '3000'}`;
+const webPort = new URL(baseURL).port || '80';
 const apiOrigin = `http://localhost:${apiPort}`;
 const ci = !!process.env.CI;
 

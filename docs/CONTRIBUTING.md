@@ -23,7 +23,7 @@ npm run db:up && npm run db:migrate && npm run db:seed   # also builds apps/api/
 npx playwright install chromium                          # one-time per machine, never run by scripts
 npm run e2e                                              # headless; starts API (dist) + web (next dev) unless already listening
 ```
-- Env: `E2E_API_PORT` (3001), `E2E_WEB_PORT` (3000), `E2E_BASE_URL` (`http://localhost:$E2E_WEB_PORT`), `E2E_NO_WEBSERVER=1` (use an already running stack), `E2E_ORG`/`E2E_EMAIL`/`E2E_PASSWORD` (seed demo login DTSOLAR / admin@dtsolar.vn / demo123). With `CI` set: 2 retries and no server reuse. Example for another checkout: `E2E_API_PORT=4601 E2E_WEB_PORT=4602 npm run e2e`.
+- Env: `E2E_API_PORT` (3001), `E2E_WEB_PORT` (3000), `E2E_BASE_URL` (`http://localhost:$E2E_WEB_PORT`; the single web-origin source: the web server port and the API CORS origin are derived from it), `E2E_NO_WEBSERVER=1` (use an already running stack), `E2E_ORG`/`E2E_EMAIL`/`E2E_PASSWORD` (seed demo login DTSOLAR / admin@dtsolar.vn / demo123). With `CI` set: 2 retries and no server reuse. Example for another checkout: `E2E_API_PORT=4601 E2E_WEB_PORT=4602 npm run e2e`.
 - Output: screenshots `docs/design/proof/e2e-smoke-*.png` (committed, overwritten each run); traces and the HTML report in `apps/web/test-results/` and `apps/web/playwright-report/` (gitignored).
 - Typecheck: `npm run typecheck -w @dt/web` also checks `apps/web/e2e` via `e2e/tsconfig.json`. The older `scripts/e2e/*.mjs` remain as evidence tooling.
 
