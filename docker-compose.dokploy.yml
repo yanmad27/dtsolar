@@ -147,6 +147,10 @@ services:
       # Legacy-host 301 (apps/web/src/middleware.ts). Read at runtime; both must be set to enable it.
       REDIRECT_FROM_HOSTS: ${REDIRECT_FROM_HOSTS:-}
       CANONICAL_ORIGIN: ${CANONICAL_ORIGIN:-}
+      # Observability (#393): same switches as api; web traces/logs only the proxied /api requests. Unreachable Victoria only drops data.
+      OBSERVABILITY_ENABLED: ${OBSERVABILITY_ENABLED:-true}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://victoria-traces:10428/insert/opentelemetry}
+      VICTORIALOGS_URL: ${VICTORIALOGS_URL:-http://victoria-logs:9428}
     depends_on:
       api: { condition: service_healthy }
 

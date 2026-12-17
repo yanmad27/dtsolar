@@ -17,6 +17,35 @@ function mockFetch(res: () => Response) {
 beforeEach(() => { seen = []; uninstallDiagnostics(); clearDiagnostics(); });
 afterEach(() => { uninstallDiagnostics(); window.fetch = realFetch; vi.restoreAllMocks(); });
 
+describe('traceparent', () => {
+  const RE = /^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-01$/;
+  it('is sent on every /api call (incl. refresh and FormData upload) and recorded as otelTraceId', async () => {
+    mockFetch(() => new Response('{}', { status: 200 }));
+    installDiagnostics();
+    await window.fetch('/api/v1/auth/refresh', { method: 'POST', credentials: 'include' });
+    await window.fetch('/api/v1/files', { method: 'POST', body: new FormData() });
+    await window.fetch('/api/v1/x');
+    const tps = seen.map((s) => s.headers.get('traceparent')!);
+    tps.forEach((t) => expect(t).toMatch(RE));
+    expect(new Set(tps).size).toBe(3);
+    expect((getDiagnosticsSnapshot() as unknown as { otelTraceId: string }[]).every((e) => 'otelTraceId' in e)).toBe(true); // value is masked by shared redactValue (hex run), see otel-trace-event.test.ts
+  });
+  it('is not added to non-api urls and is recorded on failures', async () => {
+    mockFetch(() => { throw new TypeError('boom'); });
+    installDiagnostics();
+    await expect(window.fetch('https://example.com/a')).rejects.toThrow();
+    await expect(window.fetch('/api/v1/x')).rejects.toThrow();
+    expect(seen[0].headers.get('traceparent')).toBeNull();
+    expect(seen[1].headers.get('traceparent')).toMatch(RE);
+  });
+  it('through api client: refresh call carries traceparent', async () => {
+    mockFetch(() => new Response('{}', { status: 401 }));
+    installDiagnostics();
+    await api('/auth/refresh', { method: 'POST' }).catch(() => undefined);
+    expect(seen[0].headers.get('traceparent')).toMatch(RE);
+  });
+});
+
 describe('fetch wrapper', () => {
   it('adds ids, records status/ms/traceId and never bodies', async () => {
     mockFetch(() => new Response('{"secret":"resp-body"}', { status: 500, headers: { 'X-Request-Id': 'srv-echo-12345' } }));
