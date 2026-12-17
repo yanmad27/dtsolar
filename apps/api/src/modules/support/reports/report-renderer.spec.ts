@@ -96,20 +96,45 @@ describe('OTel trace ids and lookup block (#394)', () => {
     expect(b).toContain(`| Mã theo dõi |`);
     expect(b).toContain(`| OTel trace (báo cáo) | \`${H('a')}\` |`);
     const rel = b.match(/\| OTel trace \(yêu cầu liên quan\) \| (.*) \|/)![1];
-    expect(rel).toBe([H('c'), H('d'), H('b'), H('e')].map((x) => `\`${x}\``).join(' '));
+    expect(rel).toBe([H('c'), H('b')].map((x) => `\`${x}\``).join(' '));
+    expect(b.match(/\| OTel trace \(trình duyệt, chưa xác minh\) \| (.*) \|/)![1]).toBe([H('d'), H('e')].map((x) => `\`${x}\``).join(' '));
+    expect(b).toContain(`# Từ trình duyệt (chưa xác minh)\ntraceId:in("${H('d')}","${H('e')}")`);
     expect(b).toContain('request.id:"req-2-abcd"');
-    expect(b).toContain(`traceId:in("${H('a')}",`);
+    expect(b).toContain(`traceId:in("${H('a')}","${H('c')}","${H('b')}")`);
     expect(b).toContain(`{service="dtsolar-api"} traceId:${H('a')}`);
     expect(b).toMatch(/\?start=\d{16}&end=\d{16}/);
     expect(b).not.toMatch(/victoria-|:9428|:10428|ssh |localhost|127\.0\.0\.1/i);
     if (process.env.DUMP_ISSUE) writeFileSync(process.env.DUMP_ISSUE, `# ${renderIssue(full()).title}\n\n${b}\n`);
   });
 
-  it('time window spans the oldest server line −1h to report +10m', () => {
+  it('time window: oldest server line −1h .. report +10m, clamped to report −6h', () => {
     const b = renderIssue(full()).body;
     const m = b.match(/start=(\d+)&end=(\d+)/)!;
     expect(Number(m[2]) / 1000).toBe(Date.parse('2026-01-02T03:04:05Z') + 600_000);
-    expect(Number(m[1]) / 1000).toBeLessThan(Date.parse('2023-11-14T22:13:20Z')); // row() ts are 2023
+    expect(Number(m[1]) / 1000).toBe(Date.parse('2026-01-02T03:04:05Z') - 6 * 3_600_000); // row() ts are 2023: clamped to 6h
+  });
+
+  it('a client id that the server also saw is listed as server-derived only', () => {
+    const b = renderIssue(input({ serverTrace: [srv(1, H('b'))], clientEvents: [{ t: 1, type: 'net', method: 'GET', path: '/', status: 500, ms: 1, otelTraceId: H('b') }] })).body;
+    expect(b).toContain(`| OTel trace (yêu cầu liên quan) | \`${H('b')}\` |`);
+    expect(b).toContain('| OTel trace (trình duyệt, chưa xác minh) |  |');
+    expect(b).not.toContain('# Từ trình duyệt');
+  });
+
+  it('keeps server ids first under the cap and the window start within 6h of the report', () => {
+    const many = Array.from({ length: 12 }, (_, i) => srv(i, i.toString(16).padStart(32, '2')));
+    const cli = Array.from({ length: 5 }, (_, i): ClientEvent => ({ t: 1, type: 'net', method: 'GET', path: '/', status: 500, ms: 1, otelTraceId: i.toString(16).padStart(32, '3') }));
+    const b = renderIssue(input({ serverTrace: many, clientEvents: cli, createdAt: new Date('2026-01-02T03:04:05Z') })).body;
+    expect(b.match(/\| OTel trace \(yêu cầu liên quan\) \| (.*) \|/)![1].split(' ')).toHaveLength(10);
+    expect(b).toContain('| OTel trace (trình duyệt, chưa xác minh) |  |');
+    const start = Number(b.match(/start=(\d+)/)![1]) / 1000;
+    expect(start).toBe(Date.parse('2026-01-02T03:04:05Z') - 6 * 3_600_000);
+  });
+
+  it('does not throw on an invalid report time and omits the window and trace URLs', () => {
+    const r = renderIssue(input({ createdAt: new Date(NaN), otelTraceId: H('a'), serverTrace: [srv(1, H('b'))] }));
+    expect(r.body).toContain('request.id:"req-1-abcd"');
+    expect(r.body).not.toMatch(/Cửa sổ thời gian|jaeger/);
   });
 
   it('caps the related list at 10', () => {
