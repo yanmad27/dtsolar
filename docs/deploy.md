@@ -89,7 +89,7 @@ An invalid value (for example a non-numeric cap) stops api and worker at boot wi
 - **Demo org.** `SUPPORT_DEMO_REPORTS_PER_ORG_DAY=0` keeps demo-org reports stored but never pushes them to GitHub.
 
 #### Tracing a problem (log trace)
-Start from the support issue when there is one. Its "Mã theo dõi" rows are request ids (`request.id`). Its "OTel trace" rows are OTel trace ids: "(báo cáo)" and "(yêu cầu liên quan)" come from the server, "(trình duyệt, chưa xác minh)" come from the browser and are unverified. The "Tra cứu" block holds ready-made LogsQL and Jaeger queries for a time window around the report (logs can lag 10–20 s). Without an issue, use the steps below.
+Start from the support issue when there is one. Its "Mã theo dõi" rows are request ids (`request.id`). Its "OTel trace" rows are OTel trace ids: "(báo cáo)" and "(yêu cầu liên quan)" come from the server, "(trình duyệt, chưa xác minh)" come from the browser and are unverified. The "Tra cứu" block holds ready-made LogsQL and Jaeger queries for a time window around the report (logs can lag 10–20 s; a new trace can take up to about a minute to appear in VictoriaTraces). Without an issue, use the steps below.
 
 1. A failed request shows `Mã theo dõi: <requestId>` (with a copy button) in the toast, table, or upload error. The same id is in the `traceId` field of an error body; it is the request id, not the OTel trace id.
 2. Every API response carries `X-Request-Id: <requestId>`. A client-supplied `X-Request-Id` is kept only if it matches the safe id shape; otherwise the server generates one. `X-Session-Id` is a per-tab label that groups one browsing session. It is never an auth credential.
@@ -121,7 +121,7 @@ Pending or failed support reports keep the trace id; the reporter's own session 
 Off by default. VictoriaLogs and VictoriaTraces run under the compose profile `observability`, so `npm run db:up` does not start them.
 ```
 npm run obs:up                      # victoria-logs :9428, victoria-traces :10428 (127.0.0.1 only; VICTORIALOGS_PORT / VICTORIATRACES_PORT override)
-OBSERVABILITY_ENABLED=true npm run dev    # api, worker and web; set the variable in .env or the shell
+OBSERVABILITY_ENABLED=true npm run dev    # api and worker read the root .env; the web server reads only apps/web/.env* (Next), so export the web variables in the shell or put them in apps/web/.env.local
 npm run obs:down                    # stops the Victoria containers only; `npm run db:down` stops everything including them (volumes are kept)
 ```
 Variables (all optional, `.env.example`):
@@ -132,9 +132,11 @@ Variables (all optional, `.env.example`):
 - `OTEL_TRACE_SCHEDULED_JOBS` (api and worker; default on): `false` turns off the root span of scheduled jobs.
 - `APP_VERSION` (default `unknown`): the span resource `service.version`; `NODE_ENV` gives `deployment.environment`.
 
-Unreachable endpoints never block or crash the app: data is dropped, and a throttled stderr warning reports it.
+Local dev note: `API_ORIGIN` (the `/api` rewrite target in `apps/web/next.config.mjs`) is baked in at `next build`; set it before building, or `/api` proxies to the default `:3001`.
 
-Find a request after e.g. creating a site (takes ~10-20 s until VictoriaTraces can read a new trace):
+Unreachable endpoints never block or crash the app: data is dropped, and a throttled stderr warning reports it (api, worker and web).
+
+Find a request after e.g. creating a site (logs appear in ~10–20 s; a new trace can take up to about a minute before VictoriaTraces returns it):
 ```
 curl -s http://127.0.0.1:9428/select/logsql/query --data-urlencode 'query=request.id:"<X-Request-Id>"'    # logs: traceId, spanId, organizationId, userId
 curl -s http://127.0.0.1:9428/select/logsql/query --data-urlencode 'query=traceId:<traceId>'             # api + worker logs of the same trace

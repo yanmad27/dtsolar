@@ -19,6 +19,7 @@ Start with the root [README](../README.md). Earlier sections below are the histo
 ### End-to-end logging and tracing (#390–#394, #400)
 - **What an operator can do:** start from a support issue's "Tra cứu" block (ready LogsQL and Jaeger queries), or from a "Mã theo dõi" (`request.id`) → `traceId` → spans; socket lines by `socketId`; browser `otelTraceId`. Scheduled jobs, outbound vendor/LLM/GitHub calls, socket.io and the Next server are traced. Procedure: [deploy](deploy.md) "Tracing a problem"; design: [stack](stack.md) "Observability (#302)".
 - **Shipped as:** #390 root span for scheduled jobs (PR #395); #391 outbound tracing (PR #399); #392 socket context, exception spans, resource attributes, span sanitizer, drop warning (PR #397); #393 web tracing (PR #396); #394 OTel ids in support reports and `app_logs` (PR #398); #400 these docs.
+- **Finding for a separate issue (pre-existing, not from this work):** a ticket created from the alert page has no assignee, so moving it fails with "Cần phân công kỹ thuật viên…". Demo-flow behaviour, not caused by these PRs.
 - **Merge and deploy:** #397 and #398 are stacked on #395's branch. The migration `OtelTraceId1798200000000` (adds `otel_trace_id` to `app_logs` and `support_reports`) must run on deploy; existing rows stay null. `.env.example` gets `OTEL_TRACE_SCHEDULED_JOBS` with #390; the docs describe it before that PR merges.
 - **Known limits, by PR (not yet product-accepted):**
   - #390: the always-on `job <name>#<id> started` line adds one `app_logs` row per job.
