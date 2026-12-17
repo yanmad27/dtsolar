@@ -46,6 +46,10 @@ x-api-env: &api-env
   LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-}
   APP_VERSION: ${APP_VERSION:-}
   INTEGRATIONS_ENCRYPTION_KEY: ${INTEGRATIONS_ENCRYPTION_KEY:-}
+  # Observability (#302/#388): on by default, pointing at the private victoria-* services below. Non-secret; set OBSERVABILITY_ENABLED=false in the Dokploy env to turn off. Unreachable Victoria only drops data.
+  OBSERVABILITY_ENABLED: ${OBSERVABILITY_ENABLED:-true}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://victoria-traces:10428/insert/opentelemetry}
+  VICTORIALOGS_URL: ${VICTORIALOGS_URL:-http://victoria-logs:9428}
 
 services:
   # PostgreSQL 17 + TimescaleDB, private network only (no published ports). POSTGRES_USER becomes the superuser the baseline needs for CREATE EXTENSION timescaledb/unaccent.
@@ -146,9 +150,39 @@ services:
     depends_on:
       api: { condition: service_healthy }
 
+  # Observability (#388): private network only (no ports, no Traefik labels, not on the Dokploy network). api/worker deliberately do NOT depend_on these: a down Victoria must never block startup.
+  # The images have no shell/wget; their own `-healthcheck` flag probes -httpListenAddr. Disk: 14d retention AND a 5GiB cap (oldest daily partitions are dropped first).
+  victoria-logs:
+    image: victoriametrics/victoria-logs:v1.56.0
+    restart: unless-stopped
+    command: ["-storageDataPath=/vlogs", "-retentionPeriod=14d", "-retention.maxDiskSpaceUsageBytes=5GiB"]
+    volumes:
+      - victoria_logs_data:/vlogs
+    healthcheck:
+      test: ["CMD", "/victoria-logs-prod", "-healthcheck", "-httpListenAddr=:9428"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  victoria-traces:
+    image: victoriametrics/victoria-traces:v0.13.0
+    restart: unless-stopped
+    command: ["-storageDataPath=/vtraces", "-retentionPeriod=14d", "-retention.maxDiskSpaceUsageBytes=5GiB"]
+    volumes:
+      - victoria_traces_data:/vtraces
+    healthcheck:
+      test: ["CMD", "/victoria-traces-prod", "-healthcheck", "-httpListenAddr=:10428"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
 volumes:
   pg_data:
   # Kept for the #304 rollback window (revert + redeploy brings the mysql service back onto it); never remove/prune until it closes.
   mysql_data:
   redis_data:
   storage_data:
+  victoria_logs_data:
+  victoria_traces_data:
