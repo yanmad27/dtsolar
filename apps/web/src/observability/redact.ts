@@ -2,20 +2,26 @@
 /** Query values can carry tokens/OAuth codes: keep the parameter names only. */
 export const redactQuery = (q: string): string => q.split('&').filter(Boolean).map((kv) => `${kv.split('=')[0]}=[redacted]`).join('&');
 
-/** `/a/b?x=1#frag` or `http://h/a?x=1` -> same shape with redacted query values and no fragment. */
-export function redactUrl(url: string): string {
-  const noFrag = url.split('#')[0];
-  const i = noFrag.indexOf('?');
-  return i < 0 ? noFrag : `${noFrag.slice(0, i)}?${redactQuery(noFrag.slice(i + 1))}`;
-}
+/** Client address / user agent: personal data that must not reach the trace store. */
+export const PII_ATTRS = ['http.client_ip', 'client.address', 'net.peer.ip', 'net.sock.peer.addr', 'network.peer.address', 'http.user_agent', 'user_agent.original'];
 
-const URL_KEYS = ['http.target', 'http.url', 'url.full'] as const;
+/** Any `?a=b&c=d` inside a string: keeps parameter names, masks values (fragment dropped). Covers `next.span_name` ("GET /x?y=1") and similar. */
+const QUERY_IN_TEXT = /\?([^\s#"']*=[^\s#"']*)(#\S*)?/g;
+export const redactQueriesInText = (v: string): string => (v.includes('?') ? v.replace(QUERY_IN_TEXT, (_m, q: string) => `?${redactQuery(q)}`) : v);
 
-/** Sanitizes URL-carrying span attributes under the stable and the old semantic conventions; only existing keys are rewritten. */
-export function redactUrlAttributes(attrs: Record<string, unknown> | undefined, query: string | undefined, set: (k: string, v: string) => void): void {
-  if (query) set('url.query', redactQuery(query));
-  for (const k of URL_KEYS) {
-    const v = attrs?.[k];
-    if (typeof v === 'string' && v.includes('?')) set(k, redactUrl(v));
+/**
+ * Rewrites a span's attributes in place: `url.query` reduced to names, a query in ANY string attribute masked (so Next's own
+ * `next.*` / `http.*` attrs are covered whatever their key), and client IP / user agent removed. Used on EVERY ended span,
+ * whatever the outcome (success, upstream error, abort).
+ */
+export function sanitizeAttributes(attrs: Record<string, unknown> | undefined): void {
+  if (!attrs) return;
+  for (const k of PII_ATTRS) delete attrs[k];
+  for (const [k, v] of Object.entries(attrs)) {
+    if (typeof v !== 'string') continue;
+    attrs[k] = k === 'url.query' ? redactQuery(v.replace(/^\?/, '')) : redactQueriesInText(v);
   }
 }
+
+/** Next names its spans `GET /login?next=x` (method + raw URL): keep the path only. */
+export const sanitizeSpanName = (name: string): string => (name.includes('?') ? name.split('?')[0] : name);

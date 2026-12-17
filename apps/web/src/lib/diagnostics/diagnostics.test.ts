@@ -46,6 +46,12 @@ describe('traceparent', () => {
   });
 });
 
+describe('otelTraceId in the support snapshot', () => {
+  // Blocked on core PR #390 (narrow exemption in packages/shared/src/core/redact.ts for exact-length hex under traceId/otelTraceId/spanId):
+  // today redactValue masks the 32-hex id. Rebase on #390, then turn this into `it`.
+  it.todo('getDiagnosticsSnapshot() keeps the real otelTraceId (equals the traceparent trace id sent)');
+});
+
 describe('fetch wrapper', () => {
   it('adds ids, records status/ms/traceId and never bodies', async () => {
     mockFetch(() => new Response('{"secret":"resp-body"}', { status: 500, headers: { 'X-Request-Id': 'srv-echo-12345' } }));

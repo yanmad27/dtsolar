@@ -6,16 +6,18 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { registerInstrumentations } from '@opentelemetry/instrumentation';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
-import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+import { BatchSpanProcessor, ParentBasedSampler, TracerProvider } from '@opentelemetry/sdk-trace';
+import { IGNORED, PROXIED } from './filters';
+import { SanitizeSpans, untracedSampler } from './span-processors';
 import { VictoriaLogsSink } from './log-sink';
-import { redactUrlAttributes } from './redact';
 
 const int = (v: string | undefined, d: number, lo: number, hi: number) => { const n = Number.parseInt(v ?? '', 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const url = (v: string | undefined, d: string) => { try { return new URL(v?.trim() || d).toString().replace(/\/$/, ''); } catch { return d; } };
-const PROXIED = /^\/api(\/|\?|$)/;
-const IGNORED = /^\/(api\/v1\/health|_next\/|favicon\.ico)/;
+let started = false;
 
 export function startWebObservability(e: NodeJS.ProcessEnv): void {
+  if (started) return;
+  started = true;
   const otlp = url(e.OTEL_EXPORTER_OTLP_ENDPOINT, 'http://127.0.0.1:10428/insert/opentelemetry');
   const logsUrl = url(e.VICTORIALOGS_URL, 'http://127.0.0.1:9428');
   const base = /^[\w.-]{1,60}$/.test(e.OTEL_SERVICE_NAME?.trim() ?? '') ? (e.OTEL_SERVICE_NAME as string).trim() : 'dtsolar';
@@ -25,7 +27,8 @@ export function startWebObservability(e: NodeJS.ProcessEnv): void {
 
   const provider = new TracerProvider({
     resource: resourceFromAttributes({ 'service.name': service }),
-    spanProcessors: [new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: `${otlp}/v1/traces`, timeoutMillis: timeoutMs }), maxQueueSize: queueMax, maxExportBatchSize: 256, scheduledDelayMillis: 2000, exportTimeoutMillis: timeoutMs })],
+    sampler: new ParentBasedSampler({ root: untracedSampler }),
+    spanProcessors: [new SanitizeSpans(), new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: `${otlp}/v1/traces`, timeoutMillis: timeoutMs }), maxQueueSize: queueMax, maxExportBatchSize: 256, scheduledDelayMillis: 2000, exportTimeoutMillis: timeoutMs })],
   });
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
   propagation.setGlobalPropagator(new W3CTraceContextPropagator());
@@ -37,17 +40,17 @@ export function startWebObservability(e: NodeJS.ProcessEnv): void {
   registerInstrumentations({
     instrumentations: [
       new HttpInstrumentation({
-        // Only the proxied /api traffic is traced; pages/static assets stay out (cost and noise).
-        ignoreIncomingRequestHook: (req) => !PROXIED.test(req.url ?? '') || IGNORED.test(req.url ?? ''),
+        // Pages, RSC and /api are traced; static assets, public files, socket.io and health checks are not.
+        ignoreIncomingRequestHook: (req) => IGNORED(req.url ?? ''),
         ignoreOutgoingRequestHook: (o) => endpointHosts.has(String(o.host ?? o.hostname ?? '') + (o.port ? `:${o.port}` : '')),
-        // Never record Cookie / Authorization: request headers are not captured, and only query NAMES are kept.
+        // Request headers (Cookie/Authorization) are not captured; query/IP/UA redaction is the SanitizeSpans processor's job.
         applyCustomAttributesOnSpan: (span, req, res) => {
           const raw = (req as { url?: string; path?: string }).url ?? (req as { path?: string }).path ?? '';
-          redactUrlAttributes((span as unknown as { attributes?: Record<string, unknown> }).attributes, raw.split('#')[0].split('?')[1], (k, v) => span.setAttribute(k, v));
           const h = (n: string) => { const v = (req as { headers?: Record<string, unknown> }).headers?.[n]; return typeof v === 'string' ? v.slice(0, 64) : undefined; };
           const rid = h('x-request-id');
           if (rid) span.setAttribute('request.id', rid);
-          if (typeof (res as { setHeader?: unknown }).setHeader !== 'function') return; // outgoing client span: spans only, no log line
+          // Log only incoming /api requests (the proxy hop): not pages, not the outgoing client span.
+          if (typeof (res as { setHeader?: unknown }).setHeader !== 'function' || !PROXIED.test(raw)) return;
           const status = (res as { statusCode: number }).statusCode;
           const sc = span.spanContext();
           const line = { _time: new Date().toISOString(), _msg: status >= 500 ? 'api proxy failed' : 'api proxied', service, level: status >= 500 ? 'error' : 'info', 'request.id': rid, sessionId: h('x-session-id'), traceId: sc.traceId, spanId: sc.spanId, fields: { method: (req as { method?: string }).method, path: raw.split('#')[0].split('?')[0], status } };
@@ -57,5 +60,7 @@ export function startWebObservability(e: NodeJS.ProcessEnv): void {
       }),
     ],
   });
-  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => { void sink.flush(); void provider.shutdown(); });
+  // Best-effort flush on a natural exit only: no SIGTERM listener (it could block Next's own shutdown). The last ~2 s of spans
+  // and ~1 s of log lines can be lost on a hard stop.
+  process.once('beforeExit', () => { void sink.flush(); void provider.shutdown(); });
 }
