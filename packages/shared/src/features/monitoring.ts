@@ -212,3 +212,12 @@ export interface SiteDaySummaryDto {
   weather: SiteDayWeatherDto | null;
   hasData: boolean;
 }
+
+/** `POST /demo/scenario/reset`: result of reopening the seeded demo alert. `reset: false` = it was already open (nothing changed). */
+export interface DemoScenarioResetResult {
+  reset: boolean;
+  alertId: string;
+  fixtureKey: string;
+  /** Status of the alert after the call (always `mo`). */
+  alertStatus: 'mo';
+}
