@@ -1,9 +1,10 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsNumber, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsDecimalId } from '../../core/validators';
 import { CONNECTOR_VENDORS, DEVICE_STATUSES, type ConnectorVendor, type DeviceStatus, type IntegrationMode } from '@dt/shared';
 
 export class CreateIntegrationDto {
-  @Matches(/^[1-9]\d*$/) siteId: string;
+  @IsDecimalId('Mã công trình không hợp lệ') siteId: string;
   @IsIn(CONNECTOR_VENDORS) vendor: ConnectorVendor;
   @IsIn(['native', 'bridge']) mode: IntegrationMode;
   @IsString() @MaxLength(120) @Matches(/^[\w.-]+$/) externalPlantId: string;
