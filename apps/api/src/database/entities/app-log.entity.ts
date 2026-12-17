@@ -16,6 +16,8 @@ export class AppLog {
   @Column({ type: 'varchar', length: 80, nullable: true }) context: string | null;
   @Column({ type: 'varchar', length: 2000 }) message: string;
   @Column({ type: 'varchar', length: 64, nullable: true }) traceId: string | null;
+  /** OpenTelemetry trace id (32 hex); `traceId` above stays the request id. */
+  @Column({ type: 'varchar', length: 32, nullable: true }) otelTraceId: string | null;
   @Column({ type: 'varchar', length: 64, nullable: true }) sessionId: string | null;
   @Column({ type: 'bigint', nullable: true }) organizationId: string | null;
   @Column({ type: 'bigint', nullable: true }) userId: string | null;

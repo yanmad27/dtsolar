@@ -109,7 +109,7 @@ export class SupportIssueService {
     const org = await this.ds.getRepository(Organization).findOneBy({ id: row.organizationId });
     return renderIssue({
       reportId: String(row.id), nonce: row.markerNonce, title: row.title, description: row.description, route: row.route,
-      userAgent: row.userAgent, viewport: row.viewport, sessionId: row.sessionId, traceId: row.traceId, createdAt: new Date(row.createdAt),
+      userAgent: row.userAgent, viewport: row.viewport, sessionId: row.sessionId, traceId: row.traceId, otelTraceId: row.otelTraceId, createdAt: new Date(row.createdAt),
       orgCode: org?.code ?? '', orgId: String(row.organizationId), userId: String(row.userId), appVersion: this.env.appVersion,
       summary: (row.summary as unknown as BugSummary | null) ?? null,
       serverTrace: parse<LogEntryDto[]>(row.serverTrace, []), clientEvents: parse<ClientEvent[]>(row.clientEvents, []), secrets: this.gh.auth.redactionSecrets(),

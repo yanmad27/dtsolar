@@ -1,5 +1,5 @@
 import type { BugSummary, ClientEvent, LogEntryDto } from '@dt/shared';
-import { fenceCode, neutralizeText, redactString } from '@dt/shared';
+import { fenceCode, isOtelTraceId, neutralizeText, redactString } from '@dt/shared';
 import { cleanText } from '../ai/bug-summary';
 
 export const ISSUE_BODY_MAX = 15_000;
@@ -19,7 +19,10 @@ export interface RenderInput {
   userAgent: string;
   viewport: string;
   sessionId: string;
+  /** Request id (X-Request-Id) of the POST that created the report. */
   traceId: string;
+  /** OTel trace id of that POST (32 hex); null/absent for old reports or when observability was off. */
+  otelTraceId?: string | null;
   createdAt: Date;
   orgCode: string;
   orgId: string;
@@ -61,6 +64,49 @@ const titleText = (s: unknown, max: number): string => {
 const cell = (s: unknown, max: number): string => line(s, max).replace(/\|/g, '\\|');
 const safeId = (s: string | null | undefined): string => (s && ID_RE.test(s) ? s : '');
 const fmtTs = (iso: string | number): string => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '?' : d.toISOString().replace('T', ' ').replace('Z', ''); };
+export const OTEL_IDS_MAX = 10;
+const REQ_QUERY_MAX = 5;
+const TRACE_URL_MAX = 3;
+const WINDOW_BEFORE_MS = 60 * 60_000;
+const WINDOW_AFTER_MS = 10 * 60_000;
+
+/** Failed requests first (server rows with error/status>=400, client net events that failed), then the rest; only validated 32-hex ids, de-duplicated, capped. */
+export function collectOtelIds(i: Pick<RenderInput, 'otelTraceId' | 'serverTrace' | 'clientEvents'>): string[] {
+  const failedS = i.serverTrace.filter(isFailed).map((r) => r.otelTraceId);
+  const failedC = i.clientEvents.flatMap((e) => (e.type === 'net' && (e.status >= 400 || !e.status || e.error) ? [e.otelTraceId] : []));
+  const otherS = i.serverTrace.map((r) => r.otelTraceId);
+  const otherC = i.clientEvents.flatMap((e) => (e.type === 'net' ? [e.otelTraceId] : []));
+  const out: string[] = [];
+  for (const id of [...failedS, ...failedC, ...otherS, ...otherC]) {
+    if (isOtelTraceId(id) && id !== i.otelTraceId && !out.includes(id)) out.push(id);
+    if (out.length >= OTEL_IDS_MAX) break;
+  }
+  return out;
+}
+
+/** Copy-paste lookup block built ONLY from validated ids (request ids by ID_RE, trace ids by isOtelTraceId); no hosts, ports or user text. */
+export function lookupBlock(i: RenderInput, requestIds: string[], otelIds: string[]): string {
+  const reqs = requestIds.filter((t) => ID_RE.test(t)).slice(0, REQ_QUERY_MAX);
+  const traces = otelIds.filter(isOtelTraceId);
+  if (!reqs.length && !traces.length) return '';
+  const times = [i.createdAt.getTime(), ...i.serverTrace.map((r) => Date.parse(r.ts))].filter(Number.isFinite);
+  const start = Math.min(...times) - WINDOW_BEFORE_MS; const end = i.createdAt.getTime() + WINDOW_AFTER_MS;
+  const iso = (ms: number): string => new Date(ms).toISOString();
+  const lines = [
+    `# Cửa sổ thời gian: ${iso(start)} → ${iso(end)} (UTC)`,
+    '# VictoriaLogs (LogsQL)',
+    ...reqs.map((r) => `request.id:"${r}"`),
+    ...(traces.length ? [`traceId:in(${traces.map((t) => `"${t}"`).join(',')})`, `{service="dtsolar-api"} traceId:${traces[0]}`] : []),
+    ...(traces.length ? ['# VictoriaTraces (Jaeger API)', ...traces.slice(0, TRACE_URL_MAX).map((t) => `/select/jaeger/api/traces/${t}?start=${start * 1000}&end=${end * 1000}`)] : []),
+  ];
+  return [
+    '## Tra cứu (cho người bảo trì)',
+    'Chạy các truy vấn dưới đây trong VictoriaLogs / VictoriaTraces (cách truy cập: mục "Tracing a problem" trong `docs/deploy.md`). Nhật ký có thể trễ 10–20 giây; dịch vụ: `dtsolar-api`, `dtsolar-worker`.',
+    fenceCode(lines.join('\n')),
+    '_Lưu ý: tác vụ tạo issue có thể chạy trong một trace khác nếu bộ quét thử lại; trace của yêu cầu gửi báo cáo là giá trị "OTel trace (báo cáo)"._',
+  ].join('\n\n');
+}
+
 const isFailed = (r: LogEntryDto): boolean => r.level === 'error' || (r.status ?? 0) >= 400;
 
 export function serverLine(r: LogEntryDto): string {
@@ -128,6 +174,8 @@ export function renderIssue(i: RenderInput): RenderedIssue {
   const failed = i.serverTrace.filter(isFailed);
   const failedIds = [...new Set(failed.map((r) => safeId(r.traceId)).filter(Boolean))].slice(0, 10);
   const otherIds = [...new Set(i.serverTrace.map((r) => safeId(r.traceId)).filter((t) => t && !failedIds.includes(t)))].slice(0, 10 - failedIds.length);
+  const otelIds = collectOtelIds(i);
+  const reportOtel = isOtelTraceId(i.otelTraceId) ? i.otelTraceId : '';
   const traceIds = [...failedIds, ...otherIds, ...(safeId(i.traceId) && ![...failedIds, ...otherIds].includes(i.traceId) ? [i.traceId] : [])].slice(0, 12);
 
   const titleSrc = i.summary?.title || i.title || i.description.replace(/\s+/g, ' ').slice(0, 70);
@@ -145,9 +193,12 @@ export function renderIssue(i: RenderInput): RenderedIssue {
         ['Tổ chức', `${cell(i.orgCode, 50)} (id ${cell(i.orgId, 20)})`], ['Người dùng (id)', cell(i.userId, 20)], ['Màn hình', cell(i.route, 120)],
         ['Phiên bản', cell(i.appVersion, 40)], ['Trình duyệt', cell(i.userAgent, 200)], ['Viewport', cell(i.viewport, 20)],
         ['Session', safeId(i.sessionId) ? `\`${i.sessionId}\`` : ''], ['Thời gian', cell(fmtTs(i.createdAt.toISOString()), 30)],
-        ['Trace id', traceIds.map((t) => `\`${t}\``).join(' ')],
+        ['Mã theo dõi', traceIds.map((t) => `\`${t}\``).join(' ')],
+        ['OTel trace (báo cáo)', reportOtel ? `\`${reportOtel}\`` : ''],
+        ['OTel trace (yêu cầu liên quan)', otelIds.map((t) => `\`${t}\``).join(' ')],
       ].map(([k, v]) => `| ${k} | ${v} |`).join('\n'),
-      errors.length ? `## Lỗi nổi bật\n| Thời gian | Yêu cầu | Mã | Trace | Nội dung |\n|---|---|---|---|---|\n${errors.join('\n')}` : '',
+      lookupBlock(i, traceIds, [...(reportOtel ? [reportOtel] : []), ...otelIds]),
+      errors.length ? `## Lỗi nổi bật\n| Thời gian | Yêu cầu | Mã | Mã theo dõi | Nội dung |\n|---|---|---|---|---|\n${errors.join('\n')}` : '',
       timeline.length ? `<details><summary>Dòng thời gian trình duyệt (${timeline.length} dòng đầu)</summary>\n\n${fenceCode(timeline.join('\n'))}\n\n</details>` : '',
       `_Nhật ký đầy đủ nằm trong các bình luận bên dưới và được lưu trong ứng dụng (báo cáo ${ref(i.reportId)})._`,
     ].filter(Boolean);

@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { writeFileSync } from 'node:fs';
 import type { ClientEvent, LogEntryDto } from '@dt/shared';
 import { sanitizeClientEvents } from './support-reports.dto';
 import { rateLimitRetryAt } from './github.client';
@@ -78,5 +79,72 @@ describe('sanitizeClientEvents', () => {
     expect(out).toHaveLength(2);
     expect(JSON.stringify(out)).not.toMatch(/evil|zzz|abc\.def/);
     expect((out[1] as { traceId?: string }).traceId).toBeUndefined();
+  });
+});
+
+describe('OTel trace ids and lookup block (#394)', () => {
+  const H = (c: string) => c.repeat(32);
+  const srv = (i: number, otel: string | null, o: Partial<LogEntryDto> = {}): LogEntryDto => ({ ...row(i), traceId: `req-${i}-abcd`, otelTraceId: otel, ...o });
+  const full = () => input({
+    otelTraceId: H('a'), createdAt: new Date('2026-01-02T03:04:05Z'),
+    serverTrace: [srv(1, H('b'), { level: 'log', status: 200 }), srv(2, H('c')), srv(3, H('c')), srv(4, null)],
+    clientEvents: [{ t: 1, type: 'net', method: 'GET', path: '/x', status: 502, ms: 3, traceId: 'req-9-abcd', otelTraceId: H('d') }, { t: 2, type: 'net', method: 'GET', path: '/y', status: 200, ms: 3, otelTraceId: H('e') }],
+  });
+
+  it('shows request ids, report trace, de-duplicated related traces (failed first) and the queries', () => {
+    const b = renderIssue(full()).body;
+    expect(b).toContain(`| Mã theo dõi |`);
+    expect(b).toContain(`| OTel trace (báo cáo) | \`${H('a')}\` |`);
+    const rel = b.match(/\| OTel trace \(yêu cầu liên quan\) \| (.*) \|/)![1];
+    expect(rel).toBe([H('c'), H('d'), H('b'), H('e')].map((x) => `\`${x}\``).join(' '));
+    expect(b).toContain('request.id:"req-2-abcd"');
+    expect(b).toContain(`traceId:in("${H('a')}",`);
+    expect(b).toContain(`{service="dtsolar-api"} traceId:${H('a')}`);
+    expect(b).toMatch(/\?start=\d{16}&end=\d{16}/);
+    expect(b).not.toMatch(/victoria-|:9428|:10428|ssh |localhost|127\.0\.0\.1/i);
+    if (process.env.DUMP_ISSUE) writeFileSync(process.env.DUMP_ISSUE, `# ${renderIssue(full()).title}\n\n${b}\n`);
+  });
+
+  it('time window spans the oldest server line −1h to report +10m', () => {
+    const b = renderIssue(full()).body;
+    const m = b.match(/start=(\d+)&end=(\d+)/)!;
+    expect(Number(m[2]) / 1000).toBe(Date.parse('2026-01-02T03:04:05Z') + 600_000);
+    expect(Number(m[1]) / 1000).toBeLessThan(Date.parse('2023-11-14T22:13:20Z')); // row() ts are 2023
+  });
+
+  it('caps the related list at 10', () => {
+    const many = Array.from({ length: 30 }, (_, i) => srv(i, i.toString(16).padStart(32, '1')));
+    const rel = renderIssue(input({ serverTrace: many })).body.match(/\| OTel trace \(yêu cầu liên quan\) \| (.*) \|/)![1];
+    expect(rel.split(' ')).toHaveLength(10);
+  });
+
+  it('renders old rows (no otel ids) without OTel lines and still queries request ids', () => {
+    const b = renderIssue(input({ serverTrace: [row(1)] })).body;
+    expect(b).not.toMatch(/traceId:|jaeger/);
+    expect(b).toContain('request.id:"trace-1"');
+    expect(b).toContain('| OTel trace (báo cáo) |  |');
+    expect(renderIssue(input()).body).toContain('request.id:"req-abcdefgh"');
+  });
+
+  it('omits the lookup block when there are no ids at all', () => {
+    expect(renderIssue(input({ traceId: '', serverTrace: [] })).body).not.toContain('## Tra cứu');
+  });
+
+  it('rejects malicious ids from every source', () => {
+    const bad = ['A'.repeat(32), '0'.repeat(32), 'f'.repeat(31), 'f'.repeat(33), `${'f'.repeat(31)}"`, 'f'.repeat(30) + '`\n', '"} OR *'];
+    const b = renderIssue(input({
+      otelTraceId: bad[0], traceId: 'req"bad id\nx',
+      serverTrace: bad.map((x, i) => srv(i, x, { traceId: `r"${i}` })),
+      clientEvents: bad.map((x): ClientEvent => ({ t: 1, type: 'net', method: 'GET', path: '/', status: 500, ms: 1, otelTraceId: x })),
+    })).body;
+    expect(b).not.toContain('jaeger');
+    expect(b).not.toMatch(/traceId:/);
+    expect(b).not.toContain('request.id:');
+    for (const x of bad) expect(b).not.toContain(x);
+  });
+
+  it('sanitizeClientEvents drops invalid otelTraceId and keeps a valid one', () => {
+    const ev = sanitizeClientEvents(['a'.repeat(32), 'A'.repeat(32), '0'.repeat(32), '"x'].map((o) => ({ t: 1, type: 'net', method: 'GET', path: '/', status: 1, ms: 1, otelTraceId: o })));
+    expect(ev.map((e) => (e.type === 'net' ? e.otelTraceId : 'n'))).toEqual(['a'.repeat(32), undefined, undefined, undefined]);
   });
 });
