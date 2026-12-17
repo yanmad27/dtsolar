@@ -103,6 +103,8 @@ describe('OTel trace ids and lookup block (#394)', () => {
     expect(b).toContain(`traceId:in("${H('a')}","${H('c')}","${H('b')}")`);
     expect(b).toContain(`{service="dtsolar-api"} traceId:${H('a')}`);
     expect(b).toMatch(/\?start=\d{16}&end=\d{16}/);
+    expect(b).toContain(`# VictoriaTraces (Jaeger API)\n/select/jaeger/api/traces/${H('a')}`);
+    expect(b.match(/\/select\/jaeger\/api\/traces\//g)).toHaveLength(3);
     expect(b).not.toMatch(/victoria-|:9428|:10428|ssh |localhost|127\.0\.0\.1/i);
     if (process.env.DUMP_ISSUE) writeFileSync(process.env.DUMP_ISSUE, `# ${renderIssue(full()).title}\n\n${b}\n`);
   });
@@ -112,6 +114,18 @@ describe('OTel trace ids and lookup block (#394)', () => {
     const m = b.match(/start=(\d+)&end=(\d+)/)!;
     expect(Number(m[2]) / 1000).toBe(Date.parse('2026-01-02T03:04:05Z') + 600_000);
     expect(Number(m[1]) / 1000).toBe(Date.parse('2026-01-02T03:04:05Z') - 6 * 3_600_000); // row() ts are 2023: clamped to 6h
+  });
+
+  it('puts client-only Jaeger paths under their own heading, same total of 3, server first', () => {
+    const b = renderIssue(input({
+      otelTraceId: H('a'), createdAt: new Date('2026-01-02T03:04:05Z'),
+      serverTrace: [srv(1, H('b'))],
+      clientEvents: [H('d'), H('e'), H('f')].map((o): ClientEvent => ({ t: 1, type: 'net', method: 'GET', path: '/', status: 500, ms: 1, otelTraceId: o })),
+    })).body;
+    expect(b).toContain(`# VictoriaTraces (Jaeger API)\n/select/jaeger/api/traces/${H('a')}?`);
+    expect(b).toContain(`# VictoriaTraces — từ trình duyệt (chưa xác minh)\n/select/jaeger/api/traces/${H('d')}?`);
+    expect(b.match(/\/select\/jaeger\/api\/traces\//g)).toHaveLength(3);
+    expect(b).not.toContain(`/select/jaeger/api/traces/${H('f')}`);
   });
 
   it('a client id that the server also saw is listed as server-derived only', () => {
