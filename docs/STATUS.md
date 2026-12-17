@@ -18,6 +18,7 @@ Start with the root [README](../README.md). Earlier sections below are the histo
 
 ### Observability (#302)
 - Optional VictoriaLogs + VictoriaTraces for local debugging: `npm run obs:up`, then `OBSERVABILITY_ENABLED=true`. Off by default locally. Production (#388): `victoria-logs`/`victoria-traces` run in `docker-compose.dokploy.yml` (private network, 14d + 5GiB cap each), on by default for api/worker; query via SSH, see [deploy](deploy.md) "Observability in production". See [deploy](deploy.md) "Observability locally" and [stack](stack.md) "Observability (#302)".
+- Known limits of #388 (accepted by the product owner): (a) VictoriaLogs/VictoriaTraces have no auth; isolation relies on the private compose network, where api, worker, web and migrate can reach them. (b) Emails and phone numbers are not redacted in log messages (`redactValue` runs without `pii`) and are kept for 14 days. (c) Dropped log lines are counted but never surfaced, so a Victoria outage shows only as gaps in the data.
 - `request.id` (= "Mã theo dõi") is a span/log attribute; OTel trace ids are separate. Known gaps: no socket.io message context, no Next.js server tracing.
 
 ### socket.io across instances (#17)
