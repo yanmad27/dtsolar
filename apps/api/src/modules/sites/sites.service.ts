@@ -65,7 +65,7 @@ export class SitesService extends TenantCrudService<Site> {
   async summary(u: AuthUser): Promise<SiteSummary> {
     const rows = await this.queryOwned(u, (qb) => qb.andWhere("s.status <> 'ban_nhap'").select('s.status', 'status').addSelect('COUNT(*)', 'n').groupBy('s.status'))
       .getRawMany<{ status: SiteStatus; n: string }>();
-    // Capacity is summed and rounded by MySQL (exact DECIMAL arithmetic), never by adding JS floats.
+    // Capacity is summed and rounded by PostgreSQL (exact DECIMAL arithmetic), never by adding JS floats.
     const tot = await this.queryOwned(u, (qb) => qb.andWhere("s.status <> 'ban_nhap'").select('COUNT(*)', 'n').addSelect('ROUND(COALESCE(SUM(s.capacity_kwp), 0) / 1000, 2)', 'mwp'))
       .getRawOne<{ n: string; mwp: string }>();
     const byStatus: Record<SiteStatus, number> = { dang_hoat_dong: 0, giam_hieu_suat: 0, su_co: 0, ngung_hoat_dong: 0, ban_nhap: 0 };

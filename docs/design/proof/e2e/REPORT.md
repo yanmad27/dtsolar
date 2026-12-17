@@ -107,7 +107,7 @@ Org 1: customer 127, site 159 (devices 41 Huawei, 42 Growatt), alert 13, ticket 
 There is no `GET /technicians/:id` route (framework 404), so technician "read" is covered by that, by `GET /users/13`, by the list exclusion, and the reference probe (#20) is the other org's `assigneeId`. Device 42 was confirmed to exist for org 1 (200 with its own token).
 
 ## 5. DTSOLAR rehearsal (docs/design/03-demo-script.jpg)
-Fresh seeded DB; DTSOLAR / admin@dtsolar.vn; clock 20/01/2025. Scripted run, waits included; raw `dtsolar-run.json` (per-step seconds and console arrays), `dtsolar-step-5-analysis.txt` (full text of the analysis panel). Screenshots `dtsolar-step-N-*.png`.
+Seeded DB (the new-org journey ran first on the same DB; DTSOLAR data was untouched); DTSOLAR / admin@dtsolar.vn; clock 20/01/2025. Scripted run, waits included; raw `dtsolar-run.json` (per-step seconds and console arrays), `dtsolar-step-5-analysis.txt` (full text of the analysis panel). Screenshots `dtsolar-step-N-*.png`.
 
 | Step | Script text | Screenshot | Time | Console |
 |---|---|---|---|---|

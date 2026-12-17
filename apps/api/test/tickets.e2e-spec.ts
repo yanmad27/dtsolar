@@ -556,7 +556,7 @@ describe('new organization, no seed data: the whole flow', () => {
 });
 
 describe('the in-memory demo handlers are gone', () => {
-  it('DTSOLAR tickets/technicians come from MySQL (read-only check); no simulated flag on the list', async () => {
+  it('DTSOLAR tickets/technicians come from PostgreSQL (read-only check); no simulated flag on the list', async () => {
     const dt = await login('DTSOLAR', 'admin@dtsolar.vn');
     const r = (await http.get('/api/v1/tickets').set(bearer(dt)).expect(200)).body;
     expect(r).toHaveProperty('summary.byStatus');
