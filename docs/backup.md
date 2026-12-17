@@ -60,7 +60,7 @@ calls wrap `pg_restore`):
 
 ```sh
 # 1. Stop the app (pm2 stop, or stop the api/worker/web containers).
-# 2. Create the empty target database if it does not exist, then enable TimescaleDB:
+# 2. Create the empty target database, then enable TimescaleDB. Skip the CREATE DATABASE command if the database already exists (it is not idempotent and fails on an existing database):
 docker compose exec -T postgres psql -U "$DB_USER" -d postgres -c "CREATE DATABASE \"$DB_NAME\";"
 docker compose exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" \
   -c "CREATE EXTENSION IF NOT EXISTS timescaledb;"
