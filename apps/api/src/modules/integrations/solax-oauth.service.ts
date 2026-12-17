@@ -126,7 +126,7 @@ export class SolaxOauthService implements OnModuleDestroy {
 
     let tokens: Record<string, string>;
     try {
-      const res = await vendorForm(`${this.host(conn)}/openapi/auth/oauth/token`, { client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'authorization_code', code, redirect_uri: this.env.solaxRedirectUri });
+      const res = await vendorForm(`${this.host(conn)}/openapi/auth/oauth/token`, '/openapi/auth/oauth/token', { client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'authorization_code', code, redirect_uri: this.env.solaxRedirectUri });
       const r = objectOf(res.result);
       const ttl = Number(r.expires_in);
       if (Number(res.code) !== 0 || typeof r.access_token !== 'string' || typeof r.refresh_token !== 'string' || !r.access_token || !r.refresh_token

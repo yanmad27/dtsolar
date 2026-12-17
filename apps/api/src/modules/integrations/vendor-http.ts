@@ -24,9 +24,9 @@ export function epochIso(v: unknown): string {
   return d.toISOString();
 }
 /** Known hosts are chosen by adapters, never supplied by a user. No redirects carrying secrets. */
-async function vendorRequest(url: string, init: RequestInit): Promise<JsonRecord> {
+async function vendorRequest(url: string, template: string, init: RequestInit): Promise<JsonRecord> {
   try {
-    const response = await tracedFetch({ target: 'vendor' }, url, { ...init, redirect: 'error', signal: AbortSignal.timeout(20_000) });
+    const response = await tracedFetch({ target: 'vendor', pathTemplate: template }, url, { ...init, redirect: 'error', signal: AbortSignal.timeout(20_000) });
     if (!response.ok) {
       const retry = Number(response.headers.get('retry-after'));
       throw new VendorError(response.status === 429 ? 'API hãng giới hạn tần suất, sẽ thử lại sau' : `API hãng trả HTTP ${response.status}`, Number.isFinite(retry) && retry > 0 ? Math.min(retry, 86400) : 300);
@@ -41,11 +41,11 @@ async function vendorRequest(url: string, init: RequestInit): Promise<JsonRecord
     throw new VendorError('Không đọc được API hãng; kiểm tra kết nối và quyền truy cập');
   }
 }
-export const vendorPost = (url: string, body: string, headers: Record<string, string> = {}): Promise<JsonRecord> =>
-  vendorRequest(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', ...headers } });
+export const vendorPost = (url: string, template: string, body: string, headers: Record<string, string> = {}): Promise<JsonRecord> =>
+  vendorRequest(url, template, { method: 'POST', body, headers: { 'Content-Type': 'application/json', ...headers } });
 /** application/x-www-form-urlencoded POST (OAuth token endpoints). */
-export const vendorForm = (url: string, form: Record<string, string>, headers: Record<string, string> = {}): Promise<JsonRecord> =>
-  vendorRequest(url, { method: 'POST', body: new URLSearchParams(form).toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers } });
+export const vendorForm = (url: string, template: string, form: Record<string, string>, headers: Record<string, string> = {}): Promise<JsonRecord> =>
+  vendorRequest(url, template, { method: 'POST', body: new URLSearchParams(form).toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers } });
 /** GET with a query string; the query never carries secrets (credentials go in headers). */
-export const vendorGet = (url: string, query: Record<string, string>, headers: Record<string, string> = {}): Promise<JsonRecord> =>
-  vendorRequest(`${url}?${new URLSearchParams(query).toString()}`, { method: 'GET', headers });
+export const vendorGet = (url: string, template: string, query: Record<string, string>, headers: Record<string, string> = {}): Promise<JsonRecord> =>
+  vendorRequest(`${url}?${new URLSearchParams(query).toString()}`, template, { method: 'GET', headers });

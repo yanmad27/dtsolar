@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { APP_ENV } from '../../../config/config.module';
 import type { AppEnv } from '../../../config/env';
 import { AppAuth, GithubAuthProvider } from './github-auth.provider';
-import { tracedFetch } from '../../../observability/outbound';
+import { githubPathTemplate, tracedFetch } from '../../../observability/outbound';
 import { GithubError } from './github.error';
 
 export { GithubError };
@@ -54,7 +54,7 @@ export class GithubClient {
     used.authorization = authorization;
     let res: Response;
     try {
-      res = await tracedFetch({ target: 'github', pathTemplate: path.split('?')[0].replace(/\/\d+/g, '/:n'), attempt: used.attempt }, `${this.env.support.githubApiUrl.replace(/\/+$/, '')}${path}`, {
+      res = await tracedFetch({ target: 'github', pathTemplate: githubPathTemplate(path), attempt: used.attempt }, `${this.env.support.githubApiUrl.replace(/\/+$/, '')}${path}`, {
         method,
         headers: {
           Authorization: authorization, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',

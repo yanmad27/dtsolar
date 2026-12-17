@@ -75,7 +75,7 @@ export async function solaxPull(plantId: string, config: Record<string, string>,
       let t: ReturnType<typeof tokenResult> | undefined;
       try {
         const basic = Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString('base64');
-        const res = await vendorForm(`${host}/openapi/auth/oauth/token`, { grant_type: 'refresh_token', refresh_token: creds.refreshToken }, { Authorization: `basic ${basic}` });
+        const res = await vendorForm(`${host}/openapi/auth/oauth/token`, '/openapi/auth/oauth/token', { grant_type: 'refresh_token', refresh_token: creds.refreshToken }, { Authorization: `basic ${basic}` });
         try { t = tokenResult(res); } catch {
           if (REFRESH_REJECTED.has(Number(res.code))) { log.warn('SolaX OAuth refresh rejected; marked for re-authorization'); await save({ refreshFailed: '1' }).catch(() => undefined); }
           else log.warn('SolaX OAuth token refresh failed; snapshot continues');
@@ -90,7 +90,7 @@ export async function solaxPull(plantId: string, config: Record<string, string>,
   }
 
   const mint = async (): Promise<string> => {
-    const t = tokenResult(await vendorForm(`${host}/openapi/auth/oauth/token`, { client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'client_credentials' }));
+    const t = tokenResult(await vendorForm(`${host}/openapi/auth/oauth/token`, '/openapi/auth/oauth/token', { client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'client_credentials' }));
     await save({ appAccessToken: t.accessToken, appAccessTokenExpiresAt: t.expiresAt });
     return t.accessToken;
   };
@@ -101,7 +101,7 @@ export async function solaxPull(plantId: string, config: Record<string, string>,
     for (let attempt = 0; ; attempt++) {
       if (now() > deadline) throw new VendorError('Đồng bộ vượt thời gian cho phép; cần chia nhỏ trạm');
       if (opts.pauseMs !== 0) await sleep(opts.pauseMs ?? 700);
-      const res = await vendorGet(`${host}${path}`, query, { Authorization: `bearer ${token}` });
+      const res = await vendorGet(`${host}${path}`, path, query, { Authorization: `bearer ${token}` });
       const code = Number(res.code);
       if (code === 10000) return res;
       if (AUTH_FAILURE.has(code) && attempt === 0) { token = await mint(); continue; } // re-mint once, retry once
