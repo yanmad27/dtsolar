@@ -304,7 +304,7 @@ export class MonitoringService extends TenantCrudService<Site> {
         deltaPct: k.currentPowerKw !== null && parts.prev.powerKw !== null ? roundOrNull(changePercent(k.currentPowerKw, parts.prev.powerKw), 1) : null, authored: false };
     const energy = aKpi
       ? { value: kw(aKpi.energyMwh), previous: round(kw(aKpi.energyMwh) / (1 + aKpi.energyDeltaPct / 100), 0), delta: round(kw(aKpi.energyMwh) - kw(aKpi.energyMwh) / (1 + aKpi.energyDeltaPct / 100), 0), deltaPct: aKpi.energyDeltaPct, authored: true, deltaLabel: aKpi.energyDeltaLabel }
-      : { value: k.energyKwh, previous: round(parts.prev.energyKwh, 2), delta: round((k.energyKwh ?? 0) - parts.prev.energyKwh, 2), deltaPct: k.energyChangePercent, authored: false, deltaLabel: 'so với hôm qua' };
+      : { value: k.energyKwh, previous: round(parts.prev.energyKwh, 2), delta: round((k.energyKwh ?? 0) - parts.prev.energyKwh, 2), deltaPct: k.energyChangePercent, authored: false, deltaLabel: day === today ? 'so với hôm qua' : `so với ${addDays(day, -1).slice(8, 10)}/${addDays(day, -1).slice(5, 7)}` };
     const domainCurve: DayCurvePoint[] = parts.points.map((p) => ({ at: p.at, label: p.label, powerKw: p.powerKw ?? 0, prPercent: p.prPercent }));
     const curve = aCurve
       ? {

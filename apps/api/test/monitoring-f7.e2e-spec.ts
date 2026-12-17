@@ -118,7 +118,7 @@ describe('GET /sites/:id/monitoring/summary (domain)', () => {
   it('a past day compares the FULL previous VN day; samples 1 minute either side of VN midnight land in the right day', async () => {
     const d = (await sum(A, { date: '2025-01-19' }).expect(200)).body as SiteDaySummaryDto;
     // 19/01: 17:00Z(18/01) 1 + 2 + 4 + 100 + 100 = 207 per inverter = 621; previous 18/01 holds only the 16:59Z sample: 3 x 50 = 150
-    expect(d.energy).toMatchObject({ value: 621, previous: 150, delta: 471, deltaPct: 314 });
+    expect(d.energy).toMatchObject({ value: 621, previous: 150, delta: 471, deltaPct: 314, deltaLabel: 'so với 18/01' });
     expect(d.power.value).toBeNull();
     const w = new Date('2025-01-18T17:00:00Z'); expect(w.toISOString()).toBe(d.from);
   });
@@ -266,6 +266,7 @@ describe('authored (R2) figures', () => {
     const d = (await sum(C, { date: '2025-01-19' }).expect(200)).body as SiteDaySummaryDto;
     expect(d.capacityKwp.authored).toBe(false);
     expect([d.power.authored, d.energy.authored, d.curve.authored, d.weather?.authored]).toEqual([false, false, false, false]);
+    expect(d.energy.deltaLabel).toBe('so với 18/01'); // authored label belongs to org-now only
     expect(d.energy.value).toBe(621);
     const e = (await http.get(`/api/v1/sites/${C.site}/events`).query({ date: '2025-01-19' }).set(bearer(C.token)).expect(200)).body as ListResponse<SiteEventDto, SiteEventsSummary>;
     expect(e.summary?.authored).toBe(false);
