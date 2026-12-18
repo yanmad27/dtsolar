@@ -360,6 +360,10 @@ export interface ObservabilityEnv {
   queueMax: number;
   /** Give scheduled/repeatable BullMQ jobs (no trace carrier) a root span. Default on. */
   traceScheduledJobs: boolean;
+  /** Resource `service.version` (APP_VERSION, `unknown` if unset or malformed). */
+  serviceVersion: string;
+  /** Resource `deployment.environment` (NODE_ENV, `development` if unset or malformed). */
+  deploymentEnvironment: string;
 }
 
 export function readObservabilityEnv(e: NodeJS.ProcessEnv = process.env): ObservabilityEnv {
@@ -375,6 +379,8 @@ export function readObservabilityEnv(e: NodeJS.ProcessEnv = process.env): Observ
     serviceName: /^[\w.-]{1,60}$/.test(e.OTEL_SERVICE_NAME?.trim() ?? '') ? (e.OTEL_SERVICE_NAME as string).trim() : 'dtsolar',
     exportTimeoutMs: lenientInt(e.OTEL_EXPORT_TIMEOUT_MS, 2000, 100, 30_000),
     queueMax: lenientInt(e.OTEL_QUEUE_MAX, 2048, 16, 100_000),
+    serviceVersion: /^[\w.+-]{1,40}$/.test(e.APP_VERSION?.trim() ?? '') ? (e.APP_VERSION as string).trim() : 'unknown',
+    deploymentEnvironment: /^[\w.-]{1,40}$/.test(e.NODE_ENV?.trim() ?? '') ? (e.NODE_ENV as string).trim() : 'development',
     traceScheduledJobs: !['false', '0', 'no', 'off'].includes(e.OTEL_TRACE_SCHEDULED_JOBS?.trim().toLowerCase() ?? ''),
   };
 }
