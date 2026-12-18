@@ -21,6 +21,15 @@ describe('toRow browser telemetry (#403)', () => {
   });
 });
 
+describe('toRow telemetry access lines (#403)', () => {
+  it('skips access lines of the telemetry POST at any status, case and trailing slash; other paths stay', () => {
+    for (const path of ['/api/v1/telemetry/browser', '/API/V1/TELEMETRY/BROWSER', '/api/v1/telemetry/browser/']) {
+      for (const status of [204, 400, 401, 429]) expect(toRow(access({ path, status }), 'api')).toBeNull();
+    }
+    expect(toRow(access({ path: '/api/v1/telemetry/browser-x' }), 'api')).not.toBeNull();
+  });
+});
+
 describe('toRow persistence rules', () => {
   it('skips health, socket.io and anonymous 2xx access lines; keeps authed access, anonymous 4xx, warn and error', () => {
     expect(toRow(access({ path: '/api/v1/health' }), 'api')).toBeNull();

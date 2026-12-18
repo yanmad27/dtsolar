@@ -95,6 +95,19 @@ describe('BrowserTelemetryService', () => {
     expect(ms(sp.endTime)).toBeCloseTo(NOW - 1000, 0);
   });
 
+  it('fetch_error span runs from ts - durationMs to ts; huge durations are clamped', async () => {
+    const { svc } = make();
+    const ms = (t: [number, number]) => t[0] * 1e3 + t[1] / 1e6;
+    await ingest(svc, [{ kind: 'fetch_error', ts: iso(-1000), method: 'GET', path: '/api/v1/x', durationMs: 250 }]);
+    const [a] = exporter.getFinishedSpans();
+    expect(ms(a.endTime)).toBeCloseTo(NOW - 1000, 0);
+    expect(ms(a.endTime) - ms(a.startTime)).toBeCloseTo(250, 0);
+    exporter.reset();
+    await ingest(svc, [{ kind: 'fetch_error', ts: iso(-1000), method: 'GET', path: '/api/v1/x', durationMs: 3_600_000 }]);
+    const [b] = exporter.getFinishedSpans();
+    expect(ms(b.endTime) - ms(b.startTime)).toBeLessThanOrEqual(3_600_000);
+  });
+
   it('clamps ts to ±10 min', () => {
     const { svc } = make();
     expect(svc.clampTs(iso(3_600_000), NOW)).toBe(NOW + 600_000);

@@ -15,7 +15,7 @@ export const BROWSER_TELEMETRY_KINDS: readonly BrowserTelemetryKind[] = ['page_l
 
 /** Fields every event carries. Org, user and session are NEVER in the body: the api takes them from the JWT. */
 interface BrowserEventBase {
-  /** Event time, ISO-8601 UTC. The api clamps it to ±BROWSER_TELEMETRY_LIMITS.tsSkewMs of now. */
+  /** COMPLETION time of the event for every kind (page loaded, error thrown, fetch settled), ISO-8601 UTC. The api clamps it to ±BROWSER_TELEMETRY_LIMITS.tsSkewMs of now; durations are measured back from it. */
   ts: string;
   /** Browser trace id (32 lowercase hex, not all zeros): the trace of the api request that caused the event. */
   traceId?: string;
@@ -88,7 +88,7 @@ export const BROWSER_TELEMETRY_DEFAULTS = {
   perUserRequestsPerMinute: 60,
   perUserPerMinute: 300,
   perOrgPerMinute: 3000,
-  perOrgPerDay: 20000,
+  perOrgPerDay: 5000,
   globalPerMinute: 6000,
   globalPerDay: 200000,
   pageLoadSampleRate: 0.1,

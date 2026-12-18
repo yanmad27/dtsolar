@@ -1,4 +1,4 @@
-import { APP_LOG_LIMITS, BROWSER_TELEMETRY_LOG_CONTEXT, isOtelTraceId, type LogSource } from '@dt/shared';
+import { APP_LOG_LIMITS, BROWSER_TELEMETRY_LOG_CONTEXT, BROWSER_TELEMETRY_PATH, isOtelTraceId, type LogSource } from '@dt/shared';
 import { isDecimalId } from '../../core/validators';
 import type { LogRecord } from '../../core/logging';
 
@@ -19,6 +19,8 @@ export const ANON_ROWS_PER_MINUTE = 120;
 export const ANON_LIMITS = { job: 200, access: 60, other: 60 } as const;
 
 const cut = (s: string | undefined | null, n: number): string | null => (s == null ? null : s.length > n ? s.slice(0, n) : s);
+/** #403: access lines of the telemetry POST (any status) are not persisted: a flood of rejected posts must not fill `app_logs`. VictoriaLogs keeps them. */
+const isBrowserTelemetryPath = (p: string | null): boolean => !!p && p.toLowerCase().replace(/\/+$/, '') === `/api/v1${BROWSER_TELEMETRY_PATH}`;
 const isHealthOrSocket = (p: string | null): boolean => !!p && /^\/(api\/v1\/health|socket\.io)(\/|$)/.test(p);
 
 /** Pure mapping + persistence rules; null = do not persist. Every field is truncated to APP_LOG_LIMITS. */
@@ -29,7 +31,7 @@ export function toRow(rec: LogRecord, source: LogSource): LogRow | null {
   const path = typeof f.path === 'string' ? f.path : null;
   const status = typeof f.status === 'number' ? f.status : null;
   const isAccess = rec.context === 'Http' && status !== null;
-  if (isAccess && isHealthOrSocket(path)) return null;
+  if (isAccess && (isHealthOrSocket(path) || isBrowserTelemetryPath(path))) return null;
   // Info lines persist only for access logs of authenticated callers, jobs and failures; anonymous 2xx/3xx never.
   if (rec.level === 'log' && !isAccess && !rec.jobName && !rec.requestId) return null;
   if (isAccess && !rec.organizationId && (status as number) < 400) return null;

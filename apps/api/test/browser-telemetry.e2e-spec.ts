@@ -12,7 +12,8 @@ import { BrowserTelemetryPermission1798300000000 } from '../src/database/migrati
 import { bearer, loginToken, purgeOwnQueueKeys } from './helpers';
 
 loadEnv();
-const KEYS = ['BROWSER_TELEMETRY_ENABLED', 'BROWSER_TELEMETRY_USER_PER_MIN', 'BROWSER_TELEMETRY_GLOBAL_PER_MIN', 'BROWSER_TELEMETRY_USER_REQ_PER_MIN', 'BROWSER_TELEMETRY_ORG_PER_DAY'];
+// LOG_LEVEL: jest defaults it to `error`, which drops warn/access lines before the persistence hook; the no-DB assertion needs them to flow.
+const KEYS = ['LOG_LEVEL', 'BROWSER_TELEMETRY_ENABLED', 'BROWSER_TELEMETRY_USER_PER_MIN', 'BROWSER_TELEMETRY_GLOBAL_PER_MIN', 'BROWSER_TELEMETRY_USER_REQ_PER_MIN', 'BROWSER_TELEMETRY_ORG_PER_DAY'];
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 const BASE_PREFIX = process.env.QUEUE_PREFIX!;
 const prefixes: string[] = [];
@@ -21,6 +22,7 @@ const ev = (over: object = {}) => ({ kind: 'js_error', ts: new Date().toISOStrin
 
 async function boot(env: Record<string, string | undefined> = {}): Promise<INestApplication> {
   for (const k of KEYS) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; }
+  process.env.LOG_LEVEL = 'log';
   const prefix = `${BASE_PREFIX}-b${prefixes.length}`;
   prefixes.push(prefix);
   process.env.QUEUE_PREFIX = prefix;
@@ -72,12 +74,18 @@ describe('POST /telemetry/browser', () => {
     expect(JSON.stringify(calls[0][1])).not.toMatch(/999|evil-session/);
   });
 
-  it('never persists browser lines to app_logs (DB stays untouched)', async () => {
+  it('never persists browser lines or telemetry access lines to app_logs, while normal lines still land (positive control)', async () => {
     const ds = app.get(DataSource);
     const marker = `nodb-${Date.now()}`;
     await post(app, admin, { events: [ev({ message: marker })] }).expect(204);
-    await new Promise((r) => setTimeout(r, 1500)); // log buffer flush interval
-    const rows = await ds.query(`SELECT 1 FROM app_logs WHERE context = 'BrowserTelemetry' OR message LIKE 'browser %' OR fields::text LIKE $1`, [`%${marker}%`]);
+    await post(app, undefined, { events: [] }).expect(401);
+    await post(app, admin, { events: 'nope' }).expect(400);
+    const control = await request(app.getHttpServer()).get('/api/v1/customers').set(bearer(admin)).expect(200);
+    const controlId = control.headers['x-request-id'];
+    await new Promise((r) => setTimeout(r, 3500)); // > LOG_FLUSH_MS (2 s)
+    const control_rows = await ds.query(`SELECT 1 FROM app_logs WHERE trace_id = $1`, [controlId]);
+    expect(control_rows.length).toBeGreaterThan(0); // the buffer did flush: an empty result below is meaningful
+    const rows = await ds.query(`SELECT 1 FROM app_logs WHERE context = 'BrowserTelemetry' OR message LIKE 'browser %' OR fields::text LIKE $1 OR path ILIKE '%/telemetry/browser%'`, [`%${marker}%`]);
     expect(rows).toHaveLength(0);
   });
 

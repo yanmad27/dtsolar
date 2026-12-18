@@ -90,10 +90,10 @@ export class BrowserTelemetryService {
     let parent: Context = ROOT_CONTEXT;
     if (e.traceId && e.spanId) parent = trace.setSpanContext(ROOT_CONTEXT, { traceId: e.traceId, spanId: e.spanId, traceFlags: TraceFlags.SAMPLED, isRemote: true });
     const clampDur = (d: number | undefined) => Math.max(0, Math.min(d ?? 0, L.maxDurationMs));
-    // ts is when the event happened: a page load ended at ts, a failed fetch started at ts.
-    const [start, end] = e.kind === 'page_load'
-      ? [Math.max(now - L.tsSkewMs - L.maxDurationMs, at - clampDur(e.loadMs)), at]
-      : [at, at + clampDur(e.kind === 'fetch_error' ? e.durationMs : 0)];
+    // ts is the COMPLETION time of every kind: spans with a duration run from ts - duration to ts (start clamped), others are instants at ts.
+    const dur = e.kind === 'page_load' ? e.loadMs : e.kind === 'fetch_error' ? e.durationMs : 0;
+    const start = Math.max(now - L.tsSkewMs - L.maxDurationMs, at - clampDur(dur));
+    const end = at;
     const span = tracer.startSpan(`browser.${e.kind}`, { startTime: start, kind: e.kind === 'fetch_error' ? SpanKind.CLIENT : SpanKind.INTERNAL, attributes: attrs }, parent);
     if (e.kind !== 'page_load') span.setStatus({ code: SpanStatusCode.ERROR });
     span.end(end);
