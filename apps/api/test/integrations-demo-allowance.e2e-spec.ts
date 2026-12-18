@@ -219,7 +219,7 @@ describe('simulator and demo reset', () => {
       const perSite = async () => {
         let n = 0;
         for (const t of await tenantTablesInDeleteOrder(ds)) {
-          if (['sites', 'devices', 'vendor_connections', 'vendor_readings'].includes(t)) continue;
+          if ([...PRESERVED_TABLES].includes(t as never)) continue; // preserved tables (incl. the real site's stage history, #411) are kept, not seeded
           const has = await count("SELECT COUNT(*) n FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = 'site_id'", [t]);
           if (has) n += await count(`SELECT COUNT(*) n FROM ${quoteId(t)} WHERE site_id = $1`, [siteA]);
         }

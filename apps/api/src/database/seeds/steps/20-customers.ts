@@ -1,6 +1,7 @@
 import type { SeedStep } from '../seed-step';
 import { phs } from '../../../core/sql';
 import { keepUpdatedAt } from '../seed-sql';
+import { keepCustomer } from '../demo-profile';
 import { buildCustomers } from '../dtsolar-fixture';
 
 const COLS = ['code', 'name', 'type', 'status', 'province', 'contact_name', 'contact_salutation', 'contact_title', 'phone', 'email', 'created_at', 'updated_at'] as const;
@@ -12,8 +13,8 @@ const COLS = ['code', 'name', 'type', 'status', 'province', 'contact_name', 'con
  */
 const step: SeedStep = {
   name: 'customers',
-  async run({ ds, organizationId }) {
-    const fx = buildCustomers();
+  async run({ ds, organizationId, profile }) {
+    const fx = buildCustomers().filter((c) => keepCustomer(profile, c.code));
     const rows = (await ds.query('SELECT code, name, type, status, province, contact_name, contact_salutation, contact_title, phone, email, created_at, deleted_at FROM customers WHERE organization_id = $1', [organizationId])) as Record<string, unknown>[];
     const have = new Map(rows.map((r) => [r.code as string, r]));
     const insert: unknown[][] = [];

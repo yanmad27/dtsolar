@@ -9,6 +9,7 @@ import { User } from '../entities/user.entity';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SeedStep } from './seed-step';
+import { asDemoProfile } from './demo-profile';
 
 const ORGS = [
   {
@@ -61,7 +62,7 @@ export async function runSeed(ds: DataSource): Promise<void> {
   // ctx.now is the REAL time of the run. DTSOLAR's data is anchored on its own frozen clock (organizations.demo_now, set by steps/10-org-clock),
   // which the steps read from the org row; ctx.now only feeds an org WITHOUT demo_now (real-clock behaviour). See docs/api-contract.md "Demo clock".
   const now = new Date();
-  for (const step of await loadSeedSteps()) await step.run({ ds, organizationId: dt.id, now });
+  for (const step of await loadSeedSteps()) await step.run({ ds, organizationId: dt.id, now, profile: asDemoProfile(dt.demoProfile) });
 }
 
 /** Every `steps/<NN>-<name>.(ts|js)` default export, in filename order. Adding a step never edits this runner. */

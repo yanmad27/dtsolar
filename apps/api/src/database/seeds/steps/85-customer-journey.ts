@@ -1,4 +1,5 @@
 import type { SeedStep } from '../seed-step';
+import { keepSite } from '../demo-profile';
 import { keepUpdatedAt } from '../seed-sql';
 
 const DAY = 86_400_000;
@@ -72,8 +73,8 @@ async function preOperationSite(ds: import('typeorm').DataSource, org: string): 
 
 const step: SeedStep = {
   name: 'customer-journey',
-  async run({ ds, organizationId: org }) {
-    await preOperationSite(ds, org);
+  async run({ ds, organizationId: org, profile }) {
+    if (keepSite(profile, PRE_OP_SITE)) await preOperationSite(ds, org); // minimal: the pre-operation demo site is not produced
     const [cust] = (await ds.query('SELECT id FROM customers WHERE organization_id = $1 AND code = $2 AND deleted_at IS NULL', [org, CUSTOMER])) as { id: string }[];
     if (!cust) return;
     const [site] = (await ds.query('SELECT id, to_char(commissioning_date, \'YYYY-MM-DD\') AS c FROM sites WHERE organization_id = $1 AND telemetry_source = \'simulated\' AND customer_id = $2 AND slug = $3 AND deleted_at IS NULL', [org, cust.id, SITE])) as { id: string; c: string | null }[];

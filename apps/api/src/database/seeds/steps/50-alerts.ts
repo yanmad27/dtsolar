@@ -1,6 +1,7 @@
 import type { SeedStep } from '../seed-step';
 import { keepUpdatedAt } from '../seed-sql';
 import { phs, quoteId } from '../../../core/sql';
+import { keepSite } from '../demo-profile';
 import { LAST_DETECTION_AT, buildAlerts } from '../dtsolar-alerts';
 
 const COLS = ['site_id', 'device_id', 'type', 'severity', 'status', 'title', 'description', 'detail', 'window_date', 'window_end', 'detected_at', 'last_detected_at', 'drop_pct',
@@ -14,13 +15,13 @@ const COLS = ['site_id', 'device_id', 'type', 'severity', 'status', 'title', 'de
  */
 const step: SeedStep = {
   name: 'alerts',
-  async run({ ds, organizationId }) {
+  async run({ ds, organizationId, profile }) {
     const sites = new Map(((await ds.query('SELECT id, slug FROM sites WHERE organization_id = $1 AND telemetry_source = \'simulated\' AND deleted_at IS NULL', [organizationId])) as { id: string; slug: string }[]).map((s) => [s.slug, s.id]));
     const devices = new Map(((await ds.query('SELECT id, serial FROM devices WHERE organization_id = $1 AND deleted_at IS NULL', [organizationId])) as { id: string; serial: string }[]).map((d) => [d.serial, d.id]));
     // Authored alerts carry the site simulation's CURRENT revision (the telemetry step ran first), exactly as a detection run on this data would
     // stamp it. A hard-coded -1 never matched, so the first analysis 409'd until detect ran (#193). No simulation row = -1 (detection's own convention).
     const revisions = new Map(((await ds.query('SELECT site_id AS s, revision AS r FROM site_simulations WHERE organization_id = $1 AND deleted_at IS NULL', [organizationId])) as { s: string; r: number }[]).map((r) => [String(r.s), Number(r.r)]));
-    for (const a of buildAlerts()) {
+    for (const a of buildAlerts().filter((x) => keepSite(profile, x.siteSlug))) {
       const siteId = sites.get(a.siteSlug);
       const deviceId = a.device ? devices.get(`${a.siteSlug.toUpperCase()}-${a.device}`) : null;
       if (!siteId || (a.device && !deviceId)) { console.warn(`Seed: alert ${a.key} skipped (site ${a.siteSlug} / device ${a.device} missing)`); continue; }

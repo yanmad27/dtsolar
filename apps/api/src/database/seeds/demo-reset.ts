@@ -252,7 +252,8 @@ async function runLocked(ds: DataSource, opts: DemoResetOptions, token: string, 
 }
 
 /** Tables whose rows of a preserved vendor-mode site survive a reset. Everything else hanging off that site is wiped as before. */
-export const PRESERVED_TABLES = ['sites', 'customers', 'devices', 'vendor_connections', 'vendor_readings'] as const;
+/** `site_stage_history` (by site) and `customer_activities` (by customer) are the lifecycle record of the real site: no FK beyond organization_id, so they can be kept as is. */
+export const PRESERVED_TABLES = ['sites', 'customers', 'devices', 'vendor_connections', 'vendor_readings', 'site_stage_history', 'customer_activities'] as const;
 
 /**
  * Vendor-mode sites (`telemetry_source = 'vendor'`, not soft-deleted) of demo orgs that carry `allow_real_connections` = 1, plus their customers.
@@ -264,8 +265,8 @@ async function preservedSet(m: EntityManager, ids: string[]): Promise<{ sites: s
 }
 
 function keptWhere(t: string, keep: { sites: string[]; customers: string[] }): { sql: string; params: string[][] } {
-  const list = t === 'customers' ? keep.customers : keep.sites;
-  const col = t === 'sites' || t === 'customers' ? 'id' : 'site_id';
+  const list = t === 'customers' || t === 'customer_activities' ? keep.customers : keep.sites;
+  const col = t === 'sites' || t === 'customers' ? 'id' : t === 'customer_activities' ? 'customer_id' : 'site_id';
   return { sql: inList(quoteId(col), 1), params: [list] };
 }
 
@@ -287,8 +288,8 @@ async function settlePreserved(m: EntityManager, keep: { sites: string[]; custom
 
 /** `AND NOT (...)` clause for DELETE/UPDATE of table `t` (empty when nothing is preserved there). */
 function keepClause(t: string, keep: { sites: string[]; customers: string[] }): { sql: string; params: string[][] } {
-  const col = t === 'sites' ? 'id' : t === 'customers' ? 'id' : ['devices', 'vendor_connections', 'vendor_readings'].includes(t) ? 'site_id' : null;
-  const list = t === 'customers' ? keep.customers : keep.sites;
+  const col = t === 'sites' ? 'id' : t === 'customers' ? 'id' : t === 'customer_activities' ? 'customer_id' : ['devices', 'vendor_connections', 'vendor_readings', 'site_stage_history'].includes(t) ? 'site_id' : null;
+  const list = t === 'customers' || t === 'customer_activities' ? keep.customers : keep.sites;
   if (!col || !list.length) return { sql: '', params: [] };
   return { sql: ` AND NOT (${inList(quoteId(col), 2)})`, params: [list] };
 }
