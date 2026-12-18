@@ -5,6 +5,7 @@ import { Button, Can, DatePicker, formatVnDate, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useStageTransition } from '@/lib/api/hooks';
 import { LogActivityCheckbox, recordedToast, useLogActivity } from './LogActivityOption';
+import { flushPendingStage } from './StageLine';
 import { StageTransitionDialog } from './StageTransitionDialog';
 import { dayToIso, latestStageEntry, realToday } from './journeyLogic';
 
@@ -64,6 +65,7 @@ export function QuickAdvance({ siteId, siteName, current, stageDates, isDraft, b
     if (minDay && day < minDay) { setError(`Ngày chuyển không được trước ${formatVnDate(minDay)} (mốc giai đoạn gần nhất).`); return; }
     const base: SiteStageTransitionWithActivityInput = { toStage: next, enteredAt: latest && day === latest.day ? latest.iso : dayToIso(day), note: note.trim() || null, ...(log.activity ? { activity: log.activity } : {}) };
     try {
+      await flushPendingStage(siteId);
       await mutation.mutateAsync(buildPayload ? buildPayload(base) : base);
       toast({ title: recordedToast(SITE_LIFECYCLE_LABELS[next], !!base.activity), tone: 'success' });
       close();

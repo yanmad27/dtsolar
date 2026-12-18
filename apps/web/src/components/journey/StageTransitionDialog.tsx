@@ -5,6 +5,7 @@ import { Button, Can, DatePicker, Modal, Select, Textarea, formatVnDate, useToas
 import { HttpError } from '@/lib/api/client';
 import { useStageTransition } from '@/lib/api/hooks';
 import { LogActivityCheckbox, recordedToast, useLogActivity } from './LogActivityOption';
+import { flushPendingStage } from './StageLine';
 import { dayToIso, latestStageEntry, realToday } from './journeyLogic';
 
 const FORM_ID = 'stage-transition-form';
@@ -32,6 +33,7 @@ export function StageTransitionDialog({ siteId, siteName, current, stageDates, d
     if (!day) { setError('Vui lòng nhập ngày hợp lệ (dd/MM/yyyy).'); return; }
     if (minDay && day < minDay) { setError(`Ngày chuyển không được trước ${formatVnDate(minDay)} (mốc giai đoạn gần nhất).`); return; }
     try {
+      await flushPendingStage(siteId);
       await mutation.mutateAsync({ toStage: toStage as SiteLifecycleStage, enteredAt: latest && day === latest.day ? latest.iso : dayToIso(day), note: note.trim() || null, ...(log.activity ? { activity: log.activity } : {}) });
       toast({ title: recordedToast(SITE_LIFECYCLE_LABELS[toStage as SiteLifecycleStage], !!log.activity), tone: 'success' });
       onClose();

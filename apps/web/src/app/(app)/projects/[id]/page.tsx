@@ -13,6 +13,7 @@ import { VendorBadges } from '@/components/monitoring/VendorBadges';
 import { HttpError } from '@/lib/api/client';
 import { errorStateProps, traceIdOf } from '@/lib/api/errors';
 import { useAlerts, useSiteDetail, useTicketList } from '@/lib/api/hooks';
+import { StageLine } from '@/components/journey/StageLine';
 import { QuickAdvance } from '@/components/journey/QuickAdvance';
 import { SiteActivityCard } from '@/components/journey/SiteActivityCard';
 import { deriveLifecycleSteps } from './lifecycleLogic';
@@ -72,7 +73,7 @@ export default function ProjectHubPage() {
       </Card>
 
       <Card title="Vòng đời công trình">
-        <Stepper steps={steps} />
+        {s.isDraft ? <Stepper steps={steps} /> : <StageLine siteId={s.id} siteName={s.name} lifecycleStage={s.lifecycleStage} stageDates={s.stageDates} />}
         {!s.isDraft && <div className="mt-3"><QuickAdvance siteId={s.id} siteName={s.name} current={s.lifecycleStage} stageDates={s.stageDates} /></div>}
         {hasEstimate && <p className="mt-3 text-xs text-muted">~ ngày ước tính (chưa có lịch sử chuyển giai đoạn).</p>}
         {note && <p className="mt-3 text-sm text-muted">{note}</p>}
