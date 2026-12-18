@@ -129,7 +129,7 @@ export class CustomersService extends TenantCrudService<Customer> {
     const authoredPrev = (await this.demo.isDefaultW7Window(u.organizationId, since, until))
       ? await this.demo.find<{ previous?: number }>(u.organizationId, 'customers', 'kpi.active.previous', 'org', 'W7') : null;
     // customers owning a live real vendor site count from that site's real creation, regardless of the demo-clock bound
-    const cur = `(c.created_at < :until AND c.created_at <= :now AND (c.deleted_at IS NULL OR c.deleted_at > :asOf)) OR (c.deleted_at IS NULL AND EXISTS (SELECT 1 FROM sites vs WHERE vs.organization_id = c.organization_id AND vs.customer_id = c.id AND vs.status <> 'ban_nhap' AND vs.telemetry_source = 'vendor' AND vs.deleted_at IS NULL AND vs.created_at <= now()))`;
+    const cur = `(c.created_at < :until AND c.created_at <= :now AND (c.deleted_at IS NULL OR c.deleted_at > :asOf)) OR (:vend::boolean AND c.deleted_at IS NULL AND EXISTS (SELECT 1 FROM sites vs WHERE vs.organization_id = c.organization_id AND vs.customer_id = c.id AND vs.status <> 'ban_nhap' AND vs.telemetry_source = 'vendor' AND vs.deleted_at IS NULL AND vs.created_at <= now()))`;
     const prev = 'c.created_at < :prevEnd AND (c.deleted_at IS NULL OR c.deleted_at >= :prevEnd)';
     const inWin = 'c.deleted_at IS NULL AND c.created_at >= :since AND c.created_at < :until AND c.created_at <= :now';
     const isDn = "c.type = 'doanh_nghiep'";
@@ -140,7 +140,7 @@ export class CustomersService extends TenantCrudService<Customer> {
       .addSelect(`SUM((${inWin})::int)`, 'nTotal')
       .addSelect(`SUM((${inWin} AND ${isDn})::int)`, 'nEnterprise')
       .addSelect(`SUM((${inWin} AND ${isAct})::int)`, 'nActive')
-      .setParameters({ asOf, now, prevEnd, since, until })).getRawOne<Record<string, string | null>>();
+      .setParameters({ asOf, now, prevEnd, since, until, vend: until.getTime() > now.getTime() })).getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(r?.[k] ?? 0);
     const kpi = (c: string, p: string, authored?: number): CustomerKpi => {
       const current = n(c); const previous = authored ?? n(p); const delta = current - previous;

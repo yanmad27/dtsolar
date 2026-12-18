@@ -41,7 +41,7 @@ export class ImpactService {
     const one = async (sql: string, params: unknown[]): Promise<Record<string, string | null>> => ((await this.ds.query(sql, params)) as Record<string, string | null>[])[0] ?? {};
     // Sites: non-draft, created before `to`, alive during the window (deleted_at NULL or >= from). `sitesManaged` is the snapshot at `to`
     // (not deleted) of NON-simulated sites; simulated ones are reported separately. Active days per site (stopped sites excluded) feed the estimates.
-    const siteRows = (await this.ds.query("SELECT telemetry_source AS src, connector_vendor AS vendor, status, created_at AS c, deleted_at AS d FROM sites WHERE organization_id = $1 AND status <> 'ban_nhap' AND (created_at < $2 OR (telemetry_source = 'vendor' AND created_at <= now())) AND (deleted_at IS NULL OR deleted_at >= $3)", [org, t, f])) as { src: string; vendor: string | null; status: string; c: Date; d: Date | null }[];
+    const siteRows = (await this.ds.query("SELECT telemetry_source AS src, connector_vendor AS vendor, status, created_at AS c, deleted_at AS d FROM sites WHERE organization_id = $1 AND status <> 'ban_nhap' AND (created_at < $2 OR ($4::boolean AND telemetry_source = 'vendor' AND deleted_at IS NULL AND created_at <= now())) AND (deleted_at IS NULL OR deleted_at >= $3)", [org, t, f, to.getTime() >= (await this.clock.now(org)).getTime()])) as { src: string; vendor: string | null; status: string; c: Date; d: Date | null }[];
     let nSites = 0; let nSimulated = 0; let activeDays = 0; const vendors = new Set<string>();
     for (const r of siteRows) {
       const live = r.d === null || r.d >= to;

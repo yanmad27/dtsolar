@@ -12,11 +12,13 @@ loadEnv();
 let app: INestApplication;
 let http: ReturnType<typeof request>;
 let ds: DataSource;
+const created: string[] = [];
 const uniq = () =>
   `VD${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
 
 async function mkOrg(demoNow: string | null) {
   const code = uniq();
+  created.push(code);
   const token = (
     await http
       .post("/api/v1/auth/signup")
@@ -43,7 +45,12 @@ async function mkOrg(demoNow: string | null) {
 async function mkSite(
   t: { token: string; org: string },
   kwp: number,
-  opts: { vendor?: boolean; created?: string; deleted?: boolean } = {},
+  opts: {
+    vendor?: boolean;
+    created?: string;
+    deleted?: boolean;
+    status?: string;
+  } = {},
 ) {
   const customer = (
     await http
@@ -78,6 +85,11 @@ async function mkSite(
       "UPDATE sites SET telemetry_source = 'vendor' WHERE id = $1",
       [site],
     );
+  if (opts.status)
+    await ds.query("UPDATE sites SET status = $1 WHERE id = $2", [
+      opts.status,
+      site,
+    ]);
   const c = opts.created ?? "2025-01-01 00:00:00";
   await ds.query(
     "UPDATE sites SET created_at = $1, deleted_at = $2 WHERE id = $3",
@@ -89,15 +101,16 @@ async function mkSite(
   );
   return { customer, site };
 }
-const snap = async (t: { token: string }) => {
+const past = () => new Date(Date.now() - 60_000).toISOString();
+const snap = async (t: { token: string }, qs = "") => {
   const d = (
-    await http.get("/api/v1/dashboard").set(bearer(t.token)).expect(200)
+    await http.get(`/api/v1/dashboard${qs}`).set(bearer(t.token)).expect(200)
   ).body;
   const k = (
-    await http.get("/api/v1/customers").set(bearer(t.token)).expect(200)
+    await http.get(`/api/v1/customers${qs}`).set(bearer(t.token)).expect(200)
   ).body;
   const i = (
-    await http.get("/api/v1/reports/impact").set(bearer(t.token)).expect(200)
+    await http.get(`/api/v1/reports/impact${qs}`).set(bearer(t.token)).expect(200)
   ).body;
   return {
     kpis: d.kpis,
@@ -134,9 +147,11 @@ describe("real vendor sites under a past demo clock", () => {
     });
     expect(before.custTotal).toBe(1);
     expect(before.sitesManaged).toBe(0);
+    await mkSite(A, 40, { vendor: true, created: past(), deleted: true }); // soft-deleted vendor
+    await mkSite(A, 40, { vendor: true, created: past(), status: "ban_nhap" }); // draft vendor
 
-    await mkSite(A, 10, { vendor: true, created: new Date().toISOString() });
-    await mkSite(A, 20, { vendor: true, created: new Date().toISOString() });
+    await mkSite(A, 10, { vendor: true, created: past() });
+    await mkSite(A, 20, { vendor: true, created: past() });
     const after = await snap(A);
     expect(after.kpis).toMatchObject({
       customers: 3,
@@ -145,7 +160,16 @@ describe("real vendor sites under a past demo clock", () => {
     });
     expect(after.custTotal).toBe(3);
     expect(after.sitesManaged).toBe(2);
-    console.log("BEFORE/AFTER", JSON.stringify({ before, after }));
+    expect(after.status).toEqual({ hoat_dong: 3, giam_hieu_suat: 0, su_co: 0 });
+    // explicit past window: demo clock only, vendor sites not counted
+    const past1 = await snap(A, "?from=2025-01-01&to=2025-01-15");
+    expect(past1.kpis).toMatchObject({
+      customers: 1,
+      plants: 1,
+      capacityMwp: 0.52,
+    });
+    expect(past1.custTotal).toBe(1);
+    expect(past1.sitesManaged).toBe(0);
   });
 
   it("org without vendor sites is unchanged", async () => {
