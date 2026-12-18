@@ -39,7 +39,7 @@ beforeAll(async () => {
   ds = app.get(DataSource); http = request(app.getHttpServer());
   A = await mk(DEMO_NOW, true); B = await mk(DEMO_NOW, true); E = await mk(DEMO_NOW, false);
   // A: second site (other vendor, 05/01), a draft (ignored), a site created after the window (ignored)
-  // Site 1 (API-created) stays simulated. Site 2: real vendor site created mid-window (10 days active). Stopped real site (counts managed, no days/platform). Draft + later-created ignored.
+  // Site 1 (API-created) stays simulated. Site 2: real vendor site created mid-window (10 days active). Stopped real site (counts managed, no days/platform). Draft ignored; Late (vendor, after demo_now) counts as managed but adds no active days.
   const ins = async (name: string, vendor: string, status: string, at: string, src: string) => { await ds.query('INSERT INTO sites (organization_id, customer_id, name, slug, capacity_kwp, connector_vendor, status, telemetry_source, created_at) VALUES ($1, $2, $3, $4, 100, $5, $6, $7, $8)', [A.org, A.customer, name, `${name}-${A.org}`, vendor, status, src, at]); };
   await ins('Site 2', 'solis', 'dang_hoat_dong', '2025-01-10 17:00:00', 'vendor');
   await ins('Stopped', 'sma', 'ngung_hoat_dong', '2024-12-01 00:00:00', 'vendor');
@@ -74,12 +74,12 @@ describe('GET /reports/impact', () => {
   it('measured + estimated metrics follow the documented formulas (org A fixture)', async () => {
     const r = await impact(A);
     expect(r.period).toEqual({ from: '2024-12-21T17:00:00.000Z', to: '2025-01-20T17:00:00.000Z', days: 30 });
-    expect(r.sitesManaged).toMatchObject({ value: 2, unit: 'site', source: 'measured', formula: null }); // Site 2 + stopped; simulated Site 1, draft, later-created excluded
+    expect(r.sitesManaged).toMatchObject({ value: 3, unit: 'site', source: 'measured', formula: null }); // Site 2 + stopped + Late (real vendor site created after the demo clock counts from real creation); simulated Site 1 and draft excluded
     expect(r.simulatedSites).toMatchObject({ value: 1, unit: 'site', source: 'mock' });
     expect(r.incidentsDetected).toMatchObject({ value: 2, source: 'measured' }); // B's 5 alerts and the pre-window alert excluded
     expect(r.ticketsCompleted).toMatchObject({ value: 2, source: 'measured' });
     expect(r.meanTimeToResolveHours).toMatchObject({ value: 6, unit: 'hour', source: 'measured' });
-    expect(r.platformsReplaced).toMatchObject({ value: 1, source: 'estimated' }); // solis only: growatt site is simulated, sma is stopped
+    expect(r.platformsReplaced).toMatchObject({ value: 2, source: 'estimated' }); // solis + sma (Late); growatt site is simulated, the stopped sma site is excluded
     // site-days: simulated site 30 + Site 2 10 (created mid-window) + stopped 0 = 40 -> 40 x 0.1h + 2 incidents x 0.5h = 5h ; x 80.000 = 400.000
     expect(r.staffHoursSaved).toMatchObject({ value: 5, source: 'estimated' });
     expect(r.staffHoursSaved.formula).toContain('0,1');

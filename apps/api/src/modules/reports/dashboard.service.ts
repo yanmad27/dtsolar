@@ -108,16 +108,20 @@ export class DashboardService {
   private async snapshots(org: string, asOf: Date, until: Date, now: Date, prevEnd: Date) {
     const cur = 'created_at < $2 AND created_at <= $3 AND (deleted_at IS NULL OR deleted_at > $4)';
     const prev = 'created_at < $2 AND (deleted_at IS NULL OR deleted_at >= $3)';
+    // Real vendor sites are present from their creation in real time, regardless of the demo-clock upper bound (simulated unchanged).
+    const vendorLive = "(telemetry_source = 'vendor' AND deleted_at IS NULL AND created_at <= now())";
+    const siteCur = `(${cur} OR ${vendorLive})`;
+    const custCur = `(${cur} OR (customers.deleted_at IS NULL AND EXISTS (SELECT 1 FROM sites vs WHERE vs.organization_id = customers.organization_id AND vs.customer_id = customers.id AND vs.status <> 'ban_nhap' AND vs.telemetry_source = 'vendor' AND vs.deleted_at IS NULL AND vs.created_at <= now())))`;
     const siteSql = (p: string) => `SELECT status, COUNT(*) AS n FROM sites WHERE organization_id = $1 AND status <> 'ban_nhap' AND ${p} GROUP BY status`;
     const custSql = (p: string) => `SELECT COUNT(*) AS n FROM customers WHERE organization_id = $1 AND ${p}`;
     const alertSql = (p: string) => `SELECT COUNT(*) AS n FROM alerts a WHERE a.organization_id = $1 AND a.status = 'mo' AND ${p} AND a.site_id IN (SELECT s.id FROM sites s WHERE s.organization_id = a.organization_id AND s.deleted_at IS NULL)`;
     // capacity is summed and rounded by PostgreSQL (exact NUMERIC), never by adding JS floats
     const capSql = (p: string) => `SELECT ROUND(COALESCE(SUM(capacity_kwp), 0) / 1000, 2) AS mwp FROM sites WHERE organization_id = $1 AND status <> 'ban_nhap' AND ${p}`;
     const [sc, sp, cc, cp, ac, ap, kc, kp] = await Promise.all([
-      this.ds.query(siteSql(cur), [org, until, now, asOf]), this.ds.query(siteSql(prev), [org, prevEnd, prevEnd]),
-      this.ds.query(custSql(cur), [org, until, now, asOf]), this.ds.query(custSql(prev), [org, prevEnd, prevEnd]),
+      this.ds.query(siteSql(siteCur), [org, until, now, asOf]), this.ds.query(siteSql(prev), [org, prevEnd, prevEnd]),
+      this.ds.query(custSql(custCur), [org, until, now, asOf]), this.ds.query(custSql(prev), [org, prevEnd, prevEnd]),
       this.ds.query(alertSql('a.detected_at < $2 AND a.detected_at <= $3 AND (a.deleted_at IS NULL OR a.deleted_at > $4)'), [org, until, now, asOf]), this.ds.query(alertSql('a.detected_at < $2 AND (a.deleted_at IS NULL OR a.deleted_at >= $3)'), [org, prevEnd, prevEnd]),
-      this.ds.query(capSql(cur), [org, until, now, asOf]), this.ds.query(capSql(prev), [org, prevEnd, prevEnd]),
+      this.ds.query(capSql(siteCur), [org, until, now, asOf]), this.ds.query(capSql(prev), [org, prevEnd, prevEnd]),
     ]) as { status?: string; n: string; mwp?: string }[][];
     const tot = (rows: typeof sc, cap: typeof sc) => ({ plants: rows.reduce((a, r) => a + Number(r.n), 0), capacityMwp: Number(cap[0]?.mwp ?? 0) });
     const by = (st: string) => Number(sc.find((r) => r.status === st)?.n ?? 0);
