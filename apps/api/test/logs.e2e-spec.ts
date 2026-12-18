@@ -54,13 +54,13 @@ describe('logs persistence + API', () => {
       for (let i = 0; i < 40; i++) {
         await flush();
         rows = (await http.get(`/api/v1/logs/trace/${trace}`).set(bearer(owner)).expect(200)).body as LogEntryDto[];
-        if ((await q('SELECT id FROM app_logs WHERE trace_id = $1 AND job_name IS NOT NULL', [trace])).length) break;
+        if ((await q('SELECT id FROM app_logs WHERE trace_id = $1 AND job_name IS NOT NULL AND message LIKE \'%completed%\'', [trace])).length) break;
         await sleep(250);
       }
       expect(rows.some((r) => r.method === 'POST' && r.status === 202 && r.path === '/api/v1/maintenance/jobs/purge-refresh-tokens')).toBe(true);
       // This system job has no organization (enqueued without a tenant user), so its line is hidden from the org-scoped API but stored with the trace for operators.
       expect(rows.some((r) => r.jobName === 'maintenance.purge-refresh-tokens')).toBe(false);
-      expect(await q("SELECT id FROM app_logs WHERE trace_id = $1 AND job_name = 'maintenance.purge-refresh-tokens'", [trace])).toHaveLength(1);
+      expect(await q("SELECT id FROM app_logs WHERE trace_id = $1 AND job_name = 'maintenance.purge-refresh-tokens' AND message LIKE '%completed%'", [trace])).toHaveLength(1);
     } finally { await proc.onModuleDestroy(); }
     const bySession = (await http.get(`/api/v1/logs?sessionId=${session}`).set(bearer(owner)).expect(200)).body as { items: LogEntryDto[] };
     expect(bySession.items.length).toBeGreaterThan(0);

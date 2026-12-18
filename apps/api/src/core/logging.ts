@@ -11,6 +11,8 @@ const ORDER: LogLevel[] = ['error', 'warn', 'log', 'debug', 'verbose'];
 export interface LogRecord {
   ts: string; level: LogLevel; context?: string; msg: string;
   requestId?: string; sessionId?: string; organizationId?: string; userId?: string; jobId?: string; jobName?: string;
+  /** OpenTelemetry ids of the active span, when one is active. */
+  traceId?: string; spanId?: string;
   fields?: Record<string, unknown>; stack?: string;
 }
 export interface LoggerOptions {
@@ -89,7 +91,7 @@ export class AppLogger implements LoggerService {
       const tags = [c.requestId && `req=${c.requestId}`, c.organizationId && `org=${c.organizationId}`, c.jobId && `job=${c.jobId}`, tr?.traceId && `trace=${tr.traceId}`, tr?.spanId && `span=${tr.spanId}`].filter(Boolean).join(' ');
       this.sink(`${ts} ${level.toUpperCase().padEnd(7)} [${context ?? '-'}] ${msg}${tags ? ` (${tags})` : ''}${fields ? ` ${JSON.stringify(fields)}` : ''}${err ? `\n${err}` : ''}`);
     }
-    this.emitRecord({ ts, level, context, msg, requestId: c.requestId, sessionId: c.sessionId, organizationId: c.organizationId, userId: c.userId, jobId: c.jobId, jobName: c.jobName, fields, stack: err });
+    this.emitRecord({ ts, level, context, msg, requestId: c.requestId, sessionId: c.sessionId, organizationId: c.organizationId, userId: c.userId, jobId: c.jobId, jobName: c.jobName, traceId: tr?.traceId, spanId: tr?.spanId, fields, stack: err });
   }
 
   private emitRecord(rec: LogRecord) {

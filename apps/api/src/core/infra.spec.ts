@@ -263,7 +263,7 @@ describe('trace-context hooks (#305)', () => {
     runWithContext({ requestId: 'req-12345678' }, () => log.log('hi', 'C'));
     expect(JSON.parse(lines[0])).toMatchObject({ requestId: 'req-12345678', traceId: 'tt' });
     expect(recs[0]).toMatchObject({ requestId: 'req-12345678' });
-    expect(recs[0]).not.toHaveProperty('traceId');
+    expect(recs[0]).toMatchObject({ traceId: 'tt' }); // #390: records carry the active trace ids too
     setLogTraceProvider(() => { throw new Error('boom'); });
     log.log('still', 'C');
     expect(JSON.parse(lines[1])).toMatchObject({ msg: 'still' });

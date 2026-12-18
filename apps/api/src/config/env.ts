@@ -358,6 +358,8 @@ export interface ObservabilityEnv {
   exportTimeoutMs: number;
   /** Max spans / log records held in memory per exporter; the oldest are dropped beyond it. */
   queueMax: number;
+  /** Give scheduled/repeatable BullMQ jobs (no trace carrier) a root span. Default on. */
+  traceScheduledJobs: boolean;
 }
 
 export function readObservabilityEnv(e: NodeJS.ProcessEnv = process.env): ObservabilityEnv {
@@ -373,5 +375,6 @@ export function readObservabilityEnv(e: NodeJS.ProcessEnv = process.env): Observ
     serviceName: /^[\w.-]{1,60}$/.test(e.OTEL_SERVICE_NAME?.trim() ?? '') ? (e.OTEL_SERVICE_NAME as string).trim() : 'dtsolar',
     exportTimeoutMs: lenientInt(e.OTEL_EXPORT_TIMEOUT_MS, 2000, 100, 30_000),
     queueMax: lenientInt(e.OTEL_QUEUE_MAX, 2048, 16, 100_000),
+    traceScheduledJobs: !['false', '0', 'no', 'off'].includes(e.OTEL_TRACE_SCHEDULED_JOBS?.trim().toLowerCase() ?? ''),
   };
 }

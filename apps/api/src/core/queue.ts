@@ -38,8 +38,10 @@ export interface JobContextPropagator {
   /** Producer side: snapshot the active trace context into a string carrier. */
   inject(): Record<string, string> | undefined;
   /** Worker side: run `run` inside the context described by `carrier`. */
-  extract<T>(carrier: Record<string, string>, run: () => T): T;
+  extract<T>(carrier: Record<string, string>, run: () => T, info?: JobSpanInfo): T;
 }
+/** Optional extra context for `extract`: `key` identifies one job attempt (shared by handler + listeners), `carrierless` marks scheduled/repeatable jobs. */
+export interface JobSpanInfo { key: object; queue?: string; attempt: number; carrierless: boolean }
 let propagator: JobContextPropagator | undefined;
 /** Register (or clear with `undefined`) the propagator. */
 export const setJobContextPropagator = (p: JobContextPropagator | undefined): void => { propagator = p; };
@@ -52,12 +54,15 @@ const injectCarrier = (): Record<string, string> | undefined => {
 };
 /** Runs `run` inside the job's trace context; if the propagator throws before running it, `run` still runs once (outside). */
 function withExtracted<T>(job: Job<JobData> | undefined, run: () => T): T {
-  const carrier = job?.data?.traceCarrier;
-  if (!propagator || !carrier || typeof carrier !== 'object') return run();
+  const raw = job?.data?.traceCarrier;
+  const hasCarrier = !!raw && typeof raw === 'object';
+  if (!propagator || !job) return run();
+  const carrier: Record<string, string> = hasCarrier ? raw : {};
+  const info: JobSpanInfo = { key: job, queue: job.queueName, attempt: (job.attemptsMade ?? 0) + 1, carrierless: !hasCarrier };
   let started = false;
   const once = () => { started = true; return run(); };
   try {
-    const r = propagator.extract(carrier, once);
+    const r = propagator.extract(carrier, once, info);
     return started ? r : run(); // an extract that never invoked `run` must not swallow the job
   } catch (e) {
     if (started) throw e; // the handler itself failed: propagate
@@ -180,7 +185,10 @@ export abstract class QueueProcessor implements OnModuleInit, OnModuleDestroy {
         return organizationId;
       },
     };
-    return withExtracted(job, () => runWithContext(contextOfJob(job), () => handler(ctx)));
+    return withExtracted(job, () => runWithContext(contextOfJob(job), () => {
+      this.log?.log(`job ${job.name}#${job.id} started`); // optional: some tests build processors without the constructor
+      return handler(ctx);
+    }));
   }
 
   async onModuleDestroy() {
