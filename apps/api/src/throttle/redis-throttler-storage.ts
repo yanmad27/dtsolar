@@ -11,15 +11,15 @@ import { redisOptions } from '../config/redis';
  * Times are returned in whole seconds.
  */
 const SCRIPT = `
-local ttl, limit, block = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
+local ttl, limit, block, cost = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[4] or '1')
 if block > 0 then
   local bttl = redis.call('PTTL', KEYS[2])
   if bttl > 0 then
     return {tonumber(redis.call('GET', KEYS[1]) or limit + 1), math.max(redis.call('PTTL', KEYS[1]), 0), 1, bttl}
   end
 end
-local hits = redis.call('INCR', KEYS[1])
-if hits == 1 or redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ttl) end
+local hits = redis.call('INCRBY', KEYS[1], cost)
+if redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ttl) end
 local expire = redis.call('PTTL', KEYS[1])
 if hits > limit then
   if block > 0 then
@@ -53,12 +53,12 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
     this.client.on('error', (e) => this.warn(e.message));
   }
 
-  async increment(key: string, ttl: number, limit: number, blockDuration: number, throttlerName: string): Promise<ThrottlerStorageRecord> {
+  async increment(key: string, ttl: number, limit: number, blockDuration: number, throttlerName: string, cost = 1): Promise<ThrottlerStorageRecord> {
     // Hash tag {..}: both keys hash to one Redis Cluster slot, as the two-key script requires. The prefix stays outside it.
     const hitKey = `${this.prefix}{${throttlerName}:${key}}`;
     if (this.client.status !== 'ready') { this.warn(`client ${this.client.status}`); return OPEN; }
     try {
-      const run = this.client.eval(SCRIPT, 2, hitKey, `${hitKey}:block`, ttl, limit, blockDuration) as Promise<number[]>;
+      const run = this.client.eval(SCRIPT, 2, hitKey, `${hitKey}:block`, ttl, limit, blockDuration, cost) as Promise<number[]>;
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('redis command timed out')), COMMAND_TIMEOUT_MS); });
       const [totalHits, expireMs, blocked, blockMs] = await Promise.race([run, timeout]).finally(() => clearTimeout(timer));

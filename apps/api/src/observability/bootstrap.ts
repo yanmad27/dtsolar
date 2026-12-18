@@ -24,6 +24,7 @@ import { setJobContextPropagator } from '../core/queue';
 import { currentContext } from '../core/request-context';
 import { redactQuery, redactUrl, redactUrlAttributes } from './redact';
 import { createJobPropagator, pendingJobSpans } from './job-propagator';
+import { startBrowserTracer } from './browser-tracer';
 import { dropWarner, installLogSink, VictoriaLogsSink, type DropWarner } from './log-sink';
 
 /** Stamps spans started inside a request/socket/job context with the ids support people search by (`request.id` = X-Request-Id). */
@@ -99,7 +100,7 @@ export function warnOnExportFailure<T extends SpanExporter>(exporter: T, warner:
 export const resourceAttributes = (service: string, env: Pick<ObservabilityEnv, 'serviceVersion' | 'deploymentEnvironment'>): Record<string, string> =>
   ({ 'service.name': service, 'service.version': env.serviceVersion, 'deployment.environment': env.deploymentEnvironment });
 
-const IGNORED_PATH = /^\/(api\/v1\/health|socket\.io)(\/|\?|$)/;
+const IGNORED_PATH = /^\/(api\/v1\/(health|telemetry\/browser)|socket\.io)(\/|\?|$)/;
 
 export function startObservability(role: 'api' | 'worker', env: ObservabilityEnv): void {
   const service = `${env.serviceName}-${role}`;
@@ -154,11 +155,13 @@ export function startObservability(role: 'api' | 'worker', env: ObservabilityEnv
   // Queue: carry the W3C trace context in the job data; the worker runs the job as a CONSUMER span of the producing request.
   setJobContextPropagator(createJobPropagator());
 
+  const browserProvider = role === 'api' ? startBrowserTracer(env) : undefined;
+
   let closing = false;
   const shutdown = async () => {
     if (closing) return;
     closing = true;
-    await Promise.allSettled([provider.shutdown(), sink.close()]);
+    await Promise.allSettled([provider.shutdown(), browserProvider?.shutdown(), sink.close()]);
   };
   process.once('beforeExit', () => { void shutdown(); });
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => { void shutdown(); });
