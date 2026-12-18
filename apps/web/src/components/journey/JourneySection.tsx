@@ -42,6 +42,7 @@ function SiteCard({ site }: { site: JourneySiteDto }) {
         <span className="font-semibold text-ink">{site.name}</span>
         {site.code && <span className="text-sm text-muted">{site.code}</span>}
         <Badge tone="success">{SITE_LIFECYCLE_LABELS[site.lifecycleStage]}</Badge>
+        {site.telemetrySource === 'simulated' && <Badge tone="warning">mô phỏng</Badge>}
         <span className="flex-1" />
         <Link href={site.projectPath} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Mở công trình <ArrowRight size={14} /></Link>
       </div>

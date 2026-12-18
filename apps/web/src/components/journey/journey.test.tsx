@@ -72,6 +72,15 @@ describe('customer journey', () => {
     expect(screen.getByText('Cao')).toBeTruthy();
     expect(screen.getAllByText('Gọi điện').length).toBeGreaterThanOrEqual(1);
   });
+  it('site cards show mô phỏng only for simulated sites, never for vendor or unmarked ones', async () => {
+    const [a, b] = (journey.sites as Record<string, unknown>[]);
+    journey.sites = [{ ...a, telemetrySource: 'simulated' }, { ...b, telemetrySource: 'vendor' }, { ...b, id: '9', name: 'Không rõ', telemetrySource: undefined }];
+    await section();
+    const cards = screen.getAllByTestId('journey-site');
+    expect(within(cards[0]).getByText('mô phỏng')).toBeTruthy();
+    expect(within(cards[1]).queryByText('mô phỏng')).toBeNull();
+    expect(within(cards[2]).queryByText('mô phỏng')).toBeNull();
+  });
   it('shows the truncation note', async () => {
     journey.truncated = true;
     await section();
