@@ -13,6 +13,7 @@ import { useCustomerJourney, useDeleteActivity } from '@/lib/api/hooks';
 import { ActivityDialog } from './ActivityDialog';
 import { QuickActivity } from './QuickActivity';
 import { QuickAdvance } from './QuickAdvance';
+import { StageLine } from './StageLine';
 import { stageCells, visibleEvents } from './journeyLogic';
 
 const kindTone: Record<JourneyEventDto['kind'], Tone> = { site_created: 'success', stage_changed: 'success', commissioned: 'success', alert: 'warning', ticket: 'info', activity: 'neutral' };
@@ -44,7 +45,7 @@ function SiteCard({ site }: { site: JourneySiteDto }) {
         <span className="flex-1" />
         <Link href={site.projectPath} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Mở công trình <ArrowRight size={14} /></Link>
       </div>
-      <StageStrip site={site} />
+      {site.isDraft ? <StageStrip site={site} /> : <StageLine siteId={site.id} siteName={site.name} lifecycleStage={site.lifecycleStage} stageDates={site.stageDates} />}
       {!site.isDraft && <div className="mt-3"><QuickAdvance siteId={site.id} siteName={site.name} current={site.lifecycleStage} stageDates={site.stageDates} /></div>}
       {stageCells(site.lifecycleStage, site.stageDates).some((c) => c.estimated) && <p className="mt-2 text-xs text-muted">~ ngày ước tính (chưa có lịch sử chuyển giai đoạn).</p>}
     </div>

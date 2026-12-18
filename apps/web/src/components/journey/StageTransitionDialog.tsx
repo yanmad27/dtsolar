@@ -1,10 +1,11 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { SITE_LIFECYCLE_LABELS, SITE_LIFECYCLE_STAGES, SiteStagePermission, type SiteLifecycleStage, type SiteStageDates } from '@dt/shared';
-import { Button, Can, DatePicker, Modal, Select, Textarea, formatVnDate, useToast } from '@/core';
+import { Button, Can, DatePicker, Modal, Select, Textarea, formatVnDate, useToast, vnDateOf } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useStageTransition } from '@/lib/api/hooks';
 import { LogActivityCheckbox, recordedToast, useLogActivity } from './LogActivityOption';
+import { flushPendingStage } from './pendingStage';
 import { dayToIso, latestStageEntry, realToday } from './journeyLogic';
 
 const FORM_ID = 'stage-transition-form';
@@ -28,11 +29,19 @@ export function StageTransitionDialog({ siteId, siteName, current, stageDates, d
     e.preventDefault();
     setError(null);
     if (!toStage) { setError('Vui lòng chọn giai đoạn đích.'); return; }
+    const flushed = await flushPendingStage(siteId); // a pending one-click advance is saved first
+    if (flushed?.to === toStage) { // already recorded: do not post the same stage again (409)
+      toast({ title: `Đã ghi nhận giai đoạn ${SITE_LIFECYCLE_LABELS[flushed.to]}`, description: note.trim() || log.activity ? 'Ghi chú/hoạt động chưa được lưu; hãy thêm bằng "Thêm hoạt động".' : undefined, tone: 'info' });
+      onClose(); return;
+    }
     if (toStage === current) { setError('Công trình đang ở giai đoạn này.'); return; }
     if (!day) { setError('Vui lòng nhập ngày hợp lệ (dd/MM/yyyy).'); return; }
-    if (minDay && day < minDay) { setError(`Ngày chuyển không được trước ${formatVnDate(minDay)} (mốc giai đoạn gần nhất).`); return; }
+    const flushedDay = flushed ? vnDateOf(new Date(flushed.enteredAt)) : null;
+    const floor = flushedDay && (!minDay || flushedDay > minDay) ? flushedDay : minDay;
+    if (floor && day < floor) { setError(`Ngày chuyển không được trước ${formatVnDate(floor)} (mốc giai đoạn gần nhất).`); return; }
+    const latestIso = flushed && floor === flushedDay ? flushed.enteredAt : latest?.iso;
     try {
-      await mutation.mutateAsync({ toStage: toStage as SiteLifecycleStage, enteredAt: latest && day === latest.day ? latest.iso : dayToIso(day), note: note.trim() || null, ...(log.activity ? { activity: log.activity } : {}) });
+      await mutation.mutateAsync({ toStage: toStage as SiteLifecycleStage, enteredAt: latestIso && day === floor ? latestIso : dayToIso(day), note: note.trim() || null, ...(log.activity ? { activity: log.activity } : {}) });
       toast({ title: recordedToast(SITE_LIFECYCLE_LABELS[toStage as SiteLifecycleStage], !!log.activity), tone: 'success' });
       onClose();
     } catch (err) {
