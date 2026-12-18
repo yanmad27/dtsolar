@@ -89,8 +89,10 @@ An invalid value (for example a non-numeric cap) stops api and worker at boot wi
 - **Demo org.** `SUPPORT_DEMO_REPORTS_PER_ORG_DAY=0` keeps demo-org reports stored but never pushes them to GitHub.
 
 #### Tracing a problem (log trace)
-1. A failed request shows `Mã theo dõi: <traceId>` (with a copy button) in the toast, table, or upload error. The same id is in the `traceId` field of an error body.
-2. Every API response carries `X-Request-Id: <traceId>`. A client-supplied `X-Request-Id` is kept only if it matches the safe id shape; otherwise the server generates one. `X-Session-Id` is a per-tab label that groups one browsing session. It is never an auth credential.
+Start from the support issue when there is one. Its "Mã theo dõi" rows are request ids (`request.id`). Its "OTel trace" rows are OTel trace ids: "(báo cáo)" and "(yêu cầu liên quan)" come from the server, "(trình duyệt, chưa xác minh)" come from the browser and are unverified. The "Tra cứu" block holds ready-made LogsQL and Jaeger queries for a time window around the report (logs can lag 10–20 s; a new trace can take up to about a minute to appear in VictoriaTraces). Without an issue, use the steps below.
+
+1. A failed request shows `Mã theo dõi: <requestId>` (with a copy button) in the toast, table, or upload error. The same id is in the `traceId` field of an error body; it is the request id, not the OTel trace id.
+2. Every API response carries `X-Request-Id: <requestId>`. A client-supplied `X-Request-Id` is kept only if it matches the safe id shape; otherwise the server generates one. `X-Session-Id` is a per-tab label that groups one browsing session. It is never an auth credential.
 3. As an OWNER, query the persisted logs (`logs:read`, organization from the JWT):
    ```
    curl -H "Authorization: Bearer $ACCESS_TOKEN" "https://<host>/api/v1/logs?traceId=<traceId>"
@@ -98,7 +100,14 @@ An invalid value (for example a non-numeric cap) stops api and worker at boot wi
    ```
    `GET /logs` returns `{items, nextCursor}`, newest first. Filters: `traceId`, `sessionId`, `userId`, `level`, `from`/`to` (ISO instants), `q` (max 100 chars, needs `from`), `limit` (default 50, max 200) and `cursor`. With no `from`/`to` it covers the last 24 hours; the range is at most 14 days. `GET /logs/trace/:traceId` returns the entries for one trace as an array.
 4. Pre-auth rows show fewer fields (no context, user, stack or fields).
-5. With observability enabled (below), the same request is also searchable in VictoriaLogs by `request.id` (= the `X-Request-Id` above) and by the OTel `traceId`. The two ids differ on purpose: `request.id` is the user-facing "Mã theo dõi"; `traceId` is the 32-hex id of the trace in VictoriaTraces. Find a trace from a "Mã theo dõi": query logs by `request.id`, read its `traceId`, open that trace.
+5. With observability enabled (below), find the request in VictoriaLogs and follow it:
+   - `request.id:"<requestId>"` returns the api (and web, for `/api` calls) lines of that request, each with its `traceId` (32 lowercase hex) and `spanId`.
+   - `traceId:<traceId>` returns the api, worker and web lines of the whole trace.
+   - `/select/jaeger/api/traces/<traceId>?start=<µs>&end=<µs>` on VictoriaTraces returns its spans.
+   The two ids differ on purpose: `request.id` is the user-facing "Mã theo dõi"; `traceId` is the trace id in VictoriaTraces.
+6. Socket.io: socket lines carry `socketId` under `fields`. `fields.socketId:"<socketId>"` lists the connect, event and disconnect lines of one connection; each message has its own request id.
+7. Browser: a diagnostics `net` event carries `otelTraceId`, the trace id the browser sent with `traceparent`. Search it as `traceId:<otelTraceId>`; the server side exists only if the request reached the api.
+8. Vendor, LLM and GitHub failures: `context:Outbound` lines carry `fields.errorClass` and the target and status of each attempt. Open the trace by its `traceId`.
 
 Pending or failed support reports keep the trace id; the reporter's own session trace is attached when `SUPPORT_TRACE_WINDOW_MIN` allows.
 
@@ -112,21 +121,31 @@ Pending or failed support reports keep the trace id; the reporter's own session 
 Off by default. VictoriaLogs and VictoriaTraces run under the compose profile `observability`, so `npm run db:up` does not start them.
 ```
 npm run obs:up                      # victoria-logs :9428, victoria-traces :10428 (127.0.0.1 only; VICTORIALOGS_PORT / VICTORIATRACES_PORT override)
-OBSERVABILITY_ENABLED=true npm run dev    # api + worker; set the variable in .env or the shell
+OBSERVABILITY_ENABLED=true npm run dev    # api and worker read the root .env; the web server reads only apps/web/.env* (Next), so export the web variables in the shell or put them in apps/web/.env.local
 npm run obs:down                    # stops the Victoria containers only; `npm run db:down` stops everything including them (volumes are kept)
 ```
-Variables (all optional, `.env.example`): `OBSERVABILITY_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://127.0.0.1:10428/insert/opentelemetry`, `/v1/traces` is appended), `VICTORIALOGS_URL` (default `http://127.0.0.1:9428`), `OTEL_SERVICE_NAME` (base name, default `dtsolar`; becomes `dtsolar-api` / `dtsolar-worker`), `OTEL_EXPORT_TIMEOUT_MS` (2000), `OTEL_QUEUE_MAX` (2048). Unreachable endpoints never block or crash the app: data is dropped.
+Variables (all optional, `.env.example`):
+- `OBSERVABILITY_ENABLED`: read by the api, the worker and the web server.
+- `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://127.0.0.1:10428/insert/opentelemetry`, `/v1/traces` is appended) and `VICTORIALOGS_URL` (default `http://127.0.0.1:9428`): read by the api, the worker and the web server.
+- `OTEL_SERVICE_NAME` (base name, default `dtsolar`): the process role is appended, so the services are `dtsolar-api`, `dtsolar-worker` and `dtsolar-web`.
+- `OTEL_EXPORT_TIMEOUT_MS` (2000) and `OTEL_QUEUE_MAX` (2048): read by the api, the worker and the web server.
+- `OTEL_TRACE_SCHEDULED_JOBS` (api and worker; default on): `false` turns off the root span of scheduled jobs.
+- `APP_VERSION` (default `unknown`): the span resource `service.version`; `NODE_ENV` gives `deployment.environment`.
 
-Find a request after e.g. creating a site (takes ~10-20 s until VictoriaTraces can read a new trace):
+Local dev note: `API_ORIGIN` (the `/api` rewrite target in `apps/web/next.config.mjs`) is baked in at `next build`; set it before building, or `/api` proxies to the default `:3001`.
+
+Unreachable endpoints never block or crash the app: data is dropped, and a throttled stderr warning reports it (api, worker and web).
+
+Find a request after e.g. creating a site (logs appear in ~10–20 s; a new trace can take up to about a minute before VictoriaTraces returns it):
 ```
 curl -s http://127.0.0.1:9428/select/logsql/query --data-urlencode 'query=request.id:"<X-Request-Id>"'    # logs: traceId, spanId, organizationId, userId
 curl -s http://127.0.0.1:9428/select/logsql/query --data-urlencode 'query=traceId:<traceId>'             # api + worker logs of the same trace
 curl -s "http://127.0.0.1:10428/select/jaeger/api/traces/<traceId>?start=<µs>&end=<µs>"                  # spans (Jaeger API; UIs: http://127.0.0.1:9428/select/vmui, http://127.0.0.1:10428/select/vmui)
 ```
-Spans carry `request.id`, `organization.id`, `user.id`. Details and limits: `docs/stack.md` "Observability (#302)".
+Spans carry `request.id`, `organization.id`, `user.id`, and the resource attributes `service.name` (`dtsolar-api`, `dtsolar-worker`, `dtsolar-web`), `service.version` (`APP_VERSION`) and `deployment.environment` (`NODE_ENV`). Details and limits: `docs/stack.md` "Observability (#302)".
 
 ### Observability in production (#388)
-`docker-compose.dokploy.yml` runs `victoria-logs` (`victoriametrics/victoria-logs:v1.56.0`) and `victoria-traces` (`victoriametrics/victoria-traces:v0.13.0`) next to api and worker, and api and worker export to them (web is not traced). The defaults are non-secret compose values, so no Dokploy env edit is needed: `OBSERVABILITY_ENABLED=true`, `OTEL_EXPORTER_OTLP_ENDPOINT=http://victoria-traces:10428/insert/opentelemetry`, `VICTORIALOGS_URL=http://victoria-logs:9428`.
+`docker-compose.dokploy.yml` runs `victoria-logs` (`victoriametrics/victoria-logs:v1.56.0`) and `victoria-traces` (`victoriametrics/victoria-traces:v0.13.0`) next to api, worker and web, and all three export to them (services `dtsolar-api`, `dtsolar-worker`, `dtsolar-web`). The defaults are non-secret compose values, so no Dokploy env edit is needed: `OBSERVABILITY_ENABLED=true`, `OTEL_EXPORTER_OTLP_ENDPOINT=http://victoria-traces:10428/insert/opentelemetry`, `VICTORIALOGS_URL=http://victoria-logs:9428`. The web service gets the same `OBSERVABILITY_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` and `VICTORIALOGS_URL` values; its other `OTEL_*` settings use the code defaults. `OTEL_TRACE_SCHEDULED_JOBS` is not set in compose, so scheduled-job spans are on in production.
 - **Exposure:** private compose network only. No `ports`, no Traefik labels/domain, not on the Dokploy network, so nothing is reachable from the internet and there is no auth to bypass. Operators go through the Dokploy host (below).
 - **Data:** named volumes `victoria_logs_data` (`/vlogs`) and `victoria_traces_data` (`/vtraces`), separate from Postgres/Redis/storage. Logs carry the same redacted `AppLogger` records as `app_logs` (see "Data kept out of telemetry" in `docs/stack.md`).
 - **Retention and disk:** `-retentionPeriod=14d` and `-retention.maxDiskSpaceUsageBytes=5GiB` on each service (older daily partitions are dropped first), so at most about 10 GiB in total.
