@@ -22,7 +22,7 @@ describe('queue', () => {
   it('is bounded to 100 and drops the oldest', () => {
     for (let i = 0; i < 130; i++) enqueue(fe(i));
     expect(queueLength()).toBe(100);
-    flush();
+    flush(); flush();
     const paths = sent.flatMap((s) => s.events.map((e) => e.path));
     expect(paths[0]).toBe('/api/v1/x30');
     expect(paths.at(-1)).toBe('/api/v1/x129');
@@ -36,6 +36,32 @@ describe('queue', () => {
     expect((sent[0].init.headers as Record<string, string>)['X-Session-Id']).toMatch(/^[\w.:-]{8,64}$/);
     expect((sent[0].init.headers as Record<string, string>).Authorization).toBe('Bearer tok-abc');
     for (const s of sent) expect(JSON.stringify({ events: s.events }).length).toBeLessThan(32 * 1024);
+  });
+});
+
+describe('byte budget and keepalive', () => {
+  it('measures real UTF-8 bytes: every body ≤ 24 KB with multibyte Vietnamese text, one request per flush', () => {
+    const vi3 = 'Lỗi không tải được biểu đồ sản lượng điện mặt trời ở công trình ';
+    for (let i = 0; i < 50; i++) recordJsError('Error', `#${i} ${vi3.repeat(8)}`, `E\n${'  at hàm_số_ệ (http://l/ứng-dụng.js:1:1)\n'.repeat(5)}`);
+    expect(queueLength()).toBe(50);
+    let flushes = 0;
+    while (queueLength() > 0 && flushes < 50) { const before = sent.length; flush(); flushes++; expect(sent.length - before).toBeLessThanOrEqual(1); }
+    expect(sent.length).toBeGreaterThan(1);
+    let total = 0;
+    for (const s of sent) {
+      expect(new TextEncoder().encode(String(s.init.body)).length).toBeLessThanOrEqual(24 * 1024);
+      expect(s.init.keepalive).toBe(true);
+      total += s.events.length;
+    }
+    expect(total).toBe(50);
+  });
+  it('a flush issues at most one keepalive request, leaving the rest queued', () => {
+    for (let i = 0; i < 100; i++) enqueue(fe(i));
+    flush();
+    expect(sent).toHaveLength(1);
+    expect(queueLength()).toBe(50);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(sent).toHaveLength(2);
   });
 });
 

@@ -47,25 +47,32 @@ export function enqueue(e: BrowserTelemetryEvent): void {
 
 export const queueLength = (): number => queue.length;
 
-/** Take the queue and send it in ≤50-event, ≤24 KB batches. Errors, 4xx and 5xx are swallowed; no retry. */
+const encoder = new TextEncoder();
+const byteLen = (s: string): number => encoder.encode(s).length;
+
+/**
+ * Send ONE keepalive batch (≤50 events, ≤24 KB of real UTF-8 bytes) per flush: parallel keepalive requests share the browser's
+ * 64 KB in-flight budget and the excess is silently rejected. The rest stays queued for the next flush (bounded, oldest dropped).
+ * Errors, 4xx and 5xx are swallowed; no retry.
+ */
 export function flush(): void {
   try {
     const token = getToken();
-    const events = queue;
-    queue = [];
-    if (!token || !started || events.length === 0) return;
+    if (!token || !started) { queue = []; return; }
+    const batch: BrowserTelemetryEvent[] = [];
+    let bytes = byteLen('{"events":[]}');
     let i = 0;
-    while (i < events.length) {
-      const batch: BrowserTelemetryEvent[] = [];
-      let bytes = 20;
-      while (i < events.length && batch.length < L.maxEvents) {
-        const n = JSON.stringify(events[i]).length + 1;
-        if (batch.length > 0 && bytes + n > MAX_BYTES) break;
-        batch.push(events[i++]);
-        bytes += n;
+    for (; i < queue.length && batch.length < L.maxEvents; i++) {
+      const n = byteLen(JSON.stringify(queue[i])) + 1;
+      if (n + bytes > MAX_BYTES) {
+        if (batch.length === 0) continue; // a single event that is still too large after clipping is dropped
+        break;
       }
-      send(batch, token);
+      batch.push(queue[i]);
+      bytes += n;
     }
+    queue = queue.slice(i);
+    if (batch.length > 0) send(batch, token);
   } catch { /* swallow */ }
 }
 
