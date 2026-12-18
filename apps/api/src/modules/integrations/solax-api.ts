@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { DeviceStatus, VendorReadingInput } from '@dt/shared';
+import type { AppTokenSource } from './solax-app-token.cache';
 import { epochIso, externalId, numeric, objectOf, rowsOf, VendorError, vendorForm, vendorGet, type JsonRecord } from './vendor-http';
 
 /** SolaX Cloud data centres. Own-property lookup only. */
@@ -12,7 +13,7 @@ const AUTH_FAILURE = new Set([10400, 10402]);
 const REFRESH_REJECTED = new Set([10400, 10401, 10402]);
 type Credentials = Record<string, string>;
 export type PersistCredentials = (patch: Record<string, string>) => Promise<void>;
-export interface SolaxOptions { pauseMs?: number; now?: () => number }
+export interface SolaxOptions { pauseMs?: number; now?: () => number; /** Shared per-app token store; absent or unavailable = per-connection token in the sealed credentials. */ tokens?: AppTokenSource }
 
 export function solaxHost(config: Record<string, string> | null | undefined): string {
   const region = config?.region?.trim() || 'eu';
@@ -89,13 +90,19 @@ export async function solaxPull(plantId: string, config: Record<string, string>,
     }
   }
 
-  const mint = async (): Promise<string> => {
-    const t = tokenResult(await vendorForm(`${host}/openapi/auth/oauth/token`, '/openapi/auth/oauth/token', { client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'client_credentials' }));
+  const mintRaw = async (): Promise<ReturnType<typeof tokenResult>> =>
+    tokenResult(await vendorForm(`${host}/openapi/auth/oauth/token`, '/openapi/auth/oauth/token', { client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'client_credentials' }));
+  // Per-connection fallback (no shared store, or Redis down): cache the token in this connection's sealed credentials.
+  const mintLocal = async (): Promise<string> => {
+    const t = await mintRaw();
     await save({ appAccessToken: t.accessToken, appAccessTokenExpiresAt: t.expiresAt });
     return t.accessToken;
   };
+  // Shared mode never reads or writes the per-connection appAccessToken fields: a stale copy could be a token SolaX already invalidated.
+  const tokens = opts.tokens;
   const cachedExp = Date.parse(creds.appAccessTokenExpiresAt ?? '');
-  let token = creds.appAccessToken && Number.isFinite(cachedExp) && cachedExp - now() > DAY ? creds.appAccessToken : await mint();
+  const local = () => creds.appAccessToken && Number.isFinite(cachedExp) && cachedExp - now() > DAY ? creds.appAccessToken : mintLocal();
+  let token = (tokens && await tokens.obtain(mintRaw, now)) || await local();
 
   const call = async (path: string, query: Record<string, string>): Promise<JsonRecord> => {
     for (let attempt = 0; ; attempt++) {
@@ -104,7 +111,7 @@ export async function solaxPull(plantId: string, config: Record<string, string>,
       const res = await vendorGet(`${host}${path}`, path, query, { Authorization: `bearer ${token}` });
       const code = Number(res.code);
       if (code === 10000) return res;
-      if (AUTH_FAILURE.has(code) && attempt === 0) { token = await mint(); continue; } // re-mint once, retry once
+      if (AUTH_FAILURE.has(code) && attempt === 0) { token = (tokens && await tokens.replace(token, mintRaw, now)) || await mintLocal(); continue; } // re-mint once (CAS when shared), retry once
       throw businessError(code);
     }
   };
