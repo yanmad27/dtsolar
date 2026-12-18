@@ -2,6 +2,7 @@ import { createHash, createSign } from 'node:crypto';
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { APP_ENV } from '../../../config/config.module';
 import type { AppEnv, GithubAppEnv } from '../../../config/env';
+import { githubPathTemplate, tracedFetch } from '../../../observability/outbound';
 import { GithubError } from './github.error';
 
 const TIMEOUT_MS = 15_000;
@@ -95,7 +96,7 @@ export class AppAuth implements GithubAuth {
     this.lastJwt = signAppJwt(this.app.appId, this.app.privateKeyPem);
     let res: Response;
     try {
-      res = await fetch(`${this.apiUrl.replace(/\/+$/, '')}${path}`, {
+      res = await tracedFetch({ target: 'github:app', pathTemplate: githubPathTemplate(path) }, `${this.apiUrl.replace(/\/+$/, '')}${path}`, {
         method,
         headers: { Authorization: `Bearer ${this.lastJwt}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'dtsolar-support', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),

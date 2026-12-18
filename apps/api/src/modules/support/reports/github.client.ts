@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { APP_ENV } from '../../../config/config.module';
 import type { AppEnv } from '../../../config/env';
 import { AppAuth, GithubAuthProvider } from './github-auth.provider';
+import { githubPathTemplate, tracedFetch } from '../../../observability/outbound';
 import { GithubError } from './github.error';
 
 export { GithubError };
@@ -38,7 +39,7 @@ export class GithubClient {
   /** One App-mode 401 (expired/revoked installation token) invalidates the cache and retries once with a fresh token. */
   private async call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; json: unknown }> {
     for (let attempt = 0; ; attempt++) {
-      const used: { authorization?: string } = {};
+      const used: { authorization?: string; attempt: number } = { attempt };
       try {
         return await this.callOnce(method, path, body, used);
       } catch (e) {
@@ -48,12 +49,12 @@ export class GithubClient {
     }
   }
 
-  private async callOnce(method: 'GET' | 'POST', path: string, body: unknown, used: { authorization?: string }): Promise<{ status: number; json: unknown }> {
+  private async callOnce(method: 'GET' | 'POST', path: string, body: unknown, used: { authorization?: string; attempt: number }): Promise<{ status: number; json: unknown }> {
     const authorization = await this.auth.getAuthHeader();
     used.authorization = authorization;
     let res: Response;
     try {
-      res = await fetch(`${this.env.support.githubApiUrl.replace(/\/+$/, '')}${path}`, {
+      res = await tracedFetch({ target: 'github', pathTemplate: githubPathTemplate(path), attempt: used.attempt }, `${this.env.support.githubApiUrl.replace(/\/+$/, '')}${path}`, {
         method,
         headers: {
           Authorization: authorization, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',

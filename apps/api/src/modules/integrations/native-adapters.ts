@@ -38,7 +38,7 @@ export class NativeAdapters {
   private async deye(c: VendorConnection, credentials: Credentials): Promise<VendorReadingInput[]> {
     const deadline = Date.now() + 85_000;
     const base = c.config.region === 'us' ? 'https://us1-developer.deyecloud.com/v1.0' : 'https://eu1-developer.deyecloud.com/v1.0';
-    const token = await vendorPost(`${base}/account/token?appId=${encodeURIComponent(credentials.appId)}`, JSON.stringify({
+    const token = await vendorPost(`${base}/account/token?appId=${encodeURIComponent(credentials.appId)}`, '/account/token', JSON.stringify({
       appSecret: credentials.appSecret, email: credentials.email,
       password: createHash('sha256').update(credentials.password).digest('hex'),
       ...(credentials.companyId ? { companyId: credentials.companyId } : {}),
@@ -47,7 +47,7 @@ export class NativeAdapters {
     const call = async (path: string, data: unknown) => {
       if (Date.now() > deadline) throw new VendorError('Đồng bộ vượt thời gian cho phép; cần chia nhỏ trạm');
       await pause();
-      const r = await vendorPost(`${base}${path}`, JSON.stringify(data), { Authorization: `bearer ${token.accessToken}` });
+      const r = await vendorPost(`${base}${path}`, path, JSON.stringify(data), { Authorization: `bearer ${token.accessToken}` });
       if (r.success !== true) throw new VendorError('Deye từ chối yêu cầu; kiểm tra quyền trạm và quota');
       return r;
     };
@@ -99,7 +99,7 @@ export class NativeAdapters {
       const md5 = createHash('md5').update(body).digest('base64'); const date = new Date().toUTCString();
       const type = 'application/json;charset=UTF-8';
       const sign = createHmac('sha1', credentials.keySecret).update(['POST', md5, type, date, path].join('\n')).digest('base64');
-      const r = await vendorPost(`https://www.soliscloud.com:13333${path}`, body, { 'Content-Type': type, 'Content-MD5': md5, Date: date, Authorization: `API ${credentials.keyId}:${sign}` });
+      const r = await vendorPost(`https://www.soliscloud.com:13333${path}`, path, body, { 'Content-Type': type, 'Content-MD5': md5, Date: date, Authorization: `API ${credentials.keyId}:${sign}` });
       if (r.success !== true || String(r.code) !== '0') throw new VendorError('Solis từ chối yêu cầu; kiểm tra key, quyền trạm, chữ ký và quota');
       return objectOf(r.data);
     };

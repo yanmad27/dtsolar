@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_ENV } from '../../../config/config.module';
 import type { AppEnv } from '../../../config/env';
+import { tracedFetch } from '../../../observability/outbound';
 
 export interface LlmMessage { role: 'system' | 'user' | 'assistant'; content: string }
 export interface LlmRequest {
@@ -44,7 +45,7 @@ export class LlmClient {
     let last: LlmError = new LlmError('network');
     for (let attempt = 0; attempt <= req.retries; attempt++) {
       try {
-        return await this.once(url, llmApiKey, body, req.timeoutMs);
+        return await this.once(url, llmApiKey, body, req.timeoutMs, attempt);
       } catch (e) {
         last = e instanceof LlmError ? e : new LlmError('network');
         const retryable = last.kind === 'timeout' || last.kind === 'network' || (last.kind === 'http' && (last.status === 429 || (last.status ?? 0) >= 500));
@@ -54,10 +55,10 @@ export class LlmClient {
     throw last;
   }
 
-  private async once(url: string, key: string, body: string, timeoutMs: number): Promise<LlmResult> {
+  private async once(url: string, key: string, body: string, timeoutMs: number, attempt = 0): Promise<LlmResult> {
     let res: Response;
     try {
-      res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body, signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
+      res = await tracedFetch({ target: 'llm', pathTemplate: '/v1/chat/completions', attempt }, url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body, signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
     } catch (e) {
       throw new LlmError((e as Error).name === 'TimeoutError' || (e as Error).name === 'AbortError' ? 'timeout' : 'network');
     }
