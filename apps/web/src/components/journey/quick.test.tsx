@@ -126,3 +126,19 @@ describe('PR #279 follow-ups', () => {
     expect(await screen.findByText(/Không tải được danh sách cần cập nhật/)).toBeTruthy();
   });
 });
+
+describe('QuickAdvance with a pending one-click advance', () => {
+  it('flushes it, posts the stage once and shows no error', async () => {
+    const { StageLine } = await import('./StageLine');
+    const { QuickAdvance } = await import('./QuickAdvance');
+    const d = dates({ lap_dat: { enteredAt: '2026-12-01T00:00:00.000Z', estimated: false } });
+    wrap(<><StageLine siteId="7" siteName="NM" lifecycleStage="lap_dat" stageDates={d as never} /><QuickAdvance siteId="7" siteName="NM" current="lap_dat" stageDates={d as never} /></>);
+    fireEvent.click(screen.getByRole('button', { name: 'Hoàn thành giai đoạn Vận hành hôm nay' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chuyển sang Vận hành' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+    await waitFor(() => expect(api.mock.calls.filter((c) => c[0] === '/sites/7/stage-transitions')).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.mock.calls.filter((c) => c[0] === '/sites/7/stage-transitions')).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

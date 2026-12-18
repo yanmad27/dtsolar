@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, Activity } from 'lucide-react';
 import {
-  PermissionCode, CONNECTOR_VENDOR_LABELS, SITE_STATUS_LABELS,
+  PermissionCode, CONNECTOR_VENDOR_LABELS, SITE_LIFECYCLE_STAGES, SITE_STATUS_LABELS,
   type AlertDto, type SiteStatus, type TicketDto,
 } from '@dt/shared';
 import { AttachmentList, Badge, Can, usePermission, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, PageHeader, Stepper, StatusBadge, formatDate, formatMWp, formatNumber, type Column } from '@/core';
@@ -73,7 +73,7 @@ export default function ProjectHubPage() {
       </Card>
 
       <Card title="Vòng đời công trình">
-        {s.isDraft ? <Stepper steps={steps} /> : <StageLine siteId={s.id} siteName={s.name} lifecycleStage={s.lifecycleStage} stageDates={s.stageDates} />}
+        {s.isDraft ? <Stepper steps={steps} /> : <StageLine siteId={s.id} siteName={s.name} lifecycleStage={s.lifecycleStage} stageDates={s.stageDates} fallbackAt={Object.fromEntries(SITE_LIFECYCLE_STAGES.map((st, i) => [st, steps[i]?.at ?? null]))} />}
         {!s.isDraft && <div className="mt-3"><QuickAdvance siteId={s.id} siteName={s.name} current={s.lifecycleStage} stageDates={s.stageDates} /></div>}
         {hasEstimate && <p className="mt-3 text-xs text-muted">~ ngày ước tính (chưa có lịch sử chuyển giai đoạn).</p>}
         {note && <p className="mt-3 text-sm text-muted">{note}</p>}

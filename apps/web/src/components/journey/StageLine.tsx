@@ -1,81 +1,92 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { SITE_LIFECYCLE_LABELS, SiteStagePermission, type SiteLifecycleStage, type SiteStageDates } from '@dt/shared';
+import { SITE_LIFECYCLE_LABELS, SITE_LIFECYCLE_STAGES, SiteStagePermission, type SiteLifecycleStage, type SiteStageDates } from '@dt/shared';
 import { Button, usePermission, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useStageTransition } from '@/lib/api/hooks';
-import { dayToIso, latestStageEntry, realToday, stageCells } from './journeyLogic';
-import { nextLifecycleStage } from './QuickAdvance';
+import { dayToIso, latestStageEntry, nextLifecycleStage, realToday, stageCells } from './journeyLogic';
+import { registerPendingStage, unregisterPendingStage } from './pendingStage';
 
 const UNDO_MS = 6000;
+const SAVED_HOLD_MS = 4000; // keep the optimistic view this long after a save, until the refetched site shows the stage
+const EMPTY_DATES = Object.fromEntries(SITE_LIFECYCLE_STAGES.map((s) => [s, null])) as SiteStageDates;
 
-interface Pending { to: SiteLifecycleStage; enteredAt: string; commit: () => Promise<void> }
-/** Pending (not yet saved) one-click advances by site; other stage actions on the same site flush first. */
-const pendingBySite = new Map<string, Pending>();
-export const flushPendingStage = async (siteId: string): Promise<void> => { await pendingBySite.get(siteId)?.commit(); };
+type Phase = 'window' | 'saving' | 'saved';
 
 /**
  * One horizontal line of lifecycle stages. With `sites:stage_write`, the NEXT stage is a button: one click shows it done today at once and starts a
- * short undo window ("Hoàn tác" = nothing was sent). When the window ends (or on unmount / another stage action on the site) the existing
- * `POST /sites/:id/stage-transitions` is called once, so history never records a mis-click. Without the permission the line is read-only.
+ * short undo window ("Hoàn tác" = nothing was sent). When the window ends (or on unmount / another stage action on the site, via `flushPendingStage`)
+ * the existing `POST /sites/:id/stage-transitions` is called once, so history never records a mis-click. Without the permission the line is read-only.
+ * `fallbackAt` = display dates for cells with no history date (e.g. commissioning date).
  */
-export function StageLine({ siteId, siteName, lifecycleStage, stageDates, isDraft }: { siteId: string; siteName: string; lifecycleStage: SiteLifecycleStage | null | undefined; stageDates?: SiteStageDates | null; isDraft?: boolean }) {
+export function StageLine({ siteId, siteName, lifecycleStage, stageDates, isDraft, fallbackAt }: { siteId: string; siteName: string; lifecycleStage: SiteLifecycleStage | null | undefined; stageDates?: SiteStageDates | null; isDraft?: boolean; fallbackAt?: Partial<Record<SiteLifecycleStage, string | null>> }) {
   const mutation = useStageTransition(siteId);
   const { toast } = useToast();
   const canWrite = usePermission(SiteStagePermission.WRITE);
   const [pending, setPending] = useState<{ to: SiteLifecycleStage; enteredAt: string } | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [phase, setPhase] = useState<Phase>('window');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const alive = useRef(true);
-  const commitRef = useRef<() => Promise<void>>(async () => {});
+  const runRef = useRef<(() => Promise<boolean>) | null>(null);
+  const regRef = useRef<{ to: SiteLifecycleStage; enteredAt: string; run: () => Promise<boolean> } | null>(null);
   const mutate = useRef(mutation.mutateAsync);
   mutate.current = mutation.mutateAsync;
-  useEffect(() => { alive.current = true; return () => { alive.current = false; void commitRef.current(); }; }, []);
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  useEffect(() => { alive.current = true; return () => { alive.current = false; clearTimeout(timer.current); void runRef.current?.(); }; }, []);
 
-  useEffect(() => { if (pending && lifecycleStage === pending.to) setPending(null); }, [pending, lifecycleStage]);
+  useEffect(() => { if (pending && phase === 'saved' && lifecycleStage === pending.to) setPending(null); }, [pending, phase, lifecycleStage]);
+  useEffect(() => { // closing/reloading the tab inside the undo window would drop the change: ask the browser to confirm
+    if (!pending || phase !== 'window') return;
+    const guard = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [pending, phase]);
 
   const shown = pending ? pending.to : lifecycleStage;
-  const shownDates: SiteStageDates | null | undefined = pending && stageDates ? { ...stageDates, [pending.to]: { enteredAt: pending.enteredAt, estimated: false } } : stageDates;
+  const shownDates: SiteStageDates | null | undefined = pending ? { ...(stageDates ?? EMPTY_DATES), [pending.to]: { enteredAt: pending.enteredAt, estimated: false } } : stageDates;
   const next = nextLifecycleStage(shown);
-  const cells = stageCells(shown, shownDates);
-  const interactive = canWrite && !isDraft && !saving;
+  const cells = stageCells(shown, shownDates).map((c) => (c.at === '—' && c.state !== 'todo' && fallbackAt?.[c.stage] ? { ...c, at: fallbackAt[c.stage] as string } : c));
+  const interactive = canWrite && !isDraft && !pending;
 
   function advance() {
-    if (!next || pending || saving) return;
+    if (!next || pending) return;
     const latest = latestStageEntry(stageDates);
     const day = realToday();
     const enteredAt = latest && day <= latest.day ? latest.iso : dayToIso(day); // never before the latest entry (API rule)
     const entry = { to: next, enteredAt };
-    let done = false;
-    const commit = async () => {
-      if (done) return;
-      done = true;
+    let started: Promise<boolean> | null = null;
+    const run = () => started ??= (async () => {
       clearTimeout(timer.current);
-      pendingBySite.delete(siteId);
-      commitRef.current = async () => {};
-      if (alive.current) setSaving(true);
+      runRef.current = null;
+      if (alive.current) setPhase('saving');
       try {
         await mutate.current({ toStage: entry.to, enteredAt, note: null });
-        if (alive.current) toast({ title: `Đã ghi nhận giai đoạn ${SITE_LIFECYCLE_LABELS[entry.to]}`, tone: 'success' });
-        return; // success: the effect below clears the optimistic state once the refetched site shows the new stage
+        toastRef.current({ title: `Đã ghi nhận giai đoạn ${SITE_LIFECYCLE_LABELS[entry.to]}`, tone: 'success' });
+        if (alive.current) { setPhase('saved'); timer.current = setTimeout(() => { if (alive.current) setPending(null); }, SAVED_HOLD_MS); }
+        return true;
       } catch (err) {
-        if (alive.current) setPending(null);
-        if (alive.current) toast({ title: err instanceof HttpError && err.status === 409 ? 'Công trình đã ở giai đoạn này.' : 'Không lưu được giai đoạn. Đã hoàn lại.', tone: 'error' });
+        toastRef.current({ title: err instanceof HttpError && err.status === 409 ? 'Công trình đã ở giai đoạn này.' : 'Không lưu được giai đoạn. Đã hoàn lại.', tone: 'error' });
+        if (alive.current) setPending(null); // roll back
+        return false;
       } finally {
-        if (alive.current) setSaving(false);
+        unregisterPendingStage(siteId, reg);
       }
-    };
-    commitRef.current = commit;
-    pendingBySite.set(siteId, { ...entry, commit });
+    })();
+    const reg = { ...entry, run };
+    runRef.current = run;
+    regRef.current = reg;
+    registerPendingStage(siteId, reg);
+    setPhase('window');
     setPending(entry);
     toast({ title: `Đã chuyển sang ${SITE_LIFECYCLE_LABELS[next]}`, description: 'Bấm "Hoàn tác" trong vài giây nếu bấm nhầm.', tone: 'info', durationMs: UNDO_MS });
-    timer.current = setTimeout(() => void commit(), UNDO_MS);
+    timer.current = setTimeout(() => void run(), UNDO_MS);
   }
 
   function undo() {
     clearTimeout(timer.current);
-    pendingBySite.delete(siteId);
-    commitRef.current = async () => {};
+    if (regRef.current) unregisterPendingStage(siteId, regRef.current);
+    runRef.current = null;
     setPending(null);
     toast({ title: 'Đã hoàn tác', tone: 'info' });
   }
@@ -95,14 +106,14 @@ export function StageLine({ siteId, siteName, lifecycleStage, stageDates, isDraf
           return (
             <li key={c.stage} data-state={c.state} aria-current={c.state === 'current' ? 'step' : undefined} className="flex min-w-0 flex-1">
               {isNext
-                ? <button type="button" disabled={saving} aria-label={`Hoàn thành giai đoạn ${c.label} hôm nay`} onClick={advance}
+                ? <button type="button" aria-label={`Hoàn thành giai đoạn ${c.label} hôm nay`} onClick={advance}
                     className={`${base} w-full cursor-pointer border-dashed border-brand-600 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:opacity-60`}>{inner}</button>
                 : <div className={`${base} w-full`}>{inner}</div>}
             </li>
           );
         })}
       </ol>
-      {pending && !saving && (
+      {pending && phase === 'window' && (
         <p className="flex items-center gap-2 text-xs text-muted" role="status">
           Đã chuyển sang {SITE_LIFECYCLE_LABELS[pending.to]}.
           <Button size="sm" variant="secondary" onClick={undo}>Hoàn tác</Button>

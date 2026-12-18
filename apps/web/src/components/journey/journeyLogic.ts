@@ -33,3 +33,8 @@ export function latestStageEntry(dates?: SiteStageDates | null): { iso: string; 
   const iso = isos.at(-1);
   return iso ? { iso, day: vnDateOf(new Date(iso)) } : null;
 }
+
+export const nextLifecycleStage = (current: SiteLifecycleStage | null | undefined): SiteLifecycleStage | undefined => {
+  const i = current ? SITE_LIFECYCLE_STAGES.indexOf(current) : -1;
+  return i >= 0 ? SITE_LIFECYCLE_STAGES[i + 1] : undefined;
+};

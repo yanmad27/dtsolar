@@ -5,8 +5,8 @@ import { Button, Can, DatePicker, Select, useToast } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useBulkStageTransition } from '@/lib/api/hooks';
 import { LogActivityCheckbox, useLogActivity } from './LogActivityOption';
-import { dayToIso, realToday } from './journeyLogic';
-import { nextLifecycleStage } from './QuickAdvance';
+import { dayToIso, nextLifecycleStage, realToday } from './journeyLogic';
+import { flushPendingStage } from './pendingStage';
 
 export interface BulkSite { id: string; name: string; lifecycleStage?: SiteLifecycleStage | null }
 
@@ -47,6 +47,7 @@ export function BulkStageBar({ customerId, selected, onDone }: { customerId: str
     if (!stage) { setError('Vui lòng chọn giai đoạn đích.'); return; }
     if (!day) { setError('Vui lòng nhập ngày hợp lệ (dd/MM/yyyy).'); return; }
     if (tooMany) { setError(`Chỉ chọn tối đa ${BULK_STAGE_MAX_SITES} công trình mỗi lần.`); return; }
+    await Promise.all(selected.map((x) => flushPendingStage(x.id))); // save pending one-click advances first
     const body: BulkStageTransitionInput = { siteIds: selected.map((s) => s.id), toStage: stage, enteredAt: date !== null ? dayToIso(day) : new Date().toISOString(), ...(log.activity ? { logActivity: log.activity } : {}) };
     try {
       await mutation.mutateAsync(body);

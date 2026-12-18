@@ -66,4 +66,72 @@ describe('StageLine one-click', () => {
     await wrap();
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
+
+  it('no Hoàn tác after the save was sent / succeeded', async () => {
+    await wrap();
+    fireEvent.click(nextBtn());
+    await tick(6500);
+    expect(calls()).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull();
+    await tick(5000); // optimistic hold ends even if the site prop never changes
+    expect(nextBtn()).toBeTruthy();
+  });
+  it('failure after unmount still shows the error toast (provider stays mounted)', async () => {
+    const { StageLine } = await import('./StageLine');
+    let fail!: () => void;
+    api.mockImplementation(() => new Promise((_, rej) => { fail = () => rej(new Error('x')); }));
+    const tree = (show: boolean) => <QueryClientProvider client={qc}><ToastProvider>{show && <StageLine siteId="7" siteName="NM" lifecycleStage="khao_sat" stageDates={dates as never} />}</ToastProvider></QueryClientProvider>;
+    const qc = new QueryClient();
+    const r = render(tree(true));
+    fireEvent.click(nextBtn());
+    r.rerender(tree(false));
+    await tick(0);
+    expect(calls()).toHaveLength(1);
+    fail(); await tick(0);
+    expect(screen.getByText('Không lưu được giai đoạn. Đã hoàn lại.')).toBeTruthy();
+  });
+  it('flush while the save is in flight awaits it: one POST, committed stage returned', async () => {
+    const { flushPendingStage } = await import('./pendingStage');
+    let ok!: () => void;
+    api.mockImplementation(() => new Promise((res) => { ok = () => res({ id: '1' }); }));
+    await wrap();
+    fireEvent.click(nextBtn());
+    await tick(6500);
+    expect(calls()).toHaveLength(1);
+    let out: unknown = 'unset';
+    void flushPendingStage('7').then((v) => { out = v; });
+    await tick(0);
+    expect(out).toBe('unset'); // still waiting for the in-flight save
+    ok(); await tick(0);
+    expect(out).toEqual({ to: 'bao_gia', enteredAt: '2026-12-13T17:00:00.000Z' });
+    expect(calls()).toHaveLength(1);
+  });
+  it('beforeunload is guarded only while the undo window is open', async () => {
+    await wrap();
+    const ev = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+    expect(ev()).toBe(false);
+    fireEvent.click(nextBtn());
+    expect(ev()).toBe(true);
+    await tick(6500);
+    expect(ev()).toBe(false);
+  });
+  it('late-UTC instant lands on the Vietnam day; an earlier-or-same latest entry clamps to it', async () => {
+    vi.setSystemTime(new Date('2026-12-13T18:00:00.000Z')); // 14/12 01:00 in Vietnam
+    await wrap();
+    fireEvent.click(nextBtn());
+    await tick(6500);
+    expect(JSON.parse((calls()[0][1] as RequestInit).body as string).enteredAt).toBe('2026-12-13T17:00:00.000Z'); // start of 14/12 VN
+    cleanup(); api.mockClear();
+    vi.setSystemTime(new Date('2026-12-03T05:00:00.000Z')); // before the latest entry (05/12): clamp to it
+    await wrap();
+    fireEvent.click(nextBtn());
+    await tick(6500);
+    expect(JSON.parse((calls()[0][1] as RequestInit).body as string).enteredAt).toBe('2026-12-05T00:00:00.000Z');
+  });
+  it('shows the optimistic date even when stageDates is null', async () => {
+    const { StageLine } = await import('./StageLine');
+    render(<QueryClientProvider client={new QueryClient()}><ToastProvider><StageLine siteId="7" siteName="NM" lifecycleStage="khao_sat" stageDates={null} /></ToastProvider></QueryClientProvider>);
+    fireEvent.click(nextBtn());
+    expect(screen.getByText('14/12/2026')).toBeTruthy();
+  });
 });

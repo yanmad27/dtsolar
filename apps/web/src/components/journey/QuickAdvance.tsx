@@ -1,13 +1,13 @@
 'use client';
 import { useState, type ReactNode } from 'react';
-import { SITE_LIFECYCLE_LABELS, SITE_LIFECYCLE_STAGES, SiteStagePermission, type SiteLifecycleStage, type SiteStageDates, type SiteStageTransitionWithActivityInput } from '@dt/shared';
-import { Button, Can, DatePicker, formatVnDate, useToast } from '@/core';
+import { SITE_LIFECYCLE_LABELS, SiteStagePermission, type SiteLifecycleStage, type SiteStageDates, type SiteStageTransitionWithActivityInput } from '@dt/shared';
+import { Button, Can, DatePicker, formatVnDate, useToast, vnDateOf } from '@/core';
 import { HttpError } from '@/lib/api/client';
 import { useStageTransition } from '@/lib/api/hooks';
 import { LogActivityCheckbox, recordedToast, useLogActivity } from './LogActivityOption';
-import { flushPendingStage } from './StageLine';
+import { flushPendingStage } from './pendingStage';
 import { StageTransitionDialog } from './StageTransitionDialog';
-import { dayToIso, latestStageEntry, realToday } from './journeyLogic';
+import { dayToIso, latestStageEntry, nextLifecycleStage, realToday } from './journeyLogic';
 
 const NOTE_MAX = 500;
 
@@ -18,11 +18,6 @@ export const STAGE_NOTE_TEMPLATES: Partial<Record<SiteLifecycleStage, string[]>>
   lap_dat: ['Đã ký hợp đồng, bắt đầu lắp đặt', 'Vật tư đã về công trình'],
   van_hanh: ['Đã nghiệm thu, đưa vào vận hành', 'Đã đấu nối và hòa lưới'],
   bao_tri: ['Chuyển sang bảo trì định kỳ', 'Có sự cố cần bảo trì'],
-};
-
-export const nextLifecycleStage = (current: SiteLifecycleStage | null | undefined): SiteLifecycleStage | undefined => {
-  const i = current ? SITE_LIFECYCLE_STAGES.indexOf(current) : -1;
-  return i >= 0 ? SITE_LIFECYCLE_STAGES[i + 1] : undefined;
 };
 
 export interface QuickAdvanceProps {
@@ -61,11 +56,18 @@ export function QuickAdvance({ siteId, siteName, current, stageDates, isDraft, b
   async function confirm() {
     if (!next) return;
     setError(null);
+    const flushed = await flushPendingStage(siteId); // a pending one-click advance is saved first
+    if (flushed?.to === next) { // already recorded by the one-click line: do not post the same stage again (409)
+      toast({ title: `Đã ghi nhận giai đoạn ${SITE_LIFECYCLE_LABELS[next]}`, description: note.trim() || log.activity ? 'Ghi chú/hoạt động chưa được lưu; hãy thêm bằng "Thêm hoạt động".' : undefined, tone: 'info' });
+      close(); onDone?.(); return;
+    }
     if (!day) { setError('Vui lòng nhập ngày hợp lệ (dd/MM/yyyy).'); return; }
-    if (minDay && day < minDay) { setError(`Ngày chuyển không được trước ${formatVnDate(minDay)} (mốc giai đoạn gần nhất).`); return; }
-    const base: SiteStageTransitionWithActivityInput = { toStage: next, enteredAt: latest && day === latest.day ? latest.iso : dayToIso(day), note: note.trim() || null, ...(log.activity ? { activity: log.activity } : {}) };
+    const flushedDay = flushed ? vnDateOf(new Date(flushed.enteredAt)) : null;
+    const floor = flushedDay && (!minDay || flushedDay > minDay) ? flushedDay : minDay;
+    if (floor && day < floor) { setError(`Ngày chuyển không được trước ${formatVnDate(floor)} (mốc giai đoạn gần nhất).`); return; }
+    const latestIso = flushed && floor === flushedDay ? flushed.enteredAt : latest?.iso;
+    const base: SiteStageTransitionWithActivityInput = { toStage: next, enteredAt: latestIso && day === floor ? latestIso : dayToIso(day), note: note.trim() || null, ...(log.activity ? { activity: log.activity } : {}) };
     try {
-      await flushPendingStage(siteId);
       await mutation.mutateAsync(buildPayload ? buildPayload(base) : base);
       toast({ title: recordedToast(SITE_LIFECYCLE_LABELS[next], !!base.activity), tone: 'success' });
       close();

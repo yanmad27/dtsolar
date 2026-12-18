@@ -9,6 +9,7 @@ import { HttpError } from '@/lib/api/client';
 import { useJourneySuggestions, useStageTransition } from '@/lib/api/hooks';
 import { ActivityDialog } from './ActivityDialog';
 import { activityTypeForStage, useLogActivity } from './LogActivityOption';
+import { flushPendingStage } from './pendingStage';
 import { StageTransitionDialog } from './StageTransitionDialog';
 import { dayToIso, realToday } from './journeyLogic';
 
@@ -27,7 +28,8 @@ export function SuggestionCard({ s, showCustomer = true }: { s: JourneySuggestio
   async function confirm() {
     if (!s.siteId || !s.suggestedStage) return;
     try {
-      await transition.mutateAsync({ toStage: s.suggestedStage, enteredAt: dayToIso(realToday()), note: s.reason.slice(0, NOTE_MAX), ...(log.activity ? { activity: log.activity } : {}) });
+      const flushed = await flushPendingStage(s.siteId);
+      if (flushed?.to !== s.suggestedStage) await transition.mutateAsync({ toStage: s.suggestedStage, enteredAt: dayToIso(realToday()), note: s.reason.slice(0, NOTE_MAX), ...(log.activity ? { activity: log.activity } : {}) });
       toast({ title: `Đã chuyển ${s.siteName ?? 'công trình'} sang giai đoạn ${stageLabel(s.suggestedStage)}`, tone: 'success' });
     } catch (err) {
       toast({ title: 'Không chuyển được giai đoạn', description: err instanceof HttpError ? err.message : 'Vui lòng thử lại.', tone: 'error' });
