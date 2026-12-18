@@ -4,7 +4,7 @@ import {
   SUPPORT_REPORT_DESCRIPTION_MAX, SUPPORT_REPORT_DESCRIPTION_MIN, SUPPORT_REPORT_MAX_CLIENT_EVENTS,
   type ClientEvent, type CreateSupportReportRequest,
 } from '@dt/shared';
-import { redactString, sanitizeUrl } from '@dt/shared';
+import { isOtelTraceId, redactString, sanitizeUrl } from '@dt/shared';
 
 class ViewportDto {
   @IsInt() @Min(0) @Max(100000) w!: number;
@@ -40,7 +40,7 @@ export function sanitizeClientEvents(raw: unknown): ClientEvent[] {
       case 'error': case 'rejection': out.push({ t, type: o.type, msg: str(o.msg, 500), ...(typeof o.stack === 'string' ? { stack: str(o.stack, 1500) } : {}) }); break;
       case 'net': out.push({
         t, type: 'net', method: str(o.method, 8), path: redactString(sanitizeUrl(typeof o.path === 'string' ? o.path : '').slice(0, 255), { pii: true }),
-        status: num(o.status), ms: num(o.ms), ...(traceOf(o.traceId) ? { traceId: traceOf(o.traceId) } : {}), ...(typeof o.error === 'string' ? { error: str(o.error, 200) } : {}),
+        status: num(o.status), ms: num(o.ms), ...(traceOf(o.traceId) ? { traceId: traceOf(o.traceId) } : {}), ...(isOtelTraceId(o.otelTraceId) ? { otelTraceId: o.otelTraceId } : {}), ...(typeof o.error === 'string' ? { error: str(o.error, 200) } : {}),
       }); break;
       case 'route': out.push({ t, type: 'route', path: redactString(sanitizeUrl(typeof o.path === 'string' ? o.path : '').slice(0, 255), { pii: true }) }); break;
       case 'click': out.push({ t, type: 'click', target: str(o.target, 200) }); break;

@@ -7,6 +7,14 @@ const access = (over: Partial<LogRecord> & { path?: string; status?: number } = 
   fields: { method: 'GET', path: over.path ?? '/api/v1/sites', status: over.status ?? 200, durationMs: 3 }, ...over,
 });
 
+describe('toRow otel trace id (#394)', () => {
+  it('stores a valid 32-hex trace id next to the request id and drops anything else', () => {
+    const good = 'ab12'.repeat(8);
+    expect(toRow(access({ traceId: good }), 'api')).toMatchObject({ traceId: 'req-00000001', otelTraceId: good });
+    for (const bad of [undefined, '0'.repeat(32), 'AB12'.repeat(8), 'a'.repeat(33), 'a"b'.repeat(11)]) expect(toRow(access({ traceId: bad }), 'api')?.otelTraceId).toBeNull();
+  });
+});
+
 describe('toRow persistence rules', () => {
   it('skips health, socket.io and anonymous 2xx access lines; keeps authed access, anonymous 4xx, warn and error', () => {
     expect(toRow(access({ path: '/api/v1/health' }), 'api')).toBeNull();

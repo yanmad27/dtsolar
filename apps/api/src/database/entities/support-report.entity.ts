@@ -20,6 +20,8 @@ export class SupportReport extends TenantEntity {
   @Column({ type: 'varchar', length: 64, default: '' }) sessionId: string;
   /** requestId of the POST that created the report. */
   @Column({ type: 'varchar', length: 64, default: '' }) traceId: string;
+  /** OpenTelemetry trace id (32 hex) of the report request; null when observability was off. */
+  @Column({ type: 'varchar', length: 32, nullable: true }) otelTraceId: string | null;
   @Column({ type: 'varchar', length: 10, default: 'pending' }) status: SupportReportStatus;
   @Column({ type: 'varchar', length: 255, nullable: true }) statusNote: string | null;
   @Column({ type: 'int', nullable: true }) issueNumber: number | null;

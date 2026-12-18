@@ -16,7 +16,7 @@ export interface SupportChatResponse { reply: string; mode: 'ai' | 'canned'; sug
 export type ClientEvent =
   | { t: number; type: 'console'; level: 'error' | 'warn'; msg: string }
   | { t: number; type: 'error' | 'rejection'; msg: string; stack?: string }
-  | { t: number; type: 'net'; method: string; path: string; status: number; ms: number; traceId?: string; error?: string }
+  | { t: number; type: 'net'; method: string; path: string; status: number; ms: number; traceId?: string; /** W3C trace id (32 hex) of the request, when the browser sent a traceparent. */ otelTraceId?: string; error?: string }
   | { t: number; type: 'route'; path: string }
   | { t: number; type: 'click'; target: string }
   | { t: number; type: 'mouse'; x: number; y: number; moves: number };

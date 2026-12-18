@@ -15,6 +15,8 @@ export interface LogEntryDto {
   context: string | null;
   message: string;
   traceId: string | null;
+  /** OpenTelemetry trace id (32 lowercase hex) of the request/job that wrote the line; null when observability was off. */
+  otelTraceId?: string | null;
   sessionId: string | null;
   userId: string | null;
   method: string | null;
@@ -30,12 +32,15 @@ export interface LogListQuery { traceId?: string; sessionId?: string; userId?: s
 
 /** Column caps of `app_logs` (migration CreateAppLogs); the writer truncates to these, the columns are not widened. */
 export const APP_LOG_LIMITS = {
-  level: 8, source: 6, context: 80, message: 2000, traceId: 64, sessionId: 64, method: 8, path: 255, jobName: 80,
+  level: 8, source: 6, context: 80, message: 2000, traceId: 64, otelTraceId: 32, sessionId: 64, method: 8, path: 255, jobName: 80,
   /** `stack` is a TEXT column; capped by the writer. */
   stack: 4000,
   /** `fields` is JSON; the writer caps the serialized, redacted size in bytes. */
   fields: 4096,
 } as const;
+
+/** A valid OpenTelemetry trace id: exactly 32 lowercase hex chars, not all zeros. */
+export const isOtelTraceId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v) && !/^0+$/.test(v);
 
 /** Rules enforced by GET /logs. */
 export const LOGS_DEFAULT_WINDOW_HOURS = 24;

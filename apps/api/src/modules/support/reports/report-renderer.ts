@@ -1,5 +1,5 @@
 import type { BugSummary, ClientEvent, LogEntryDto } from '@dt/shared';
-import { fenceCode, neutralizeText, redactString } from '@dt/shared';
+import { fenceCode, isOtelTraceId, neutralizeText, redactString } from '@dt/shared';
 import { cleanText } from '../ai/bug-summary';
 
 export const ISSUE_BODY_MAX = 15_000;
@@ -19,7 +19,10 @@ export interface RenderInput {
   userAgent: string;
   viewport: string;
   sessionId: string;
+  /** Request id (X-Request-Id) of the POST that created the report. */
   traceId: string;
+  /** OTel trace id of that POST (32 hex); null/absent for old reports or when observability was off. */
+  otelTraceId?: string | null;
   createdAt: Date;
   orgCode: string;
   orgId: string;
@@ -61,6 +64,58 @@ const titleText = (s: unknown, max: number): string => {
 const cell = (s: unknown, max: number): string => line(s, max).replace(/\|/g, '\\|');
 const safeId = (s: string | null | undefined): string => (s && ID_RE.test(s) ? s : '');
 const fmtTs = (iso: string | number): string => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '?' : d.toISOString().replace('T', ' ').replace('Z', ''); };
+export const OTEL_IDS_MAX = 10;
+const REQ_QUERY_MAX = 5;
+const TRACE_URL_MAX = 3;
+const WINDOW_BEFORE_MS = 60 * 60_000;
+const WINDOW_AFTER_MS = 10 * 60_000;
+const WINDOW_MAX_BACK_MS = 6 * 60 * 60_000;
+
+/**
+ * Validated 32-hex ids, de-duplicated, server-derived first (failed rows first), then ids seen only in client net events
+ * (unverified: any browser can claim any id). The cap applies to both together, server ids first.
+ */
+export function collectOtelIds(i: Pick<RenderInput, 'otelTraceId' | 'serverTrace' | 'clientEvents'>): { server: string[]; client: string[] } {
+  const net = i.clientEvents.flatMap((e) => (e.type === 'net' ? [e] : []));
+  const serverIds = [...i.serverTrace.filter(isFailed), ...i.serverTrace].map((r) => r.otelTraceId);
+  const clientIds = [...net.filter((e) => e.status >= 400 || !e.status || e.error), ...net].map((e) => e.otelTraceId);
+  const server: string[] = []; const client: string[] = [];
+  for (const id of serverIds) if (isOtelTraceId(id) && id !== i.otelTraceId && !server.includes(id) && server.length < OTEL_IDS_MAX) server.push(id);
+  for (const id of clientIds) if (isOtelTraceId(id) && id !== i.otelTraceId && !server.includes(id) && !client.includes(id) && server.length + client.length < OTEL_IDS_MAX) client.push(id);
+  return { server, client };
+}
+
+/** Copy-paste lookup block built ONLY from validated ids (request ids by ID_RE, trace ids by isOtelTraceId); no hosts, ports or user text. */
+export function lookupBlock(i: RenderInput, requestIds: string[], otelIds: string[], clientOtelIds: string[] = []): string {
+  const reqs = requestIds.filter((t) => ID_RE.test(t)).slice(0, REQ_QUERY_MAX);
+  const traces = otelIds.filter(isOtelTraceId);
+  const clientTraces = clientOtelIds.filter((t) => isOtelTraceId(t) && !traces.includes(t));
+  if (!reqs.length && !traces.length && !clientTraces.length) return '';
+  // Window: oldest server line −1h .. report +10m, never further back than report −6h. Invalid report time → no window, no trace URLs.
+  const created = i.createdAt.getTime();
+  const validTime = Number.isFinite(created);
+  const olds = i.serverTrace.map((r) => Date.parse(r.ts)).filter(Number.isFinite);
+  const start = validTime ? Math.max(Math.min(created, ...olds) - WINDOW_BEFORE_MS, created - WINDOW_MAX_BACK_MS) : 0;
+  const end = validTime ? created + WINDOW_AFTER_MS : 0;
+  const iso = (ms: number): string => new Date(ms).toISOString();
+  const jaeger = (t: string): string => `/select/jaeger/api/traces/${t}?start=${start * 1000}&end=${end * 1000}`;
+  const lines = [
+    ...(validTime ? [`# Cửa sổ thời gian: ${iso(start)} → ${iso(end)} (UTC)`] : []),
+    '# VictoriaLogs (LogsQL)',
+    ...reqs.map((r) => `request.id:"${r}"`),
+    ...(traces.length ? [`traceId:in(${traces.map((t) => `"${t}"`).join(',')})`, `{service="dtsolar-api"} traceId:${traces[0]}`] : []),
+    ...(clientTraces.length ? ['# Từ trình duyệt (chưa xác minh)', `traceId:in(${clientTraces.map((t) => `"${t}"`).join(',')})`] : []),
+    ...(validTime && traces.length ? ['# VictoriaTraces (Jaeger API)', ...traces.slice(0, TRACE_URL_MAX).map(jaeger)] : []),
+    ...(validTime && clientTraces.length && traces.length < TRACE_URL_MAX ? ['# VictoriaTraces — từ trình duyệt (chưa xác minh)', ...clientTraces.slice(0, TRACE_URL_MAX - traces.length).map(jaeger)] : []),
+  ];
+  return [
+    '## Tra cứu (cho người bảo trì)',
+    'Chạy các truy vấn dưới đây trong VictoriaLogs / VictoriaTraces (cách truy cập: mục "Tracing a problem" trong `docs/deploy.md`). Nhật ký có thể trễ 10–20 giây; dịch vụ: `dtsolar-api`, `dtsolar-worker`, `dtsolar-web`.',
+    fenceCode(lines.join('\n')),
+    '_Lưu ý: tác vụ tạo issue có thể chạy trong một trace khác nếu bộ quét thử lại; trace của yêu cầu gửi báo cáo là giá trị "OTel trace (báo cáo)"._',
+  ].join('\n\n');
+}
+
 const isFailed = (r: LogEntryDto): boolean => r.level === 'error' || (r.status ?? 0) >= 400;
 
 export function serverLine(r: LogEntryDto): string {
@@ -128,6 +183,8 @@ export function renderIssue(i: RenderInput): RenderedIssue {
   const failed = i.serverTrace.filter(isFailed);
   const failedIds = [...new Set(failed.map((r) => safeId(r.traceId)).filter(Boolean))].slice(0, 10);
   const otherIds = [...new Set(i.serverTrace.map((r) => safeId(r.traceId)).filter((t) => t && !failedIds.includes(t)))].slice(0, 10 - failedIds.length);
+  const { server: otelIds, client: clientOtelIds } = collectOtelIds(i);
+  const reportOtel = isOtelTraceId(i.otelTraceId) ? i.otelTraceId : '';
   const traceIds = [...failedIds, ...otherIds, ...(safeId(i.traceId) && ![...failedIds, ...otherIds].includes(i.traceId) ? [i.traceId] : [])].slice(0, 12);
 
   const titleSrc = i.summary?.title || i.title || i.description.replace(/\s+/g, ' ').slice(0, 70);
@@ -144,10 +201,14 @@ export function renderIssue(i: RenderInput): RenderedIssue {
       `## Bối cảnh\n| | |\n|---|---|\n` + [
         ['Tổ chức', `${cell(i.orgCode, 50)} (id ${cell(i.orgId, 20)})`], ['Người dùng (id)', cell(i.userId, 20)], ['Màn hình', cell(i.route, 120)],
         ['Phiên bản', cell(i.appVersion, 40)], ['Trình duyệt', cell(i.userAgent, 200)], ['Viewport', cell(i.viewport, 20)],
-        ['Session', safeId(i.sessionId) ? `\`${i.sessionId}\`` : ''], ['Thời gian', cell(fmtTs(i.createdAt.toISOString()), 30)],
-        ['Trace id', traceIds.map((t) => `\`${t}\``).join(' ')],
-      ].map(([k, v]) => `| ${k} | ${v} |`).join('\n'),
-      errors.length ? `## Lỗi nổi bật\n| Thời gian | Yêu cầu | Mã | Trace | Nội dung |\n|---|---|---|---|---|\n${errors.join('\n')}` : '',
+        ['Session', safeId(i.sessionId) ? `\`${i.sessionId}\`` : ''], ['Thời gian', cell(fmtTs(i.createdAt.getTime()), 30)],
+        ['Mã theo dõi', traceIds.map((t) => `\`${t}\``).join(' ')],
+        ['OTel trace (báo cáo)', reportOtel ? `\`${reportOtel}\`` : ''],
+        ['OTel trace (yêu cầu liên quan)', otelIds.map((t) => `\`${t}\``).join(' ')],
+        ['OTel trace (trình duyệt, chưa xác minh)', clientOtelIds.map((t) => `\`${t}\``).join(' ')],
+      ].filter(([k, v]) => v || !k.startsWith('OTel trace')).map(([k, v]) => `| ${k} | ${v} |`).join('\n'),
+      lookupBlock(i, traceIds, [...(reportOtel ? [reportOtel] : []), ...otelIds], clientOtelIds),
+      errors.length ? `## Lỗi nổi bật\n| Thời gian | Yêu cầu | Mã | Mã theo dõi | Nội dung |\n|---|---|---|---|---|\n${errors.join('\n')}` : '',
       timeline.length ? `<details><summary>Dòng thời gian trình duyệt (${timeline.length} dòng đầu)</summary>\n\n${fenceCode(timeline.join('\n'))}\n\n</details>` : '',
       `_Nhật ký đầy đủ nằm trong các bình luận bên dưới và được lưu trong ứng dụng (báo cáo ${ref(i.reportId)})._`,
     ].filter(Boolean);

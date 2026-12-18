@@ -1,9 +1,10 @@
 import { HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
+import { trace } from '@opentelemetry/api';
 import { DataSource } from 'typeorm';
 import {
   type BugSummary, type ClientEvent, type LogEntryDto, type SupportReportDetailDto, type SupportReportDto, type SupportReportListResponse, type SupportReportStatus,
-  SupportPermission, redactString, redactValue,
+  SupportPermission, isOtelTraceId, redactString, redactValue,
 } from '@dt/shared';
 import { APP_ENV } from '../../../config/config.module';
 import { githubConfigured, type AppEnv } from '../../../config/env';
@@ -31,6 +32,8 @@ function parseJson<T>(s: string | null, fallback: T): T {
   if (!s) return fallback;
   try { return JSON.parse(s) as T; } catch { return fallback; }
 }
+/** Trace id of the active span (the report request); null when observability is off (no-op tracer yields all zeros). */
+const activeOtelTraceId = (): string | null => { const id = trace.getActiveSpan()?.spanContext().traceId; return isOtelTraceId(id) ? id : null; };
 const parseSummary = (r: SupportReport): BugSummary | null => (r.summary as unknown as BugSummary | null) ?? null;
 
 @Injectable()
@@ -74,7 +77,7 @@ export class SupportReportsService {
       title: clean(body.title?.trim() || description.replace(/\s+/g, ' '), body.title?.trim() ? 200 : 70),
       description: clean(description, 4000), route: clean(body.route, 255), userAgent: clean(body.userAgent, 255),
       viewport: body.viewport ? `${body.viewport.w}x${body.viewport.h}` : '',
-      sessionId, traceId: ctx?.requestId ?? '', status: 'pending', statusNote: githubConfigured(this.env.support) ? null : 'Chờ cấu hình GitHub',
+      sessionId, traceId: ctx?.requestId ?? '', otelTraceId: activeOtelTraceId(), status: 'pending', statusNote: githubConfigured(this.env.support) ? null : 'Chờ cấu hình GitHub',
       issueNumber: null, issueUrl: null, summary: null,
       clientEvents: body.includeDiagnostics ? JSON.stringify(clientEvents) : null,
       serverTrace: body.includeDiagnostics ? JSON.stringify(serverTrace) : null,
