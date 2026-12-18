@@ -30,6 +30,7 @@ import { SearchModule } from './modules/search/search.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { OnboardingModule } from './modules/onboarding/onboarding.module';
 import { LogsModule } from './modules/logs/logs.module';
+import { BrowserTelemetryModule } from './modules/browser-telemetry/browser-telemetry.module';
 import { SupportModule } from './modules/support/support.module';
 import { DemoScenarioModule } from './modules/demo-scenario/demo-scenario.module';
 import { RealtimeModule } from './realtime/realtime.module';
@@ -40,7 +41,7 @@ import { ObservabilityModule } from './observability/exception-span.interceptor'
     IntegrationsModule, ConfigModule, DatabaseModule, CommonModule, AuthModule, UsersModule, OrganizationsModule, HealthModule, AiModule,
     ObservabilityModule, FilesModule, RealtimeModule, SearchModule, NotificationsModule,
     CustomersModule, LeadsModule, SurveysModule, QuotationsModule, ProjectsModule, SitesModule, InventoryModule, DocumentsModule, DevicesModule, ConnectorsModule, TelemetryModule, MonitoringModule, AlertsModule, TicketsModule, TechniciansModule, MaintenanceModule, ReportsModule,
-    OnboardingModule, LogsModule, SupportModule, DemoScenarioModule,
+    OnboardingModule, LogsModule, BrowserTelemetryModule, SupportModule, DemoScenarioModule,
   ],
 })
 export class AppModule {}

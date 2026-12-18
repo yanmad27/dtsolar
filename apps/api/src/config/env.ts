@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
 import { config as loadDotenv } from 'dotenv';
-import { DEFAULT_DROP_THRESHOLD_PERCENT } from '@dt/shared';
+import { BROWSER_TELEMETRY_DEFAULTS, DEFAULT_DROP_THRESHOLD_PERCENT } from '@dt/shared';
 
 /** Loads .env from cwd or the repo root (npm workspaces run with cwd=apps/api). Real env wins. */
 export function loadEnv(): void {
@@ -51,6 +51,8 @@ export interface AppEnv {
   logRetentionDays: number;
   appVersion: string;
   support: SupportEnv;
+  /** Browser telemetry intake (#403). Never throws: bad values fall back to defaults. */
+  browserTelemetry: BrowserTelemetryEnv;
   /** AES-256-GCM key (64 hex chars), required for native integrations only. */
   integrationsKey?: string;
   /** SolaX OAuth2 redirect URI registered on the SolaX developer app; identical in authorize and token exchange. */
@@ -327,6 +329,7 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     logRetentionDays: boundedInt(e, 'LOG_RETENTION_DAYS', 14, 1, 365),
     appVersion: ((v) => { if (!/^[\w.+-]{1,40}$/.test(v)) throw new Error('APP_VERSION must match [\\w.+-]{1,40}'); return v; })(e.APP_VERSION?.trim() || 'unknown'),
     support: parseSupportEnv(e),
+    browserTelemetry: parseBrowserTelemetryEnv(e),
     integrationsKey,
     solaxRedirectUri,
     cookieSecure: (e.COOKIE_SECURE ?? String(nodeEnv === 'production')) === 'true',
@@ -342,6 +345,34 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
     fileOrgQuotaBytes: lenientInt(e.FILE_ORG_QUOTA_BYTES, 5 * 1024 ** 3, 0, Number.MAX_SAFE_INTEGER),
     fileUploadRateLimit: lenientInt(e.FILE_UPLOAD_RATE_LIMIT, 60, 1, 100_000),
     fileUploadRateWindowSeconds: lenientInt(e.FILE_UPLOAD_RATE_WINDOW_SECONDS, 60, 1, 86_400),
+  };
+}
+
+export interface BrowserTelemetryEnv {
+  /** Kill switch (BROWSER_TELEMETRY_ENABLED, default on): off = the endpoint answers 204 and does nothing. */
+  enabled: boolean;
+  /** Requests (not events) per user per minute; empty and rejected batches count. */
+  perUserRequestsPerMinute: number;
+  perUserPerMinute: number;
+  perOrgPerMinute: number;
+  perOrgPerDay: number;
+  globalPerMinute: number;
+  globalPerDay: number;
+  /** Share of page_load events kept, 0-100. */
+  pageLoadSamplePercent: number;
+}
+
+function parseBrowserTelemetryEnv(e: NodeJS.ProcessEnv): BrowserTelemetryEnv {
+  const d = BROWSER_TELEMETRY_DEFAULTS;
+  return {
+    enabled: !['false', '0', 'no', 'off'].includes(e.BROWSER_TELEMETRY_ENABLED?.trim().toLowerCase() ?? ''),
+    perUserRequestsPerMinute: lenientInt(e.BROWSER_TELEMETRY_USER_REQ_PER_MIN, d.perUserRequestsPerMinute, 1, 100_000),
+    perOrgPerDay: lenientInt(e.BROWSER_TELEMETRY_ORG_PER_DAY, d.perOrgPerDay, 1, 100_000_000),
+    perUserPerMinute: lenientInt(e.BROWSER_TELEMETRY_USER_PER_MIN, d.perUserPerMinute, 1, 1_000_000),
+    perOrgPerMinute: lenientInt(e.BROWSER_TELEMETRY_ORG_PER_MIN, d.perOrgPerMinute, 1, 1_000_000),
+    globalPerMinute: lenientInt(e.BROWSER_TELEMETRY_GLOBAL_PER_MIN, d.globalPerMinute, 1, 10_000_000),
+    globalPerDay: lenientInt(e.BROWSER_TELEMETRY_GLOBAL_PER_DAY, d.globalPerDay, 1, 1_000_000_000),
+    pageLoadSamplePercent: lenientInt(e.BROWSER_TELEMETRY_PAGE_LOAD_SAMPLE_PERCENT, Math.round(d.pageLoadSampleRate * 100), 0, 100),
   };
 }
 
