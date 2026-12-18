@@ -90,19 +90,24 @@ export async function solaxPull(plantId: string, config: Record<string, string>,
     }
   }
 
-  const mintRaw = async (): Promise<ReturnType<typeof tokenResult>> =>
-    tokenResult(await vendorForm(`${host}/openapi/auth/oauth/token`, '/openapi/auth/oauth/token', { client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'client_credentials' }));
+  // A token minted for the shared cache whose Redis write then failed is still the live one: the fallback persists it instead of minting (and invalidating) again.
+  let unsaved: ReturnType<typeof tokenResult> | undefined;
+  const mintRaw = async (): Promise<ReturnType<typeof tokenResult>> => {
+    const t = tokenResult(await vendorForm(`${host}/openapi/auth/oauth/token`, '/openapi/auth/oauth/token', { client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'client_credentials' }));
+    unsaved = t; return t;
+  };
   // Per-connection fallback (no shared store, or Redis down): cache the token in this connection's sealed credentials.
   const mintLocal = async (): Promise<string> => {
-    const t = await mintRaw();
+    const t = unsaved ?? await mintRaw(); unsaved = undefined;
     await save({ appAccessToken: t.accessToken, appAccessTokenExpiresAt: t.expiresAt });
     return t.accessToken;
   };
   // Shared mode never reads or writes the per-connection appAccessToken fields: a stale copy could be a token SolaX already invalidated.
   const tokens = opts.tokens;
   const cachedExp = Date.parse(creds.appAccessTokenExpiresAt ?? '');
-  const local = () => creds.appAccessToken && Number.isFinite(cachedExp) && cachedExp - now() > DAY ? creds.appAccessToken : mintLocal();
-  let token = (tokens && await tokens.obtain(mintRaw, now)) || await local();
+  const local = () => !unsaved && creds.appAccessToken && Number.isFinite(cachedExp) && cachedExp - now() > DAY ? creds.appAccessToken : mintLocal();
+  const viaShared = async (fn: (() => Promise<string | undefined>) | undefined): Promise<string | undefined> => { unsaved = undefined; const r = fn && await fn(); if (r) unsaved = undefined; return r; };
+  let token = (await viaShared(tokens && (() => tokens.obtain(mintRaw, now)))) || await local();
 
   const call = async (path: string, query: Record<string, string>): Promise<JsonRecord> => {
     for (let attempt = 0; ; attempt++) {
@@ -111,7 +116,7 @@ export async function solaxPull(plantId: string, config: Record<string, string>,
       const res = await vendorGet(`${host}${path}`, path, query, { Authorization: `bearer ${token}` });
       const code = Number(res.code);
       if (code === 10000) return res;
-      if (AUTH_FAILURE.has(code) && attempt === 0) { token = (tokens && await tokens.replace(token, mintRaw, now)) || await mintLocal(); continue; } // re-mint once (CAS when shared), retry once
+      if (AUTH_FAILURE.has(code) && attempt === 0) { const failed = token; token = (await viaShared(tokens && (() => tokens.replace(failed, mintRaw, now)))) || await mintLocal(); continue; } // re-mint once (CAS when shared), retry once
       throw businessError(code);
     }
   };

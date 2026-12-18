@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { solaxPull } from './solax-api';
+import { VendorError } from './vendor-http';
 import { SolaxAppTokenStore, type TokenKv } from './solax-app-token.cache';
 
 // Fake identifiers only.
@@ -39,7 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-const pull = (clientId: string, persisted: Record<string, string>[] = [], over: Record<string, string> = {}, tokens: ReturnType<SolaxAppTokenStore['source']> | null = store.source(clientId, 'eu')) =>
+const pull = (clientId: string, persisted: Record<string, string>[] = [], over: Record<string, string> = {}, tokens: ReturnType<SolaxAppTokenStore['source']> | null = store.source(clientId, over.clientSecret ?? 'secret-test', 'eu')) =>
   solaxPull(PLANT, cfg, { clientId, clientSecret: 'secret-test', ...over }, async (p) => { persisted.push(p); }, { pauseMs: 0, tokens: tokens ?? undefined });
 
 describe('shared SolaX app token', () => {
@@ -63,7 +64,7 @@ describe('shared SolaX app token', () => {
     await pull('app-a'); // A: 10402 with T1 -> CAS re-mint T2 -> ok
     expect(mints).toHaveLength(2);
     // B read T1 earlier and fails with it now: the cache already holds T2, so no new mint.
-    const src = store.source('app-a', 'eu')!;
+    const src = store.source('app-a', 'secret-test', 'eu')!;
     const got = await src.replace(mints[0], async () => { throw new Error('must not mint'); }, Date.now);
     expect(got).toBe(mints[1]);
     expect(mints).toHaveLength(2);
@@ -102,8 +103,7 @@ describe('shared SolaX app token', () => {
     await pull('app-a'); await pull('app-b');
     expect(mints).toHaveLength(2);
     expect(new Set([...kv.data.keys()]).size).toBe(2);
-    expect(store.source('app-a', 'eu')).toBeDefined();
-    await store.source('app-a', 'cn')!.obtain(async () => ({ accessToken: 'x', expiresAt: new Date(Date.now() + 9 * 86_400_000).toISOString() }), Date.now);
+    await store.source('app-a', 'secret-test', 'cn')!.obtain(async () => ({ accessToken: 'x', expiresAt: new Date(Date.now() + 9 * 86_400_000).toISOString() }), Date.now);
     expect(kv.data.size).toBe(3);
   });
 
@@ -114,5 +114,56 @@ describe('shared SolaX app token', () => {
     expect(stored).not.toContain('SECRET-APP-TOKEN'); expect(stored).not.toContain('secret-test');
     const logged = JSON.stringify(spies.flatMap((s) => s.mock.calls));
     expect(logged).not.toContain('SECRET-APP-TOKEN'); expect(logged).not.toContain('secret-test');
+  });
+
+  it('the same clientId with a different or rotated clientSecret never shares or reads the entry', async () => {
+    await pull('app-a'); // secret-test -> T1
+    const reads: string[] = []; const get = kv.get.bind(kv); kv.get = async (k) => { reads.push(k); return get(k); };
+    const firstKey = [...kv.data.keys()][0];
+    const persisted: Record<string, string>[] = [];
+    await pull('app-a', persisted, { clientSecret: 'junk-secret' }); // other org, same clientId
+    expect(mints).toHaveLength(2);
+    expect(reads).not.toContain(firstKey);
+    expect(seenBearers[seenBearers.length - 2]).toBe(mints[1]);
+    await pull('app-a', [], { clientSecret: 'rotated-secret' });
+    expect(mints).toHaveLength(3);
+    expect(kv.data.size).toBe(3);
+  });
+
+  it('a failed Redis SET after a mint falls back and persists that same token (no second mint)', async () => {
+    kv.set = async () => { throw new Error('redis down'); };
+    const persisted: Record<string, string>[] = [];
+    await pull('app-a', persisted);
+    expect(mints).toHaveLength(1);
+    expect(persisted[0]).toMatchObject({ appAccessToken: mints[0] });
+    expect(seenBearers.every((b) => b === mints[0])).toBe(true);
+  });
+
+  it('a waiter that outlasts the lock wait gets a retryable VendorError and never mints', async () => {
+    jest.useFakeTimers();
+    try {
+      const src = store.source('app-a', 'secret-test', 'eu')!;
+      const exp = new Date(Date.now() + 9 * 86_400_000).toISOString();
+      const holder = src.obtain(() => new Promise(() => undefined), Date.now); void holder.catch(() => undefined); // never finishes
+      await jest.advanceTimersByTimeAsync(10);
+      const mint = jest.fn(async () => ({ accessToken: 'never', expiresAt: exp }));
+      const waiter = src.obtain(mint, Date.now); const assertion = expect(waiter).rejects.toMatchObject({ retryAfterSeconds: 60 });
+      await jest.advanceTimersByTimeAsync(16_000);
+      await assertion;
+      await expect(waiter).rejects.toBeInstanceOf(VendorError);
+      expect(mint).not.toHaveBeenCalled();
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('when the lock holder\'s mint throws the next waiter takes over and mints', async () => {
+    const src = store.source('app-a', 'secret-test', 'eu')!;
+    const exp = new Date(Date.now() + 9 * 86_400_000).toISOString();
+    const holder = src.obtain(async () => { await new Promise((r) => setTimeout(r, 60)); throw new VendorError('boom'); }, Date.now);
+    const holderResult = holder.then(() => 'ok', () => 'failed');
+    await new Promise((r) => setTimeout(r, 10));
+    const mint = jest.fn(async () => ({ accessToken: 'TAKEOVER', expiresAt: exp }));
+    expect(await src.obtain(mint, Date.now)).toBe('TAKEOVER');
+    expect(await holderResult).toBe('failed');
+    expect(mint).toHaveBeenCalledTimes(1);
   });
 });

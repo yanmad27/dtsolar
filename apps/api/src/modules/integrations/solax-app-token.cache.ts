@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import Redis from 'ioredis';
 import type { AppEnv } from '../../config/env';
@@ -34,10 +34,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export class SolaxAppTokenStore {
   constructor(private readonly kv: TokenKv, private readonly prefix: string, private readonly keyHex: string | undefined) {}
 
-  source(clientId: string, region: string): AppTokenSource | undefined {
+  /** The key and AAD derive from the client secret too (HMAC under the integrations key): a connection that merely knows the clientId can never read or overwrite another app's entry. */
+  source(clientId: string, clientSecret: string, region: string): AppTokenSource | undefined {
     if (!this.keyHex) return undefined;
-    const hash = createHash('sha256').update(`${clientId}|${region}`).digest('hex');
-    return new Source(this.kv, `${this.prefix}:solax:app-token:${hash}`, `solax-app-token:${hash}`, Buffer.from(this.keyHex, 'hex'));
+    const secret = Buffer.from(this.keyHex, 'hex');
+    const hash = createHmac('sha256', secret).update(JSON.stringify([clientId, region, clientSecret])).digest('hex');
+    return new Source(this.kv, `${this.prefix}:solax:app-token:${hash}`, `solax-app-token:${hash}`, secret);
   }
 }
 
@@ -83,7 +85,7 @@ class Source implements AppTokenSource {
 
   private async store(m: MintedToken, now: () => number): Promise<void> {
     const ttl = Math.max(1000, Date.parse(m.expiresAt) - now());
-    try { await this.kv.set(this.key, this.seal(m), ttl); } catch { log.warn('SolaX shared app token could not be cached'); }
+    await this.guard(() => this.kv.set(this.key, this.seal(m), ttl)); // a failed SET must not be silent: the caller falls back and persists the token it actually uses
   }
 
   async obtain(mint: () => Promise<MintedToken>, now: () => number): Promise<string | undefined> {
@@ -115,7 +117,7 @@ export class SolaxAppTokenCache {
       delIfEquals: async (k, v) => { await (await this.client()).eval(DEL_IF_EQUALS, 1, k, v); },
     }, env.queuePrefix, env.integrationsKey);
   }
-  source(clientId: string, region: string): AppTokenSource | undefined { return this.store.source(clientId, region); }
+  source(clientId: string, clientSecret: string, region: string): AppTokenSource | undefined { return this.store.source(clientId, clientSecret, region); }
 
   private client(): Promise<Redis> {
     if (!this.conn) {

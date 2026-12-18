@@ -38,7 +38,7 @@ export class NativeAdapters implements OnModuleDestroy {
   async pull(c: VendorConnection, credentials: Credentials, persist: PersistCredentials = async () => undefined): Promise<VendorReadingInput[]> {
     if (c.vendor === 'deye') return this.deye(c, credentials);
     if (c.vendor === 'solis') return this.solis(c, credentials);
-    if (c.vendor === 'solax') return solaxPull(c.externalPlantId, c.config, credentials, persist, { tokens: this.appTokens.source(credentials.clientId ?? '', c.config?.region?.trim() || 'eu') });
+    if (c.vendor === 'solax') return solaxPull(c.externalPlantId, c.config, credentials, persist, { tokens: this.appTokens.source(credentials.clientId ?? '', credentials.clientSecret ?? '', c.config?.region?.trim() || 'eu') });
     throw new VendorError('Hãng này chưa có adapter trực tiếp; dùng bridge chuẩn hóa');
   }
 
