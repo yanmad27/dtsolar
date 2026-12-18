@@ -36,7 +36,8 @@ function hex(bytes: number): string {
 }
 
 /** W3C `traceparent` for one API call (sampled flag set). The browser exports no spans: the id only links the Next/API spans and logs. */
-export function newTraceparent(): { header: string; traceId: string } {
+export function newTraceparent(): { header: string; traceId: string; spanId: string } {
   const traceId = hex(16);
-  return { header: `00-${traceId}-${hex(8)}-01`, traceId };
+  const spanId = hex(8);
+  return { header: `00-${traceId}-${spanId}-01`, traceId, spanId };
 }

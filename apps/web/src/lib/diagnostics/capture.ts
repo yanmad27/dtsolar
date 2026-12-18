@@ -1,5 +1,6 @@
 import { redactString, sanitizeUrl, type ClientEvent } from '@dt/shared';
 import { pushEvent, setPendingFlush } from './buffer';
+import { recordFetchError, TELEMETRY_URL } from './browser-telemetry';
 import { getSessionId, newRequestId, newTraceparent } from './ids';
 
 /** Local until #394 adds `otelTraceId` to the shared net event DTO. */
@@ -33,7 +34,7 @@ function fmt(a: unknown): string {
 }
 
 function isApiUrl(u: URL): boolean {
-  return u.origin === window.location.origin && u.pathname.startsWith('/api/');
+  return u.origin === window.location.origin && u.pathname.startsWith('/api/') && u.pathname !== TELEMETRY_URL;
 }
 
 function installFetch(): Uninstall {
@@ -58,9 +59,11 @@ function installFetch(): Uninstall {
       const res = await orig.call(window, input, { ...init, headers });
       const traceId = res.headers.get('X-Request-Id') ?? rid;
       pushEvent({ t: now(), type: 'net', method, path, status: res.status, ms: Math.round(performance.now() - t0), traceId, otelTraceId: tp.traceId } as NetEvent);
+      recordFetchError({ method, url, status: res.status, durationMs: performance.now() - t0, requestId: rid, traceId: tp.traceId, spanId: tp.spanId });
       return res;
     } catch (e) {
       pushEvent({ t: now(), type: 'net', method, path, status: 0, ms: Math.round(performance.now() - t0), traceId: rid, otelTraceId: tp.traceId, error: e instanceof Error ? e.name : 'error' } as NetEvent);
+      recordFetchError({ method, url, errorClass: e instanceof DOMException && e.name === 'AbortError' ? 'abort' : 'network', durationMs: performance.now() - t0, requestId: rid, traceId: tp.traceId, spanId: tp.spanId });
       throw e;
     }
   };
