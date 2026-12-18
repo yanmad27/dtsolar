@@ -1,7 +1,10 @@
 import { createHash, createHmac } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { APP_ENV } from '../../config/config.module';
+import type { AppEnv } from '../../config/env';
 import type { VendorReadingInput } from '@dt/shared';
 import type { VendorConnection } from '../../database/entities/vendor-connection.entity';
+import { SolaxAppTokenCache } from './solax-app-token.cache';
 import { solaxPull, type PersistCredentials } from './solax-api';
 import { epochIso, externalId, numeric, objectOf, rowsOf, VendorError, vendorPost, type JsonRecord } from './vendor-http';
 
@@ -26,12 +29,16 @@ function energy(value: unknown, unit: unknown): number | null {
 
 /** Native pull starts with latest snapshots. No invented history or inferred measurement keys. */
 @Injectable()
-export class NativeAdapters {
+export class NativeAdapters implements OnModuleDestroy {
+  private readonly appTokens: SolaxAppTokenCache;
+  constructor(@Inject(APP_ENV) env: AppEnv) { this.appTokens = new SolaxAppTokenCache(env); }
+  async onModuleDestroy(): Promise<void> { await this.appTokens.close(); }
+
   /** `persist` re-seals credential changes (cached tokens) under the caller's sync lease. */
   async pull(c: VendorConnection, credentials: Credentials, persist: PersistCredentials = async () => undefined): Promise<VendorReadingInput[]> {
     if (c.vendor === 'deye') return this.deye(c, credentials);
     if (c.vendor === 'solis') return this.solis(c, credentials);
-    if (c.vendor === 'solax') return solaxPull(c.externalPlantId, c.config, credentials, persist);
+    if (c.vendor === 'solax') return solaxPull(c.externalPlantId, c.config, credentials, persist, { tokens: this.appTokens.source(credentials.clientId ?? '', credentials.clientSecret ?? '', c.config?.region?.trim() || 'eu') });
     throw new VendorError('Hãng này chưa có adapter trực tiếp; dùng bridge chuẩn hóa');
   }
 
