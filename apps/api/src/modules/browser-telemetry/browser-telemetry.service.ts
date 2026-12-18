@@ -8,6 +8,9 @@ import { browserTracer } from '../../observability/browser-tracer';
 import type { BrowserTelemetryBatchDto, BrowserTelemetryEventDto as Ev } from './browser-telemetry.dto';
 import { BrowserTelemetryLimiter } from './browser-telemetry-limiter';
 
+/** Log field names for the browser ids. `browserTraceId` would be masked by core redaction (32 hex); only `traceId`/`spanId` keys are exempt (accepted on #403). */
+export const LOG_TRACE_ID_FIELD = 'traceId';
+export const LOG_SPAN_ID_FIELD = 'spanId';
 const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s)'"<>]+/gi;
 
 /** Redact secrets and sanitise every URL inside free browser text; capped. */
@@ -95,8 +98,8 @@ export class BrowserTelemetryService {
 
   private emitLog(e: Ev): void {
     const fields: Record<string, unknown> = { kind: e.kind };
-    if (e.traceId) fields.traceId = e.traceId; // `browserTraceId` would be masked by core redaction (32 hex): only `traceId`/`spanId` keys are exempt
-    if (e.spanId) fields.spanId = e.spanId;
+    if (e.traceId) fields[LOG_TRACE_ID_FIELD] = e.traceId;
+    if (e.spanId) fields[LOG_SPAN_ID_FIELD] = e.spanId;
     if (e.route) fields.route = scrubPath(e.route, L.route);
     if (e.kind === 'js_error') {
       fields.name = scrubText(e.name ?? 'Error', L.name);
