@@ -30,7 +30,7 @@ const step: SeedStep = {
       if (vendor.has(t.siteSlug)) continue;
       const siteId = sites.get(t.siteSlug);
       const assigneeId = users.get(t.assigneeEmail);
-      if (!siteId && profile !== 'full') continue; // minimal: the kept site is absent (deleted/not seeded), nothing to attach to
+      if (!siteId && profile !== 'full') { console.warn(`Seed: ticket ${t.code} skipped (site ${t.siteSlug} missing)`); continue; } // minimal: the kept site is absent (deleted/not seeded)
       if (!siteId || !assigneeId) throw new Error(`Seed: ticket ${t.code} needs site ${t.siteSlug} and technician ${t.assigneeEmail} (run the sites and technicians steps first)`);
       const alertId = t.alertKey ? alerts.get(t.alertKey) ?? null : null;
       const vals = [t.code, siteId, alertId, alertId && t.status !== 'hoan_thanh' ? alertId : null, alertId ? analyses.get(alertId) ?? null : null, t.title, t.issue, t.priority, t.status, assigneeId, t.dueDate,

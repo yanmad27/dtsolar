@@ -56,6 +56,16 @@ describe('#411 real-connection cap (max_real_connections)', () => {
     await app.close();
   });
 
+  /** DEMO2 starts every test from zero connections at the given cap, so no test depends on another's state. */
+  const freshDemo2 = async (cap: number, sites: number) => {
+    await ds.query("DELETE FROM vendor_connections WHERE organization_id = (SELECT id FROM organizations WHERE code = 'DEMO2')");
+    await setOrg('DEMO2', true, cap);
+    const c = await mkCustomer(demo2Token);
+    const ids: string[] = [];
+    for (let i = 0; i < sites; i++) ids.push(await mkSite(demo2Token, c, `Own ${cap}-${i} ${stamp}-${Math.random().toString(36).slice(2, 6)}`));
+    return ids;
+  };
+
   it('a fresh seed leaves DTSOLAR at cap 1 / full and DEMO2 at cap 1 / full (the seed never sets the fleet flags)', async () => {
     const rows = await q("SELECT code, max_real_connections m, demo_profile p FROM organizations WHERE code IN ('DTSOLAR', 'DEMO2') ORDER BY code");
     expect(rows.map((r) => `${r.code}:${r.m}:${r.p}`)).toEqual(['DEMO2:1:full', 'DTSOLAR:1:full']);
@@ -69,10 +79,7 @@ describe('#411 real-connection cap (max_real_connections)', () => {
   });
 
   it('a flagged demo org with cap 8 accepts connections 2..8 under the lock and refuses the 9th', async () => {
-    await setOrg('DEMO2', true, 8);
-    const c = await mkCustomer(demo2Token);
-    const ids: string[] = [];
-    for (let i = 1; i <= 9; i++) ids.push(await mkSite(demo2Token, c, `Cap8 ${i} ${stamp}`));
+    const ids = await freshDemo2(8, 9);
     for (const id of ids.slice(0, 8)) await http.post('/api/v1/integrations').set(bearer(demo2Token)).send(native(id)).expect(201);
     const r = await http.post('/api/v1/integrations').set(bearer(demo2Token)).send(native(ids[8])).expect(409);
     expect(r.body.message).toBe(DEMO_CAP_MESSAGE);
@@ -81,10 +88,21 @@ describe('#411 real-connection cap (max_real_connections)', () => {
   });
 
   it('a soft-deleted connection does not count toward the cap', async () => {
-    const ids = made.sites.filter((_, i) => i >= 0).slice(-9);
-    await ds.query('UPDATE vendor_connections SET deleted_at = now() WHERE site_id = $1', [ids[0]]);
-    await http.post('/api/v1/integrations').set(bearer(demo2Token)).send(native(ids[8])).expect(201); // 7 live + 1 = 8
-    expect((await http.post('/api/v1/integrations').set(bearer(demo2Token)).send(native(ids[0])).expect(409)).body.message).toBe(DEMO_CAP_MESSAGE); // 8 live again
+    const [a, b, c] = await freshDemo2(2, 3);
+    await http.post('/api/v1/integrations').set(bearer(demo2Token)).send(native(a)).expect(201);
+    await http.post('/api/v1/integrations').set(bearer(demo2Token)).send(native(b)).expect(201);
+    expect((await http.post('/api/v1/integrations').set(bearer(demo2Token)).send(native(c)).expect(409)).body.message).toBe(DEMO_CAP_MESSAGE);
+    await ds.query('UPDATE vendor_connections SET deleted_at = now() WHERE site_id = $1', [a]);
+    await http.post('/api/v1/integrations').set(bearer(demo2Token)).send(native(c)).expect(201); // 1 live + 1 = cap
+    expect((await http.post('/api/v1/integrations').set(bearer(demo2Token)).send(native(a)).expect(409)).body.message).toBe(DEMO_CAP_MESSAGE);
+  });
+
+  it('two parallel POSTs at count = cap - 1 give exactly one success', async () => {
+    const [a, b, c] = await freshDemo2(2, 3);
+    await http.post('/api/v1/integrations').set(bearer(demo2Token)).send(native(a)).expect(201);
+    const res = await Promise.all([b, c].map((id) => http.post('/api/v1/integrations').set(bearer(demo2Token)).send(native(id))));
+    expect(res.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect((await q("SELECT COUNT(*) n FROM vendor_connections WHERE deleted_at IS NULL AND site_id = ANY($1::bigint[])", [[a, b, c]]))[0].n).toBe('2');
   });
 
   it('a non-demo org is unaffected by the cap (several connections)', async () => {
@@ -146,10 +164,26 @@ describe('#411 demo_profile = minimal (scratch database)', () => {
     expect((await one("SELECT max_real_connections m, demo_profile p FROM organizations WHERE code = 'DTSOLAR'"))).toEqual({ m: 1, p: 'full' });
   }, 300000);
 
+  it('production path: a full seed, then flipping to minimal and seeding again, throws nothing and leaves every existing row untouched', async () => {
+    const snap = async () => {
+      const out: Record<string, string> = {};
+      for (const t of ['customers', 'sites', 'devices', 'alerts', 'tickets', 'ticket_events', 'telemetry_samples', 'alert_seen_states', 'demo_screen_summaries', 'alert_analyses', 'site_stage_history']) {
+        const r = await one(`SELECT COUNT(*) n, md5(COALESCE(string_agg(x::text, '|' ORDER BY x::text), '')) h FROM "${t}" x`); // whole-row checksum: updated_at included
+        out[t] = JSON.stringify(r);
+      }
+      return out;
+    };
+    const before = await snap();
+    await ds.query("UPDATE organizations SET demo_profile = 'minimal' WHERE code = 'DTSOLAR'");
+    await expect(runSeed(ds)).resolves.toBeUndefined();
+    expect(await snap()).toEqual(before);
+    expect((await one("SELECT max_real_connections m FROM organizations WHERE code = 'DTSOLAR'")).m).toBe(1);
+  }, 300000);
+
   it('minimal: seed (twice) yields exactly the long-an-1 set; reset + seed yields the same set and keeps vendor sites', async () => {
     // Wipe the full seed through a demo reset (users are re-created by the next seed), then flip the flags exactly as the migration does for production.
     await runDemoReset(ds, { token: 'wipe-full', storageRoot: STORAGE, reseed: async () => undefined, log: () => undefined });
-    await ds.query("UPDATE organizations SET max_real_connections = 8, demo_profile = 'minimal' WHERE code = 'DTSOLAR'");
+    await ds.query("UPDATE organizations SET demo_profile = 'minimal' WHERE code = 'DTSOLAR'");
     await runSeed(ds);
     const first = await sets();
     expect(first.customers).toEqual(['KH-0009']);
@@ -170,7 +204,7 @@ describe('#411 demo_profile = minimal (scratch database)', () => {
     expect(Number((await one("SELECT COUNT(*) n FROM organizations WHERE code = 'DTSOLAR' AND demo_now IS NOT NULL")).n)).toBe(1);
     await runSeed(ds); // idempotent
     expect(await sets()).toEqual(first);
-    expect((await one("SELECT max_real_connections m, demo_profile p FROM organizations WHERE code = 'DTSOLAR'"))).toEqual({ m: 8, p: 'minimal' }); // the seed never touches the flags
+    expect((await one("SELECT max_real_connections m, demo_profile p FROM organizations WHERE code = 'DTSOLAR'"))).toEqual({ m: 1, p: 'minimal' }); // the seed never touches the flags
 
     // A real (vendor-mode) site with its customer, device, connection, stage history and activity.
     const o = await org();
@@ -184,6 +218,7 @@ describe('#411 demo_profile = minimal (scratch database)', () => {
     const junk = (await one("INSERT INTO customers (organization_id, code, name) VALUES ($1, 'KH-JUNK', 'Rác') RETURNING id", [o])).id;
     await ds.query("INSERT INTO sites (organization_id, customer_id, name, slug) VALUES ($1, $2, 'Rác', 'rac')", [o, junk]);
 
+    await ds.query("INSERT INTO customer_activities (organization_id, customer_id, site_id, type, occurred_at, source) VALUES ($1, $2, (SELECT id FROM sites WHERE slug = 'rac'), 'ghi_chu', now(), 'user')", [o, cust]);
     const res = await runDemoReset(ds, { token: 'reset-minimal', storageRoot: STORAGE, reseed: runSeed, log: () => undefined });
     expect(res.status).toBe('reset');
     const after = await sets();
@@ -193,7 +228,8 @@ describe('#411 demo_profile = minimal (scratch database)', () => {
     expect(after.devices).toContain('REAL-INV-1');
     expect((await one("SELECT COUNT(*) n FROM vendor_connections WHERE site_id = (SELECT id FROM sites WHERE slug = 'tram-that')")).n).toBe('1');
     expect((await one("SELECT COUNT(*) n FROM site_stage_history h JOIN sites s ON s.id = h.site_id WHERE s.slug = 'tram-that'")).n).toBe('1'); // preserved lifecycle record
-    expect((await one("SELECT COUNT(*) n FROM customer_activities a JOIN customers c ON c.id = a.customer_id WHERE c.code = 'KH-REAL'")).n).toBe('1');
+    expect((await one("SELECT COUNT(*) n FROM customer_activities a JOIN customers c ON c.id = a.customer_id WHERE c.code = 'KH-REAL'")).n).toBe('2'); // both kept
+    expect((await one("SELECT COUNT(*) n FROM customer_activities a JOIN customers c ON c.id = a.customer_id WHERE c.code = 'KH-REAL' AND a.site_id IS NULL")).n).toBe('1'); // the one that pointed at a wiped site is detached
     expect((await one("SELECT demo_profile p FROM organizations WHERE code = 'DTSOLAR'")).p).toBe('minimal');
   }, 300000);
 });

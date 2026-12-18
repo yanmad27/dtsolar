@@ -283,6 +283,8 @@ async function settlePreserved(m: EntityManager, keep: { sites: string[]; custom
     const [n] = (await m.query(`SELECT COUNT(*) AS n FROM ${quoteId(t)} WHERE ${w.sql}`, w.params)) as { n: string }[];
     counts.push(`${t}=${n.n}`);
   }
+  // A kept activity may point at a site this reset wipes (no FK, so it would dangle): detach it from the site, the customer link stays.
+  await m.query(`UPDATE customer_activities SET site_id = NULL WHERE ${inList('customer_id', 1)} AND site_id IS NOT NULL AND NOT (${inList('site_id', 2)})`, [keep.customers, keep.sites]);
   log(`demo reset: kept rows ${counts.join(' ')}`);
 }
 
