@@ -110,7 +110,7 @@ export class DashboardService {
     const prev = 'created_at < $2 AND (deleted_at IS NULL OR deleted_at >= $3)';
     // Only for the current window (end >= org now); explicit past windows keep the demo clock. Real vendor sites are present from their creation in real time, regardless of the demo-clock upper bound (simulated unchanged).
     const vendorLive = "($5::boolean AND telemetry_source = 'vendor' AND deleted_at IS NULL AND created_at <= now())";
-    const vend = until.getTime() > now.getTime();
+    const vend = until.getTime() >= now.getTime();
     const siteCur = `(${cur} OR ${vendorLive})`;
     const custCur = `(${cur} OR ($5::boolean AND customers.deleted_at IS NULL AND EXISTS (SELECT 1 FROM sites vs WHERE vs.organization_id = customers.organization_id AND vs.customer_id = customers.id AND vs.status <> 'ban_nhap' AND vs.telemetry_source = 'vendor' AND vs.deleted_at IS NULL AND vs.created_at <= now())))`;
     const siteSql = (p: string) => `SELECT status, COUNT(*) AS n FROM sites WHERE organization_id = $1 AND status <> 'ban_nhap' AND ${p} GROUP BY status`;

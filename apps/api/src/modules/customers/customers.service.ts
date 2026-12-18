@@ -140,7 +140,7 @@ export class CustomersService extends TenantCrudService<Customer> {
       .addSelect(`SUM((${inWin})::int)`, 'nTotal')
       .addSelect(`SUM((${inWin} AND ${isDn})::int)`, 'nEnterprise')
       .addSelect(`SUM((${inWin} AND ${isAct})::int)`, 'nActive')
-      .setParameters({ asOf, now, prevEnd, since, until, vend: until.getTime() > now.getTime() })).getRawOne<Record<string, string | null>>();
+      .setParameters({ asOf, now, prevEnd, since, until, vend: until.getTime() >= now.getTime() })).getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(r?.[k] ?? 0);
     const kpi = (c: string, p: string, authored?: number): CustomerKpi => {
       const current = n(c); const previous = authored ?? n(p); const delta = current - previous;

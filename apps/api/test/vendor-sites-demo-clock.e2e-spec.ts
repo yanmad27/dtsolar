@@ -110,7 +110,10 @@ const snap = async (t: { token: string }, qs = "") => {
     await http.get(`/api/v1/customers${qs}`).set(bearer(t.token)).expect(200)
   ).body;
   const i = (
-    await http.get(`/api/v1/reports/impact${qs}`).set(bearer(t.token)).expect(200)
+    await http
+      .get(`/api/v1/reports/impact${qs}`)
+      .set(bearer(t.token))
+      .expect(200)
   ).body;
   return {
     kpis: d.kpis,
@@ -131,7 +134,38 @@ beforeAll(async () => {
   http = request(app.getHttpServer());
 });
 afterAll(async () => {
-  await app.close();
+  for (const code of created) {
+    const org = "(SELECT id FROM organizations WHERE code = $1)";
+    for (const t of [
+      "impact_survey_items",
+      "ticket_events",
+      "tickets",
+      "ticket_sequences",
+      "alert_analyses",
+      "alerts",
+      "telemetry_samples",
+      "site_weather_samples",
+      "telemetry_daily",
+      "telemetry_device_daily",
+      "site_simulations",
+      "devices",
+      "sites",
+      "customers",
+      "refresh_tokens",
+      "refresh_token_families",
+      "files",
+      "users",
+      "roles",
+    ]) {
+      await ds
+        .query(`DELETE FROM ${t} WHERE organization_id = ${org}`, [code])
+        .catch(() => undefined);
+    }
+    await ds
+      .query("DELETE FROM organizations WHERE code = $1", [code])
+      .catch(() => undefined);
+  }
+  await app?.close();
 });
 
 describe("real vendor sites under a past demo clock", () => {
