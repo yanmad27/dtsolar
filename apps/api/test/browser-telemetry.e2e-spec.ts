@@ -74,19 +74,26 @@ describe('POST /telemetry/browser', () => {
     expect(JSON.stringify(calls[0][1])).not.toMatch(/999|evil-session/);
   });
 
-  it('never persists browser lines or telemetry access lines to app_logs, while normal lines still land (positive control)', async () => {
+  // The `BrowserTelemetry` context skip itself is covered by the log-buffer unit test only: this e2e stubs Logger.warn, so no such line reaches the buffer here.
+  it('never persists telemetry access lines to app_logs, while normal lines still land (positive control)', async () => {
     const ds = app.get(DataSource);
-    const marker = `nodb-${Date.now()}`;
-    await post(app, admin, { events: [ev({ message: marker })] }).expect(204);
-    await post(app, undefined, { events: [] }).expect(401);
-    await post(app, admin, { events: 'nope' }).expect(400);
-    const control = await request(app.getHttpServer()).get('/api/v1/customers').set(bearer(admin)).expect(200);
-    const controlId = control.headers['x-request-id'];
-    await new Promise((r) => setTimeout(r, 3500)); // > LOG_FLUSH_MS (2 s)
-    const control_rows = await ds.query(`SELECT 1 FROM app_logs WHERE trace_id = $1`, [controlId]);
-    expect(control_rows.length).toBeGreaterThan(0); // the buffer did flush: an empty result below is meaningful
-    const rows = await ds.query(`SELECT 1 FROM app_logs WHERE context = 'BrowserTelemetry' OR message LIKE 'browser %' OR fields::text LIKE $1 OR path ILIKE '%/telemetry/browser%'`, [`%${marker}%`]);
-    expect(rows).toHaveLength(0);
+    const rid = (r: { headers: Record<string, unknown> }) => String(r.headers['x-request-id']);
+    const telemetryIds = [
+      rid(await post(app, admin, { events: [ev({ message: `nodb-${Date.now()}` })] }).expect(204)),
+      rid(await post(app, undefined, { events: [] }).expect(401)),
+      rid(await post(app, admin, { events: 'nope' }).expect(400)),
+    ];
+    const controlId = rid(await request(app.getHttpServer()).get('/api/v1/customers').set(bearer(admin)).expect(200));
+    // Poll (up to 10 s) for the control row: once it landed the buffer flushed, so an absent telemetry row below is meaningful.
+    const deadline = Date.now() + 10_000;
+    let landed = 0;
+    while (!landed && Date.now() < deadline) {
+      landed = (await ds.query('SELECT 1 FROM app_logs WHERE trace_id = $1', [controlId])).length;
+      if (!landed) await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(landed).toBeGreaterThan(0);
+    const rows = await ds.query('SELECT path, status FROM app_logs WHERE trace_id = ANY($1::text[])', [telemetryIds]);
+    expect(rows).toEqual([]);
   });
 
   it('a path-case variant gets the same 32 KB limit (413)', async () => {
