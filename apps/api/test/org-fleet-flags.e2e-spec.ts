@@ -135,6 +135,7 @@ describe('#411 demo_profile = minimal (scratch database)', () => {
       devices: await col('SELECT serial v FROM devices WHERE organization_id = $1 AND deleted_at IS NULL'),
       stageSites: await col('SELECT DISTINCT s.slug v FROM site_stage_history h JOIN sites s ON s.id = h.site_id WHERE h.organization_id = $1'),
       summaries: await col('SELECT DISTINCT screen v FROM demo_screen_summaries WHERE organization_id = $1'),
+      summaryRows: await col("SELECT screen || '/' || metric_key || '@' || scope_key v FROM demo_screen_summaries WHERE organization_id = $1"),
       survey: await col('SELECT item_key v FROM impact_survey_items WHERE organization_id = $1'),
       users: await col('SELECT email v FROM users WHERE organization_id = $1'),
       technicians: await col("SELECT u.email v FROM users u JOIN roles r ON r.id = u.role_id WHERE u.organization_id = $1 AND r.code = 'TECHNICIAN'"),
@@ -161,6 +162,7 @@ describe('#411 demo_profile = minimal (scratch database)', () => {
     expect(full.sites.length).toBe(158);
     expect(full.customers.length).toBe(126);
     expect(full.tickets.length).toBe(94);
+    expect(full.summaryRows.length).toBe(7); // S1-S5, S9, S10
     expect((await one("SELECT max_real_connections m, demo_profile p FROM organizations WHERE code = 'DTSOLAR'"))).toEqual({ m: 1, p: 'full' });
   }, 300000);
 
@@ -198,6 +200,8 @@ describe('#411 demo_profile = minimal (scratch database)', () => {
     expect(first.telemetrySites).toEqual(['long-an-1']);
     expect(first.stageSites).toEqual(['long-an-1']); // no pre-operation site
     expect(first.summaries.length).toBeGreaterThan(0);
+    const laId = (await one("SELECT id FROM sites WHERE slug = 'long-an-1' AND organization_id = $1", [await org()])).id;
+    expect(first.summaryRows).toEqual([`dashboard/ai.suggestion@org`, `monitoring/events.recent@${laId}`, `monitoring/weather@${laId}`].sort()); // no mock-fleet org rows (S1/S2/S3/S5)
     expect(first.survey.length).toBe(5);
     expect(first.users).toEqual(expect.arrayContaining(['admin@dtsolar.vn', 'manager@dtsolar.vn', 'tech@dtsolar.vn', 'viewer@dtsolar.vn'])); // every public demo login survives
     expect(first.technicians.length).toBeGreaterThan(0);
@@ -224,7 +228,8 @@ describe('#411 demo_profile = minimal (scratch database)', () => {
     const after = await sets();
     expect(after.customers).toEqual(['KH-0009', 'KH-REAL']);
     expect(after.sites).toEqual(['long-an-1', 'tram-that']);
-    expect({ ...after, customers: first.customers, sites: first.sites, devices: first.devices, stageSites: first.stageSites }).toEqual({ ...first, users: after.users, technicians: after.technicians });
+    expect({ ...after, customers: first.customers, sites: first.sites, devices: first.devices, stageSites: first.stageSites, summaryRows: first.summaryRows }).toEqual({ ...first, users: after.users, technicians: after.technicians });
+    expect(after.summaryRows.map((r) => r.replace(/@\d+$/, '@site'))).toEqual(first.summaryRows.map((r) => r.replace(/@\d+$/, '@site'))); // the site id changed with the reseed
     expect(after.devices).toContain('REAL-INV-1');
     expect((await one("SELECT COUNT(*) n FROM vendor_connections WHERE site_id = (SELECT id FROM sites WHERE slug = 'tram-that')")).n).toBe('1');
     expect((await one("SELECT COUNT(*) n FROM site_stage_history h JOIN sites s ON s.id = h.site_id WHERE s.slug = 'tram-that'")).n).toBe('1'); // preserved lifecycle record

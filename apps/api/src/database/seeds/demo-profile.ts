@@ -10,3 +10,6 @@ export const MINIMAL_CUSTOMER_CODE = 'KH-0009';
 export const asDemoProfile = (v: unknown): DemoProfile => (v === 'minimal' ? 'minimal' : 'full');
 export const keepSite = (p: DemoProfile, slug: string): boolean => p === 'full' || slug === MINIMAL_SITE_SLUG;
 export const keepCustomer = (p: DemoProfile, code: string): boolean => p === 'full' || code === MINIMAL_CUSTOMER_CODE;
+/** Authored org-scope summary rows that override live Dashboard/Customers figures with the mock fleet (S1 production, S2 siteStatus, S3 openIncidents, S5 customers active). Not created under 'minimal'; S4 ai.suggestion and the long-an-1 site rows stay. */
+export const MOCK_FLEET_SUMMARY_ROWS: readonly string[] = ['S1', 'S2', 'S3', 'S5'];
+export const keepSummaryRow = (p: DemoProfile, row: string): boolean => p === 'full' || !MOCK_FLEET_SUMMARY_ROWS.includes(row);
