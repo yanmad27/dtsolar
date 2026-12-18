@@ -140,7 +140,7 @@ function recordPageLoad(): void {
 }
 
 /** Starts the collector once; returns a stop function. `token` reads the in-memory access token (null = logged out). */
-export function startBrowserTelemetry(token: () => string | null): () => void {
+export function startBrowserTelemetry(token: () => string | null, onCleared?: (fn: () => void) => () => void): () => void {
   if (typeof window === 'undefined' || !isTelemetryEnabled()) return () => undefined;
   if (started) return started;
   getToken = token;
@@ -169,8 +169,9 @@ export function startBrowserTelemetry(token: () => string | null): () => void {
     if (timer) clearInterval(timer);
     timer = null; started = null; queue = []; pendingLoad = null; seenErrors.clear(); getToken = () => null;
   };
-  started = stop;
+  const unsub = onCleared?.(() => { queue = []; pendingLoad = null; });
+  started = () => { unsub?.(); stop(); };
   if (document.readyState === 'complete') setTimeout(recordPageLoad, 0);
   else window.addEventListener('load', () => setTimeout(recordPageLoad, 0), { once: true });
-  return stop;
+  return started;
 }

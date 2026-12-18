@@ -22,7 +22,13 @@ export function hasSessionHint(): boolean {
 function setHint(on: boolean) {
   try { if (on) localStorage.setItem(HINT_KEY, '1'); else localStorage.removeItem(HINT_KEY); } catch { /* storage unavailable */ }
 }
-export const setAccessToken = (t: string | null) => { accessToken = t; setHint(t !== null); };
+const clearListeners = new Set<() => void>();
+/** Called whenever the access token is cleared (logout, lost session). Returns an unsubscribe. */
+export const onTokenCleared = (fn: () => void) => { clearListeners.add(fn); return () => { clearListeners.delete(fn); }; };
+export const setAccessToken = (t: string | null) => {
+  accessToken = t; setHint(t !== null);
+  if (t === null) clearListeners.forEach((fn) => { try { fn(); } catch { /* listeners must not break auth */ } });
+};
 /** AuthProvider registers here to learn about refreshed / lost sessions. */
 export const subscribeSession = (fn: typeof onSession) => { onSession = fn; };
 

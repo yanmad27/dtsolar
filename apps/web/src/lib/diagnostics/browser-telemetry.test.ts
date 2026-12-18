@@ -170,3 +170,20 @@ describe('kill switch', () => {
     });
   }
 });
+
+describe('logout hook', () => {
+  it('drops queued events on token clear and never sends them under the next user', async () => {
+    const { setAccessToken, getAccessToken, onTokenCleared } = await import('@/lib/api/client');
+    stop();
+    stop = startBrowserTelemetry(getAccessToken, onTokenCleared);
+    setAccessToken('user-a');
+    enqueue(fe(1));
+    expect(queueLength()).toBe(1);
+    setAccessToken(null); // logout
+    expect(queueLength()).toBe(0);
+    setAccessToken('user-b');
+    flush();
+    expect(sent).toHaveLength(0);
+    setAccessToken(null);
+  });
+});
