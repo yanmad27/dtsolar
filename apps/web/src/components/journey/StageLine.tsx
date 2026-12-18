@@ -26,6 +26,7 @@ export function StageLine({ siteId, siteName, lifecycleStage, stageDates, isDraf
   const [pending, setPending] = useState<{ to: SiteLifecycleStage; enteredAt: string } | null>(null);
   const [phase, setPhase] = useState<Phase>('window');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const holdTimer = useRef<ReturnType<typeof setTimeout>>(undefined); // 'saved' hold, separate so a new advance can cancel it
   const alive = useRef(true);
   const runRef = useRef<(() => Promise<boolean>) | null>(null);
   const regRef = useRef<{ to: SiteLifecycleStage; enteredAt: string; run: () => Promise<boolean> } | null>(null);
@@ -33,9 +34,9 @@ export function StageLine({ siteId, siteName, lifecycleStage, stageDates, isDraf
   mutate.current = mutation.mutateAsync;
   const toastRef = useRef(toast);
   toastRef.current = toast;
-  useEffect(() => { alive.current = true; return () => { alive.current = false; clearTimeout(timer.current); void runRef.current?.(); }; }, []);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; clearTimeout(timer.current); clearTimeout(holdTimer.current); void runRef.current?.(); }; }, []);
 
-  useEffect(() => { if (pending && phase === 'saved' && lifecycleStage === pending.to) setPending(null); }, [pending, phase, lifecycleStage]);
+  useEffect(() => { if (pending && phase === 'saved' && lifecycleStage === pending.to) { clearTimeout(holdTimer.current); setPending(null); } }, [pending, phase, lifecycleStage]);
   useEffect(() => { // closing/reloading the tab inside the undo window would drop the change: ask the browser to confirm
     if (!pending || phase !== 'window') return;
     const guard = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
@@ -55,6 +56,7 @@ export function StageLine({ siteId, siteName, lifecycleStage, stageDates, isDraf
     const day = realToday();
     const enteredAt = latest && day <= latest.day ? latest.iso : dayToIso(day); // never before the latest entry (API rule)
     const entry = { to: next, enteredAt };
+    clearTimeout(holdTimer.current);
     let started: Promise<boolean> | null = null;
     const run = () => started ??= (async () => {
       clearTimeout(timer.current);
@@ -63,7 +65,7 @@ export function StageLine({ siteId, siteName, lifecycleStage, stageDates, isDraf
       try {
         await mutate.current({ toStage: entry.to, enteredAt, note: null });
         toastRef.current({ title: `Đã ghi nhận giai đoạn ${SITE_LIFECYCLE_LABELS[entry.to]}`, tone: 'success' });
-        if (alive.current) { setPhase('saved'); timer.current = setTimeout(() => { if (alive.current) setPending(null); }, SAVED_HOLD_MS); }
+        if (alive.current) { setPhase('saved'); holdTimer.current = setTimeout(() => { if (alive.current) setPending(null); }, SAVED_HOLD_MS); }
         return true;
       } catch (err) {
         toastRef.current({ title: err instanceof HttpError && err.status === 409 ? 'Công trình đã ở giai đoạn này.' : 'Không lưu được giai đoạn. Đã hoàn lại.', tone: 'error' });

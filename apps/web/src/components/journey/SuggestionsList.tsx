@@ -30,7 +30,8 @@ export function SuggestionCard({ s, showCustomer = true }: { s: JourneySuggestio
     try {
       const flushed = await flushPendingStage(s.siteId);
       if (flushed?.to !== s.suggestedStage) await transition.mutateAsync({ toStage: s.suggestedStage, enteredAt: dayToIso(realToday()), note: s.reason.slice(0, NOTE_MAX), ...(log.activity ? { activity: log.activity } : {}) });
-      toast({ title: `Đã chuyển ${s.siteName ?? 'công trình'} sang giai đoạn ${stageLabel(s.suggestedStage)}`, tone: 'success' });
+      if (flushed?.to === s.suggestedStage) toast({ title: `Đã ghi nhận giai đoạn ${stageLabel(s.suggestedStage)}`, description: 'Lý do/hoạt động chưa được lưu; hãy thêm bằng "Thêm hoạt động".', tone: 'info' });
+      else toast({ title: `Đã chuyển ${s.siteName ?? 'công trình'} sang giai đoạn ${stageLabel(s.suggestedStage)}`, tone: 'success' });
     } catch (err) {
       toast({ title: 'Không chuyển được giai đoạn', description: err instanceof HttpError ? err.message : 'Vui lòng thử lại.', tone: 'error' });
     }

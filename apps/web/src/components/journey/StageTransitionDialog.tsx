@@ -31,7 +31,7 @@ export function StageTransitionDialog({ siteId, siteName, current, stageDates, d
     if (!toStage) { setError('Vui lòng chọn giai đoạn đích.'); return; }
     const flushed = await flushPendingStage(siteId); // a pending one-click advance is saved first
     if (flushed?.to === toStage) { // already recorded: do not post the same stage again (409)
-      toast({ title: `Đã ghi nhận giai đoạn ${SITE_LIFECYCLE_LABELS[flushed.to]}`, tone: 'info' });
+      toast({ title: `Đã ghi nhận giai đoạn ${SITE_LIFECYCLE_LABELS[flushed.to]}`, description: note.trim() || log.activity ? 'Ghi chú/hoạt động chưa được lưu; hãy thêm bằng "Thêm hoạt động".' : undefined, tone: 'info' });
       onClose(); return;
     }
     if (toStage === current) { setError('Công trình đang ở giai đoạn này.'); return; }

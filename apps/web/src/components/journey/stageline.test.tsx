@@ -133,5 +133,26 @@ describe('StageLine one-click', () => {
     render(<QueryClientProvider client={new QueryClient()}><ToastProvider><StageLine siteId="7" siteName="NM" lifecycleStage="khao_sat" stageDates={null} /></ToastProvider></QueryClientProvider>);
     fireEvent.click(nextBtn());
     expect(screen.getByText('14/12/2026')).toBeTruthy();
+    await tick(6500); // settle the save so it cannot leak into the next test
+  });
+
+  it('a second advance within the hold window keeps its pending state (hold timer is cancelled)', async () => {
+    const { StageLine } = await import('./StageLine');
+    const qc = new QueryClient();
+    const tree = (stage: string, d: unknown) => <QueryClientProvider client={qc}><ToastProvider><StageLine siteId="7" siteName="NM" lifecycleStage={stage as never} stageDates={d as never} /></ToastProvider></QueryClientProvider>;
+    const r = render(tree('khao_sat', dates));
+    fireEvent.click(nextBtn());
+    await tick(6500); // saved; hold timer (4s) running
+    expect(calls()).toHaveLength(1);
+    // refetch shows bao_gia
+    r.rerender(tree('bao_gia', { ...dates, bao_gia: { enteredAt: '2026-12-13T17:00:00.000Z', estimated: false } }));
+    await tick(1000);
+    fireEvent.click(screen.getByRole('button', { name: 'Hoàn thành giai đoạn Lắp đặt hôm nay' }));
+    await tick(4500); // past the OLD hold time, still inside the new undo window
+    expect(screen.getByRole('button', { name: 'Hoàn tác' })).toBeTruthy();
+    expect(calls()).toHaveLength(1);
+    await tick(2000);
+    expect(calls()).toHaveLength(2);
+    expect(calls().map((c) => JSON.parse((c[1] as RequestInit).body as string).toStage)).toEqual(['bao_gia', 'lap_dat']);
   });
 });
