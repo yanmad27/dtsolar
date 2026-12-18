@@ -15,6 +15,12 @@ describe('toRow otel trace id (#394)', () => {
   });
 });
 
+describe('toRow browser telemetry (#403)', () => {
+  it('never persists BrowserTelemetry lines, at any level', () => {
+    for (const level of ['warn', 'error', 'log'] as const) expect(toRow(access({ level, context: 'BrowserTelemetry', fields: { kind: 'js_error' } }), 'api')).toBeNull();
+  });
+});
+
 describe('toRow persistence rules', () => {
   it('skips health, socket.io and anonymous 2xx access lines; keeps authed access, anonymous 4xx, warn and error', () => {
     expect(toRow(access({ path: '/api/v1/health' }), 'api')).toBeNull();

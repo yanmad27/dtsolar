@@ -351,8 +351,11 @@ export function readEnv(e: NodeJS.ProcessEnv = process.env): AppEnv {
 export interface BrowserTelemetryEnv {
   /** Kill switch (BROWSER_TELEMETRY_ENABLED, default on): off = the endpoint answers 204 and does nothing. */
   enabled: boolean;
+  /** Requests (not events) per user per minute; empty and rejected batches count. */
+  perUserRequestsPerMinute: number;
   perUserPerMinute: number;
   perOrgPerMinute: number;
+  perOrgPerDay: number;
   globalPerMinute: number;
   globalPerDay: number;
   /** Share of page_load events kept, 0-100. */
@@ -363,6 +366,8 @@ function parseBrowserTelemetryEnv(e: NodeJS.ProcessEnv): BrowserTelemetryEnv {
   const d = BROWSER_TELEMETRY_DEFAULTS;
   return {
     enabled: !['false', '0', 'no', 'off'].includes(e.BROWSER_TELEMETRY_ENABLED?.trim().toLowerCase() ?? ''),
+    perUserRequestsPerMinute: lenientInt(e.BROWSER_TELEMETRY_USER_REQ_PER_MIN, d.perUserRequestsPerMinute, 1, 100_000),
+    perOrgPerDay: lenientInt(e.BROWSER_TELEMETRY_ORG_PER_DAY, d.perOrgPerDay, 1, 100_000_000),
     perUserPerMinute: lenientInt(e.BROWSER_TELEMETRY_USER_PER_MIN, d.perUserPerMinute, 1, 1_000_000),
     perOrgPerMinute: lenientInt(e.BROWSER_TELEMETRY_ORG_PER_MIN, d.perOrgPerMinute, 1, 1_000_000),
     globalPerMinute: lenientInt(e.BROWSER_TELEMETRY_GLOBAL_PER_MIN, d.globalPerMinute, 1, 10_000_000),

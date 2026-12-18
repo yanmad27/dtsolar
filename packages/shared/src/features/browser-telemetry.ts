@@ -85,8 +85,10 @@ export const BROWSER_TELEMETRY_LIMITS = {
 
 /** Server defaults (env-tunable), counted in events. */
 export const BROWSER_TELEMETRY_DEFAULTS = {
+  perUserRequestsPerMinute: 60,
   perUserPerMinute: 300,
   perOrgPerMinute: 3000,
+  perOrgPerDay: 20000,
   globalPerMinute: 6000,
   globalPerDay: 200000,
   pageLoadSampleRate: 0.1,
@@ -95,3 +97,6 @@ export const BROWSER_TELEMETRY_DEFAULTS = {
 /** Valid ids: lowercase hex of the exact length, not all zeros. */
 export const isBrowserTraceId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v) && !/^0+$/.test(v);
 export const isBrowserSpanId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{16}$/.test(v) && !/^0+$/.test(v);
+
+/** Logger context of browser telemetry lines: shipped to VictoriaLogs only, never persisted to `app_logs`. */
+export const BROWSER_TELEMETRY_LOG_CONTEXT = 'BrowserTelemetry';

@@ -12,7 +12,7 @@ import { BrowserTelemetryPermission1798300000000 } from '../src/database/migrati
 import { bearer, loginToken, purgeOwnQueueKeys } from './helpers';
 
 loadEnv();
-const KEYS = ['BROWSER_TELEMETRY_ENABLED', 'BROWSER_TELEMETRY_USER_PER_MIN', 'BROWSER_TELEMETRY_GLOBAL_PER_MIN'];
+const KEYS = ['BROWSER_TELEMETRY_ENABLED', 'BROWSER_TELEMETRY_USER_PER_MIN', 'BROWSER_TELEMETRY_GLOBAL_PER_MIN', 'BROWSER_TELEMETRY_USER_REQ_PER_MIN', 'BROWSER_TELEMETRY_ORG_PER_DAY'];
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 const BASE_PREFIX = process.env.QUEUE_PREFIX!;
 const prefixes: string[] = [];
@@ -72,6 +72,19 @@ describe('POST /telemetry/browser', () => {
     expect(JSON.stringify(calls[0][1])).not.toMatch(/999|evil-session/);
   });
 
+  it('never persists browser lines to app_logs (DB stays untouched)', async () => {
+    const ds = app.get(DataSource);
+    const marker = `nodb-${Date.now()}`;
+    await post(app, admin, { events: [ev({ message: marker })] }).expect(204);
+    await new Promise((r) => setTimeout(r, 1500)); // log buffer flush interval
+    const rows = await ds.query(`SELECT 1 FROM app_logs WHERE context = 'BrowserTelemetry' OR message LIKE 'browser %' OR fields::text LIKE $1`, [`%${marker}%`]);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('a path-case variant gets the same 32 KB limit (413)', async () => {
+    await request(app.getHttpServer()).post('/API/V1/TELEMETRY/BROWSER').set(bearer(admin)).send({ events: [], pad: 'y'.repeat(33 * 1024) }).expect(413);
+  });
+
   it('plants: secrets in message and frames never reach the log fields', async () => {
     await post(app, admin, { events: [ev({ message: 'password=hunter2 Bearer abc.def.ghi token=tok123456 deadbeefdeadbeefdeadbeefdeadbeef', frames: ['at x (https://h.example/a.js?access_token=SEKRET#frag:1:1)'] })] }).expect(204);
     const dump = JSON.stringify(warn.mock.calls);
@@ -106,6 +119,24 @@ describe('POST /telemetry/browser', () => {
 });
 
 describe('POST /telemetry/browser limits and kill switch', () => {
+  it('request limit: empty batches and 400s are not free', async () => {
+    const app = await boot({ BROWSER_TELEMETRY_USER_REQ_PER_MIN: '3' });
+    try {
+      const t = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
+      await post(app, t, { events: [] }).expect(204);
+      await post(app, t, { events: [] }).expect(204);
+      await post(app, t, { events: 'nope' }).expect(400);
+      await post(app, t, { events: [] }).expect(429);
+    } finally { await app.close(); }
+  });
+  it('org per-day cap gives 429', async () => {
+    const app = await boot({ BROWSER_TELEMETRY_ORG_PER_DAY: '2' });
+    try {
+      const t = await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn');
+      await post(app, t, { events: [ev(), ev()] }).expect(204);
+      await post(app, t, { events: [ev()] }).expect(429);
+    } finally { await app.close(); }
+  });
   it('per-user 429 counted in events', async () => {
     const app = await boot({ BROWSER_TELEMETRY_USER_PER_MIN: '3' });
     try {

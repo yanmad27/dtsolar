@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ROOT_CONTEXT, SpanKind, SpanStatusCode, TraceFlags, trace, type Attributes, type Context, type Link } from '@opentelemetry/api';
-import { BROWSER_TELEMETRY_LIMITS as L, redactString, sanitizeUrl } from '@dt/shared';
+import { ROOT_CONTEXT, SpanKind, SpanStatusCode, TraceFlags, trace, type Attributes, type Context } from '@opentelemetry/api';
+import { BROWSER_TELEMETRY_LIMITS as L, BROWSER_TELEMETRY_LOG_CONTEXT, redactString, sanitizeUrl } from '@dt/shared';
 import { APP_ENV } from '../../config/config.module';
 import type { AppEnv } from '../../config/env';
 import { currentContext } from '../../core/request-context';
@@ -11,11 +11,13 @@ import { BrowserTelemetryLimiter } from './browser-telemetry-limiter';
 /** Log field names for the browser ids. `browserTraceId` would be masked by core redaction (32 hex); only `traceId`/`spanId` keys are exempt (accepted on #403). */
 export const LOG_TRACE_ID_FIELD = 'traceId';
 export const LOG_SPAN_ID_FIELD = 'spanId';
+/** The DTO already caps fields far below this; it only bounds work if scrubText is called with something else. */
+const SCRUB_INPUT_CAP = 4000;
 const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s)'"<>]+/gi;
 
 /** Redact secrets and sanitise every URL inside free browser text; capped. */
 export const scrubText = (s: string, max: number): string =>
-  redactString(s.slice(0, max * 2).replace(URL_IN_TEXT, (u) => sanitizeUrl(u)), { pii: true, maxLen: max * 2 }).slice(0, max);
+  redactString(s.slice(0, SCRUB_INPUT_CAP).replace(URL_IN_TEXT, (u) => sanitizeUrl(u)), { pii: true, maxLen: SCRUB_INPUT_CAP }).slice(0, max); // redact first, then cut
 /** Route / api path templates: no query string, no hash. */
 const scrubPath = (s: string, max: number): string => scrubText(s.split(/[?#]/)[0], max);
 
@@ -25,20 +27,18 @@ const scrubPath = (s: string, max: number): string => scrubText(s.split(/[?#]/)[
  */
 @Injectable()
 export class BrowserTelemetryService {
-  private readonly log = new Logger('BrowserTelemetry');
+  private readonly log = new Logger(BROWSER_TELEMETRY_LOG_CONTEXT);
   constructor(@Inject(APP_ENV) private readonly env: AppEnv, private readonly limiter: BrowserTelemetryLimiter) {}
 
   async ingest(orgId: string, userId: string, batch: BrowserTelemetryBatchDto, now = Date.now(), random: () => number = Math.random): Promise<void> {
     const c = this.env.browserTelemetry;
-    if (!c.enabled || batch.events.length === 0) return;
-    await this.limiter.consume(orgId, userId, batch.events.length, now); // 429 propagates
+    if (!c.enabled) return;
+    const events = batch.events.filter((e) => e.kind !== 'page_load' || random() * 100 < c.pageLoadSamplePercent);
+    await this.limiter.consumeEvents(orgId, userId, events.length, now); // 429 propagates; at least 1, charged after sampling
     try {
       const tracer = browserTracer();
       const ctx = currentContext();
-      const link = trace.getActiveSpan()?.spanContext();
-      const links: Link[] = link && trace.isSpanContextValid(link) ? [{ context: link }] : [];
-      for (const e of batch.events) {
-        if (e.kind === 'page_load' && random() * 100 >= c.pageLoadSamplePercent) continue;
+      for (const e of events) {
         try {
           const base: Attributes = { 'browser.kind': e.kind };
           if (ctx?.organizationId) base['organization.id'] = ctx.organizationId;
@@ -46,9 +46,9 @@ export class BrowserTelemetryService {
           if (ctx?.sessionId) base['session.id'] = ctx.sessionId;
           if (e.route) base['browser.route'] = scrubPath(e.route, L.route);
           if (e.requestId) base['browser.request.id'] = scrubText(e.requestId, L.requestId);
-          const start = this.clampTs(e.ts, now);
+          const at = this.clampTs(e.ts, now);
           const attrs = { ...base, ...this.kindAttributes(e) };
-          if (tracer) this.emitSpan(tracer, e, attrs, start, links);
+          if (tracer) this.emitSpan(tracer, e, attrs, at, now);
           if (e.kind !== 'page_load') this.emitLog(e);
         } catch { /* one bad event never costs the batch */ }
       }
@@ -86,12 +86,15 @@ export class BrowserTelemetryService {
 
   private frames(e: Ev): string[] { return (e.frames ?? []).slice(0, L.frames).map((f) => scrubText(f, L.frame)); }
 
-  private emitSpan(tracer: ReturnType<typeof trace.getTracer>, e: Ev, attrs: Attributes, start: number, links: Link[]): void {
+  private emitSpan(tracer: ReturnType<typeof trace.getTracer>, e: Ev, attrs: Attributes, at: number, now: number): void {
     let parent: Context = ROOT_CONTEXT;
     if (e.traceId && e.spanId) parent = trace.setSpanContext(ROOT_CONTEXT, { traceId: e.traceId, spanId: e.spanId, traceFlags: TraceFlags.SAMPLED, isRemote: true });
-    const dur = e.kind === 'fetch_error' ? e.durationMs : e.kind === 'page_load' ? e.loadMs : undefined;
-    const end = start + Math.max(0, Math.min(dur ?? 0, L.maxDurationMs));
-    const span = tracer.startSpan(`browser.${e.kind}`, { startTime: start, kind: e.kind === 'fetch_error' ? SpanKind.CLIENT : SpanKind.INTERNAL, attributes: attrs, links }, parent);
+    const clampDur = (d: number | undefined) => Math.max(0, Math.min(d ?? 0, L.maxDurationMs));
+    // ts is when the event happened: a page load ended at ts, a failed fetch started at ts.
+    const [start, end] = e.kind === 'page_load'
+      ? [Math.max(now - L.tsSkewMs - L.maxDurationMs, at - clampDur(e.loadMs)), at]
+      : [at, at + clampDur(e.kind === 'fetch_error' ? e.durationMs : 0)];
+    const span = tracer.startSpan(`browser.${e.kind}`, { startTime: start, kind: e.kind === 'fetch_error' ? SpanKind.CLIENT : SpanKind.INTERNAL, attributes: attrs }, parent);
     if (e.kind !== 'page_load') span.setStatus({ code: SpanStatusCode.ERROR });
     span.end(end);
   }

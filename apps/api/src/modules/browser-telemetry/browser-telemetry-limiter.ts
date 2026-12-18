@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { APP_ENV } from '../../config/config.module';
 import type { AppEnv } from '../../config/env';
-import { RedisThrottlerStorage } from '../../throttle/redis-throttler-storage';
+import { RedisThrottlerStorage, type BudgetEntry } from '../../throttle/redis-throttler-storage';
 
 export const BROWSER_TELEMETRY_RATE_MESSAGE = 'Gửi dữ liệu chẩn đoán quá nhiều, vui lòng thử lại sau';
 const MINUTE = 60_000;
@@ -9,10 +9,10 @@ const DAY = 86_400_000;
 const NAME = 'browser-telemetry';
 const MAX_BUCKETS = 10_000;
 
-/** Per-process token bucket, used only while Redis is unreachable (RedisThrottlerStorage fails open). */
+/** Per-process token buckets, used only while Redis is unreachable (the storage fails open). All-or-nothing like the Redis script. */
 class LocalBuckets {
   private readonly m = new Map<string, { tokens: number; at: number }>();
-  take(key: string, cost: number, limit: number, windowMs: number, now: number): boolean {
+  private refill(key: string, limit: number, windowMs: number, now: number): { tokens: number; at: number } {
     let b = this.m.get(key);
     if (!b) {
       if (this.m.size >= MAX_BUCKETS) this.m.delete(this.m.keys().next().value as string);
@@ -20,38 +20,47 @@ class LocalBuckets {
     }
     b.tokens = Math.min(limit, b.tokens + ((now - b.at) / windowMs) * limit);
     b.at = now;
-    const ok = b.tokens >= cost;
-    if (ok) b.tokens -= cost;
     this.m.delete(key); this.m.set(key, b);
-    return ok;
+    return b;
+  }
+  takeAll(entries: readonly BudgetEntry[], now: number): boolean {
+    const buckets = entries.map(([k, ttl, limit]) => this.refill(k, limit, ttl, now));
+    if (entries.some(([, , , cost], i) => buckets[i].tokens < cost)) return false;
+    entries.forEach(([, , , cost], i) => { buckets[i].tokens -= cost; });
+    return true;
   }
 }
 
 /**
- * Event-counted limits: per user and per org per minute, global per minute and per day. Order is user, org, global, so one noisy user
- * cannot burn the global budget with rejected requests. Counters live in the shared Redis; when it is down the storage answers
- * `totalHits: 0` (fail open) and a local token bucket takes over.
+ * Two charges per request, each atomic (one Lua script, nothing is counted when any budget is exhausted):
+ * the REQUEST budget (guard, before body validation) and the EVENT budgets (user/org per minute, org per day, global per minute and per day).
+ * When Redis is down the storage answers null and a local token bucket takes over.
  */
 @Injectable()
 export class BrowserTelemetryLimiter {
   private readonly local = new LocalBuckets();
   constructor(@Inject(APP_ENV) private readonly env: AppEnv, private readonly storage: RedisThrottlerStorage) {}
 
-  /** Throws 429 when any budget would be exceeded by `cost` events. */
-  async consume(orgId: string, userId: string, cost: number, now = Date.now()): Promise<void> {
-    if (cost <= 0) return;
+  consumeRequest(orgId: string, userId: string, now = Date.now()): Promise<void> {
+    return this.charge([[`req:${orgId}:${userId}`, MINUTE, this.env.browserTelemetry.perUserRequestsPerMinute, 1]], now);
+  }
+
+  /** `cost` = events kept (at least 1: an empty batch is not free). */
+  consumeEvents(orgId: string, userId: string, cost: number, now = Date.now()): Promise<void> {
     const c = this.env.browserTelemetry;
-    const checks: [string, number, number][] = [
-      [`u:${orgId}:${userId}`, c.perUserPerMinute, MINUTE],
-      [`o:${orgId}`, c.perOrgPerMinute, MINUTE],
-      ['g:min', c.globalPerMinute, MINUTE],
-      ['g:day', c.globalPerDay, DAY],
-    ];
-    for (const [key, limit, ttl] of checks) {
-      const r = await this.storage.increment(key, ttl, limit, 0, NAME, cost);
-      const redisDown = r.totalHits === 0;
-      const over = redisDown ? !this.local.take(key, cost, limit, ttl, now) : r.totalHits > limit;
-      if (over) throw new HttpException(BROWSER_TELEMETRY_RATE_MESSAGE, HttpStatus.TOO_MANY_REQUESTS);
-    }
+    const n = Math.max(1, cost);
+    return this.charge([
+      [`u:${orgId}:${userId}`, MINUTE, c.perUserPerMinute, n],
+      [`o:${orgId}`, MINUTE, c.perOrgPerMinute, n],
+      [`od:${orgId}`, DAY, c.perOrgPerDay, n],
+      ['g:min', MINUTE, c.globalPerMinute, n],
+      ['g:day', DAY, c.globalPerDay, n],
+    ], now);
+  }
+
+  private async charge(entries: BudgetEntry[], now: number): Promise<void> {
+    const r = await this.storage.consumeAll(entries, NAME);
+    const over = r === null ? !this.local.takeAll(entries, now) : r !== 0;
+    if (over) throw new HttpException(BROWSER_TELEMETRY_RATE_MESSAGE, HttpStatus.TOO_MANY_REQUESTS);
   }
 }

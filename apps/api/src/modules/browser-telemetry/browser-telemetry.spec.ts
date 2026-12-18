@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { HttpException, Logger } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
@@ -22,12 +22,23 @@ const iso = (offsetMs = 0) => new Date(NOW + offsetMs).toISOString();
 
 const baseEnv = { JWT_SECRET: 'x'.repeat(40), DB_HOST: 'h', DB_NAME: 'd', DB_USER: 'u', DB_PASSWORD: 'p', REDIS_HOST: 'r' } as NodeJS.ProcessEnv;
 const envWith = (over: Partial<AppEnv['browserTelemetry']> = {}): AppEnv => { const e = readEnv(baseEnv); return { ...e, browserTelemetry: { ...e.browserTelemetry, ...over } }; };
-const makeStorage = (hits: (key: string) => number) => ({ increment: jest.fn(async (key: string) => ({ totalHits: hits(key), timeToExpire: 1, isBlocked: false, timeToBlockExpire: 0 })) });
-const make = (over: Partial<AppEnv['browserTelemetry']> = {}, hits: (k: string) => number = () => 1) => {
+/** In-memory twin of the Lua script: all-or-nothing; `down` simulates Redis being unreachable (null). */
+const makeStorage = (down = false) => {
+  const counters = new Map<string, number>();
+  const consumeAll = jest.fn(async (entries: readonly (readonly [string, number, number, number])[]) => {
+    if (down) return null;
+    for (let i = 0; i < entries.length; i++) if ((counters.get(entries[i][0]) ?? 0) + entries[i][3] > entries[i][2]) return i + 1;
+    for (const [k, , , cost] of entries) counters.set(k, (counters.get(k) ?? 0) + cost);
+    return 0;
+  });
+  return { consumeAll, counters };
+};
+const make = (over: Partial<AppEnv['browserTelemetry']> = {}, down = false) => {
   const env = envWith(over);
-  const storage = makeStorage(hits);
-  const svc = new BrowserTelemetryService(env, new BrowserTelemetryLimiter(env, storage as never));
-  return { svc, storage, env };
+  const storage = makeStorage(down);
+  const limiter = new BrowserTelemetryLimiter(env, storage as never);
+  const svc = new BrowserTelemetryService(env, limiter);
+  return { svc, limiter, storage, env };
 };
 const batch = (events: object[]) => events as unknown as BrowserTelemetryBatchDto['events'];
 const ingest = async (svc: BrowserTelemetryService, events: object[]) => {
@@ -75,6 +86,15 @@ describe('BrowserTelemetryService', () => {
     expect(exporter.getFinishedSpans()).toHaveLength(0);
   });
 
+  it('page_load span starts at ts - loadMs and ends at ts', async () => {
+    const { svc } = make();
+    await ingest(svc, [{ kind: 'page_load', ts: iso(-1000), route: '/a', loadMs: 800 }]);
+    const [sp] = exporter.getFinishedSpans();
+    const ms = (t: [number, number]) => t[0] * 1e3 + t[1] / 1e6;
+    expect(ms(sp.endTime) - ms(sp.startTime)).toBeCloseTo(800, 0);
+    expect(ms(sp.endTime)).toBeCloseTo(NOW - 1000, 0);
+  });
+
   it('clamps ts to ±10 min', () => {
     const { svc } = make();
     expect(svc.clampTs(iso(3_600_000), NOW)).toBe(NOW + 600_000);
@@ -85,7 +105,7 @@ describe('BrowserTelemetryService', () => {
   it('kill switch: no counters, no spans, no logs', async () => {
     const { svc, storage } = make({ enabled: false });
     await ingest(svc, [{ kind: 'js_error', ts: iso(), name: 'E', message: 'm' }]);
-    expect(storage.increment).not.toHaveBeenCalled();
+    expect(storage.consumeAll).not.toHaveBeenCalled();
     expect(exporter.getFinishedSpans()).toHaveLength(0);
     expect(warn).not.toHaveBeenCalled();
   });
@@ -99,26 +119,46 @@ describe('BrowserTelemetryService', () => {
 });
 
 describe('BrowserTelemetryLimiter', () => {
-  it('429 when the user budget is exceeded, counted in events', async () => {
-    const { svc, storage } = make({ perUserPerMinute: 5 }, () => 6);
-    await expect(ingest(svc, [{ kind: 'js_error', ts: iso(), name: 'E', message: 'm' }])).rejects.toMatchObject({ status: 429 });
-    expect(storage.increment).toHaveBeenCalledTimes(1);
-    expect(storage.increment.mock.calls[0]).toEqual([expect.stringContaining('u:7:9'), 60_000, 5, 0, 'browser-telemetry', 1]);
-  });
-  it('429 on the global per-minute and per-day budgets, user over-limit never reaches global', async () => {
-    const g = make({ globalPerMinute: 10 }, (k) => (k === 'g:min' ? 11 : 1));
-    await expect(ingest(g.svc, [{ kind: 'js_error', ts: iso(), name: 'E', message: 'm' }])).rejects.toBeInstanceOf(HttpException);
-    const d = make({ globalPerDay: 10 }, (k) => (k === 'g:day' ? 11 : 1));
-    await expect(ingest(d.svc, [{ kind: 'js_error', ts: iso(), name: 'E', message: 'm' }])).rejects.toMatchObject({ status: 429 });
-    const u = make({}, (k) => (k.startsWith('u:') ? 99999 : 1));
-    await expect(ingest(u.svc, [{ kind: 'js_error', ts: iso(), name: 'E', message: 'm' }])).rejects.toMatchObject({ status: 429 });
-    expect(u.storage.increment.mock.calls.map((c) => c[0] as string)).toEqual([expect.stringMatching(/^u:/)]);
-  });
-  it('Redis down (totalHits 0): in-process token bucket still limits', async () => {
-    const { svc } = make({ perUserPerMinute: 3 }, () => 0);
-    const ev = { kind: 'js_error', ts: iso(), name: 'E', message: 'm' };
+  const ev = { kind: 'js_error', ts: iso(), name: 'E', message: 'm' };
+  it('429 when the user event budget is exceeded, counted in events', async () => {
+    const { svc } = make({ perUserPerMinute: 3 });
     await ingest(svc, [ev, ev, ev]);
     await expect(ingest(svc, [ev])).rejects.toMatchObject({ status: 429 });
+  });
+  it('an empty batch costs 1 event and eventually gets 429', async () => {
+    const { svc } = make({ perUserPerMinute: 3 });
+    for (let i = 0; i < 3; i++) await ingest(svc, []);
+    await expect(ingest(svc, [])).rejects.toMatchObject({ status: 429 });
+  });
+  it('page_load is charged after sampling (sampled-out batch costs the minimum 1)', async () => {
+    const { svc, storage } = make({ pageLoadSamplePercent: 0 });
+    await ingest(svc, [{ kind: 'page_load', ts: iso(), route: '/a' }, { kind: 'page_load', ts: iso(), route: '/b' }]);
+    expect(storage.consumeAll.mock.calls[0][0].every((e) => e[3] === 1)).toBe(true);
+  });
+  it('request budget: 429 after N requests', async () => {
+    const { limiter } = make({ perUserRequestsPerMinute: 2 });
+    await limiter.consumeRequest('7', '9'); await limiter.consumeRequest('7', '9');
+    await expect(limiter.consumeRequest('7', '9')).rejects.toMatchObject({ status: 429 });
+    await expect(limiter.consumeRequest('7', '10')).resolves.toBeUndefined();
+  });
+  it('rejected at org level leaves user and global counters unchanged (atomic)', async () => {
+    const { limiter, storage } = make({ perOrgPerMinute: 2 });
+    await limiter.consumeEvents('7', '9', 2);
+    const before = new Map(storage.counters);
+    await expect(limiter.consumeEvents('7', '9', 1)).rejects.toMatchObject({ status: 429 });
+    expect(storage.counters).toEqual(before);
+  });
+  it('org per-day, global per-minute and global per-day budgets give 429', async () => {
+    for (const over of [{ perOrgPerDay: 1 }, { globalPerMinute: 1 }, { globalPerDay: 1 }]) {
+      const { limiter } = make(over);
+      await limiter.consumeEvents('7', '9', 1);
+      await expect(limiter.consumeEvents('7', '9', 1)).rejects.toMatchObject({ status: 429 });
+    }
+  });
+  it('Redis down (null): in-process token bucket still limits, all-or-nothing', async () => {
+    const { limiter } = make({ perUserPerMinute: 3 }, true);
+    await limiter.consumeEvents('7', '9', 3);
+    await expect(limiter.consumeEvents('7', '9', 1)).rejects.toMatchObject({ status: 429 });
   });
 });
 

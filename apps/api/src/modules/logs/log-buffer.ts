@@ -1,4 +1,4 @@
-import { APP_LOG_LIMITS, isOtelTraceId, type LogSource } from '@dt/shared';
+import { APP_LOG_LIMITS, BROWSER_TELEMETRY_LOG_CONTEXT, isOtelTraceId, type LogSource } from '@dt/shared';
 import { isDecimalId } from '../../core/validators';
 import type { LogRecord } from '../../core/logging';
 
@@ -24,6 +24,7 @@ const isHealthOrSocket = (p: string | null): boolean => !!p && /^\/(api\/v1\/hea
 /** Pure mapping + persistence rules; null = do not persist. Every field is truncated to APP_LOG_LIMITS. */
 export function toRow(rec: LogRecord, source: LogSource): LogRow | null {
   if (rec.level !== 'error' && rec.level !== 'warn' && rec.level !== 'log') return null;
+  if (rec.context === BROWSER_TELEMETRY_LOG_CONTEXT) return null; // #403: browser lines go to VictoriaLogs only, never the DB
   const f = rec.fields ?? {};
   const path = typeof f.path === 'string' ? f.path : null;
   const status = typeof f.status === 'number' ? f.status : null;

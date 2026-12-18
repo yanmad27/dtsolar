@@ -100,7 +100,7 @@ export function warnOnExportFailure<T extends SpanExporter>(exporter: T, warner:
 export const resourceAttributes = (service: string, env: Pick<ObservabilityEnv, 'serviceVersion' | 'deploymentEnvironment'>): Record<string, string> =>
   ({ 'service.name': service, 'service.version': env.serviceVersion, 'deployment.environment': env.deploymentEnvironment });
 
-const IGNORED_PATH = /^\/(api\/v1\/(health|telemetry\/browser)|socket\.io)(\/|\?|$)/;
+const IGNORED_PATH = /^\/(api\/v1\/(health|telemetry\/browser)|socket\.io)(\/|\?|$)/i;
 
 export function startObservability(role: 'api' | 'worker', env: ObservabilityEnv): void {
   const service = `${env.serviceName}-${role}`;

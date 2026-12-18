@@ -29,9 +29,9 @@ export function setupApp(app: INestApplication): void {
   const browserJson = parse(json({ limit: BROWSER_TELEMETRY_LIMITS.maxBodyBytes }));
   app.use((req: Request, res: Response, next: NextFunction) => {
     // Exactly POST /api/v1/support/reports (query string allowed); sub-paths and other methods keep the default limit.
-    if (req.method === 'POST' && req.path.replace(/\/+$/, '') === '/api/v1/support/reports') return reportsJson(req, res, next);
+    if (req.method === 'POST' && req.path.replace(/\/+$/, '').toLowerCase() === '/api/v1/support/reports') return reportsJson(req, res, next);
     // Exactly POST /api/v1/telemetry/browser: a small cap (32 KB) so the public-signup write path stays cheap.
-    if (req.method === 'POST' && req.path.replace(/\/+$/, '') === `/api/v1${BROWSER_TELEMETRY_PATH}`) return browserJson(req, res, next);
+    if (req.method === 'POST' && req.path.replace(/\/+$/, '').toLowerCase() === `/api/v1${BROWSER_TELEMETRY_PATH}`) return browserJson(req, res, next);
     next();
   });
   // In addition to the APP_FILTER in CommonModule: errors raised by middleware/body parsers reach Nest's app-level error layer, which only applies filters registered here.

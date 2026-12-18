@@ -11,15 +11,15 @@ import { redisOptions } from '../config/redis';
  * Times are returned in whole seconds.
  */
 const SCRIPT = `
-local ttl, limit, block, cost = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[4] or '1')
+local ttl, limit, block = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
 if block > 0 then
   local bttl = redis.call('PTTL', KEYS[2])
   if bttl > 0 then
     return {tonumber(redis.call('GET', KEYS[1]) or limit + 1), math.max(redis.call('PTTL', KEYS[1]), 0), 1, bttl}
   end
 end
-local hits = redis.call('INCRBY', KEYS[1], cost)
-if redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ttl) end
+local hits = redis.call('INCR', KEYS[1])
+if hits == 1 or redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ttl) end
 local expire = redis.call('PTTL', KEYS[1])
 if hits > limit then
   if block > 0 then
@@ -30,6 +30,21 @@ if hits > limit then
 end
 return {hits, expire, 0, 0}
 `;
+
+/** All-or-nothing multi-key budget: returns 0 and increments every key by its cost, or the 1-based index of the first key that would exceed its limit (nothing is incremented). */
+const MULTI_SCRIPT = `
+for i = 1, #KEYS do
+  local cost, limit = tonumber(ARGV[3 * i]), tonumber(ARGV[3 * i - 1])
+  if tonumber(redis.call('GET', KEYS[i]) or '0') + cost > limit then return i end
+end
+for i = 1, #KEYS do
+  redis.call('INCRBY', KEYS[i], tonumber(ARGV[3 * i]))
+  if redis.call('PTTL', KEYS[i]) < 0 then redis.call('PEXPIRE', KEYS[i], tonumber(ARGV[3 * i - 2])) end
+end
+return 0
+`;
+/** [key, ttlMs, limit, cost] */
+export type BudgetEntry = readonly [key: string, ttlMs: number, limit: number, cost: number];
 
 type ThrottlerStorageRecord = Awaited<ReturnType<ThrottlerStorage['increment']>>; // not exported by the package index
 const OPEN: ThrottlerStorageRecord = { totalHits: 0, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 };
@@ -53,12 +68,12 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
     this.client.on('error', (e) => this.warn(e.message));
   }
 
-  async increment(key: string, ttl: number, limit: number, blockDuration: number, throttlerName: string, cost = 1): Promise<ThrottlerStorageRecord> {
+  async increment(key: string, ttl: number, limit: number, blockDuration: number, throttlerName: string): Promise<ThrottlerStorageRecord> {
     // Hash tag {..}: both keys hash to one Redis Cluster slot, as the two-key script requires. The prefix stays outside it.
     const hitKey = `${this.prefix}{${throttlerName}:${key}}`;
     if (this.client.status !== 'ready') { this.warn(`client ${this.client.status}`); return OPEN; }
     try {
-      const run = this.client.eval(SCRIPT, 2, hitKey, `${hitKey}:block`, ttl, limit, blockDuration, cost) as Promise<number[]>;
+      const run = this.client.eval(SCRIPT, 2, hitKey, `${hitKey}:block`, ttl, limit, blockDuration) as Promise<number[]>;
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('redis command timed out')), COMMAND_TIMEOUT_MS); });
       const [totalHits, expireMs, blocked, blockMs] = await Promise.race([run, timeout]).finally(() => clearTimeout(timer));
@@ -69,6 +84,28 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
       if (err.name === 'ReplyError') this.log.error(`Redis throttle storage rejected the command, rate limiting is NOT enforced: ${err.name}: ${err.message}`);
       else this.warn(err.message);
       return OPEN;
+    }
+  }
+
+  /**
+   * Atomically charge several budgets (one Redis round trip, one timeout). Returns 0 when all fit (and were charged), the 1-based
+   * index of the first exhausted budget (nothing charged), or null when Redis is unavailable (fail OPEN: the caller falls back locally).
+   */
+  async consumeAll(entries: readonly BudgetEntry[], throttlerName: string): Promise<number | null> {
+    // One hash tag for every key so the multi-key script stays in one Redis Cluster slot.
+    const keys = entries.map(([k]) => `${this.prefix}{${throttlerName}}:${k}`);
+    if (this.client.status !== 'ready') { this.warn(`client ${this.client.status}`); return null; }
+    try {
+      const args = entries.flatMap(([, ttl, limit, cost]) => [ttl, limit, cost]);
+      const run = this.client.eval(MULTI_SCRIPT, keys.length, ...keys, ...args) as Promise<number>;
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('redis command timed out')), COMMAND_TIMEOUT_MS); });
+      return Number(await Promise.race([run, timeout]).finally(() => clearTimeout(timer)));
+    } catch (e) {
+      const err = e as Error;
+      if (err.name === 'ReplyError') this.log.error(`Redis throttle storage rejected the command, rate limiting is NOT enforced: ${err.name}: ${err.message}`);
+      else this.warn(err.message);
+      return null;
     }
   }
 
