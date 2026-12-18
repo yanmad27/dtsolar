@@ -33,6 +33,7 @@ describe('queue', () => {
     expect(sent.map((s) => s.events.length)).toEqual([50, 50]);
     expect(sent[0].url).toBe(TELEMETRY_URL);
     expect(sent[0].init.keepalive).toBe(true);
+    expect((sent[0].init.headers as Record<string, string>)['X-Session-Id']).toMatch(/^[\w.:-]{8,64}$/);
     expect((sent[0].init.headers as Record<string, string>).Authorization).toBe('Bearer tok-abc');
     for (const s of sent) expect(JSON.stringify({ events: s.events }).length).toBeLessThan(32 * 1024);
   });

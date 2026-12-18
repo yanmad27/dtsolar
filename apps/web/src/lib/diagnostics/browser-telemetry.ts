@@ -1,3 +1,4 @@
+import { getSessionId } from './ids';
 import {
   BROWSER_TELEMETRY_LIMITS as L, BROWSER_TELEMETRY_PATH, redactString, sanitizeUrl,
   type BrowserTelemetryEvent,
@@ -74,7 +75,7 @@ function send(events: BrowserTelemetryEvent[], token: string): void {
       method: 'POST',
       keepalive: true,
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Session-Id': getSessionId() },
       body: JSON.stringify({ events }),
     });
     void Promise.resolve(p).catch(() => undefined);
