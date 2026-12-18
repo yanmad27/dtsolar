@@ -23,3 +23,20 @@ export function getSessionId(): string {
   }
   return memSid;
 }
+
+function hex(bytes: number): string {
+  const b = new Uint8Array(bytes);
+  const c = typeof crypto !== 'undefined' ? crypto : undefined;
+  for (let i = 0; i < 4; i++) {
+    if (c?.getRandomValues) c.getRandomValues(b); else for (let j = 0; j < bytes; j++) b[j] = Math.floor(Math.random() * 256);
+    if (b.some((x) => x !== 0)) break; // all-zero ids are invalid in W3C trace context
+  }
+  if (!b.some((x) => x !== 0)) b[bytes - 1] = 1;
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** W3C `traceparent` for one API call (sampled flag set). The browser exports no spans: the id only links the Next/API spans and logs. */
+export function newTraceparent(): { header: string; traceId: string } {
+  const traceId = hex(16);
+  return { header: `00-${traceId}-${hex(8)}-01`, traceId };
+}

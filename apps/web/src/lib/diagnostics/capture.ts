@@ -1,6 +1,9 @@
-import { redactString, sanitizeUrl } from '@dt/shared';
+import { redactString, sanitizeUrl, type ClientEvent } from '@dt/shared';
 import { pushEvent, setPendingFlush } from './buffer';
-import { getSessionId, newRequestId } from './ids';
+import { getSessionId, newRequestId, newTraceparent } from './ids';
+
+/** Local until #394 adds `otelTraceId` to the shared net event DTO. */
+type NetEvent = Extract<ClientEvent, { type: 'net' }> & { otelTraceId?: string };
 
 const KEY = Symbol.for('dt.diagnostics.installed');
 type Uninstall = () => void;
@@ -46,16 +49,18 @@ function installFetch(): Uninstall {
     const rid = newRequestId();
     headers.set('X-Request-Id', rid);
     headers.set('X-Session-Id', getSessionId());
+    const tp = newTraceparent();
+    headers.set('traceparent', tp.header);
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     const path = sanitizeUrl(url.pathname + url.search);
     const t0 = performance.now();
     try {
       const res = await orig.call(window, input, { ...init, headers });
       const traceId = res.headers.get('X-Request-Id') ?? rid;
-      pushEvent({ t: now(), type: 'net', method, path, status: res.status, ms: Math.round(performance.now() - t0), traceId });
+      pushEvent({ t: now(), type: 'net', method, path, status: res.status, ms: Math.round(performance.now() - t0), traceId, otelTraceId: tp.traceId } as NetEvent);
       return res;
     } catch (e) {
-      pushEvent({ t: now(), type: 'net', method, path, status: 0, ms: Math.round(performance.now() - t0), traceId: rid, error: e instanceof Error ? e.name : 'error' });
+      pushEvent({ t: now(), type: 'net', method, path, status: 0, ms: Math.round(performance.now() - t0), traceId: rid, otelTraceId: tp.traceId, error: e instanceof Error ? e.name : 'error' } as NetEvent);
       throw e;
     }
   };
