@@ -80,7 +80,8 @@ export class IntegrationsService {
       if (u.isDemo || org?.isDemo) {
         if (!flagged) throw appError('CONFLICT', 'Hãy dùng tổ chức riêng để kết nối dữ liệu thật');
         if (dto.mode !== 'native') throw appError('CONFLICT', DEMO_NATIVE_ONLY_MESSAGE); // bridge ingestion would target the real slot
-        if (await m.getRepository(VendorConnection).countBy({ organizationId: u.organizationId })) throw appError('CONFLICT', DEMO_CAP_MESSAGE);
+        // countBy skips soft-deleted rows (deletedAt), so only live connections count toward the cap.
+        if (await m.getRepository(VendorConnection).countBy({ organizationId: u.organizationId }) >= (org?.maxRealConnections ?? 1)) throw appError('CONFLICT', DEMO_CAP_MESSAGE);
       }
       if (await m.getRepository(VendorConnection).findOneBy({ organizationId: u.organizationId, siteId: site.id })) throw appError('CONFLICT', 'Công trình đã có kết nối; cập nhật xác thực hoặc tạm dừng kết nối hiện có');
       const row = await m.save(m.create(VendorConnection, { organizationId: u.organizationId, siteId: site.id, vendor: dto.vendor, mode: dto.mode, externalPlantId: dto.externalPlantId,

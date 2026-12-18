@@ -1,6 +1,7 @@
 import type { SeedStep } from '../seed-step';
 import { phs } from '../../../core/sql';
 import { keepUpdatedAt } from '../seed-sql';
+import { keepSite } from '../demo-profile';
 import { buildCustomers, buildSites, DEVICE_STATUS } from '../dtsolar-fixture';
 
 const MODELS: Record<string, string> = { huawei_fusionsolar: 'SUN2000-100KTL', growatt: 'MAX 100KTL3 LV', deye: 'SUN-100K-G', sungrow: 'SG110CX' };
@@ -14,8 +15,8 @@ const vnDate = (d: Date) => new Date(d.getTime() + 7 * 3_600_000).toISOString().
  */
 const step: SeedStep = {
   name: 'sites',
-  async run({ ds, organizationId }) {
-    const sites = buildSites(buildCustomers());
+  async run({ ds, organizationId, profile }) {
+    const sites = buildSites(buildCustomers()).filter((s) => keepSite(profile, s.slug));
     const cust = new Map(((await ds.query('SELECT id, code FROM customers WHERE organization_id = $1 AND deleted_at IS NULL', [organizationId])) as { id: string; code: string }[]).map((c) => [c.code, c.id]));
     const have = new Map(((await ds.query('SELECT * FROM sites WHERE organization_id = $1', [organizationId])) as Record<string, unknown>[]).map((s) => [s.slug as string, s]));
     const COLS = ['customer_id', 'name', 'slug', 'code', 'address', 'province', 'latitude', 'longitude', 'capacity_kwp', 'commissioning_date', 'lifecycle_stage', 'status', 'connector_vendor', 'connector_config', 'system_type', 'inverter_count', 'connection_status', 'created_at', 'updated_at'];

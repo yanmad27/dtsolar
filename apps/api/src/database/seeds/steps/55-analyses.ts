@@ -1,7 +1,8 @@
 import type { SeedStep } from '../seed-step';
 import { keepUpdatedAt } from '../seed-sql';
 import { phs, quoteId } from '../../../core/sql';
-import { FIXTURE_ANALYZER, buildAnalyses } from '../dtsolar-alerts';
+import { keepSite } from '../demo-profile';
+import { FIXTURE_ANALYZER, buildAlerts, buildAnalyses } from '../dtsolar-alerts';
 
 const COLS = ['alert_id', 'version', 'cause_code', 'cause', 'confidence', 'evidence', 'explanation', 'evidence_summary', 'recommendations', 'window', 'coverage', 'analyzer_version', 'input_hash', 'simulated', 'created_at', 'updated_at'] as const;
 
@@ -13,9 +14,10 @@ const COLS = ['alert_id', 'version', 'cause_code', 'cause', 'confidence', 'evide
  */
 const step: SeedStep = {
   name: 'analyses',
-  async run({ ds, organizationId }) {
+  async run({ ds, organizationId, profile }) {
     const alerts = new Map(((await ds.query('SELECT id, fixture_key FROM alerts WHERE organization_id = $1 AND deleted_at IS NULL AND fixture_key IS NOT NULL', [organizationId])) as { id: string; fixture_key: string }[]).map((a) => [a.fixture_key, a.id]));
-    for (const x of buildAnalyses()) {
+    const kept = new Set(buildAlerts().filter((a) => keepSite(profile, a.siteSlug)).map((a) => a.key));
+    for (const x of buildAnalyses().filter((a) => kept.has(a.alertKey))) {
       const alertId = alerts.get(x.alertKey);
       if (!alertId) continue;
       const vals = [alertId, 1, x.causeCode, x.cause, x.confidence, JSON.stringify(x.evidence), x.explanation, x.evidenceSummary, JSON.stringify(x.recommendations),

@@ -1,6 +1,7 @@
 import type { DataSource } from 'typeorm';
 import type { SeedStep } from '../seed-step';
 import { Organization } from '../../entities/organization.entity';
+import { keepSite } from '../demo-profile';
 import { NAMED_SITE_SLUGS } from '../dtsolar-fixture';
 import { FIXTURE_DROP_PERCENT, seedDtsolarTelemetry } from '../dtsolar-sites';
 import { generateSite } from '../../../modules/telemetry/telemetry.generator';
@@ -19,13 +20,13 @@ const ymd = (v: Date | string | null): string | null => (v ? (v instanceof Date 
  */
 const step: SeedStep = {
   name: 'telemetry',
-  async run({ ds, organizationId, now }) {
+  async run({ ds, organizationId, now, profile }) {
     const org = await ds.getRepository(Organization).findOneByOrFail({ id: organizationId });
-    if (!org.demoNow) return seedDtsolarTelemetry(ds, organizationId, now);
+    if (!org.demoNow) return seedDtsolarTelemetry(ds, organizationId, now, profile);
     const demoNow = org.demoNow;
     const anchor = localDateOf(demoNow);
     const sites = ((await ds.query('SELECT id, slug FROM sites WHERE organization_id = $1 AND deleted_at IS NULL AND telemetry_source = \'simulated\'', [organizationId])) as { id: string; slug: string }[])
-      .filter((s) => NAMED_SITE_SLUGS.includes(s.slug)).sort((a, b) => Number(a.id) - Number(b.id));
+      .filter((s) => NAMED_SITE_SLUGS.includes(s.slug) && keepSite(profile, s.slug)).sort((a, b) => Number(a.id) - Number(b.id));
     for (const s of sites) {
       const dropPercent = FIXTURE_DROP_PERCENT[s.slug] ?? DEFAULT_DROP_PERCENT;
       if (await isStale(ds, organizationId, s.id, anchor, demoNow, dropPercent)) await purge(ds, organizationId, s.id, anchor, dropPercent);

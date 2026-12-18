@@ -9,6 +9,10 @@ export class Organization {
   @Column({ type: 'boolean', default: false }) isDemo: boolean;
   /** Demo org explicitly allowed ONE real vendor connection (locked against edits). Set only by migration; never settable through the API. */
   @Column({ name: 'allow_real_connections', type: 'boolean', default: false }) allowRealConnections: boolean;
+  /** Real (native) connections a flagged demo org may hold. Default 1; raised only by migration/operator SQL, never by seed or the API. */
+  @Column({ name: 'max_real_connections', type: 'integer', default: 1 }) maxRealConnections: number;
+  /** Seed/demo-reset profile: 'full' = whole mock set, 'minimal' = north-star set only (long-an-1). Default 'full'; never set by seed or the API. */
+  @Column({ name: 'demo_profile', type: 'varchar', length: 10, default: 'full' }) demoProfile: 'full' | 'minimal';
   /** SolaX OAuth sign-in switch for a flagged demo org. Default 0 (off); never set by seed/demo-reset or the API: an operator flips it with SQL. */
   @Column({ name: 'solax_oauth_enabled', type: 'boolean', default: false }) solaxOauthEnabled: boolean;
   /** Time of the org's last alert detection run (UTC); null before the first. */

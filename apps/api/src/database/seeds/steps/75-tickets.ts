@@ -1,6 +1,7 @@
 import type { SeedStep } from '../seed-step';
 import { keepUpdatedAt } from '../seed-sql';
 import { phs, quoteId } from '../../../core/sql';
+import { keepSite } from '../demo-profile';
 import { buildTickets } from '../dtsolar-tickets';
 
 const COLS = ['code', 'site_id', 'alert_id', 'open_alert_id', 'analysis_id', 'title', 'issue', 'priority', 'status', 'assignee_id', 'due_date', 'notes', 'checklist', 'completed_at', 'created_at', 'updated_at'] as const;
@@ -15,20 +16,21 @@ const time = (d: Date | string | null) => (d ? new Date(d).getTime() : null);
  */
 const step: SeedStep = {
   name: 'tickets',
-  async run({ ds, organizationId: org }) {
+  async run({ ds, organizationId: org, profile }) {
     const idOf = async (sql: string) => new Map(((await ds.query(sql, [org])) as { k: string; id: string }[]).map((r) => [r.k, r.id]));
     const users = await idOf('SELECT email k, id FROM users WHERE organization_id = $1 AND deleted_at IS NULL');
     const sites = await idOf('SELECT slug k, id FROM sites WHERE organization_id = $1 AND telemetry_source = \'simulated\' AND deleted_at IS NULL');
     const alerts = await idOf('SELECT fixture_key k, id FROM alerts WHERE organization_id = $1 AND deleted_at IS NULL AND fixture_key IS NOT NULL');
     const analyses = new Map(((await ds.query('SELECT alert_id k, id FROM alert_analyses WHERE organization_id = $1 AND version = 1', [org])) as { k: string; id: string }[]).map((r) => [r.k, r.id]));
     const actor = users.get('manager@dtsolar.vn') ?? null;
-    const fx = buildTickets();
+    const fx = buildTickets().filter((t) => keepSite(profile, t.siteSlug));
     // A seeded slug whose site is now connected to real data (demo allowance) is skipped, never simulated.
     const vendor = new Set(((await ds.query('SELECT slug FROM sites WHERE organization_id = $1 AND telemetry_source = \'vendor\' AND deleted_at IS NULL', [org])) as { slug: string }[]).map((r) => r.slug));
     for (const t of fx) {
       if (vendor.has(t.siteSlug)) continue;
       const siteId = sites.get(t.siteSlug);
       const assigneeId = users.get(t.assigneeEmail);
+      if (!siteId && profile !== 'full') { console.warn(`Seed: ticket ${t.code} skipped (site ${t.siteSlug} missing)`); continue; } // minimal: the kept site is absent (deleted/not seeded)
       if (!siteId || !assigneeId) throw new Error(`Seed: ticket ${t.code} needs site ${t.siteSlug} and technician ${t.assigneeEmail} (run the sites and technicians steps first)`);
       const alertId = t.alertKey ? alerts.get(t.alertKey) ?? null : null;
       const vals = [t.code, siteId, alertId, alertId && t.status !== 'hoan_thanh' ? alertId : null, alertId ? analyses.get(alertId) ?? null : null, t.title, t.issue, t.priority, t.status, assigneeId, t.dueDate,
