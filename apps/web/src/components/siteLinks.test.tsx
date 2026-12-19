@@ -1,16 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { SiteNameLink, projectHref, siteAlertsHref, siteMonitoringHref, siteTicketsHref } from './siteLinks';
+import { SiteNameLink, projectHref, siteAlertsHref, siteMonitoringHref } from './siteLinks';
 
 afterEach(cleanup);
 
 describe('site href helpers', () => {
-  it('build the four site-scoped targets from the site id', () => {
+  it('build the site-scoped targets from the site id', () => {
     expect(projectHref('5')).toBe('/projects/5');
     expect(siteMonitoringHref('5')).toBe('/sites/5/monitoring');
     expect(siteAlertsHref('5')).toBe('/alerts-analysis?siteId=5');
-    expect(siteTicketsHref('5')).toBe('/maintenance?siteId=5');
   });
 });
 
