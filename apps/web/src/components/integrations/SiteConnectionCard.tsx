@@ -31,6 +31,7 @@ export function SiteConnectionCard({ siteId, connectorVendor = null }: { siteId:
   const run = (v: Parameters<typeof action.mutate>[0], title: string, clear = false, after?: () => void) => action.mutate(v, {
     onSuccess: () => { toast({ title, tone: 'success' }); if (clear) setCredentials({}); after?.(); },
     onError: (e) => toastError(toast, e, 'Không thể cập nhật kết nối'),
+    onSettled: () => action.reset(), // drop the submitted variables (plaintext credentials) from the mutation state, success or error
   });
   const startEdit = (x: IntegrationDto) => { setEditing(true); setPlantId(x.externalPlantId); setConfig(x.config); setCredentials({}); };
   const stopEdit = () => { setEditing(false); setPlantId(''); setConfig({}); setCredentials({}); };

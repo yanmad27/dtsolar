@@ -91,11 +91,12 @@ describe('per-site connection card API surface', () => {
     expect(await mine()).toEqual(before);
   });
 
-  it('positive control: the owner can patch config (204) and sync (202)', async () => {
+  it('positive control: the owner can patch config and pause (204), no outbound call', async () => {
     await http.patch(`/api/v1/integrations/${connId}/config`).set(bearer(owner)).send({ externalPlantId: '7654321', config: { region: 'us', powerKey: 'TotalPower' } }).expect(204);
     const after = await mine();
     expect(after.externalPlantId).toBe('7654321');
     expect(after.config).toEqual({ region: 'us', powerKey: 'TotalPower' });
-    await http.post(`/api/v1/integrations/${connId}/sync`).set(bearer(owner)).expect(202);
+    await http.patch(`/api/v1/integrations/${connId}`).set(bearer(owner)).send({ enabled: false }).expect(204); // no job is enqueued, so no vendor host is ever contacted
+    expect((await mine()).enabled).toBe(false);
   });
 });

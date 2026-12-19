@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 const state = { demo: false, allow: false, write: true, connection: null as unknown };
-const mutate = vi.fn((_v: unknown, o?: { onSuccess?: () => void }) => o?.onSuccess?.());
+const reset = vi.fn();
+const mutate = vi.fn((_v: unknown, o?: { onSuccess?: () => void; onError?: (e: Error) => void; onSettled?: () => void }) => { o?.onSuccess?.(); o?.onSettled?.(); });
 const q = <T,>(data: T) => ({ data, isPending: false, error: null, refetch: vi.fn() });
 vi.mock('@/lib/api/hooks', () => ({ useIsDemoOrg: () => state.demo, useAllowRealConnections: () => state.allow }));
 vi.mock('@/lib/api/integrations-hooks', () => ({
@@ -13,14 +14,14 @@ vi.mock('@/lib/api/integrations-hooks', () => ({
     { vendor: 'huawei_fusionsolar', label: 'Huawei FusionSolar', native: false, note: '', configFields: [], credentialFields: [] },
   ]),
   useSiteIntegration: () => ({ ...q([]), connection: state.connection }),
-  useIntegrationActions: () => ({ mutate, isPending: false }),
+  useIntegrationActions: () => ({ mutate, reset, isPending: false }),
 }));
 vi.mock('@/lib/api/errors', () => ({ toastError: vi.fn() }));
 vi.mock('@/core', async (orig) => ({ ...(await orig<object>()), Can: ({ children, fallback = null }: { children: unknown; fallback?: unknown }) => (state.write ? children : fallback), useToast: () => ({ toast: vi.fn() }) }));
 const { SiteConnectionCard, formatSyncTime } = await import('./SiteConnectionCard');
 
 const conn = (over: object = {}) => ({ id: '9', siteId: '1', siteName: 'Site 1', vendor: 'deye', mode: 'native', externalPlantId: '1234567', config: { region: 'eu' }, hasCredentials: true, enabled: true, status: 'connected', statusMessage: null, lastAttemptAt: null, lastSuccessAt: '2026-01-02T03:04:00Z', lastSampleAt: null, stale: false, locked: false, ...over });
-afterEach(() => { cleanup(); mutate.mockClear(); Object.assign(state, { demo: false, allow: false, write: true, connection: null }); });
+afterEach(() => { cleanup(); mutate.mockClear(); reset.mockClear(); Object.assign(state, { demo: false, allow: false, write: true, connection: null }); });
 
 describe('SiteConnectionCard states', () => {
   it('none: shows the form; bridge-only brands are labelled as not natively supported; save disabled until a plant id', () => {
@@ -125,6 +126,17 @@ describe('SiteConnectionCard behaviours', () => {
     fireEvent.change(screen.getByLabelText(/App ID/), { target: { value: 'fake-client-id' } });
     fireEvent.click(screen.getByRole('button', { name: 'Thay thông tin xác thực' }));
     expect((screen.getByLabelText(/App Secret/) as HTMLInputElement).value).toBe('');
+  });
+  it('resets the mutation (drops plaintext credential variables) after a credentials submit, success or error', () => {
+    typeSecret();
+    fireEvent.change(screen.getByLabelText(/App ID/), { target: { value: 'fake-client-id' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Thay thông tin xác thực' }));
+    expect(reset).toHaveBeenCalledTimes(1);
+    mutate.mockImplementationOnce((_v, o) => { o?.onError?.(new Error("x")); o?.onSettled?.(); });
+    fireEvent.change(screen.getByLabelText(/App Secret/), { target: { value: 'fake-secret-000' } });
+    fireEvent.change(screen.getByLabelText(/App ID/), { target: { value: 'fake-client-id' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Thay thông tin xác thực' }));
+    expect(reset).toHaveBeenCalledTimes(2);
   });
   it('defaults the vendor to the site connector (SolaX) and bridge mode for a brand without an adapter', () => {
     render(<SiteConnectionCard siteId="1" connectorVendor="solax" />);
