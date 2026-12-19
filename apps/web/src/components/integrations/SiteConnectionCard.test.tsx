@@ -10,7 +10,7 @@ vi.mock('@/lib/api/integrations-hooks', () => ({
   useIntegrationBrands: () => q([
     { vendor: 'deye', label: 'Deye Cloud', native: true, note: '', configFields: [{ key: 'region', label: 'Vùng', required: true }], credentialFields: [{ key: 'appId', label: 'App ID', secret: false, required: true }, { key: 'appSecret', label: 'App Secret', secret: true, required: true }] },
     { vendor: 'solax', label: 'SolaX Cloud', native: true, note: '', configFields: [], credentialFields: [] },
-    { vendor: 'huawei', label: 'Huawei FusionSolar', native: false, note: '', configFields: [], credentialFields: [] },
+    { vendor: 'huawei_fusionsolar', label: 'Huawei FusionSolar', native: false, note: '', configFields: [], credentialFields: [] },
   ]),
   useSiteIntegration: () => ({ ...q([]), connection: state.connection }),
   useIntegrationActions: () => ({ mutate, isPending: false }),
@@ -131,8 +131,8 @@ describe('SiteConnectionCard behaviours', () => {
     expect((screen.getByLabelText(/Hãng inverter/) as HTMLSelectElement).value).toBe('solax');
     expect((screen.getByLabelText(/Cách kết nối/) as HTMLSelectElement).value).toBe('native');
     cleanup();
-    render(<SiteConnectionCard siteId="1" connectorVendor="huawei" />);
-    expect((screen.getByLabelText(/Hãng inverter/) as HTMLSelectElement).value).toBe('huawei');
+    render(<SiteConnectionCard siteId="1" connectorVendor="huawei_fusionsolar" />);
+    expect((screen.getByLabelText(/Hãng inverter/) as HTMLSelectElement).value).toBe('huawei_fusionsolar');
     const mode = screen.getByLabelText(/Cách kết nối/) as HTMLSelectElement;
     expect(mode.value).toBe('bridge');
     expect([...mode.options].map((o) => o.text)).toEqual(['Bridge gửi dữ liệu chuẩn hóa']);
