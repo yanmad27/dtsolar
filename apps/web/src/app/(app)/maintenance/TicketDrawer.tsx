@@ -5,6 +5,7 @@ import { Building2, Calendar, ChevronDown, CircleAlert, FileText, Mail, Phone, R
 import { TICKET_NOTES_MAX, TICKET_STATUS_LABELS, type ChecklistItem as TicketChecklistItem, type TicketStatus } from '@dt/shared';
 import { AttachmentList, Button, Checklist, ErrorState, LoadingSkeleton, Menu, Modal, SidePanel, Stepper, StatusBadge, Textarea, type ChecklistItem } from '@/core';
 import { useAuth } from '@/lib/api/auth';
+import { SiteNameLink, siteMonitoringHref } from '@/components/siteLinks';
 import { canWorkOnTicket } from '@/components/maintenance/ticketPermissions';
 import { cardDate } from '@/components/maintenance/ticketLogic';
 import { useChangeTicketStatus, useTicket, useUpdateTicket } from '@/lib/api/hooks';
@@ -109,7 +110,7 @@ export function TicketDrawer({ ticketId, today, onClose }: { ticketId: string; t
           {error && <p role="alert" className="flex items-start gap-1.5 rounded-md bg-red-50 px-2.5 py-2 text-xs text-sev-high"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{error}</p>}
           <Section title="Thông tin chung">
             <dl>
-              <Row icon={<Building2 />} label="Công trình">{t.siteId ? <Link href={`/projects/${t.siteId}`} className="text-brand-700 hover:underline">{t.siteName ?? '—'}</Link> : (t.siteName ?? '—')}</Row>
+              <Row icon={<Building2 />} label="Công trình"><SiteNameLink siteId={t.siteId} name={t.siteName} fallback="—" className="text-brand-700 hover:underline" />{t.siteId && <Link href={siteMonitoringHref(t.siteId)} className="ml-3 text-brand-700 hover:underline">Xem giám sát</Link>}</Row>
               <Row icon={<CircleAlert />} label="Vấn đề">{t.issue ?? t.title}</Row>
               <Row icon={<User />} label="Người phụ trách">{t.assignee?.fullName ?? 'Chưa phân công'}</Row>
               <Row icon={<Calendar />} label="Hạn xử lý"><span className={due.tone === 'overdue' || due.tone === 'today' ? 'text-sev-high' : undefined}>{t.dueDate ? due.text : '—'}</span></Row>

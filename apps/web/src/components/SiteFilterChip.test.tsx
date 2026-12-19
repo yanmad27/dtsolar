@@ -22,4 +22,16 @@ describe('SiteFilterChip', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
     expect(onClear).toHaveBeenCalledTimes(2);
   });
+  it('links the site name to the công trình page without clearing', () => {
+    const onClear = vi.fn();
+    render(<SiteFilterChip siteId="3" name="Kho lạnh" onClear={onClear} />);
+    const a = screen.getByRole('link', { name: 'Kho lạnh' }) as HTMLAnchorElement;
+    expect(a.getAttribute('href')).toBe('/projects/3');
+    fireEvent.click(a);
+    expect(onClear).not.toHaveBeenCalled();
+  });
+  it('falls back to a linked #id while the name is unknown', () => {
+    render(<SiteFilterChip siteId="3" onClear={vi.fn()} />);
+    expect((screen.getByRole('link', { name: '#3' }) as HTMLAnchorElement).getAttribute('href')).toBe('/projects/3');
+  });
 });

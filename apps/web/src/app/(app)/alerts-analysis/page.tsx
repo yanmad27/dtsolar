@@ -15,6 +15,7 @@ import { useAlert, useAlertAnalyses, useAlerts, useCreateTicketFromAlert, useDet
 import { AlertTypeCell } from './AlertTypeCell';
 import { errorStateProps, toastError, traceIdOf } from '@/lib/api/errors';
 import { SiteFilterChip, siteIdParam } from '@/components/SiteFilterChip';
+import { SiteNameLink } from '@/components/siteLinks';
 import {
   analysisFailure, detectNotice, formatDateTime, initialFilters, isUnchangedRun, maintenanceHref, pickSelected, rangeParams, type AnalysisFailure,
 } from './alertsLogic';
@@ -24,7 +25,7 @@ const opts = <T extends string>(ids: readonly T[], labels: Record<string, string
 const twoLine = (a: AlertDto) => { const [d, t] = formatDateTime(a.detectedAt).split(' '); return <span className="block leading-[1.21]">{d}<br />{t}</span>; };
 const columns: Column<AlertDto>[] = [
   { key: 'detectedAt', header: 'Thời gian', sortable: true, className: 'w-[122px] min-w-[88px] whitespace-nowrap pl-[23px] pr-[24px] text-[13.4px]', cell: twoLine },
-  { key: 'siteName', header: 'Công trình', className: 'w-[132px] min-w-[117px] pr-0', cell: (a) => <span title={a.siteName ?? undefined} className="-ml-2.5 block truncate text-[13.4px] font-medium text-black">{a.siteName ?? "–"}</span> },
+  { key: 'siteName', header: 'Công trình', className: 'w-[132px] min-w-[117px] pr-0', cell: (a) => <span title={a.siteName ?? undefined} className="-ml-2.5 block truncate text-[13.4px] font-medium text-black"><SiteNameLink siteId={a.siteId} name={a.siteName} stopPropagation className="hover:underline" /></span> },
   {
     key: 'type', header: 'Loại cảnh báo', className: 'w-[164px] pl-[18px] pr-0 text-[13px]',
     cell: (a) => <AlertTypeCell a={a} />,

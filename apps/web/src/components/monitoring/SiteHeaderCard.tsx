@@ -1,8 +1,9 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Link2, MapPin, Package, Zap } from 'lucide-react';
-import type { ConnectorVendor, SiteConnectionStatus } from '@dt/shared';
-import { Badge, Card, SolarPanelIcon, LinkButton, Menu, formatMWp, formatNumber } from '@/core';
+import { PermissionCode, type ConnectorVendor, type SiteConnectionStatus } from '@dt/shared';
+import { Badge, Can, Card, SolarPanelIcon, LinkButton, Menu, formatMWp, formatNumber } from '@/core';
+import { SiteNameLink, projectHref, siteAlertsHref } from '@/components/siteLinks';
 import { vendorShort } from './format';
 
 export interface SiteHeaderInfo { id: string; name: string; province: string | null; connectorVendor: string | null }
@@ -28,14 +29,15 @@ export function SiteHeaderCard({ site, capacityKwp, vendors, connection, generat
     <Card className="!py-3">
       <div className="flex flex-wrap items-center gap-3">
         <LinkButton href="/monitoring" variant="ghost" size="sm" aria-label="Về danh sách giám sát"><ArrowLeft size={20} /></LinkButton>
-        <h2 className="flex items-center gap-2 text-2xl font-bold text-ink"><span className="text-brand-600"><SolarPanelIcon size={30} /></span>{site.name}</h2>
+        <h2 className="flex items-center gap-2 text-2xl font-bold text-ink"><span className="text-brand-600"><SolarPanelIcon size={30} /></span><SiteNameLink siteId={site.id} name={site.name} className="hover:underline" /></h2>
         <div className="ml-auto flex flex-wrap items-center gap-3">
           {site.province && <span className={chip}><MapPin size={16} className="text-brand-600" aria-hidden />{site.province}, Việt Nam</span>}
           <span className={chip}><Zap size={16} className="text-brand-600" aria-hidden />{capacityKwp >= 1000 ? formatMWp(capacityKwp / 1000) : `${formatNumber(capacityKwp, 2)} kWp`}</span>
           {shown.length > 0 && <span className={chip}><Package size={16} className="text-muted" aria-hidden />Inverter: {shown.map(vendorShort).join(', ')}</span>}
           {connection && <ConnectionChip status={connection} />}
           {generating && <Badge tone="info" aria-live="polite">Đang tạo dữ liệu…</Badge>}
-          <LinkButton href={`/projects/${site.id}`} variant="secondary" size="sm">Xem công trình</LinkButton>
+          <LinkButton href={projectHref(site.id)} variant="secondary" size="sm">Xem công trình</LinkButton>
+          <Can permission={PermissionCode.ALERTS_READ}><LinkButton href={siteAlertsHref(site.id)} variant="secondary" size="sm">Cảnh báo</LinkButton></Can>
           <Menu label="Thao tác công trình" items={[
             { label: 'Xem tất cả sự kiện', onSelect: () => router.push(`${base}/events`) },
             { label: 'Danh sách thiết bị', onSelect: () => router.push(`${base}/devices`) },

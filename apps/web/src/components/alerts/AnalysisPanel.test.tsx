@@ -11,9 +11,11 @@ describe('AnalysisPanel site back-link', () => {
   it('links the site name to the project hub when siteId is present, plain text otherwise', () => {
     const { unmount } = render(<AnalysisPanel alert={mk('1')} simulatedBadge={false} body={null} actions={null} />);
     expect((screen.getByRole('link', { name: 'NM Long An 1' }) as HTMLAnchorElement).getAttribute('href')).toBe('/projects/1');
+    expect((screen.getByRole('link', { name: 'Xem giám sát' }) as HTMLAnchorElement).getAttribute('href')).toBe('/sites/1/monitoring');
     unmount();
     render(<AnalysisPanel alert={mk()} simulatedBadge={false} body={null} actions={null} />);
     expect(screen.queryByRole('link', { name: 'NM Long An 1' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Xem giám sát' })).toBeNull();
   });
 });
 

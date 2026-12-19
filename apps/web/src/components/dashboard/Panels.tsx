@@ -6,6 +6,7 @@ import { Badge, Button, SolarPanelIcon, Card, ComboChart, DataTable, DonutChart,
 import { HttpError } from '@/lib/api/client';
 import type { useDetectSite, useRunAlertAnalysis } from '@/lib/api/hooks';
 import { cn } from '@/core';
+import { projectHref } from '@/components/siteLinks';
 
 const sim = (on: boolean) => (on ? <Badge tone="warning">mô phỏng</Badge> : undefined);
 
@@ -109,7 +110,7 @@ export function AiSuggestion({ data, analysis, detect, existing, existingLoading
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" loading={analysis.isPending || (existingLoading && !shown)} onClick={() => analysis.mutate(ai.alertId)}>{shown ? 'Phân tích lại' : 'Phân tích nguyên nhân'}</Button>
         <LinkButton size="sm" variant="ghost" href={`/alerts-analysis?alert=${encodeURIComponent(ai.alertId)}`}>Xem phân tích chi tiết →</LinkButton>
-        {ai.siteId && <LinkButton size="sm" variant="ghost" href={`/sites/${ai.siteId}/monitoring`}>Xem công trình →</LinkButton>}
+        {ai.siteId && <LinkButton size="sm" variant="ghost" href={projectHref(ai.siteId)}>Xem công trình →</LinkButton>}
       </div>
       {analysis.isError && (() => {
         const f = analysisCardError(analysis.error);

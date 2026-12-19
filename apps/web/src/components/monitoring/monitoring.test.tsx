@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type { SiteDaySummaryDto, SiteEventDto } from '@dt/shared';
 import { DayNavigator } from '@/core';
 import { SiteHeaderCard } from './SiteHeaderCard';
+vi.mock('@/lib/api/auth', () => ({ useAuth: () => ({ user: { permissions: ['alerts:read'] } }) }));
 import { DayKpis, DevicesCard, deviceColumnsFor, EventsCard, eventItems, energyDelta, powerDelta, prDelta, dayTipFormat } from './DayView';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));

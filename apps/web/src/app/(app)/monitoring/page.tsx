@@ -5,17 +5,19 @@ import { Badge, DataTable, EmptyState, FilterBar, Input, LinkButton, PageHeader,
 import { useSites } from '@/lib/api/hooks';
 import { VendorBadges } from '@/components/monitoring/VendorBadges';
 import { traceIdOf } from '@/lib/api/errors';
+import { SiteNameLink, siteMonitoringHref } from '@/components/siteLinks';
 
 const PAGE_SIZE = 10;
 const formatCapacity = (kwp: number) => (kwp >= 1000 ? formatMWp(kwp / 1000) : `${formatNumber(kwp, 2)} kWp`);
 
 const columns: Column<SiteDto>[] = [
-  { key: 'name', header: 'Công trình', cell: (s) => <LinkButton href={`/sites/${s.id}/monitoring`} variant="ghost" size="sm">{s.name}</LinkButton> },
+  { key: 'name', header: 'Công trình', cell: (s) => <SiteNameLink siteId={s.id} name={s.name} /> },
   { key: 'customer', header: 'Khách hàng', cell: (s) => s.customerName ?? '—' },
   { key: 'province', header: 'Khu vực', cell: (s) => s.province ?? '—' },
   { key: 'vendor', header: 'Hãng inverter', cell: (s) => (<span className="inline-flex flex-wrap items-center gap-1"><VendorBadges vendors={s.vendors} />{s.telemetrySource === 'simulated' && <Badge tone="warning">mô phỏng</Badge>}</span>) },
   { key: 'capacityKwp', header: 'Công suất', align: 'right', cell: (s) => formatCapacity(s.capacityKwp) },
   { key: 'status', header: 'Trạng thái', cell: (s) => <StatusBadge kind="site" value={s.status} /> },
+  { key: 'actions', header: 'Thao tác', cell: (s) => <LinkButton href={siteMonitoringHref(s.id)} variant="secondary" size="sm" aria-label={`Giám sát ${s.name}`}>Giám sát</LinkButton> },
 ];
 
 export default function MonitoringPage() {
