@@ -1,0 +1,15 @@
+{
+  "week": "2026-W51", "title": "Báo cáo tiến độ tuần 51/2026 (mẫu)", "weekLabel": "Tuần 51 · 14/12 – 20/12/2026", "coverage": "Dữ liệu mẫu để kiểm thử", "publishedAt": "19/12/2026",
+  "summary": { "headline": "Tuần mẫu: hoàn thành trang báo cáo công khai.", "done": ["Hoàn thành A", "Hoàn thành B <b>không phải HTML</b>"], "remaining": ["Việc còn lại C"], "kpis": [{ "value": "12", "label": "Công việc" }] },
+  "sections": [
+    { "id": "tong-quan", "title": "Tổng quan", "intro": "Giới thiệu", "blocks": [
+      { "type": "paragraph", "text": "Đoạn văn" },
+      { "type": "list", "items": ["Một", "Hai"] },
+      { "type": "timeline", "days": [{ "date": "15/12", "label": "Thứ Hai", "chips": ["Việc 1"] }, { "date": "16/12", "label": "Thứ Ba", "chips": [], "empty": true }] },
+      { "type": "cards", "cards": [{ "title": "Thẻ", "tag": "Mới", "items": ["x"] }] },
+      { "type": "figure", "src": "/weekly-reports/2026-W51/a.png", "alt": "Ảnh mẫu", "caption": "Chú thích", "width": 800, "height": 400 },
+      { "type": "kpis", "items": [{ "value": "3", "label": "Mục" }] },
+      { "type": "note", "text": "Ghi chú" }
+    ] }
+  ]
+}
