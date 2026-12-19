@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import fixture from './__fixtures__/2026-W51.json';
@@ -34,18 +34,30 @@ describe('validateReport', () => {
   it('isSafeImageSrc', () => expect(isSafeImageSrc('/weekly-reports/2026-W51/a.png', '2026-W51')).toBe(true));
 });
 
+const pub = (withImage: boolean) => {
+  const d = mkdtempSync(path.join(tmpdir(), 'wr-pub-'));
+  if (withImage) { mkdirSync(path.join(d, 'weekly-reports', '2026-W51'), { recursive: true }); writeFileSync(path.join(d, 'weekly-reports', '2026-W51', 'a.png'), 'x'); }
+  return d;
+};
+
 describe('load / list', () => {
   it('lists and loads weeks from a directory, null for unknown or malformed', () => {
     const d = dirWith({ '2026-W51.json': fixture, 'README.md': 'x' });
-    expect(listWeeks(d)).toEqual(['2026-W51']);
-    expect(loadWeeklyReport('2026-W51', d)?.title).toContain('2026');
-    expect(loadWeeklyReport('2026-W50', d)).toBeNull();
-    expect(loadWeeklyReport('2026-w51', d)).toBeNull();
+    const p = pub(true);
+    expect(listWeeks(d, p)).toEqual(['2026-W51']);
+    expect(loadWeeklyReport('2026-W51', d, p)?.title).toContain('2026');
+    expect(loadWeeklyReport('2026-W50', d, p)).toBeNull();
+    expect(loadWeeklyReport('2026-w51', d, p)).toBeNull();
   });
   it('fails clearly on invalid JSON, bad file names and invalid content', () => {
     expect(() => listWeeks(dirWith({ '2026-W51.json': '{nope' }))).toThrow(/not valid JSON/);
     expect(() => listWeeks(dirWith({ 'foo.json': fixture }))).toThrow(/file name/);
     expect(() => listWeeks(dirWith({ '2026-W50.json': fixture }))).toThrow(/must equal the file name/);
+  });
+  it('fails the build when a figure file is missing under public', () => {
+    const d = dirWith({ '2026-W51.json': fixture });
+    expect(() => listWeeks(d, pub(false))).toThrow(/figure file missing: public\/weekly-reports\/2026-W51\/a\.png/);
+    expect(() => loadWeeklyReport('2026-W51', d, pub(false))).toThrow(/figure file missing/);
   });
   it('returns [] when the content directory is missing', () => expect(listWeeks('/nonexistent-dir-xyz')).toEqual([]));
 });

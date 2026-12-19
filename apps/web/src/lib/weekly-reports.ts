@@ -5,6 +5,7 @@ import path from 'node:path';
 import { WEEK_RE } from './report-week';
 export { WEEK_RE };
 export const CONTENT_DIR = path.join(process.cwd(), 'content', 'weekly-reports');
+export const PUBLIC_DIR = path.join(process.cwd(), 'public');
 
 export interface Kpi { value: string; label: string }
 export type Block =
@@ -94,21 +95,25 @@ export function validateReport(raw: unknown, fileWeek: string): WeeklyReport {
 }
 
 /** Weeks present on disk, sorted. Every file is validated, so a broken file fails the build. */
-export function listWeeks(dir: string = CONTENT_DIR): string[] {
+export function listWeeks(dir: string = CONTENT_DIR, publicDir: string = PUBLIC_DIR): string[] {
   if (!existsSync(dir)) return [];
   const weeks = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
   for (const w of weeks) if (!isValidWeek(w)) throw new Error(`Invalid weekly report file name "${w}.json": expected YYYY-Www`);
   weeks.sort();
-  for (const w of weeks) loadWeeklyReport(w, dir);
+  for (const w of weeks) loadWeeklyReport(w, dir, publicDir);
   return weeks;
 }
 
 /** null for a malformed or unknown week; throws if the file exists but is invalid. */
-export function loadWeeklyReport(week: string, dir: string = CONTENT_DIR): WeeklyReport | null {
+export function loadWeeklyReport(week: string, dir: string = CONTENT_DIR, publicDir: string = PUBLIC_DIR): WeeklyReport | null {
   if (!isValidWeek(week)) return null;
   const file = path.join(dir, `${week}.json`);
   if (!existsSync(file)) return null;
   let raw: unknown;
   try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new Error(`Invalid weekly report ${week}: not valid JSON (${(e as Error).message})`); }
-  return validateReport(raw, week);
+  const report = validateReport(raw, week);
+  for (const sec of report.sections) for (const b of sec.blocks) {
+    if (b.type === 'figure' && !existsSync(path.join(publicDir, b.src))) throw new Error(`Invalid weekly report ${week}: figure file missing: public${b.src}`);
+  }
+  return report;
 }
