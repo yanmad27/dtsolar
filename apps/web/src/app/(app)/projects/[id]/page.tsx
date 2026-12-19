@@ -4,11 +4,13 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, Activity } from 'lucide-react';
 import {
-  PermissionCode, CONNECTOR_VENDOR_LABELS, SITE_LIFECYCLE_STAGES, SITE_STATUS_LABELS,
+  PermissionCode, SitePermission, CONNECTOR_VENDOR_LABELS, SITE_LIFECYCLE_STAGES, SITE_STATUS_LABELS,
   type AlertDto, type SiteStatus, type TicketDto,
 } from '@dt/shared';
 import { AttachmentList, Badge, Can, usePermission, Card, DataTable, EmptyState, ErrorState, LoadingSkeleton, PageHeader, Stepper, StatusBadge, formatDate, formatMWp, formatNumber, type Column } from '@/core';
 import { TraceIdLine } from '@/core/feedback/TraceId';
+import { SiteConnectionCard } from '@/components/integrations/SiteConnectionCard';
+import { SimulateDropCard } from '@/components/integrations/SimulateDropCard';
 import { VendorBadges } from '@/components/monitoring/VendorBadges';
 import { HttpError } from '@/lib/api/client';
 import { errorStateProps, traceIdOf } from '@/lib/api/errors';
@@ -101,6 +103,9 @@ export default function ProjectHubPage() {
             { key: 'ratedKw', header: 'Công suất định mức', align: 'right', cell: (d) => (d.ratedKw == null ? '—' : `${formatNumber(d.ratedKw)} kW`) },
           ]} />
       </Card>
+
+      {!s.isDraft && <Can permission={SitePermission.READ}><SiteConnectionCard key={s.id} siteId={s.id} connectorVendor={s.connectorVendor} /></Can>}
+      {!s.isDraft && simulated && <SimulateDropCard siteId={s.id} />}
 
       <Can permission={PermissionCode.ALERTS_READ}>
         <Card title="Cảnh báo" actions={<Link href={`/alerts-analysis?siteId=${siteId}`} className={link}>Tất cả cảnh báo</Link>}>

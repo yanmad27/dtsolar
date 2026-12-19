@@ -149,7 +149,7 @@ export class SitesService extends TenantCrudService<Site> {
     try {
       await this.repo.manager.transaction(async (m) => {
         const row = await lockOwned(m, Site, id, u.organizationId, this.notFoundMessage);
-        if (row.telemetrySource === 'vendor' && (dto.connectorVendor !== undefined || dto.connectorConfig !== undefined || dto.connectionStatus !== undefined)) throw appError('CONFLICT', 'Cập nhật kết nối dữ liệu thật trong Cài đặt → Kết nối inverter');
+        if (row.telemetrySource === 'vendor' && (dto.connectorVendor !== undefined || dto.connectorConfig !== undefined || dto.connectionStatus !== undefined)) throw appError('CONFLICT', 'Cập nhật kết nối dữ liệu thật tại trang công trình → Kết nối inverter');
         if (customerId) await lockOwned(m, Customer, customerId, u.organizationId, NO_CUSTOMER); // reassign: same parent lock as create/delete
         const patch: Partial<Site> = Object.fromEntries(Object.entries(optional).filter(([, v]) => v !== undefined)) as Partial<Site>; // DTO fields default to undefined: never overwrite loaded values
         if (customerId) patch.customerId = customerId;
