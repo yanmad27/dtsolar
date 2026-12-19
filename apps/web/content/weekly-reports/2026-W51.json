@@ -1,0 +1,447 @@
+{
+  "week": "2026-W51",
+  "title": "DT ENERGY AI – Báo cáo tiến độ",
+  "weekLabel": "Tuần 51 (14/12–20/12/2026)",
+  "coverage": "Nội dung bao gồm công việc từ 08/12/2026 đến 18/12/2026",
+  "publishedAt": "19/12/2026",
+  "summary": {
+    "headline": "Production chạy ổn, 8 hệ thống SolaX thật đã kết nối, luồng demo chạy trọn.",
+    "done": [
+      "Dữ liệu thật của 8 nhà máy SolaX, tự cập nhật mỗi 5 phút.",
+      "Đã dọn sạch dữ liệu mô phỏng cũ, chỉ giữ bộ demo Long An 1.",
+      "Cập nhật tiến độ khách hàng chỉ bằng một cú nhấp.",
+      "Công trình ⇄ Giám sát ⇄ Cảnh báo ⇄ Bảo trì đã liên kết với nhau (đã ra mắt).",
+      "Ghi log và truy vết mọi yêu cầu, dễ tìm nguyên nhân khi có sự cố.",
+      "Cơ sở dữ liệu đã chuyển sang PostgreSQL.",
+      "Giao diện khớp thiết kế, kiểm thử toàn luồng 8/8 đạt."
+    ],
+    "remaining": [
+      "Phiếu bảo trì tạo từ cảnh báo chưa có kỹ thuật viên phụ trách, cần gán thủ công (#402).",
+      "Chưa lấy được cảnh báo và lịch sử dữ liệu từ SolaX.",
+      "Số giờ công và chi phí tiết kiệm vẫn là số liệu mô phỏng."
+    ],
+    "kpis": [
+      {
+        "value": "8/8",
+        "label": "SolaX kết nối"
+      },
+      {
+        "value": "9",
+        "label": "công trình"
+      },
+      {
+        "value": "5,25 MWp",
+        "label": "tổng công suất"
+      },
+      {
+        "value": "Đạt",
+        "label": "luồng demo"
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "tong-quan",
+      "title": "1. Tổng quan",
+      "intro": "Dòng thời gian theo ngày và các con số chính.",
+      "blocks": [
+        {
+          "type": "kpis",
+          "items": [
+            {
+              "value": "57",
+              "label": "commit trên nhánh chính (16–18/12)"
+            },
+            {
+              "value": "8",
+              "label": "nhà máy SolaX thật đã kết nối"
+            },
+            {
+              "value": "9 / 9",
+              "label": "công trình / khách hàng sống (8 thật + 1 mô phỏng)"
+            },
+            {
+              "value": "5,25 MWp",
+              "label": "công suất quản lý (có phần mô phỏng)"
+            },
+            {
+              "value": "8/8",
+              "label": "E2E: PASS 8 · PARTIAL 0 · FAIL 0"
+            },
+            {
+              "value": "5 phút",
+              "label": "chu kỳ đồng bộ SolaX"
+            }
+          ]
+        },
+        {
+          "type": "timeline",
+          "days": [
+            {
+              "date": "08/12",
+              "label": "Không có commit",
+              "chips": [],
+              "empty": true
+            },
+            {
+              "date": "09/12",
+              "label": "85 commit · nền tảng core UI/API và các màn hình đầu tiên: khách hàng, công trình, giám sát, cảnh báo, phiếu bảo trì.",
+              "chips": [
+                "#23 backend core",
+                "#25 UI core",
+                "#34 sites API",
+                "#47 phân tích cảnh báo",
+                "#53 phiếu bảo trì"
+              ]
+            },
+            {
+              "date": "10/12",
+              "label": "66 commit · rà soát giao diện khớp thiết kế (#133), nghiệm thu E2E, triển khai production, công cụ đặt lại demo.",
+              "chips": [
+                "#160 / #164 parity",
+                "#173 shell, bảng",
+                "#150 E2E",
+                "#192 demo reset"
+              ]
+            },
+            {
+              "date": "11/12",
+              "label": "19 commit · onboarding, trợ lý AI hỗ trợ, báo lỗi → GitHub, log có trace id.",
+              "chips": [
+                "#226 onboarding",
+                "#227 chat AI",
+                "#232 báo lỗi",
+                "#245 LLM",
+                "#225 log"
+              ]
+            },
+            {
+              "date": "12/12",
+              "label": "Không có commit",
+              "chips": [],
+              "empty": true
+            },
+            {
+              "date": "13/12",
+              "label": "Không có commit",
+              "chips": [],
+              "empty": true
+            },
+            {
+              "date": "14/12",
+              "label": "9 commit · hành trình khách hàng, trang trung tâm công trình, adapter native Deye/Solis, đổi tên miền công khai.",
+              "chips": [
+                "#259 / #261 journey",
+                "#257 project hub",
+                "#249 Deye/Solis",
+                "#253 domain"
+              ]
+            },
+            {
+              "date": "15/12",
+              "label": "Không có commit",
+              "chips": [],
+              "empty": true
+            },
+            {
+              "date": "16/12",
+              "label": "46 commit · chuyển PostgreSQL + TimescaleDB, cập nhật nhanh vòng đời, SolaX native, an toàn đa instance.",
+              "chips": [
+                "#313–#325 → #326 PG",
+                "#282 một chạm",
+                "#280 SolaX native",
+                "#332 / #333 Redis",
+                "#336 tìm kiếm"
+              ]
+            },
+            {
+              "date": "17/12",
+              "label": "67 commit · cắt chuyển PostgreSQL, OpenTelemetry lên production, làm cứng tệp, E2E 8/8.",
+              "chips": [
+                "#326 PG",
+                "#343 OTel",
+                "#353 hạn mức tệp",
+                "#361 E2E"
+              ]
+            },
+            {
+              "date": "18/12",
+              "label": "35 commit · đội SolaX thật, token dùng chung, một chạm chuyển giai đoạn, truy vết trình duyệt → API, xóa mock.",
+              "chips": [
+                "#412 token",
+                "#413 hồ sơ minimal",
+                "#416 báo cáo",
+                "#419 một chạm",
+                "#407 telemetry web"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "note",
+          "text": "Số commit theo ngày tác giả, đã loại trùng theo tiêu đề (cùng một PR có thể xuất hiện nhiều lần). Lịch sử trên nhánh chính chỉ có 57 commit, từ 16/12; phần việc trước đó nằm ở nhánh khác. Số PR theo nhánh chính (#326 gộp loạt #313–#325)."
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/01-landing.jpg",
+          "alt": "Trang chủ: định vị \"Một nền tảng – Quản lý toàn bộ vòng đời công trình điện mặt trời\".",
+          "caption": "Trang chủ: định vị \"Một nền tảng – Quản lý toàn bộ vòng đời công trình điện mặt trời\".",
+          "width": 1440,
+          "height": 720
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/luong-demo.svg",
+          "alt": "Luồng demo north star: Landing, Đăng ký/đăng nhập, Khách hàng, Công trình, Giám sát, Cảnh báo, AI phân tích nguyên nhân, Phiếu bảo trì, Hoàn thành.",
+          "caption": "Luồng demo từ trang chủ đến khi phiếu bảo trì hoàn thành.",
+          "width": 972,
+          "height": 150
+        }
+      ]
+    },
+    {
+      "id": "cac-phan-da-lam",
+      "title": "2. Các phần đã làm",
+      "intro": "Theo chủ đề, kèm số PR.",
+      "blocks": [
+        {
+          "type": "cards",
+          "cards": [
+            {
+              "title": "Giao diện đúng thiết kế + E2E 8/8",
+              "items": [
+                "Nghiệm thu E2E cuối trên PostgreSQL: PASS 8 · PARTIAL 0 · FAIL 0 (#361).",
+                "Playwright smoke e2e: đăng nhập, tổng quan, khách hàng (#352).",
+                "Ô tìm kiếm toàn cục dùng khe tìm kiếm của core, thông báo lỗi cho trình đọc màn hình (#340, #356, #385).",
+                "Đợt rà soát khớp thiết kế ngày 10/12 (#133: #160, #164, #167, #173), làm trên nhánh khác."
+              ]
+            },
+            {
+              "title": "Onboarding, trợ lý AI, báo lỗi → GitHub",
+              "items": [
+                "Hướng dẫn lần đầu, checklist thiết lập, widget \"Trợ giúp\", chat AI và báo lỗi (#224, #226, #227, #228, #232), làm trên nhánh khác.",
+                "Nhà cung cấp LLM tương thích OpenAI cho chat hỗ trợ và tóm tắt lỗi (#245), làm trên nhánh khác; phân tích nguyên nhân gốc vẫn là rule-based.",
+                "Issue báo lỗi mang trace id OpenTelemetry và truy vấn log, trace (#405).",
+                "Chưa xác minh trên production: chat hỗ trợ và tạo issue GitHub thật."
+              ]
+            },
+            {
+              "title": "Hành trình khách hàng + một chạm",
+              "items": [
+                "Chuyển sang giai đoạn kế tiếp bằng một chạm, có hoàn tác (#419).",
+                "Thẻ công trình trong hành trình khách hàng gắn nhãn \"mô phỏng\" (#423).",
+                "Hành trình khách hàng: dòng thời gian, hoạt động, giai đoạn vòng đời (#259, #261), làm trên nhánh khác."
+              ]
+            },
+            {
+              "title": "MySQL → PostgreSQL + TimescaleDB",
+              "items": [
+                "Chuyển MySQL 8 sang PostgreSQL 17 + TimescaleDB: #326 (gộp loạt port #313–#325, issue #304); production cắt chuyển 16/12/2026.",
+                "Tài liệu sau cắt chuyển được sửa theo review (#365)."
+              ]
+            },
+            {
+              "title": "Ghi log và truy vết",
+              "items": [
+                "OpenTelemetry tùy chọn, gửi log và trace về kho tập trung (#343); chạy trên production (#389).",
+                "Truy vết gọi ra ngoài, job nền, socket.io, trình duyệt → máy chủ web → API (#395, #399, #404, #396).",
+                "Endpoint thu telemetry từ trình duyệt (#407); tài liệu end-to-end (#401)."
+              ]
+            },
+            {
+              "title": "Làm cứng xử lý tệp",
+              "items": [
+                "Tải lên dạng stream, hạn mức theo tổ chức, giới hạn tần suất, dọn tệp mồ côi (#351, #353, #335).",
+                "Tải xuống tệp chưa gắn thực thể chỉ cho người tải lên hoặc quản trị (#357).",
+                "Dọn tệp mặc định chỉ chạy thử (dry-run): không xóa gì nếu chưa có quyết định của chủ sở hữu."
+              ]
+            },
+            {
+              "title": "Tích hợp SolaX + đội công trình thật",
+              "items": [
+                "8 nhà máy SolaX thật thành công trình sống, mỗi nhà máy một kết nối native.",
+                "Một token ứng dụng dùng chung cho các kết nối (#412); giới hạn kết nối thật theo tổ chức và hồ sơ demo tối giản (#413).",
+                "Báo cáo đếm công trình thật dưới đồng hồ demo (#416)."
+              ]
+            },
+            {
+              "title": "Dọn dữ liệu mock",
+              "items": [
+                "Script vận hành đã duyệt xóa mock trên production ngày 18/12/2026, sau khi sao lưu; còn 9 công trình, 9 khách hàng.",
+                "Giữ bộ Long An 1 mô phỏng làm điểm neo cho luồng demo.",
+                "Seed bỏ qua tổng hợp mock khi hồ sơ demo là minimal (#417); ghi nhận trong tài liệu (#421)."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/kien-truc.svg",
+          "alt": "Kiến trúc hệ thống: trình duyệt, cổng vào, máy chủ web, API, worker, PostgreSQL + TimescaleDB, Redis, log và truy vết.",
+          "caption": "Các thành phần chính: máy chủ web, API, worker, PostgreSQL + TimescaleDB, Redis, log và truy vết tập trung.",
+          "width": 1030,
+          "height": 440
+        }
+      ]
+    },
+    {
+      "id": "tich-hop-solax",
+      "title": "3. Tích hợp SolaX",
+      "intro": "Trạng thái: ổn để demo.",
+      "blocks": [
+        {
+          "type": "cards",
+          "cards": [
+            {
+              "title": "Đã chạy",
+              "items": [
+                "Kết nối 8/8 nhà máy, đồng bộ khoảng 5 phút một lần, không cần đồng bộ tay.",
+                "Dùng một token dùng chung giữa các kết nối (#412), không cần OAuth.",
+                "Kiểm chứng ngày 18/12/2026: 7/8 nhà máy có dữ liệu trong ngày."
+              ]
+            },
+            {
+              "title": "Còn thiếu",
+              "items": [
+                "Chưa có cảnh báo từ hãng và chưa backfill lịch sử (#248).",
+                "1 nhà máy chưa có dữ liệu từ phía SolaX kể từ 10/11/2026.",
+                "Banner SolaX chỉ có một điểm snapshot mỗi lần đồng bộ; tổng sản lượng và PR hiển thị \"—\"."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/luong-solax.svg",
+          "alt": "Luồng dữ liệu SolaX: SolaX Cloud, token dùng chung, worker đồng bộ mỗi 5 phút, telemetry, giám sát.",
+          "caption": "Luồng dữ liệu SolaX từ đám mây của hãng đến màn hình giám sát.",
+          "width": 980,
+          "height": 190
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/05-monitoring.jpg",
+          "alt": "Giám sát: 8 công trình SolaX Cloud và 1 công trình Sungrow mô phỏng.",
+          "caption": "Dữ liệu thật + mô phỏng. Giám sát: 8 công trình SolaX Cloud và 1 công trình Sungrow mô phỏng; tên và công suất từng nhà máy thật đã được che.",
+          "width": 1440,
+          "height": 740
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/06-site-solax-day-month-year.jpg",
+          "alt": "Giám sát một nhà máy SolaX theo ngày, tháng, năm. Tháng/năm mới có dữ liệu 18–19/12.",
+          "caption": "Dữ liệu thật – SolaX Cloud. Một nhà máy SolaX theo ngày, tháng, năm; tháng/năm mới có dữ liệu 18–19/12. Tên và công suất nhà máy đã được che.",
+          "width": 1181,
+          "height": 2500
+        }
+      ]
+    },
+    {
+      "id": "ui-ux",
+      "title": "4. UI/UX",
+      "blocks": [
+        {
+          "type": "cards",
+          "cards": [
+            {
+              "title": "Điểm tốt",
+              "items": [
+                "Dữ liệu mô phỏng luôn có chip \"mô phỏng\"; dữ liệu thật có banner nguồn.",
+                "AI nêu nguyên nhân kèm bằng chứng và độ tin cậy (85%), không chỉ một nhãn.",
+                "Mức độ Cao / Trung bình / Thấp dễ phân biệt; kanban đủ 4 trạng thái.",
+                "Vòng đời công trình hiển thị rõ trong hành trình khách hàng."
+              ]
+            },
+            {
+              "title": "Khoảng trống đã biết",
+              "tag": "đang mở",
+              "items": [
+                "#402 (đang mở): phiếu tạo từ trang phân tích cảnh báo không có người phụ trách và không chuyển trạng thái được. Cách tạm: gán người qua menu ⋮ trên thẻ kanban.",
+                "Bảng \"Công trình\" ở trang khách hàng chưa có nhãn \"mô phỏng\" (thẻ hành trình thì có).",
+                "Mô phỏng: giờ công tiết kiệm và chi phí tiết kiệm là hằng số ước tính, chưa phải số đo thực."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/02-dashboard.jpg",
+          "alt": "Tổng quan: 9 khách hàng, 9 công trình, 5,25 MWp; cảnh báo và gợi ý AI là dữ liệu mô phỏng (Long An 1). Ngày hiển thị theo đồng hồ demo 20/01/2025.",
+          "caption": "Dữ liệu thật + mô phỏng. Tổng quan: 9 khách hàng, 9 công trình, 5,25 MWp; cảnh báo và gợi ý AI là dữ liệu mô phỏng (Long An 1). Ngày hiển thị theo đồng hồ demo 20/01/2025.",
+          "width": 1440,
+          "height": 1369
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/03-customers.jpg",
+          "alt": "Danh sách khách hàng.",
+          "caption": "Danh sách khách hàng; tên và công suất khách hàng thật đã được che.",
+          "width": 1440,
+          "height": 1000
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/04-customer-lifecycle.jpg",
+          "alt": "Khách hàng \"Công ty CP DT Solar Long An\": giai đoạn vòng đời; công trình Long An 1 là dữ liệu mô phỏng (bảng công trình chưa có nhãn).",
+          "caption": "Mô phỏng. Khách hàng \"Công ty CP DT Solar Long An\": giai đoạn vòng đời; công trình Long An 1 là dữ liệu mô phỏng (bảng công trình chưa có nhãn).",
+          "width": 1440,
+          "height": 1150
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/07-alerts-ai-root-cause.jpg",
+          "alt": "Cảnh báo và phân tích nguyên nhân gốc: độ tin cậy 85%, có bằng chứng và khuyến nghị.",
+          "caption": "Mô phỏng. Cảnh báo và phân tích nguyên nhân gốc: độ tin cậy 85%, có bằng chứng và khuyến nghị.",
+          "width": 1440,
+          "height": 1093
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/08-maintenance.jpg",
+          "alt": "Bảo trì dạng kanban: Mới tạo → Đang xử lý → Chờ khách xác nhận → Hoàn thành (phiếu mô phỏng).",
+          "caption": "Mô phỏng. Bảo trì dạng kanban: Mới tạo → Đang xử lý → Chờ khách xác nhận → Hoàn thành (phiếu mô phỏng).",
+          "width": 1440,
+          "height": 900
+        },
+        {
+          "type": "figure",
+          "src": "/weekly-reports/2026-W51/09-reports.jpg",
+          "alt": "Báo cáo tác động: Công trình quản lý 8, mô phỏng 1, nền tảng thay thế 1; giờ công và chi phí tiết kiệm (5,0 giờ, 400.000 đ) là mô phỏng.",
+          "caption": "Dữ liệu thật + mô phỏng. Báo cáo tác động: Công trình quản lý 8, mô phỏng 1, nền tảng thay thế 1; giờ công và chi phí tiết kiệm (5,0 giờ, 400.000 đ) là mô phỏng.",
+          "width": 1440,
+          "height": 1016
+        }
+      ]
+    },
+    {
+      "id": "hien-trang-buoc-tiep-theo",
+      "title": "5. Hiện trạng production và bước tiếp theo",
+      "blocks": [
+        {
+          "type": "cards",
+          "cards": [
+            {
+              "title": "Hiện trạng (18/12/2026)",
+              "items": [
+                "9 công trình, 9 khách hàng: 8 SolaX thật và bộ Long An 1 mô phỏng (điểm neo luồng demo).",
+                "Đồng hồ demo cố định ở 20/01/2025 12:45 (giờ VN) cho DTSOLAR, nên nhiều ngày trên màn hình là 2025.",
+                "1 nhà máy chưa có dữ liệu từ phía SolaX.",
+                "Chưa xác minh trên production: chat hỗ trợ và tạo issue GitHub.",
+                "Đã liên kết Công trình ⇄ Giám sát ⇄ Cảnh báo ⇄ Bảo trì (#424, PR #425) và đã ra mắt trên production."
+              ]
+            },
+            {
+              "title": "Bước tiếp theo",
+              "items": [
+                "Thử nghiệm adapter native Deye/Solis; các adapter hãng còn lại sau khi có tài liệu API (#248).",
+                "LLM thật phía sau RootCauseAnalyzer.",
+                "Hiển thị phiên bản trên trang.",
+                "Thay dữ liệu demo trong bộ nhớ còn lại; xác nhận giấy phép ảnh nền giao diện."
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
