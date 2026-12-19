@@ -11,6 +11,14 @@ const nextConfig = {
   // proxy fails with a 500 before it reaches the API. '60mb' parses to 60 MiB and must stay >= FILE_MAX_BYTES (50 MiB, @dt/shared) plus
   // multipart overhead; the headroom also lets an over-limit upload (e.g. 55 MiB) reach the API and get its normal 413.
   experimental: { middlewareClientMaxBodySize: '60mb' },
+  // Weekly progress reports are public but unlisted.
+  async headers() {
+    const noindex = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
+    return [
+      { source: '/reports/:week', headers: noindex },
+      { source: '/weekly-reports/:path*', headers: noindex },
+    ];
+  },
   // Same-origin proxy so the httpOnly refresh cookie (Path=/api/v1/auth) works in dev.
   async rewrites() {
     return [

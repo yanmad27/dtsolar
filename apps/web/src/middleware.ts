@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { legacyRedirect, pickHost } from './lib/legacy-redirect';
+import { reportsNotFoundTarget } from './lib/report-week';
 
 // Legacy host -> canonical origin (pages only). Env is read per request (runtime), not inlined at build.
 export function middleware(request: NextRequest) {
@@ -12,7 +13,11 @@ export function middleware(request: NextRequest) {
     request.nextUrl.search,
     request.method,
   );
-  return r ? NextResponse.redirect(r.location, r.status) : NextResponse.next();
+  if (r) return NextResponse.redirect(r.location, r.status);
+  // Public weekly reports: any non-canonical /reports/<x> (bad week, wrong case, trailing slash) is a real 404.
+  const notFoundPath = reportsNotFoundTarget(request.nextUrl.pathname);
+  if (notFoundPath) return NextResponse.rewrite(new URL(notFoundPath, request.url));
+  return NextResponse.next();
 }
 
 // /api and /socket.io are excluded on purpose: they are proxied by the rewrites and need no canonical-origin redirect.
