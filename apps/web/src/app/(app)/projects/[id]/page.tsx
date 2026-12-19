@@ -104,7 +104,7 @@ export default function ProjectHubPage() {
           ]} />
       </Card>
 
-      {!s.isDraft && <Can permission={SitePermission.READ}><SiteConnectionCard siteId={s.id} /></Can>}
+      {!s.isDraft && <Can permission={SitePermission.READ}><SiteConnectionCard key={s.id} siteId={s.id} connectorVendor={s.connectorVendor} /></Can>}
       {!s.isDraft && simulated && <SimulateDropCard siteId={s.id} />}
 
       <Can permission={PermissionCode.ALERTS_READ}>

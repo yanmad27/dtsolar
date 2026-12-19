@@ -22,7 +22,7 @@ const FAKE = { appId: 'fake-client-id', appSecret: 'fake-secret-000', email: 'fa
 const deye = (siteId: string) => ({ siteId, vendor: 'deye', mode: 'native', externalPlantId: '1234567', config: { region: 'eu', powerKey: 'TotalPower' }, credentials: FAKE });
 
 let app: INestApplication; let ds: DataSource; let http: ReturnType<typeof request>;
-let owner: string; let other: string; let viewer: string; let site: string; let viewerSite: string; let connId: string;
+let owner: string; let other: string; let viewer: string; let site: string; let connId: string;
 const mkSite = async (t: string, name: string) => {
   const cid = (await http.post('/api/v1/customers').set(bearer(t)).send({ name: `Khách ${name}` }).expect(201)).body.id as string;
   return (await http.post('/api/v1/sites').set(bearer(t)).send({ customerId: cid, name, capacityKwp: 50, connectorVendor: 'deye', simulationProfile: 'output_drop' }).expect(201)).body.id as string;
@@ -43,41 +43,59 @@ beforeAll(async () => {
   other = await loginToken(app, 'DEMO2', 'admin@demo2.vn');
   viewer = await loginToken(app, 'DTSOLAR', 'viewer@dtsolar.vn');
   site = await mkSite(owner, `Card ${stamp}`);
-  viewerSite = await mkSite(await loginToken(app, 'DTSOLAR', 'admin@dtsolar.vn'), `Card V ${stamp}`);
 });
 
 afterAll(async () => {
   const org = (await ds.query('SELECT id FROM organizations WHERE code = $1', [CODE]))[0]?.id;
-  if (org) {
-    for (const t of await tenantTablesInDeleteOrder(ds)) await ds.query(`DELETE FROM ${quoteId(t)} WHERE organization_id = $1`, [org]);
-    await ds.query('DELETE FROM organizations WHERE id = $1', [org]);
-  }
-  await ds.query('DELETE FROM sites WHERE id = $1', [viewerSite]).catch(() => undefined);
+  expect(org).toBeTruthy();
+  for (const t of await tenantTablesInDeleteOrder(ds)) await ds.query(`DELETE FROM ${quoteId(t)} WHERE organization_id = $1`, [org]); // errors surface: no swallowed deletes
+  await ds.query('DELETE FROM organizations WHERE id = $1', [org]);
+  for (const t of ['sites', 'customers', 'vendor_connections']) expect((await ds.query(`SELECT COUNT(*)::int n FROM ${quoteId(t)} WHERE organization_id = $1`, [org]))[0].n).toBe(0);
+  expect((await ds.query('SELECT COUNT(*)::int n FROM organizations WHERE id = $1', [org]))[0].n).toBe(0);
   await app.close();
 });
 
 describe('per-site connection card API surface', () => {
+  const mine = async () => ((await http.get('/api/v1/integrations').set(bearer(owner)).expect(200)).body as Record<string, unknown>[]).find((c) => c.id === connId)!;
+
   it('a native connection is created and GET /integrations never returns a secret or credential key', async () => {
     connId = (await http.post('/api/v1/integrations').set(bearer(owner)).send(deye(site)).expect(201)).body.id as string;
     const res = await http.get('/api/v1/integrations').set(bearer(owner)).expect(200);
     const body = JSON.stringify(res.body);
     for (const secret of [FAKE.appSecret, FAKE.password, FAKE.appId, FAKE.email]) expect(body).not.toContain(secret);
     expect(body).not.toMatch(/"(credentials|encryptedCredentials|encrypted_credentials)"/);
-    const mine = (res.body as Record<string, unknown>[]).find((c) => c.id === connId)!;
-    expect(mine.hasCredentials).toBe(true);
-    console.log('GET /integrations item (fake credentials):', JSON.stringify(mine)); // pasted into the PR
+    const item = (res.body as Record<string, unknown>[]).find((c) => c.id === connId)!;
+    expect(item.hasCredentials).toBe(true);
+    console.log('GET /integrations item (fake credentials):', JSON.stringify(item)); // pasted into the PR
   });
 
-  it('another org gets 404 on config, credentials, enabled and sync', async () => {
-    await http.patch(`/api/v1/integrations/${connId}/config`).set(bearer(other)).send({ externalPlantId: '1', config: { region: 'eu' } }).expect(404);
+  it('another org gets 404 on create for the owner site and on config, credentials, enabled and sync; nothing changes', async () => {
+    const before = await mine();
+    await http.post('/api/v1/integrations').set(bearer(other)).send(deye(site)).expect(404);
+    await http.patch(`/api/v1/integrations/${connId}/config`).set(bearer(other)).send({ externalPlantId: '1', config: { region: 'us' } }).expect(404);
     await http.patch(`/api/v1/integrations/${connId}/credentials`).set(bearer(other)).send({ credentials: FAKE }).expect(404);
     await http.patch(`/api/v1/integrations/${connId}`).set(bearer(other)).send({ enabled: false }).expect(404);
     await http.post(`/api/v1/integrations/${connId}/sync`).set(bearer(other)).expect(404);
     expect((await http.get('/api/v1/integrations').set(bearer(other)).expect(200)).body.some((c: { id: string }) => c.id === connId)).toBe(false);
+    expect(await mine()).toEqual(before);
   });
 
-  it('a user without sites:write gets 403 on create (and sees the list read-only)', async () => {
-    await http.post('/api/v1/integrations').set(bearer(viewer)).send(deye(viewerSite)).expect(403);
+  it('a user without sites:write gets 403 on create, config, credentials, enabled and sync; nothing changes (and can read the list)', async () => {
+    const before = await mine();
+    await http.post('/api/v1/integrations').set(bearer(viewer)).send(deye(site)).expect(403);
+    await http.patch(`/api/v1/integrations/${connId}/config`).set(bearer(viewer)).send({ externalPlantId: '1', config: { region: 'us' } }).expect(403);
+    await http.patch(`/api/v1/integrations/${connId}/credentials`).set(bearer(viewer)).send({ credentials: FAKE }).expect(403);
+    await http.patch(`/api/v1/integrations/${connId}`).set(bearer(viewer)).send({ enabled: false }).expect(403);
+    await http.post(`/api/v1/integrations/${connId}/sync`).set(bearer(viewer)).expect(403);
     await http.get('/api/v1/integrations').set(bearer(viewer)).expect(200);
+    expect(await mine()).toEqual(before);
+  });
+
+  it('positive control: the owner can patch config (204) and sync (202)', async () => {
+    await http.patch(`/api/v1/integrations/${connId}/config`).set(bearer(owner)).send({ externalPlantId: '7654321', config: { region: 'us', powerKey: 'TotalPower' } }).expect(204);
+    const after = await mine();
+    expect(after.externalPlantId).toBe('7654321');
+    expect(after.config).toEqual({ region: 'us', powerKey: 'TotalPower' });
+    await http.post(`/api/v1/integrations/${connId}/sync`).set(bearer(owner)).expect(202);
   });
 });

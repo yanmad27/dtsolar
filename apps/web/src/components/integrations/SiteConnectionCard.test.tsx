@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 const state = { demo: false, allow: false, write: true, connection: null as unknown };
-const mutate = vi.fn();
+const mutate = vi.fn((_v: unknown, o?: { onSuccess?: () => void }) => o?.onSuccess?.());
 const q = <T,>(data: T) => ({ data, isPending: false, error: null, refetch: vi.fn() });
 vi.mock('@/lib/api/hooks', () => ({ useIsDemoOrg: () => state.demo, useAllowRealConnections: () => state.allow }));
 vi.mock('@/lib/api/integrations-hooks', () => ({
@@ -20,7 +20,7 @@ vi.mock('@/core', async (orig) => ({ ...(await orig<object>()), Can: ({ children
 const { SiteConnectionCard, formatSyncTime } = await import('./SiteConnectionCard');
 
 const conn = (over: object = {}) => ({ id: '9', siteId: '1', siteName: 'Site 1', vendor: 'deye', mode: 'native', externalPlantId: '1234567', config: { region: 'eu' }, hasCredentials: true, enabled: true, status: 'connected', statusMessage: null, lastAttemptAt: null, lastSuccessAt: '2026-01-02T03:04:00Z', lastSampleAt: null, stale: false, locked: false, ...over });
-afterEach(() => { cleanup(); mutate.mockReset(); Object.assign(state, { demo: false, allow: false, write: true, connection: null }); });
+afterEach(() => { cleanup(); mutate.mockClear(); Object.assign(state, { demo: false, allow: false, write: true, connection: null }); });
 
 describe('SiteConnectionCard states', () => {
   it('none: shows the form; bridge-only brands are labelled as not natively supported; save disabled until a plant id', () => {
@@ -103,6 +103,55 @@ describe('SiteConnectionCard states', () => {
     expect((screen.getByLabelText(/App ID/) as HTMLInputElement).value).toBe('');
     expect((screen.getByLabelText(/Mã trạm/) as HTMLInputElement).value).toBe('1234567');
     expect((screen.getByRole('button', { name: 'Thay thông tin xác thực' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('SiteConnectionCard behaviours', () => {
+  const typeSecret = () => {
+    state.connection = conn();
+    render(<SiteConnectionCard siteId="1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa cấu hình / xác thực' }));
+    fireEvent.change(screen.getByLabelText(/App Secret/), { target: { value: 'fake-secret-000' } });
+    expect((screen.getByLabelText(/App Secret/) as HTMLInputElement).value).toBe('fake-secret-000');
+  };
+  it('config save and sync keep a typed credential; credential replace clears it', () => {
+    typeSecret();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }));
+    expect((screen.getByLabelText(/App Secret/) as HTMLInputElement).value).toBe('fake-secret-000');
+    fireEvent.click(screen.getByRole('button', { name: 'Đồng bộ ngay' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tạm dừng' }));
+    expect(mutate).toHaveBeenCalledTimes(3);
+    expect((screen.getByLabelText(/App Secret/) as HTMLInputElement).value).toBe('fake-secret-000');
+    fireEvent.change(screen.getByLabelText(/App ID/), { target: { value: 'fake-client-id' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Thay thông tin xác thực' }));
+    expect((screen.getByLabelText(/App Secret/) as HTMLInputElement).value).toBe('');
+  });
+  it('defaults the vendor to the site connector (SolaX) and bridge mode for a brand without an adapter', () => {
+    render(<SiteConnectionCard siteId="1" connectorVendor="solax" />);
+    expect((screen.getByLabelText(/Hãng inverter/) as HTMLSelectElement).value).toBe('solax');
+    expect((screen.getByLabelText(/Cách kết nối/) as HTMLSelectElement).value).toBe('native');
+    cleanup();
+    render(<SiteConnectionCard siteId="1" connectorVendor="huawei" />);
+    expect((screen.getByLabelText(/Hãng inverter/) as HTMLSelectElement).value).toBe('huawei');
+    const mode = screen.getByLabelText(/Cách kết nối/) as HTMLSelectElement;
+    expect(mode.value).toBe('bridge');
+    expect([...mode.options].map((o) => o.text)).toEqual(['Bridge gửi dữ liệu chuẩn hóa']);
+  });
+});
+
+describe('credential field help', () => {
+  const FIELDS: Record<string, string[]> = { deye: ['appId', 'appSecret', 'email', 'password', 'companyId'], solis: ['keyId', 'keySecret'], solax: ['clientId', 'clientSecret'] };
+  it('every native vendor field has a hint; Solis/SolaX never ask for a login password', async () => {
+    const { FIELD_HELP } = await import('./field-help');
+    for (const [v, keys] of Object.entries(FIELDS)) {
+      expect(Object.keys(FIELD_HELP[v as 'deye'] ?? {}).sort()).toEqual([...keys].sort());
+    }
+    for (const v of ['solis', 'solax'] as const) for (const t of Object.values(FIELD_HELP[v]!)) { expect(t).not.toMatch(/mật khẩu(?! đăng nhập)/i); expect(t).toMatch(/không phải mật khẩu đăng nhập|Client ID|Key ID/); }
+    expect(JSON.stringify(FIELD_HELP)).not.toMatch(/giới hạn|rate|lần\/phút|lần mỗi/i); // no unverified rate-limit claims
+  });
+  it('renders the hint under the input', () => {
+    render(<SiteConnectionCard siteId="1" connectorVendor="deye" />);
+    expect(screen.getByText('App ID (từ Deye Developer Portal → Application)')).toBeTruthy();
   });
 });
 
