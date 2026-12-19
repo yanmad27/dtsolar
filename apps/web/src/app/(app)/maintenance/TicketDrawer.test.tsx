@@ -32,6 +32,13 @@ describe('ticket drawer site link', () => {
     current = detail({ siteId: '1' } as Partial<TicketDetailDto>);
     const D = (await import('./TicketDrawer')).TicketDrawer; render(<D ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
     expect((screen.getByRole('link', { name: 'NM' }) as HTMLAnchorElement).getAttribute('href')).toBe('/projects/1');
+    expect((screen.getByRole('link', { name: 'Xem giám sát' }) as HTMLAnchorElement).getAttribute('href')).toBe('/sites/1/monitoring');
+  });
+  it('shows plain text and no monitoring link without a siteId', async () => {
+    current = detail({ siteId: null } as unknown as Partial<TicketDetailDto>);
+    const D = (await import('./TicketDrawer')).TicketDrawer; render(<D ticketId="1" today="2025-01-20" onClose={vi.fn()} />);
+    expect(screen.queryByRole('link', { name: 'Xem giám sát' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'NM' })).toBeNull();
   });
 });
 

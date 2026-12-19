@@ -64,6 +64,20 @@ describe('alerts-analysis page', () => {
     expect(screen.getByText('Cập nhật: 20/01/2025 10:30')).toBeTruthy();
     expect(lastFilters).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2025-01-13T17:00:00.000Z', to: '2025-01-20T17:00:00.000Z', sort: 'detectedAt', page: 1, pageSize: 8 }));
   });
+  it('the Công trình cell links to the công trình page and a click on it does not select the row', async () => {
+    const { default: Page } = await import('./page');
+    render(<Page />);
+    const a = screen.getByRole('link', { name: 'Site 8' }) as HTMLAnchorElement;
+    expect(a.getAttribute('href')).toBe('/projects/3');
+    fireEvent.click(a);
+    expect(replace).not.toHaveBeenCalled();
+  });
+  it('keeps "–" (no link) when an alert has no siteName', async () => {
+    alerts = [mkAlert('8', { siteName: null as never, siteId: null as never })];
+    const { default: Page } = await import('./page');
+    render(<Page />);
+    expect(screen.queryByRole('link', { name: /Site/ })).toBeNull();
+  });
   it('shows an error with "Thử lại" when the org clock fails to load', async () => {
     orgNow = { now: null, ready: false, error: true, refetch: refetchNow };
     const { default: Page } = await import('./page');

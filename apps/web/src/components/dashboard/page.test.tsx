@@ -105,6 +105,10 @@ describe('AiSuggestion existing analysis', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Phân tích nguyên nhân' }));
     expect(mutate).toHaveBeenCalledWith('1');
   });
+  it('"Xem công trình →" goes to the công trình page, not the monitoring page', () => {
+    render(<AiSuggestion data={withAi} analysis={{ isPending: false, isError: false, mutate: vi.fn(), data: undefined } as never} />);
+    expect(screen.getByRole('link', { name: 'Xem công trình →' }).getAttribute('href')).toBe('/projects/1');
+  });
   it('ignores a mutation result for another alert', () => {
     const other = { alertId: '9', cause: 'Alert khác', confidencePct: 50, recommendedActions: [] };
     render(<AiSuggestion data={withAi} analysis={{ isPending: false, isError: false, mutate: vi.fn(), data: other } as never} existing={existing} />);

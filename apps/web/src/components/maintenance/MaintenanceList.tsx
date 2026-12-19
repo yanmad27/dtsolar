@@ -5,6 +5,7 @@ import { DataTable, StatusBadge, type Column, type SortState } from '@/core';
 import { useTicketList } from '@/lib/api/hooks';
 import { cardDate } from './ticketLogic';
 import { traceIdOf } from '@/lib/api/errors';
+import { SiteNameLink } from '@/components/siteLinks';
 
 const PAGE_SIZES = [10, 20, 50] as const;
 const SORT_KEYS = { code: 'code', dueDate: 'dueDate', updatedAt: 'updatedAt', createdAt: 'createdAt' } as const;
@@ -25,7 +26,7 @@ export function MaintenanceList({ filters, today, selectedId, onOpen }: {
   const q = useTicketList(filters && { ...filters, page, pageSize, sort: sort ? SORT_KEYS[sort.key as SortKey] : undefined, order: sort?.dir });
   const columns: Column<TicketDto>[] = [
     { key: 'code', header: 'Mã phiếu', sortable: true, cell: (t) => <b className={t.id === selectedId ? 'text-brand-700' : undefined}>{t.code}</b> },
-    { key: 'site', header: 'Công trình', cell: (t) => t.siteName ?? '–' },
+    { key: 'site', header: 'Công trình', cell: (t) => <SiteNameLink siteId={t.siteId} name={t.siteName} stopPropagation /> },
     { key: 'issue', header: 'Vấn đề', cell: (t) => <span className="line-clamp-2" title={t.issue ?? t.title}>{t.issue || t.title}</span> },
     { key: 'priority', header: 'Ưu tiên', cell: (t) => <StatusBadge kind="severity" value={t.priority} /> },
     { key: 'status', header: 'Trạng thái', cell: (t) => <StatusBadge kind="ticket" value={t.status} /> },
