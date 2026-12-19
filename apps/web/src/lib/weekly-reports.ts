@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 /** Public, unlisted weekly progress reports: content lives in `content/weekly-reports/<week>.json` (build-time, no API). */
-export const WEEK_RE = /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/;
+import { WEEK_RE } from './report-week';
+export { WEEK_RE };
 export const CONTENT_DIR = path.join(process.cwd(), 'content', 'weekly-reports');
 
 export interface Kpi { value: string; label: string }
