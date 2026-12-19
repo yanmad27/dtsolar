@@ -5,6 +5,11 @@ import { api } from './client';
 
 export const useIntegrationBrands = () => useQuery({ queryKey: ['integration-brands'], queryFn: () => api<IntegrationBrand[]>('/integrations/brands') });
 export const useIntegrations = () => useQuery({ queryKey: ['integrations'], queryFn: () => api<IntegrationDto[]>('/integrations'), refetchInterval: 10_000 });
+/** The one connection of a site (unique per org+site), or null. Filters the org list client-side; no extra API route. */
+export function useSiteIntegration(siteId: string) {
+  const q = useIntegrations();
+  return { ...q, connection: q.data?.find((c) => c.siteId === siteId) ?? null };
+}
 export function useIntegrationActions() {
   const qc = useQueryClient();
   const mutate = useMutation({
